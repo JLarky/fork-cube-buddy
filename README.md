@@ -4,6 +4,8 @@
 
 A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. The solving steps use white up, green in front and red on the right. No backend, remote fonts, accounts or image uploads. The app saves the solve and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
 
+During a lesson, press **Space** or **→** to go forward and **←** to go back.
+
 ## Run
 
 Use Node 22.12+ and a recent stable Rust toolchain (1.88+).

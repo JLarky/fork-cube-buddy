@@ -82,6 +82,34 @@ test('bilingual lesson, explanation, replay, and finish', async () => {
   await click('home')
 })
 
+test('lesson keys step once, go back, and respect focused controls', async () => {
+  await click('demo')
+  await page.keyboard.press('Space')
+  const heading = () => page.locator('h2').innerText()
+  const first = await heading()
+  assert.ok(await button('advance').isVisible())
+  await page.keyboard.down('ArrowRight')
+  const second = await heading()
+  assert.notEqual(second, first)
+  await page.keyboard.down('ArrowRight')
+  await page.keyboard.up('ArrowRight')
+  assert.equal(await heading(), second)
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await heading(), first)
+  await button('why').focus()
+  await page.keyboard.press('Space')
+  assert.ok(await page.locator('.note').isVisible())
+  await page.keyboard.press('Space')
+  assert.equal(await heading(), second)
+  for (let i = 0; i < 15 && !(await button('long-demo').count()); i++) {
+    await page.keyboard.press('ArrowRight')
+  }
+  assert.match(await heading(), /You did it/)
+  await page.keyboard.press('ArrowLeft')
+  assert.ok(await button('advance').isVisible())
+  await click('home')
+})
+
 test('manual colors, invalid cube, correction and validation', async () => {
   await click('manual')
   for (const f of 'FRBLUD') {
@@ -120,8 +148,8 @@ test('worker and live camera: choose device, auto-scan, persist, replan after se
   await click('solve')
   const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
   assert.equal((await saved()).start, scramble)
-  await click('play')
-  await click('advance')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Space')
   await page.reload()
   await click('resume')
   await click('play')

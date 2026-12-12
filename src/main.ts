@@ -209,6 +209,20 @@ function render() {
   speak(words)
 }
 
+document.addEventListener('keydown', (e) => {
+  if (setup || view === 'home' || e.defaultPrevented || e.isComposing) return
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+  const target = e.target as HTMLElement
+  if (target.isContentEditable || target.closest('input, textarea, select')) return
+  if (e.key === ' ' && target.closest('button')) return // Keep native keyboard activation.
+
+  const action = e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
+  const button = main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  if (!button) return
+  e.preventDefault()
+  if (!e.repeat) button.click()
+})
 document.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement
   if (target.id === 'language') {
