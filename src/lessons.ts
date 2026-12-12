@@ -138,8 +138,8 @@ export function instruction(move: string) {
       ? t('Turn the left side up', 'Dreh die linke Seite nach oben')
       : t('Turn the left side down', 'Dreh die linke Seite nach unten'),
     F: reverse
-      ? t('Turn the front like a wheel to the left', 'Dreh die Vorderseite wie ein Rad nach links')
-      : t('Turn the front like a wheel to the right', 'Dreh die Vorderseite wie ein Rad nach rechts'),
+      ? t('Turn the front face counterclockwise', 'Dreh die Vorderseite gegen den Uhrzeigersinn')
+      : t('Turn the front face clockwise', 'Dreh die Vorderseite im Uhrzeigersinn'),
     B: reverse
       ? t('Move the top of the back face to the right', 'Dreh die hintere Seite oben nach rechts')
       : t('Move the top of the back face to the left', 'Dreh die hintere Seite oben nach links'),
