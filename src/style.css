@@ -348,3 +348,7 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .lesson-options [aria-pressed=true] i:before {transform:translateX(10px)}
 }
 .explain:has(> :only-child) { grid-template-columns:1fr }
+.extras { gap:clamp(16px,3vw,34px) }
+@media (max-width:365px) {
+  .extras .link, .review .btn { font-size:14px; gap:5px }
+}

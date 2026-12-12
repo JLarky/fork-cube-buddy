@@ -6,6 +6,7 @@ import { usePalette } from './palette'
 import { createEngine, side, solved } from './engine'
 import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
+import { patterns, picker } from './patterns'
 import { Setup } from './setup'
 import { search } from './search'
 import { Transcript } from './transcript'
@@ -22,6 +23,7 @@ let notation = localStorage.notation === 'true'
 const transcript = new Transcript()
 let narration = ''
 let setup: Setup | undefined
+let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let view: 'home' | 'hold' | 'turn' | 'milestone' | 'done' = 'home'
@@ -87,7 +89,21 @@ function start(progress: Progress) {
   session = plan(engine, progress)
   go('hold')
 }
-function startFast(progress: Progress, target = solved) {
+function undoPattern(progress: Progress, moves: string) {
+  const inverse = moves
+    .split(' ')
+    .reverse()
+    .map((m) => (m.endsWith('2') ? m : m.length === 1 ? m + "'" : m[0]))
+    .join(' ')
+  start({ ...progress, route: { target: solved, moves: inverse } })
+}
+function startFast(progress: Progress, target = solved, pattern?: string) {
+  // In particular, Superflip has a known 20-turn recipe but can take a long
+  // time to rediscover within the worker's budget.
+  if (target === solved) {
+    const preset = patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
+    if (preset) return undoPattern(progress, preset.moves)
+  }
   searching = {
     cancel: search(progress.start, target, (moves) => {
       if (moves === null) {
@@ -96,7 +112,7 @@ function startFast(progress: Progress, target = solved) {
         return
       }
       searching = undefined
-      start({ ...progress, route: { moves, target } })
+      start({ ...progress, route: { moves, target, pattern } })
     }),
   }
   render()
@@ -108,7 +124,20 @@ function fromHere() {
   } = session!
   return { start: timeline[index], practice, index: 0, palette }
 }
+function showPatterns(cube: Progress = { start: solved, index: 0, practice: false }) {
+  choices = { source: cube.start === solved ? 'solved' : 'scanned', cube }
+  render()
+}
+function pickPattern(id: string) {
+  const { source, cube } = choices!
+  const { moves } = patterns.find((p) => p.id === id)!
+  const target = engine.apply(solved, moves)
+  if (source === 'scanned') return startFast(cube, target, id)
+  if (source === 'pattern') return undoPattern({ ...cube, start: target }, moves)
+  start({ ...cube, route: { moves, target, pattern: id } })
+}
 function openSetup(mode: string) {
+  choices = undefined
   closeSetup()
   // Stop the render loop while the camera is in use.
   model?.show(solved)
@@ -118,12 +147,14 @@ function openSetup(mode: string) {
       speak,
       cancel: () => {
         closeSetup()
+        if (mode === 'patterns-scan') return showPatterns()
         render()
       },
-      begin: (state, palette, fast) => {
+      begin: (state, palette, action) => {
         const progress = { start: state, practice: false, index: 0, palette }
+        if (action === 'patterns') return showPatterns(progress)
         const route = mode === 'check' ? session?.progress.route : undefined
-        if (fast || route) startFast(progress, route?.target)
+        if (action === 'fast' || route) startFast(progress, route?.target, route?.pattern)
         else start(progress)
       },
       jump: (index) => {
@@ -132,7 +163,7 @@ function openSetup(mode: string) {
         go('hold')
       },
     },
-    mode === 'manual',
+    mode,
     mode === 'check' && session
       ? {
           timeline: session.timeline,
@@ -146,6 +177,7 @@ function openSetup(mode: string) {
 function go(to: typeof view) {
   searching?.cancel()
   searching = undefined
+  choices = undefined
   closeSetup()
   detail = 'play'
   view = to
@@ -178,6 +210,12 @@ function render() {
     main.innerHTML = `<section class="work">${back('stop-search')}${icon('Zap', 44)}<h2 role="status">${title}</h2></section>`
     return
   }
+  if (choices) {
+    usePalette(choices.cube.palette)
+    main.innerHTML = picker(engine, choices.source)
+    speak($('.patterns p').textContent!)
+    return
+  }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (view === 'home') {
@@ -195,6 +233,9 @@ function render() {
     progress: { index, practice, route },
   } = session!
   const state = timeline[index]
+  const pattern = route?.pattern
+  const symbol = pattern ? 'Puzzle' : 'Zap'
+  const more = btn('more-patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
   let content = '',
     forward = '',
@@ -217,14 +258,17 @@ function render() {
         )
     content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t(`${up} on top`, `${up} oben`)}</div><div>${dot('F')}${t(`${front} in front`, `${front} vorne`)}</div></div>`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
-    footer = route
-      ? btn('learn', t('Teach me instead', 'Schritt für Schritt lernen'), 'BookOpen', 'link')
+    const changeMode = route
+      ? btn('learn', t('Teach me', 'Zeig’s mir'), 'BookOpen', 'link')
       : btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap', 'link')
-    if (route)
+    footer = pattern ? more : practice ? changeMode : `<div class="row extras">${changeMode}${more}</div>`
+    if (route) {
+      const count = turns.length - index
       content =
-        `<span class="goal">${icon('Zap')} ${t(`Fast solve · ${turns.length} ${turns.length === 1 ? 'turn' : 'turns'}`, `Schnell lösen · ${turns.length} ${turns.length === 1 ? 'Zug' : 'Züge'}`)}</span>` +
+        `<span class="goal">${icon(symbol)} ${stageName(7, pattern)} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
-    words = `${title}. ${note}`
+    }
+    words = `${pattern ? stageName(7, pattern) + '. ' : ''}${title}. ${note}`
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
     const note = milestone(turns[index - 1].stage)
@@ -234,14 +278,23 @@ function render() {
     words = `${title} ${note}`
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
-    const note = t('All six sides match. Nice work!', 'Alle sechs Seiten stimmen. Gut gemacht!')
+    const note = pattern
+      ? t(
+          `You made a pattern: ${stageName(7, pattern)}!`,
+          `Dein Muster ist fertig: ${stageName(7, pattern)}!`,
+        )
+      : t('All six sides match. Nice work!', 'Alle sechs Seiten stimmen. Gut gemacht!')
     content = `<span class="trophy">${icon('Trophy', 58)}</span><h2>${title}</h2><p>${note}</p>`
     forward = btn('home', t('Back home', 'Zur Startseite'), 'Home', 'primary')
-    if (practice) footer = btn('long-demo', t('Try a bigger challenge', 'Mehr üben'), 'Shuffle', 'link')
+    if (pattern) {
+      forward = next('fast', t('Solve it', 'Würfel lösen'))
+      footer = more
+    } else if (practice)
+      footer = btn('long-demo', t('Try a bigger challenge', 'Mehr üben'), 'Shuffle', 'link')
     words = `${title} ${note}`
   } else {
     const turn = turns[index]
-    const stage = stageName(turn.stage)
+    const stage = stageName(turn.stage, turn.goal)
     const title = instruction(turn.move)
     const why = route ? '' : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
@@ -249,7 +302,7 @@ function render() {
     const stageTurns = turns.filter((t) => t.stage === turn.stage)
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
-    const goal = `<div class="goal">${route ? icon('Zap') : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
+    const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
     const after = detail === 'result',
       thinking = detail === 'why'
     move = after ? undefined : turn.move
@@ -336,12 +389,22 @@ document.addEventListener('click', (e) => {
     searching = undefined
     return render()
   }
+  if (action === 'patterns-scan') return openSetup(action)
+  if (choices) {
+    if (action === 'patterns-back') choices = undefined
+    else if (action === 'patterns-pattern') choices.source = 'pattern'
+    else if (action === 'patterns-solved') choices.source = 'solved'
+    else if (action.startsWith('pattern-')) return pickPattern(action.slice(8))
+    return render()
+  }
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
+  if (action === 'patterns') return showPatterns()
   if (action === 'resume') return start(JSON.parse(localStorage.progress))
   if (action === 'demo') return start({ start: engine.apply(solved, "R' D R U F"), practice: true, index: 0 })
   if (action === 'long-demo') return start({ start: scramble, practice: true, index: 0 })
   if (!session) return
+  if (action === 'more-patterns') return showPatterns(fromHere())
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'notation') {

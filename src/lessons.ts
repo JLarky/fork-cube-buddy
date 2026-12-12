@@ -1,5 +1,6 @@
 import { type Engine, type RGB, solved } from './engine'
 import { colorName, t } from './ui'
+import { patterns } from './patterns'
 import { pieceLocation } from './cube'
 
 export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: string }
@@ -8,12 +9,12 @@ export type Progress = {
   index: number
   practice: boolean
   palette?: RGB[]
-  route?: { moves: string; target: string }
+  route?: { moves: string; target: string; pattern?: string }
 }
 export function plan(engine: Engine, progress: Progress) {
   const { route } = progress
   const lessons = route
-    ? [{ stage: 7, goal: 'fast', piece: '', moves: route.moves }]
+    ? [{ stage: 7, goal: route.pattern ?? 'fast', piece: '', moves: route.moves }]
     : engine.solve(progress.start)
   if (!lessons) throw Error('Invalid cube')
   const timeline = [progress.start],
@@ -31,7 +32,8 @@ export function plan(engine: Engine, progress: Progress) {
   return { timeline, turns, progress }
 }
 
-export function stageName(stage: number) {
+export function stageName(stage: number, goal?: string) {
+  if (stage === 7) return patterns.find((p) => p.id === goal)?.name() ?? t('Fast solve', 'Schnell lösen')
   const u = colorName('U'),
     d = colorName('D')
   return [
@@ -42,7 +44,6 @@ export function stageName(stage: number) {
     t(`${d} edges`, d === 'Gelb' ? 'Gelbe Kanten' : `Kanten in ${d}`),
     t('Last corners', 'Letzte Ecken'),
     t('Final twists', 'Letzte Drehungen'),
-    t('Fast solve', 'Schnell lösen'),
   ][stage]
 }
 export function explain(turn: Turn, before: string, after: string) {

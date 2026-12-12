@@ -8,6 +8,8 @@ During a lesson, press **Space** or **→** to go forward and **←** to go back
 
 Choose **Fast solve** after scanning or entering colors, or on the practice intro, for a short route instead of the seven lessons. The on-device [min2phase](https://github.com/cs0x7f/min2phase_rust) two-phase search tries progressively shorter solutions in a worker. It counts a half-turn as one move and doesn’t guarantee the absolute minimum. The app verifies the moves and saves the exact route with your progress so it won’t change when you resume.
 
+Choose **Patterns** on the home screen to make or undo Stripes, Checkerboard, Six spots, Cube in a cube, Crosses or Superflip. Start with a solved cube, or choose **Patterns** on the scan review to go directly from your cube to a pattern. This uses the same short-path search, with the destination stickers relabeled to turn the pattern into the solver’s goal. Cube checks and replanning keep that goal.
+
 ## Run
 
 Use Node 22.12+ and a recent stable Rust toolchain (1.88+).

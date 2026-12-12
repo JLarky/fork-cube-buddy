@@ -50,8 +50,8 @@ export class Transcript {
       label.append(this.highlight, t('Highlight current turn', 'Aktuellen Zug markieren'))
       this.panel.replaceChildren(title, this.list, label)
       this.list.innerHTML = turns
-        .map(({ move, stage }, i) => {
-          const heading = turns[i - 1]?.stage === stage ? '' : `<strong>${stageName(stage)}</strong>`
+        .map(({ move, stage, goal }, i) => {
+          const heading = turns[i - 1]?.stage === stage ? '' : `<strong>${stageName(stage, goal)}</strong>`
           return `<li>${heading}<div><span>${i + 1}</span><code>${move}</code>${instruction(move)}</div></li>`
         })
         .join('')

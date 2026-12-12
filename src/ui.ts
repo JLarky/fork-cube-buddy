@@ -12,6 +12,7 @@ import {
   VolumeX,
   Shuffle,
   Zap,
+  Puzzle,
   Palette,
   ScanLine,
   SwitchCamera,
@@ -45,6 +46,7 @@ const icons = {
   VolumeX,
   Shuffle,
   Zap,
+  Puzzle,
   Palette,
   ScanLine,
   SwitchCamera,
@@ -121,6 +123,7 @@ export const home = (resume: boolean) => `<section class="hero">
     ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
     <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', resume ? 'secondary' : 'primary')}
       ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette')}</div>
-    ${btn('demo', t('Try a practice cube', 'Mit einem Würfel üben'), 'Shuffle', 'link')}
+    <div class="row extras">${btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')}
+      ${btn('demo', t('Practice', 'Üben'), 'Shuffle', 'link')}</div>
   </div>
 </section>`

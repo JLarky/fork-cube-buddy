@@ -1,6 +1,6 @@
 import { Scanner } from './scanner'
 import { Tracker, rotate, ring } from './tracker'
-import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
 import { COLORS, difference, measuredPalette, missingColor, usePalette } from './palette'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
@@ -18,7 +18,7 @@ const orientation = (f: string) =>
 type SetupCallbacks = {
   speak: (text: string) => void
   cancel: () => void
-  begin: (state: string, palette?: RGB[], fast?: boolean) => void
+  begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
   jump: (index: number) => void
 }
 
@@ -42,10 +42,10 @@ export class Setup {
   constructor(
     private engine: Engine,
     private cb: SetupCallbacks,
-    manual: boolean,
+    private source: string,
     private check?: { timeline: string[]; current: number; palette?: RGB[] },
   ) {
-    this.mode = manual ? 'paint' : 'scan'
+    this.mode = source === 'manual' ? 'paint' : 'scan'
     if (check?.palette) this.tracker = new Tracker(check.palette)
   }
   dispose() {
@@ -213,7 +213,10 @@ export class Setup {
     if (step === timeline.length - 1)
       return {
         title: t('You solved it!', 'Geschafft!'),
-        hint: t('All six sides are one color each.', 'Jede Seite hat nur noch eine Farbe.'),
+        hint:
+          this.state === solved
+            ? t('All six sides are one color each.', 'Jede Seite hat nur noch eine Farbe.')
+            : t('Your pattern matches!', 'Dein Muster stimmt!'),
         action: t('Finish', 'Fertig'),
       }
     const title =
@@ -302,11 +305,15 @@ export class Setup {
         'Diese Steine passen noch nicht zusammen. Prüfe die Farben und welche Kante oben war.',
       )
     }
+    const picking = this.source === 'patterns-scan'
+    const primary = picking
+      ? next('patterns', t('Pick a pattern', 'Muster wählen'), !valid)
+      : next(this.check ? 'accept' : 'solve', result?.action ?? t('Teach me', 'Zeig’s mir'), !valid)
     $('main').innerHTML = `<section class="work review">${back('review-back')}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${valid && !this.check ? btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap') : ''}${next(this.check ? 'accept' : 'solve', result?.action ?? t('Teach me', 'Zeig’s mir'), !valid)}</div>
-      <div class="row">${btn(this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
+      <div class="row">${valid && !this.check && !picking ? btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap') : ''}${primary}</div>
+      <div class="row extras">${valid && !this.check && !picking ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
     this.cb.speak(`${title} ${hint}`)
   }
   action(a: string) {
@@ -420,10 +427,10 @@ export class Setup {
       this.state = this.history.pop() ?? this.state
       this.drawBoard()
     }
-    if (a === 'solve' || a === 'accept' || a === 'fast') {
+    if (a === 'solve' || a === 'accept' || a === 'fast' || a === 'patterns') {
       const step = this.matchedStep()
       if (step !== undefined) return this.cb.jump(step)
-      this.cb.begin(this.state, this.check?.palette ?? this.centers, a === 'fast')
+      this.cb.begin(this.state, this.check?.palette ?? this.centers, a)
     }
   }
 }
