@@ -32,7 +32,14 @@ before(async () => {
       window.face = ''
       return canvas.toDataURL()
     }
-    const palette = { U: '#f8f6f7', R: '#de2135', F: '#07bd73', D: '#f7df1c', L: '#f17818', B: '#104fc6' }
+    const palette = (window.palette = {
+      U: '#f8f6f7',
+      R: '#de2135',
+      F: '#07bd73',
+      D: '#f7df1c',
+      L: '#f17818',
+      B: '#104fc6',
+    })
     function draw() {
       pen.fillStyle = '#353746'
       pen.fillRect(0, 0, 360, 360)
@@ -246,6 +253,84 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
   await sendPhotos(scramble)
   await click('solve')
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), scramble)
+})
+
+test('a pink cube keeps its measured palette through review, resume, language and checks', async () => {
+  await click('home')
+  await page.evaluate(() => {
+    window.palette.U = '#fc9fb3'
+  })
+  await click('scan')
+  await sendPhotos(scramble)
+  await button('solve').waitFor()
+  const pink = 'rgb(252, 159, 179)'
+  const color = (selector) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor)
+  assert.equal(await color('[data-action=edit-U] .grid i:nth-child(5)'), pink)
+  assert.equal(await button('edit-U').getAttribute('aria-label'), 'Pink')
+  await click('edit-U')
+  assert.equal(await color('[data-action=paint-U]'), pink)
+  await click('paint-next')
+  await click('solve')
+  assert.equal(await color('.orientation .dot'), pink)
+  assert.match(await page.locator('.phase-list').innerText(), /Pink cross/)
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal((await saved()).start, scramble)
+  assert.deepEqual((await saved()).palette[0], [252, 159, 179])
+  await page.reload()
+  await click('resume')
+  await page.locator('#language').selectOption('de')
+  assert.match(await page.locator('.orientation').innerText(), /Pink oben/)
+  assert.equal(await color('.orientation .dot'), pink)
+  await page.locator('#language').selectOption('en')
+  await click('play')
+  await click('check')
+  await page.evaluate(() => {
+    window.palette.U = '#f499ad'
+  })
+  await sendPhotos(scramble)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /That matches/)
+  await click('accept')
+  assert.equal(await color('.orientation .dot'), pink)
+  await click('home')
+  await click('demo')
+  assert.match(await page.locator('.orientation').innerText(), /White on top/)
+  await click('home')
+  await page.reload()
+})
+
+test('nonstandard opposite pairs can be recovered from a scrambled cube', async () => {
+  await click('home')
+  await page.evaluate(() =>
+    Object.assign(window.palette, { F: '#8824d7', B: '#de2135', R: '#07bd73', L: '#ef54aa' }),
+  )
+  await click('scan')
+  await sendPhotos(scramble)
+  await button('solve').waitFor()
+  await click('solve')
+  const { start, palette } = await page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.ok(palette.some((c) => c.join(',') === '239,84,170'))
+  assert.ok(palette.some((c) => c.join(',') === '136,36,215'))
+  // The chosen orientation can differ from our test rig. Check every
+  // sticker against the physical face of that color, allowing only roll.
+  const original = await page.evaluate(() => window.palette)
+  const key = palette.map((rgb) => Object.values(original).indexOf('#' + Buffer.from(rgb).toString('hex')))
+  const labels = Object.keys(original)
+  const physical = [...start].map((f) => labels[key[colorOrder.indexOf(f)]]).join('')
+  for (let i = 0; i < 6; i++) {
+    const scan = physical.slice(i * 9, i * 9 + 9)
+    const offset = colorOrder.indexOf(scan[4]) * 9
+    let side = scramble.slice(offset, offset + 9)
+    for (let roll = 0; roll < 3 && side !== scan; roll++)
+      side = [6, 3, 0, 7, 4, 1, 8, 5, 2].map((j) => side[j]).join('')
+    assert.equal(scan, side)
+  }
+  await click('home')
+  await page.reload()
 })
 
 test('check: resume a distant step without replacing the original lesson', async () => {

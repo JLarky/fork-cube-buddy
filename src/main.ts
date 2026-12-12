@@ -2,8 +2,9 @@ import '@fontsource-variable/nunito'
 import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { Cube } from './cube'
-import { createEngine, side, solved } from './engine'
-import { $, back, btn, dot, grid, header, home, icon, language, next, t, tool } from './ui'
+import { usePalette } from './palette'
+import { createEngine, side, solved, type RGB } from './engine'
+import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
 import { Setup } from './setup'
 
@@ -76,14 +77,14 @@ function closeSetup() {
   setup?.dispose()
   setup = undefined
 }
-function start(start: string, practice = false, index = 0) {
+function start(start: string, practice = false, index = 0, palette?: RGB[]) {
   closeSetup()
-  session = plan(engine, { start, practice, index })
+  session = plan(engine, { start, practice, index, palette })
   go('hold')
 }
 function resume() {
   const saved: Progress = JSON.parse(localStorage.progress)
-  start(saved.start, saved.practice, saved.index)
+  start(saved.start, saved.practice, saved.index, saved.palette)
 }
 function openSetup(mode: string) {
   closeSetup()
@@ -97,7 +98,7 @@ function openSetup(mode: string) {
         closeSetup()
         render()
       },
-      begin: (state) => start(state),
+      begin: (state, palette) => start(state, false, 0, palette),
       jump: (index) => {
         closeSetup()
         session!.progress.index = index
@@ -109,6 +110,7 @@ function openSetup(mode: string) {
       ? {
           timeline: session.timeline,
           current: session.progress.index,
+          palette: session.progress.palette,
         }
       : undefined,
   )
@@ -141,6 +143,7 @@ function render() {
   speak('')
   header(sound)
   if (setup) return setup.render()
+  usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (view === 'home') {
     main.innerHTML = home(Boolean(localStorage.progress))
     show(scramble)
@@ -165,16 +168,18 @@ function render() {
     piece
   if (view === 'hold') {
     const title = practice ? t('Let’s practice!', 'Lass uns üben!') : t('Hold it like this', 'Halte ihn so')
+    const up = colorName('U'),
+      front = colorName('F')
     const note = practice
       ? t(
           'Watch the cube on screen. We’ll solve it together, one turn at a time.',
           'Schau auf den Würfel am Bildschirm. Wir lösen ihn gemeinsam, Zug für Zug.',
         )
       : t(
-          'Centers tell us where each color belongs. Keep the white center on top and the green one facing you.',
-          'Die Mitten zeigen, wohin die Farben gehören. Halte die weiße Mitte oben und die grüne zu dir.',
+          `Look at the centers. Keep ${up.toLowerCase()} on top and ${front.toLowerCase()} facing you.`,
+          `Schau auf die Mitten. Halte ${up} nach oben und ${front} zu dir.`,
         )
-    content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t('White on top', 'Weiß oben')}</div><div>${dot('F')}${t('Green in front', 'Grün vorne')}</div></div>`
+    content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t(`${up} on top`, `${up} oben`)}</div><div>${dot('F')}${t(`${front} in front`, `${front} vorne`)}</div></div>`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
     footer = ''
     words = `${title}. ${note}`

@@ -2,9 +2,9 @@
 
 [Open Cube Buddy](https://mitsuhiko.github.io/cube-buddy/)
 
-A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. The solving steps use white up, green in front and red on the right. No backend, remote fonts, accounts or image uploads. The app saves the solve and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
+A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
 
-During a lesson, press **Space** or **→** to go forward and **←** to go back.
+During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on.
 
 ## Run
 
@@ -33,6 +33,7 @@ Pushes to `main` build and deploy `dist/` to GitHub Pages via [GitHub Actions](.
 
 - Show the whole cube and turn it slowly without twisting its layers. Start anywhere. It helps to tilt it to show two sides at once. The camera preview is unmirrored, including on the front camera. The gallery accepts several photos together. Tap a captured thumbnail to forget a bad view.
 - `engine/src/vision/lattice/` extracts low-variation patches, fits projective 3×3 grids and checks sticker samples, seams and shared edges. A Web Worker runs the detector on 360×360 crops of the live feed. `src/tracker.ts` follows sticker patterns across frames, compensates for camera roll, combines the best views and records neighboring centers seen along shared edges.
+- `src/palette.ts` derives each display color from the median of the nine matching stickers, rather than a potentially shadowed or printed center. The tracker assigns six distinct centers to spatial positions; familiar hues are a preference, not a requirement. With unfamiliar colors and an invalid initial reconstruction, the tracker can test alternative arrangements of opposite and adjacent centers. Very similar shades, especially colors differing only in brightness, may be indistinguishable on camera.
 - `engine/src/vision/assemble.rs` calibrates colors against the six centers. It searches up to 4⁶ face rotations and considers uncertain colors, requiring legal corners, edges, orientations and permutation parity. A nearly solved cube can have several plausible reconstructions. Show two adjacent faces together to resolve this, or check the colors by hand. Internally faces are row-major viewed from outside, in `URFDLB` order.
 - `engine/src/cube/` and `cube.rs` implement face turns, piece parity and orientation checks, and a seven-stage layer-by-layer teaching solver. `src/lessons.ts` expands each teaching sequence and verifies its final state before rendering. `src/cube.ts` displays the model and arrows with Three.js.
 - **Check my cube** uses the same six-sided scan as setup. It compares the reconstructed cube with every step of the lesson. Confirm to resume at the closest matching step or make a new plan from the scanned cube. Returning home preserves an unfinished physical solve; practice doesn't replace it.

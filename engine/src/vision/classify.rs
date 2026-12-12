@@ -1,5 +1,7 @@
 use super::{peak, Rgb};
 
+const NEUTRAL: f32 = 0.21;
+
 #[derive(Clone, Copy)]
 pub(super) struct Color {
     pub(super) hue: f32,
@@ -28,31 +30,36 @@ impl Color {
         }
     }
 
-    // Exposure changes as each new face fills the frame. Use a circular hue
-    // distance, ignore the hue of white and give brightness very little weight.
-    pub(super) fn cost(self, center: Self, white: bool) -> f32 {
-        let dh = (self.hue - center.hue).abs();
-        let hue = if white { 0.0 } else { dh.min(360.0 - dh) };
-        let sat = (self.saturation - center.saturation) * if white { 65.0 } else { 40.0 };
-        let light = (self.value - center.value) * 0.035;
-        hue * hue + sat * sat + light * light
+    // White balance can swing a neutral sticker through arbitrary hues.
+    // Gradually trade circular hue for saturation as either color fades.
+    fn chroma_cost(self, other: Self) -> f32 {
+        let weight = ((self.saturation.min(other.saturation) - NEUTRAL) * 2.5).clamp(0.0, 1.0);
+        let dh = (self.hue - other.hue).abs();
+        let hue = dh.min(360.0 - dh) * weight;
+        let sat = (self.saturation - other.saturation) * (65.0 - 25.0 * weight);
+        hue * hue + sat * sat
+    }
+
+    pub(super) fn cost(self, other: Self) -> f32 {
+        let light = (self.value - other.value) * 0.035;
+        self.chroma_cost(other) + light * light
     }
 }
 
-pub(super) fn centers_ok([u, r, f, d, l, b]: [Color; 6]) -> bool {
-    // Broad sanity limits only: reject the wrong face order and centers too
-    // close to distinguish. Actual matching is against this cube's centers.
-    let red = if r.hue > 180.0 { r.hue - 360.0 } else { r.hue };
-    u.saturation < 0.45
-        && u.value >= 85.0
-        && [r, f, d, l, b].iter().all(|c| c.saturation >= 0.38)
-        && (-37.0..=20.0).contains(&red)
-        && (4.0..=50.0).contains(&l.hue)
-        && (35.0..=86.0).contains(&d.hue)
-        && (78.0..=179.0).contains(&f.hue)
-        && (170.0..=265.0).contains(&b.hue)
-        && l.hue - red >= 7.0
-        && d.hue - l.hue >= 7.0
-        && f.hue - d.hue >= 15.0
-        && b.hue - f.hue >= 15.0
+// The caller orders faces spatially, not by pigment. Exposure can change
+// between views, so brightness alone cannot distinguish two centers.
+pub(super) fn suspect_centers(centers: &[Color; 6]) -> u8 {
+    let mut suspect = 0;
+    for (i, &a) in centers.iter().enumerate() {
+        // A dark logo or shadow must not become the neutral reference.
+        if a.saturation <= NEUTRAL && a.value < 85.0 {
+            suspect |= 1 << i;
+        }
+        for (j, &b) in centers[..i].iter().enumerate() {
+            if a.saturation.max(b.saturation) <= NEUTRAL || a.chroma_cost(b) < 7.0 * 7.0 {
+                suspect |= (1 << i) | (1 << j);
+            }
+        }
+    }
+    suspect
 }

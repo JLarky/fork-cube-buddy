@@ -1,5 +1,5 @@
 //! Jointly infer the missing camera rolls and any borderline sticker colors.
-use super::classify::{centers_ok, Color};
+use super::classify::{suspect_centers, Color};
 use crate::cube::{self, CORNERS, EDGES};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ struct Sticker {
 }
 
 fn costs(color: Color, centers: &[Color; 6]) -> [f32; 6] {
-    std::array::from_fn(|i| color.cost(centers[i], i == 0))
+    centers.map(|center| color.cost(center))
 }
 
 fn nearest(costs: &[f32; 6]) -> usize {
@@ -63,7 +63,7 @@ fn calibrate(colors: &[Color; 54], centers: [Color; 6]) -> [Color; 6] {
         }
         center
     });
-    if centers_ok(adjusted) {
+    if suspect_centers(&adjusted) == 0 {
         adjusted
     } else {
         centers
@@ -71,27 +71,10 @@ fn calibrate(colors: &[Color; 54], centers: [Color; 6]) -> [Color; 6] {
 }
 
 fn stickers(colors: &[Color; 54], bad: &mut u8, weak: &mut u8) -> [Sticker; 54] {
-    let mut centers = std::array::from_fn(|i| colors[9 * i + 4]);
-    if !centers_ok(centers) {
-        // Still provide an editable draft if a center was occluded.
-        let defaults = [
-            [245, 245, 245],
-            [220, 20, 25],
-            [8, 185, 90],
-            [245, 215, 30],
-            [245, 115, 15],
-            [24, 96, 235],
-        ]
-        .map(Color::new);
-        let mut suspect = 0;
-        for (i, &c) in centers.iter().enumerate() {
-            if nearest(&costs(c, &defaults)) != i || c.value < 40.0 {
-                suspect |= 1 << i;
-            }
-        }
-        *bad |= if suspect == 0 { 63 } else { suspect };
-        centers = defaults;
-    }
+    let centers = std::array::from_fn(|i| colors[9 * i + 4]);
+    // Keep the measured palette even for a draft. Calibration must not
+    // turn indistinguishable centers into a confident reconstruction.
+    *bad |= suspect_centers(&centers);
     let centers = calibrate(colors, centers);
     let mut baseline = 0.0;
     let result = std::array::from_fn(|i| {
@@ -107,7 +90,7 @@ fn stickers(colors: &[Color; 54], bad: &mut u8, weak: &mut u8) -> [Sticker; 54] 
         if i % 9 != 4 {
             for j in 0..6 {
                 let margin = cost[j] - low;
-                let gap = centers[j].cost(centers[label], j == 0 || label == 0);
+                let gap = centers[j].cost(centers[label]);
                 if j != label && cost[j] <= 26.0 * 26.0 && margin < (0.6 * gap).min(256.0) {
                     penalty[j] = margin.round() as u16;
                     *weak |= 1 << (i / 9);
@@ -374,15 +357,76 @@ mod tests {
     const SCRAMBLE: &str = "R U F2 L' B D' B2 R F U";
 
     fn photos(state: &str, rolls: [u8; 6]) -> [[u8; 3]; 54] {
+        photos_with_palette(state, rolls, COLORS)
+    }
+
+    fn photos_with_palette(state: &str, rolls: [u8; 6], palette: [[u8; 3]; 6]) -> [[u8; 3]; 54] {
         let mut result = [[0; 3]; 54];
         for (i, label) in state.bytes().enumerate() {
             let (mut x, mut y) = (i % 3, i % 9 / 3);
             for _ in 0..rolls[i / 9] {
                 (x, y) = (y, 2 - x);
             }
-            result[i / 9 * 9 + y * 3 + x] = COLORS[FACES.iter().position(|&b| b == label).unwrap()];
+            result[i / 9 * 9 + y * 3 + x] =
+                palette[FACES.iter().position(|&b| b == label).unwrap()];
         }
         result
+    }
+
+    #[test]
+    fn measured_palettes_in_spatial_order() {
+        let state = apply(SOLVED, SCRAMBLE);
+        let [white, red, green, yellow, orange, blue] = COLORS;
+        let pink = [245, 82, 164];
+        let purple = [139, 34, 210];
+        for palette in [
+            [white, pink, green, yellow, orange, blue],
+            [white, red, green, yellow, pink, purple],
+            [purple, blue, orange, pink, green, white],
+            // No neutral; distinguish a pale pink from red by saturation.
+            [red, [245, 157, 157], [10, 178, 183], purple, yellow, blue],
+        ] {
+            let mut scan = photos_with_palette(&state, ROLLS, palette);
+            for (i, rgb) in scan.iter_mut().enumerate() {
+                let light = 0.6 + (i / 9) as f32 * 0.07;
+                *rgb = rgb.map(|c| (c as f32 * light) as u8);
+                rgb[i % 3] += (i % 7) as u8;
+            }
+            let a = assemble(&scan, UNKNOWN);
+            assert_eq!(a.alternatives, 1, "{palette:?}: {a:?}");
+            assert_eq!(a.state, state);
+            assert_eq!(a.rotations, ROLLS);
+            assert!(a.uncertain.is_empty());
+        }
+    }
+
+    #[test]
+    fn indistinguishable_centers_only_produce_drafts() {
+        let mut palette = COLORS;
+        palette[1] = [139, 34, 210];
+        for (a, b) in [
+            ([245, 85, 154], [245, 85, 154]),
+            ([255, 0, 5], [40, 1, 0]), // hue wrap and different exposure
+            ([245, 245, 245], [151, 125, 134]), // two near-neutrals
+        ] {
+            palette[0] = a;
+            palette[5] = b;
+            let scan = photos_with_palette(SOLVED, [0; 6], palette);
+            let draft = assemble(&scan, UPRIGHT);
+            assert_eq!(draft.alternatives, 0, "{draft:?}");
+            assert_eq!(draft.uncertain, "UB");
+        }
+    }
+
+    #[test]
+    fn dark_logo_is_not_a_neutral_reference() {
+        let mut palette = COLORS;
+        palette.swap(0, 3);
+        let mut scan = photos_with_palette(SOLVED, [0; 6], palette);
+        scan[3 * 9 + 4] = [62; 3];
+        let draft = assemble(&scan, UPRIGHT);
+        assert_eq!(draft.alternatives, 0);
+        assert_eq!(draft.uncertain, "D");
     }
 
     #[test]

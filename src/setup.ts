@@ -1,8 +1,8 @@
 import { Scanner } from './scanner'
 import { Tracker, rotate, ring } from './tracker'
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { guess, matchingStep, rotatedFace } from './recovery'
-import { COLORS } from './cube'
+import { matchingStep, rotatedFace } from './recovery'
+import { COLORS, difference, measuredPalette, missingColor, usePalette } from './palette'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -18,7 +18,7 @@ const orientation = (f: string) =>
 type SetupCallbacks = {
   speak: (text: string) => void
   cancel: () => void
-  begin: (state: string) => void
+  begin: (state: string, palette?: RGB[]) => void
   jump: (index: number) => void
 }
 
@@ -43,9 +43,10 @@ export class Setup {
     private engine: Engine,
     private cb: SetupCallbacks,
     manual: boolean,
-    private check?: { timeline: string[]; current: number },
+    private check?: { timeline: string[]; current: number; palette?: RGB[] },
   ) {
     this.mode = manual ? 'paint' : 'scan'
+    if (check?.palette) this.tracker = new Tracker(check.palette)
   }
   dispose() {
     this.scanner?.dispose()
@@ -53,6 +54,7 @@ export class Setup {
   }
   render() {
     this.dispose()
+    usePalette(this.centers ?? this.check?.palette)
     if (this.mode === 'scan') {
       this.scanner = new Scanner(this.engine, this.cb.speak, (views, snapshot) =>
         this.observe(views, snapshot),
@@ -65,6 +67,9 @@ export class Setup {
   private prompt() {
     const missing = [...order].filter((f) => !this.samples[f])
     const retaking = this.retaking
+    const lastColor = !retaking && missing.length === 1 ? missingColor(this.samples) : undefined
+    if (!retaking)
+      usePalette([...faces].map((f, i) => this.samples[f]?.[4] ?? this.check?.palette?.[i] ?? lastColor))
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
       'Start on any side. Turn slowly and I’ll take the pictures.',
@@ -95,7 +100,10 @@ export class Setup {
           ? t('One side left!', 'Noch eine Seite!')
           : t('Two sides left!', 'Noch zwei Seiten!')
       const colors = missing.map(colorName).join(t(' or ', ' oder '))
-      hint = t(`Show me a center: ${colors}.`, `Zeig mir die Mitte in ${colors}.`)
+      hint =
+        this.check?.palette || lastColor
+          ? t(`Show me a center: ${colors}.`, `Zeig mir die Mitte in ${colors}.`)
+          : t('Show me a new color in the middle.', 'Zeig mir eine neue Farbe in der Mitte.')
     } else if (missing.length < 6) {
       hint = t(
         'Keep turning slowly. You can show two sides at once!',
@@ -110,6 +118,7 @@ export class Setup {
     }
     this.scanner?.update({
       samples: display,
+      showCenters: !!(lastColor || this.check?.palette || retaking),
       title,
       hint,
       target,
@@ -158,21 +167,27 @@ export class Setup {
       const unconstrained = this.engine.assemble(ordered.flat(), '??????')
       if (unconstrained.alternatives) result = unconstrained
     }
+    if (!result.alternatives && !this.retaking) {
+      const alternate = this.tracker.alternateLayout(this.engine)
+      if (alternate) {
+        this.samples = alternate.samples
+        result = alternate.result
+      }
+    }
     this.draft = result
     if (result.alternatives === 1 || this.retaking) this.finishScan()
     else this.prompt()
   }
   private finishScan() {
     const result = this.draft!
-    this.centers = [...faces].map((face, i) => {
-      const colors = rotate(this.samples[face], result.rotations[i])
-      this.samples[face] = colors
-      return colors[4]
-    })
+    for (const [i, face] of [...faces].entries()) {
+      this.samples[face] = rotate(this.samples[face], result.rotations[i])
+    }
     if (this.retaking) {
       const i = startOf(this.face)
       this.state = this.state.slice(0, i) + side(result.state, this.face) + this.state.slice(i + 9)
     } else this.state = result.state
+    this.centers = measuredPalette(this.state, this.samples)
     this.lowConfidence = result.alternatives !== 1
     this.draft = undefined
     this.retaking = false
@@ -315,7 +330,7 @@ export class Setup {
       return
     }
     if (a === 'retake') {
-      this.tracker = new Tracker(this.lowConfidence ? undefined : this.centers)
+      this.tracker = new Tracker(this.centers)
       this.lastAttempt = ''
       this.nextAttempt = 0
       this.retaking = true
@@ -333,12 +348,25 @@ export class Setup {
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
     if (a === 'switch-manual') {
+      // Only prefill colors for which we actually saw a matching center.
+      const closest = (rgb: RGB) => {
+        let best = 15,
+          label = '?'
+        for (const [f, samples] of Object.entries(this.samples)) {
+          const d = difference(rgb, samples[4])
+          if (d < best) {
+            best = d
+            label = f
+          }
+        }
+        return label
+      }
       for (const [f, samples] of Object.entries(this.samples)) {
         const i = startOf(f)
         this.state =
           this.state.slice(0, i) +
           rotate(samples, ring[f].indexOf(this.tracker.up[faces.indexOf(f)]))
-            .map((c, k) => (k === 4 ? f : guess(c)))
+            .map((c, k) => (k === 4 ? f : closest(c)))
             .join('') +
           this.state.slice(i + 9)
       }
@@ -394,7 +422,7 @@ export class Setup {
     if (a === 'solve' || a === 'accept') {
       const step = this.matchedStep()
       if (step !== undefined) return this.cb.jump(step)
-      this.cb.begin(this.state)
+      this.cb.begin(this.state, this.check?.palette ?? this.centers)
     }
   }
 }

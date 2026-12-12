@@ -27,8 +27,8 @@ import {
   LockKeyhole,
   Pause,
 } from 'lucide'
-import { COLORS } from './cube'
-import { faces } from './engine'
+import { COLORS, hex, paintName } from './palette'
+import type { RGB } from './engine'
 
 const icons = {
   Camera,
@@ -71,8 +71,7 @@ export function language(lang: string) {
   localStorage.language = lang
   german = lang === 'de'
 }
-export const colorName = (c: string) =>
-  t('White Red Green Yellow Orange Blue', 'Weiß Rot Grün Gelb Orange Blau').split(' ')[faces.indexOf(c)]
+export const colorName = (c: string) => paintName(c, german)
 export const dot = (c: string) => `<i class="dot" style="--c:${COLORS[c]}"></i>`
 export const btn = (action: string, text: string, symbol?: Icon, style = 'secondary', disabled = false) =>
   `<button data-action="${action}" class="btn ${style}" ${disabled ? 'disabled' : ''}>${symbol ? icon(symbol) : ''}${text}</button>`
@@ -81,8 +80,8 @@ export const tool = (action: string, label: string, symbol: Icon) =>
 export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'ChevronLeft', 'link back')
 export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
   btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)
-export const grid = (colors: string) =>
-  `<div class="grid">${[...colors].map((c) => `<i style="--c:${COLORS[c]}"></i>`).join('')}</div>`
+export const grid = (colors: string | RGB[]) =>
+  `<div class="grid">${[...colors].map((c) => `<i style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`).join('')}</div>`
 
 export function header(sound: boolean) {
   document.documentElement.lang = t('en', 'de')

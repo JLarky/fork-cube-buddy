@@ -1,7 +1,6 @@
 import { Camera, photo, size } from './camera'
-import { COLORS } from './cube'
+import { hex } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
-import { guess } from './recovery'
 import { outline } from './tracker'
 import { $, back, btn, colorName, grid, icon, t, tool } from './ui'
 
@@ -11,6 +10,7 @@ export type Prompt = {
   title: string
   hint: string
   target?: string
+  showCenters: boolean
   uncertain?: string
   retaking?: boolean
 }
@@ -132,7 +132,7 @@ export class Scanner {
             2,
             Math.min(7, Math.hypot(d.points[0][0] - d.points[8][0], d.points[0][1] - d.points[8][1]) * 0.034),
           )
-          return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${COLORS[guess(d.colors[i])]}"/>`).join('')}`
+          return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(d.colors[i])}"/>`).join('')}`
         })
         .join('')
     if (now < this.holdUntil) return
@@ -146,7 +146,7 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, target, uncertain = '', retaking }: Prompt) {
+  update({ samples, title, hint, target, showCenters, uncertain = '', retaking }: Prompt) {
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace || 'F'
@@ -162,7 +162,7 @@ export class Scanner {
     }
     $('#prompt').dataset.face = target ?? ''
     const tiles = [...order].map((f) => {
-      const s = samples[f]?.map((rgb, i) => (i === 4 ? f : guess(rgb))).join('') ?? `????${f}????`
+      const s = samples[f] ?? (showCenters ? `????${f}????` : '?????????')
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])

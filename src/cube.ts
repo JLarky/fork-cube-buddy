@@ -1,15 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-
-export const COLORS: Record<string, string> = {
-  U: '#fffdf6',
-  R: '#f13946',
-  F: '#09c78a',
-  D: '#ffda32',
-  L: '#ff8327',
-  B: '#2784ff',
-  '?': '#8495ae',
-}
+import { COLORS } from './palette'
 
 type Options = { move?: string; piece?: string; view?: string; interactive?: boolean }
 const faces = 'URFDLB'

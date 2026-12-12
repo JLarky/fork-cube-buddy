@@ -1,9 +1,9 @@
-import { type Engine, solved } from './engine'
+import { type Engine, type RGB, solved } from './engine'
 import { colorName, t } from './ui'
 import { pieceLocation } from './cube'
 
 export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: string }
-export type Progress = { start: string; index: number; practice: boolean }
+export type Progress = { start: string; index: number; practice: boolean; palette?: RGB[] }
 export function plan(engine: Engine, progress: Progress) {
   const lessons = engine.solve(progress.start)
   if (!lessons) throw Error('Invalid cube')
@@ -21,18 +21,22 @@ export function plan(engine: Engine, progress: Progress) {
 }
 
 export function stageName(stage: number) {
+  const u = colorName('U'),
+    d = colorName('D')
   return [
-    t('White cross', 'Weißes Kreuz'),
-    t('White corners', 'Weiße Ecken'),
+    t(`${u} cross`, u === 'Weiß' ? 'Weißes Kreuz' : `Kreuz in ${u}`),
+    t(`${u} corners`, u === 'Weiß' ? 'Weiße Ecken' : `Ecken in ${u}`),
     t('Middle row', 'Mittlere Reihe'),
-    t('Yellow cross', 'Gelbes Kreuz'),
-    t('Yellow edges', 'Gelbe Kanten'),
+    t(`${d} cross`, d === 'Gelb' ? 'Gelbes Kreuz' : `Kreuz in ${d}`),
+    t(`${d} edges`, d === 'Gelb' ? 'Gelbe Kanten' : `Kanten in ${d}`),
     t('Last corners', 'Letzte Ecken'),
     t('Final twists', 'Letzte Drehungen'),
   ][stage]
 }
 export function explain(turn: Turn, before: string, after: string) {
   const { goal, piece, step, total } = turn
+  const u = colorName('U'),
+    d = colorName('D')
   if (piece) {
     const from = pieceLocation(before, piece)
     const to = pieceLocation(after, piece)
@@ -56,22 +60,22 @@ export function explain(turn: Turn, before: string, after: string) {
     }
     if ((goal === 'white_corner' || goal === 'middle_edge') && step === 1 && turn.move[0] === 'D') {
       return t(
-        `We slide ${colors} along the bottom to line it up. That way the white pieces on top stay safe.`,
-        `Wir schieben ${colors} unten an die richtige Stelle. So bleiben die weißen Steine oben an ihrem Platz.`,
+        `We slide ${colors} along the bottom to line it up. That way the pieces on top stay safe.`,
+        `Wir schieben ${colors} unten an die richtige Stelle. So bleiben die Steine oben an ihrem Platz.`,
       )
     }
     if (goal === 'yellow_twist' && to[0] === 'D' && step === total) {
       return t(
-        'Now the yellow square points down. We can leave this corner alone!',
-        'Jetzt zeigt das gelbe Feld nach unten. Diese Ecke ist fertig!',
+        `Now ${d.toLowerCase()} points down. We can leave this corner alone!`,
+        `Jetzt zeigt ${d} nach unten. Diese Ecke ist fertig!`,
       )
     }
   }
   switch (goal) {
     case 'white_edge':
       return t(
-        'A piece with two colors is an edge. Let’s put its white square next to the white center. Its other color has to match the side, too!',
-        'Ein Stein mit zwei Farben heißt Kante. Weiß soll neben die weiße Mitte. Die andere Farbe muss auch zur Seite passen!',
+        `A piece with two colors is an edge. Let’s put its ${u.toLowerCase()} square next to the ${u.toLowerCase()} center. Its other color has to match the side, too!`,
+        `Ein Stein mit zwei Farben heißt Kante. Lege ${u} neben die Mitte in ${u}. Die andere Farbe muss auch zur Seite passen!`,
       )
     case 'white_corner':
       return t(
@@ -85,8 +89,8 @@ export function explain(turn: Turn, before: string, after: string) {
       )
     case 'middle_edge':
       return t(
-        'An edge without white or yellow belongs in the middle row. Let’s tuck it between its two matching centers.',
-        'Eine Kante ohne Weiß und Gelb gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mitten.',
+        `An edge without ${u.toLowerCase()} or ${d.toLowerCase()} belongs in the middle row. Let’s tuck it between its two matching centers.`,
+        `Eine Kante ohne ${u} und ${d} gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mitten.`,
       )
     case 'free_middle':
       return t(
@@ -95,28 +99,28 @@ export function explain(turn: Turn, before: string, after: string) {
       )
     case 'yellow_cross':
       return t(
-        'Look underneath. We want four yellow edges around the yellow center. This trick flips edges to make the cross.',
-        'Schau unten nach. Wir möchten vier gelbe Kanten um die gelbe Mitte. Dieser Trick kippt Kanten für das Kreuz um.',
+        `Look underneath. We want four ${d.toLowerCase()} edges around the ${d.toLowerCase()} center. This trick flips edges to make the cross.`,
+        `Schau unten nach. Wir möchten vier Kanten in ${d} um die passende Mitte. Dieser Trick kippt Kanten für das Kreuz um.`,
       )
     case 'yellow_edges':
       return t(
-        'The yellow cross is ready. Now we’re moving its edges around so their other colors match the sides.',
-        'Das gelbe Kreuz ist fertig. Wir verschieben die Kanten, damit ihre anderen Farben zu den Seiten passen.',
+        `The ${d.toLowerCase()} cross is ready. Now we’re moving its edges around so their other colors match the sides.`,
+        `Das Kreuz in ${d} ist fertig. Wir verschieben die Kanten, damit ihre anderen Farben zu den Seiten passen.`,
       )
     case 'yellow_positions':
       return t(
-        'Let’s move the corners between their matching centers. It’s okay if yellow still points sideways.',
-        'Wir schieben die Ecken zwischen die passenden Mitten. Gelb darf noch zur Seite zeigen.',
+        `Let’s move the corners between their matching centers. It’s okay if ${d.toLowerCase()} still points sideways.`,
+        `Wir schieben die Ecken zwischen die passenden Mitten. ${d} darf noch zur Seite zeigen.`,
       )
     case 'yellow_twist':
       return t(
-        'We twist one corner at a time until yellow faces down. Some pieces will look mixed up. Keep going and they’ll come back!',
-        'Wir drehen eine Ecke nach der anderen mit Gelb nach unten. Ein paar Steine geraten durcheinander. Mach weiter, sie kommen zurück!',
+        `We twist one corner at a time until ${d.toLowerCase()} faces down. Some pieces will look mixed up. Keep going and they’ll come back!`,
+        `Wir drehen eine Ecke nach der anderen mit ${d} nach unten. Ein paar Steine geraten durcheinander. Mach weiter, sie kommen zurück!`,
       )
     case 'finish':
       return t(
-        'All the yellow squares face down. Just line up the bottom row with the sides!',
-        'Alle gelben Felder zeigen nach unten. Jetzt muss die unterste Reihe noch zu den Seiten passen!',
+        `All the ${d.toLowerCase()} squares face down. Just line up the bottom row with the sides!`,
+        `Alle Felder in ${d} zeigen nach unten. Jetzt muss die unterste Reihe noch zu den Seiten passen!`,
       )
   }
   throw Error('Unknown lesson')
@@ -148,22 +152,24 @@ export function instruction(move: string) {
 }
 
 export function milestone(stage: number) {
+  const u = colorName('U'),
+    d = colorName('D')
   return [
     t(
-      'Can you see the white cross? Each arm matches a side center.',
-      'Siehst du das weiße Kreuz? Jeder Arm passt zu einer Mitte an der Seite.',
+      `Can you see the ${u.toLowerCase()} cross? Each arm matches a side center.`,
+      `Siehst du das Kreuz in ${u}? Jeder Arm passt zu einer Mitte an der Seite.`,
     ),
     t(
-      'All nine squares on top are white. The first row on every side matches, too!',
-      'Alle neun Felder oben sind weiß. Auch die erste Reihe an jeder Seite passt!',
+      `All nine squares on top are ${u.toLowerCase()}. The first row on every side matches, too!`,
+      `Alle neun Felder oben haben die Farbe ${u}. Auch die erste Reihe an jeder Seite passt!`,
     ),
     t(
-      'Two whole rows are done! Now we can work on the yellow layer.',
-      'Zwei ganze Reihen sind fertig! Jetzt kommt die gelbe Ebene.',
+      `Two whole rows are done! Now we can work on the ${d.toLowerCase()} layer.`,
+      `Zwei ganze Reihen sind fertig! Jetzt kommt die Ebene in ${d}.`,
     ),
     t(
-      'Peek underneath. Yellow makes a cross, just like white on top!',
-      'Schau unten nach. Gelb bildet ein Kreuz, genau wie Weiß oben!',
+      `Peek underneath. ${d} makes a cross, just like ${u.toLowerCase()} on top!`,
+      `Schau unten nach. ${d} bildet ein Kreuz, genau wie ${u} oben!`,
     ),
     t(
       'Check the middle stripe on each side. All three squares match!',

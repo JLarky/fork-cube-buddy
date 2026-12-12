@@ -1,5 +1,5 @@
-import { faces, type Detection, type RGB } from './engine'
-import { guess, hue } from './recovery'
+import { faces, type Detection, type RGB, type Engine } from './engine'
+import { difference, hue } from './palette'
 
 // The four centers around each face, starting above it in solver coordinates.
 export const ring: Record<string, string> = {
@@ -33,15 +33,6 @@ function quality(d: Detection) {
   // Prefer broad views, not the narrow strip just coming around the corner.
   return 0.65 * d.confidence + 0.2 * Math.min(w / h, h / w) + 0.15 * Math.min(1, Math.min(w, h) / 125)
 }
-function difference(a: RGB, b: RGB) {
-  const x = hue(a),
-    y = hue(b)
-  const dh = Math.abs(x.h - y.h)
-  // Auto white balance can swing a nearly neutral sticker through arbitrary hues.
-  const chroma = Math.max(0, Math.min(1, (Math.min(x.s, y.s) - 0.21) * 2.5))
-  return Math.min(dh, 360 - dh) * chroma + 35 * Math.abs(x.s - y.s)
-}
-
 // Match the pattern, not the screen position: the cube can move freely,
 // including through a diagonal where the detector's row/column axes swap.
 function align(reference: RGB[], colors: RGB[]) {
@@ -116,48 +107,66 @@ function connect(a: View, b: View, snapshot: boolean) {
   b.track.link(a.track, (second + b.turns) % 4, weight)
 }
 
-// Red, orange and yellow can all skew warmer in indoor light. When two
-// centers get the same label, try an ordered assignment of their actual hues
-// instead of treating orange as a second observation of red.
-function identify(tracks: Track[], centers?: RGB[]) {
-  const labeled = new Map<string, Track>()
-  const warm: { track: Track; h: number }[] = []
-  for (const track of tracks) {
-    const rgb = track.samples[4],
-      label = guess(rgb, centers)
-    if ('RLD'.includes(label)) {
-      const { h } = hue(rgb)
-      warm.push({ track, h: h > 180 ? h - 360 : h })
-    } else if (!labeled.has(label)) labeled.set(label, track)
+function duplicate(a: RGB[], b: RGB[]) {
+  const x = hue(a[4]),
+    y = hue(b[4])
+  if (Math.max(x.s, y.s) < 0.26 || difference(a[4], b[4]) < 7) return true
+  // Compare whole patterns when glare washes a face out. A pale pink and
+  // a vivid red can have identical hue but be distinct centers.
+  const alike = (u: RGB, v: RGB) => {
+    const x = hue(u),
+      y = hue(v)
+    if (Math.min(x.s, y.s) < 0.26) return Math.max(x.s, y.s) < 0.26
+    const d = Math.abs(x.h - y.h)
+    return Math.min(d, 360 - d) < 14
   }
-  const targets = centers
-    ? [1, 4, 3].map((i) => {
-        const h = hue(centers[i]).h
-        return h > 180 ? h - 360 : h
-      })
-    : [0, 26, 57]
-  let best = 0,
-    choice: (Track | undefined)[] = []
-  function assign(i: number, prev: number, score: number, slots: (Track | undefined)[]) {
-    if (i === 3) {
-      if (score > best) {
-        best = score
-        choice = slots
-      }
+  if (!alike(a[4], b[4])) return false
+  for (let turn = 0; turn < 4; turn++) {
+    const candidate = rotate(b, turn)
+    if (a.filter((c, i) => alike(c, candidate[i])).length >= 8 && a.some((c) => !alike(c, a[4]))) return true
+  }
+  return false
+}
+
+function preferences(rgb: RGB, centers?: RGB[]) {
+  if (centers) return centers.map((c) => difference(rgb, c))
+  const { h, s } = hue(rgb)
+  return [0, 0, 144, 57, 26, 214].map((target, i) => {
+    if (s < 0.26) return i === 0 ? 0 : 90
+    if (i === 0) return 65
+    const d = Math.abs(h - target)
+    // One unfamiliar color shouldn't displace the other five.
+    return Math.min(d, 360 - d, 50) + (i === 1 && s < 0.6 ? 14 : 0)
+  })
+}
+
+// Find a one-to-one assignment, not six independent color names. A familiar
+// scheme is a useful preference, but an unfamiliar pigment can fill any slot.
+// A check or retake instead uses the original cube's own measured references.
+function identify(tracks: Track[], centers?: RGB[]) {
+  const unique: Track[] = []
+  for (const track of tracks) {
+    if (unique.some((other) => duplicate(track.samples, other.samples))) continue
+    unique.push(track)
+    if (unique.length === 6) break
+  }
+  const costs = unique.map((track) => preferences(track.samples[4], centers))
+  let best = Infinity,
+    chosen = ''
+  function assign(order: string, cost: number) {
+    if (cost >= best) return
+    if (order.length === unique.length) {
+      best = cost
+      chosen = order
       return
     }
-    assign(i + 1, prev, score, [...slots, undefined])
-    for (const { track, h } of warm) {
-      const delta = Math.abs(h - targets[i])
-      if (h - prev < 8 || delta > [30, 23, 23][i]) continue
-      assign(i + 1, h, score + track.strength - 0.018 * delta, [...slots, track])
+    for (let i = 0; i < 6; i++) {
+      if (order.includes(faces[i])) continue
+      assign(order + faces[i], cost + costs[order.length][i])
     }
   }
-  assign(0, -100, 0, [])
-  choice.forEach((v, i) => {
-    if (v) labeled.set('RLD'[i], v)
-  })
-  return labeled
+  assign('', 0)
+  return new Map([...chosen].map((f, i) => [f, unique[i]]))
 }
 
 export class Tracker {
@@ -211,19 +220,73 @@ export class Tracker {
       this.centers,
     )
     this.samples = Object.fromEntries([...this.labeled].map(([f, t]) => [f, t.samples]))
-    this.up = [...faces]
-      .map((f) => {
-        const t = this.labeled.get(f)
-        if (!t) return '?'
-        const votes = [0, 0, 0, 0]
-        for (const [neighbor, other] of this.labeled) {
-          const index = ring[f].indexOf(neighbor)
-          if (index < 0) continue
-          t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
-        }
-        const max = Math.max(...votes)
-        return max >= 2 && 2 * max > votes.reduce((a, b) => a + b) ? ring[f][votes.indexOf(max)] : '?'
-      })
-      .join('')
+    this.up = orientations(this.labeled)
   }
+
+  // If the usual opposite pairs are wrong, try other physical schemes. Of
+  // 6! labelings only 30 differ by more than rotating the whole cube. Keep
+  // the most familiar orientation per scheme, then require a unique legal
+  // reconstruction. Never reinterpret a saved palette during a check.
+  alternateLayout(engine: Engine) {
+    if (this.centers || this.labeled.size !== 6) return
+    const tracks = [...faces].map((f) => this.labeled.get(f)!)
+    const costs = tracks.map((t) => preferences(t.samples[4]))
+    if (costs.every((row, i) => row[i] < 25)) return
+    const layouts = new Map<string, { order: string; cost: number }>()
+    function orderFaces(order: string, cost: number) {
+      if (order.length < 6) {
+        for (let i = 0; i < 6; i++)
+          if (!order.includes(faces[i])) orderFaces(order + faces[i], cost + costs[order.length][i])
+        return
+      }
+      // Record the four neighbors round track zero, starting at the
+      // lowest-numbered one. This preserves handedness but not camera roll.
+      const neighbors = [...ring[order[0]]].map((f) => order.indexOf(f))
+      const start = neighbors.indexOf(Math.min(...neighbors))
+      const key = neighbors
+        .concat(neighbors)
+        .slice(start, start + 4)
+        .join('')
+      const prev = layouts.get(key)
+      if (!prev || cost < prev.cost) layouts.set(key, { order, cost })
+    }
+    orderFaces('', 0)
+    let match
+    for (const { order } of layouts.values()) {
+      if (order === faces) continue
+      const labeled = new Map([...order].map((f, i) => [f, tracks[i]]))
+      // Centers seen sharing a seam cannot be on opposite sides.
+      const conflict = ['UD', 'RL', 'FB'].some(([a, b]) => {
+        const votes = labeled.get(a)!.links.get(labeled.get(b)!)
+        return votes?.some((n) => n >= 2)
+      })
+      if (conflict) continue
+      const samples = Object.fromEntries([...labeled].map(([f, t]) => [f, t.samples]))
+      const result = engine.assemble(
+        [...faces].flatMap((f) => samples[f]),
+        orientations(labeled),
+      )
+      if (!result.alternatives) continue
+      if (match || result.alternatives !== 1) return
+      match = { samples, result }
+    }
+    return match
+  }
+}
+
+function orientations(labeled: Map<string, Track>) {
+  return [...faces]
+    .map((f) => {
+      const t = labeled.get(f)
+      if (!t) return '?'
+      const votes = [0, 0, 0, 0]
+      for (const [neighbor, other] of labeled) {
+        const index = ring[f].indexOf(neighbor)
+        if (index < 0) continue
+        t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
+      }
+      const max = Math.max(...votes)
+      return max >= 2 && 2 * max > votes.reduce((a, b) => a + b) ? ring[f][votes.indexOf(max)] : '?'
+    })
+    .join('')
 }
