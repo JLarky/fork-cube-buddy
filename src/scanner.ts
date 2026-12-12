@@ -1,0 +1,189 @@
+import { Camera, photo, size } from './camera'
+import { COLORS } from './cube'
+import { type Detection, type Engine, type RGB } from './engine'
+import { guess } from './recovery'
+import { outline } from './tracker'
+import { $, back, btn, colorName, grid, icon, t, tool } from './ui'
+
+const order = 'FRBLUD'
+export type Prompt = {
+  samples: Record<string, RGB[]>
+  title: string
+  hint: string
+  target?: string
+  uncertain?: string
+  checking?: boolean
+  retaking?: boolean
+}
+
+// Owns only the live view. A language or camera change must not discard the
+// observations that were already made by the tracker.
+export class Scanner {
+  camera: Camera
+  private closed = false
+  private readingPhotos = false
+  private lastPrompt = ''
+  private holdUntil = 0
+  private lastSeen = performance.now()
+  private lastFound = performance.now()
+  private found = ''
+  private lastFace = ''
+  private angle = 0
+  constructor(
+    engine: Engine,
+    private speak: (words: string) => void,
+    receive: (d: Detection[], snapshot: boolean) => void,
+  ) {
+    const photos = t('Choose photos', 'Fotos auswählen')
+    $('main').innerHTML = `<section class="work scan">
+      ${back('cancel')}<div class="split"><div class="camera-area">
+        <div class="feed"><svg class="samples" viewBox="0 0 ${size} ${size}"></svg><div class="status"></div></div>
+        <div class="row camera-tools">${tool('flip', t('Switch camera', 'Kamera wechseln'), 'SwitchCamera')}
+          ${btn('take', t('Capture', 'Aufnehmen'), 'Camera')}
+          <label class="tool" title="${photos}">${icon('ImagePlus')}<input id="photo" type="file" multiple accept="image/*" aria-label="${photos}"></label>
+        </div><select hidden id="cameras" aria-label="${t('Choose camera', 'Kamera wählen')}"></select>
+      </div>
+      <div class="instructions"><div class="example"><div class="mini-view" aria-hidden="true"><div class="mini">
+        ${[...order].map((face, i) => `<div class="panel" data-panel="${face}" style="transform:${i < 4 ? `rotateY(${i * 90}deg)` : `rotateX(${i === 4 ? 90 : -90}deg)`} translateZ(calc(var(--size)/2))"></div>`).join('')}
+      </div></div><div id="prompt" aria-live="polite"></div></div>
+      <div class="collection"></div>
+      <div id="scan-help"></div>
+      <small>${icon('LockKeyhole', 15)}${t('Photos stay on this device.', 'Fotos bleiben auf diesem Gerät.')}</small></div></div></section>`
+    this.notice(t('Starting camera…', 'Kamera startet…'))
+    this.camera = new Camera(
+      (detections, snapshot) => {
+        if (this.closed || this.readingPhotos) return
+        this.overlay(detections)
+        if (!detections.length && snapshot)
+          this.notice(t('Move closer and show a whole side.', 'Komm näher und zeig eine ganze Seite.'), 2200)
+        if (detections.length) receive(detections, snapshot)
+      },
+      (devices, selected) => {
+        const picker = $<HTMLSelectElement>('#cameras')
+        picker.hidden = devices.length < 2
+        picker.replaceChildren(
+          ...devices.map(
+            (d, i) =>
+              new Option(
+                d.label || `${t('Camera', 'Kamera')} ${i + 1}`,
+                d.deviceId,
+                false,
+                d.deviceId === selected,
+              ),
+          ),
+        )
+        picker.onchange = () => this.camera.start(picker.value)
+        this.notice(t('Looking for your cube…', 'Ich suche deinen Würfel…'))
+      },
+      () => {
+        if (!this.closed)
+          this.notice(
+            t(
+              'No camera. Allow access or choose photos below.',
+              'Keine Kamera. Erlaube den Zugriff oder wähle unten Fotos aus.',
+            ),
+          )
+      },
+    )
+    $('.feed').prepend(this.camera.video)
+    void this.camera.start()
+    $<HTMLInputElement>('#photo').onchange = async (e) => {
+      const input = e.target as HTMLInputElement
+      const files = Array.from(input.files ?? [])
+      input.value = ''
+      if (!files.length) return
+      this.readingPhotos = true
+      let misses = 0
+      for (const file of files) {
+        let detections: Detection[] = []
+        try {
+          detections = engine.detectAll(await photo(file))
+        } catch {
+          /* skip unreadable images */
+        }
+        if (this.closed) return
+        if (detections.length) receive(detections, true)
+        else misses++
+        if (this.closed) return
+      }
+      this.readingPhotos = false
+      if (misses)
+        this.notice(
+          t('I missed a photo. Try a closer view.', 'Ein Foto war unklar. Geh etwas näher ran.'),
+          2400,
+        )
+    }
+  }
+  dispose() {
+    this.closed = true
+    this.camera.dispose()
+  }
+  private notice(text: string, duration = 0) {
+    $('.status').textContent = text
+    this.holdUntil = performance.now() + duration
+  }
+  private overlay(detections: Detection[]) {
+    const now = performance.now()
+    if (detections.length) this.lastSeen = now
+    if (detections.length || now - this.lastSeen > 150)
+      $('.samples').innerHTML = detections
+        .map((d) => {
+          const quad = outline(d.points)
+          const r = Math.max(
+            2,
+            Math.min(7, Math.hypot(d.points[0][0] - d.points[8][0], d.points[0][1] - d.points[8][1]) * 0.034),
+          )
+          return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${COLORS[guess(d.colors[i])]}"/>`).join('')}`
+        })
+        .join('')
+    if (now < this.holdUntil) return
+    this.notice(
+      now - this.lastSeen > 3500
+        ? t('Move closer. Keep fingers off the colors.', 'Komm näher. Lass die Farben frei.')
+        : !detections.length
+          ? t('Show me the cube', 'Zeig mir den Würfel')
+          : now - this.lastFound > 3500 && this.found.length < 6
+            ? t('Show a new center color', 'Zeig eine neue Farbe in der Mitte')
+            : t('Turn slowly…', 'Langsam drehen…'),
+    )
+  }
+  update({ samples, title, hint, target, uncertain = '', checking, retaking }: Prompt) {
+    const found = [...order].filter((f) => samples[f]).join('')
+    const added = [...found].filter((f) => !this.found.includes(f))
+    const face = target || added.at(-1) || this.lastFace || 'F'
+    if (added.length && !retaking) {
+      this.notice(`✓ ${added.map(colorName).join(' + ')}!`, 1000)
+      this.lastFound = performance.now()
+    }
+    this.found = found
+    if (this.lastPrompt !== title + hint) {
+      this.lastPrompt = title + hint
+      $('#prompt').innerHTML = `<h2>${title}</h2><p>${hint}</p>`
+      this.speak(`${title}. ${hint}`)
+    }
+    $('#prompt').dataset.face = target ?? ''
+    const tiles = [...order].map((f) => {
+      const s = samples[f]?.map((rgb, i) => (i === 4 ? f : guess(rgb))).join('') ?? `????${f}????`
+      const panel = $(`[data-panel=${f}]`)
+      panel.innerHTML = grid(s)
+      panel.classList.toggle('empty', !samples[f])
+      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''}" data-side="${f}" ${samples[f] && !checking && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
+    })
+    if (this.lastFace !== face) {
+      this.lastFace = face
+      const spin = order.indexOf(face)
+      const targetAngle = (spin < 4 ? spin : 0) * 90
+      this.angle = targetAngle + 360 * Math.round((this.angle - targetAngle) / 360)
+      $('.mini').style.transform =
+        `rotateX(${face === 'U' ? -90 : face === 'D' ? 90 : 0}deg) rotateY(${-this.angle}deg)`
+    }
+    const collection = $('.collection')
+    collection.dataset.count = String(found.length)
+    collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${checking ? t('Check my cube', 'Würfel prüfen') : t(`${found.length} of 6 sides`, `${found.length} von 6 Seiten`)}</small>`
+    $('#scan-help').innerHTML = retaking
+      ? ''
+      : uncertain
+        ? btn('review-scan', t('Check colors', 'Farben prüfen'), 'Palette')
+        : btn('switch-manual', t('Enter colors instead', 'Farben selbst wählen'), 'Palette', 'link')
+  }
+}

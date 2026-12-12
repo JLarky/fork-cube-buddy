@@ -1,0 +1,53 @@
+import url from './engine.wasm?url'
+
+export const faces = 'URFDLB'
+export const solved = [...faces].map((c) => c.repeat(9)).join('')
+export const startOf = (face: string) => faces.indexOf(face) * 9
+export const side = (state: string, face: string) => state.slice(startOf(face), startOf(face) + 9)
+export type RGB = [number, number, number]
+export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number }
+export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
+export type Lesson = { stage: number; goal: string; moves: string; piece: string }
+interface Exports {
+  memory: WebAssembly.Memory
+  input(): number
+  output_len(): number
+  command(len: number): number
+  detect_all(size: number): number
+  assemble(): number
+}
+
+export async function createEngine() {
+  const { instance } = await WebAssembly.instantiate(await (await fetch(url)).arrayBuffer())
+  const wasm = instance.exports as unknown as Exports
+  const decoder = new TextDecoder(),
+    encoder = new TextEncoder()
+  function write(bytes: Uint8Array | Uint8ClampedArray) {
+    const ptr = wasm.input()
+    new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes)
+  }
+  function read(ptr: number) {
+    return JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer, ptr, wasm.output_len())))
+  }
+  function command(...args: string[]) {
+    const input = encoder.encode(JSON.stringify(args))
+    write(input)
+    return read(wasm.command(input.length))
+  }
+  return {
+    valid: (state: string): boolean => command('valid', state),
+    solve: (state: string): Lesson[] | null => command('solve', state),
+    apply: (state: string, moves: string): string => command('apply', state, moves),
+    assemble(samples: RGB[], up: string): Assembly {
+      if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')
+      write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
+      return read(wasm.assemble())
+    },
+    detectAll(frame: ImageData): Detection[] {
+      if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
+      write(frame.data)
+      return read(wasm.detect_all(frame.width))
+    },
+  }
+}
+export type Engine = Awaited<ReturnType<typeof createEngine>>

@@ -1,0 +1,36 @@
+# Cube Buddy
+
+[Open Cube Buddy](https://mitsuhiko.github.io/cube-buddy/)
+
+A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. The solving steps use white up, green in front and red on the right. No backend, remote fonts, accounts or image uploads. The app saves the solve and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
+
+## Run
+
+Use Node 22.12+ and a recent stable Rust toolchain (1.88+).
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm ci
+npm run dev
+```
+
+Open the printed localhost address. On an iPad, serve the site over **HTTPS** and allow camera access in Safari. A plain HTTP LAN address won't enable camera access. Use Safari's Share → Add to Home Screen for a standalone window. `npm run build` makes a static site in `dist/` for hosting at an origin root. Re-run `npm run wasm` after Rust edits.
+
+```sh
+npm test                  # Rust tests + Playwright using installed Google Chrome
+node tests/rotation.mjs   # detector benchmark and annotated /tmp/rotation.png
+```
+
+The release test suite solves 5,000 deterministic scrambles and checks impossible cubes, last-layer cases, synthetic camera frames, ambiguous colors and noise. Browser tests use a generated video stream, not the computer's camera. Physical-device checks still matter: try front and back cameras, uneven light and glare, and check red/orange before starting.
+
+## Deployment
+
+Pushes to `main` build and deploy `dist/` to GitHub Pages via [GitHub Actions](.github/workflows/pages.yml). Run `npm run build -- --base=./` to reproduce the Pages build with relative asset URLs, including the scanner worker and WebAssembly module.
+
+## How it works
+
+- Show the whole cube and turn it slowly without twisting its layers. Start anywhere. It helps to tilt it to show two sides at once. The camera preview is unmirrored, including on the front camera. The gallery accepts several photos together. Tap a captured thumbnail to forget a bad view.
+- `engine/src/vision/lattice/` extracts low-variation patches, fits projective 3×3 grids and checks sticker samples, seams and shared edges. A Web Worker runs the detector on 360×360 crops of the live feed. `src/tracker.ts` follows sticker patterns across frames, compensates for camera roll, combines the best views and records neighboring centers seen along shared edges.
+- `engine/src/vision/assemble.rs` calibrates colors against the six centers. It searches up to 4⁶ face rotations and considers uncertain colors, requiring legal corners, edges, orientations and permutation parity. A nearly solved cube can have several plausible reconstructions. Show two adjacent faces together to resolve this, or check the colors by hand. Internally faces are row-major viewed from outside, in `URFDLB` order.
+- `engine/src/cube/` and `cube.rs` implement face turns, piece parity and orientation checks, and a seven-stage layer-by-layer teaching solver. `src/lessons.ts` expands each teaching sequence and verifies its final state before rendering. `src/cube.ts` displays the model and arrows with Three.js.
+- **Check my cube** compares the shown faces to nearby steps and possible single-turn mistakes. It chooses the next face to distinguish candidates. A match is a hypothesis, not proof about stickers that haven't been seen. If needed, scan all six faces to replan. Returning home preserves an unfinished physical solve; practice doesn't replace it.

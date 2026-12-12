@@ -1,0 +1,312 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import { setupRotation, sweep } from './rotation.mjs'
+
+let server, browser, page
+const errors = []
+const button = (a) => page.locator(`[data-action="${a}"]`).first()
+const click = (a) => button(a).click()
+const colorOrder = 'URFDLB'
+const scramble = 'LDDRUFRFFLLLFRBUFFFRUDFDRDRDRBBDURLLBUUULLDUFBBURBLDBB'
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+  await server.listen()
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader'],
+  })
+  page = await browser.newPage({ viewport: { width: 820, height: 1180 }, locale: 'en-US' })
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', (e) => errors.push(e))
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 360
+    const pen = canvas.getContext('2d')
+    window.face = ''
+    window.snapshot = (face) => {
+      window.face = face
+      draw()
+      window.face = ''
+      return canvas.toDataURL()
+    }
+    const palette = { U: '#f8f6f7', R: '#de2135', F: '#07bd73', D: '#f7df1c', L: '#f17818', B: '#104fc6' }
+    function draw() {
+      pen.fillStyle = '#353746'
+      pen.fillRect(0, 0, 360, 360)
+      ;[...window.face].forEach((letter, i) => {
+        pen.fillStyle = palette[letter]
+        pen.beginPath()
+        pen.roundRect(47 + 90 * (i % 3), 47 + 90 * Math.floor(i / 3), 86, 86, 10)
+        pen.fill()
+      })
+    }
+    setInterval(draw, 50)
+    window.cameras = []
+    navigator.mediaDevices.getUserMedia = async ({ video }) => {
+      const camera = video.facingMode?.ideal || video.deviceId.exact
+      window.cameras.push(camera)
+      const stream = canvas.captureStream(20)
+      const track = stream.getVideoTracks()[0]
+      track.getSettings = () => ({ deviceId: camera, facingMode: camera })
+      return stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () =>
+      ['environment', 'user'].map((deviceId) => ({ deviceId, kind: 'videoinput', label: deviceId }))
+  })
+  await page.goto(server.resolvedUrls.local[0])
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+  assert.deepEqual(errors, [])
+})
+
+test('bilingual lesson, explanation, replay, and finish', async () => {
+  await page.locator('#language').selectOption('de')
+  assert.match(await page.locator('h1').innerText(), /Würfel/)
+  await click('demo')
+  await click('play')
+  await click('why')
+  assert.ok(await page.locator('.note').innerText())
+  await click('result')
+  await click('play')
+  await page.locator('#language').selectOption('en')
+  for (let i = 0; i < 15 && (await button('advance').count()); i++) {
+    await click('advance')
+    if (await button('play').count()) await click('play')
+  }
+  assert.match(await page.locator('h2').innerText(), /You did it/)
+  await click('home')
+})
+
+test('manual colors, invalid cube, correction and validation', async () => {
+  await click('manual')
+  for (const f of 'FRBLUD') {
+    await click('fill')
+    if (f === 'F') {
+      await click('paint-R')
+      await click('square-0')
+    }
+    await click('paint-next')
+  }
+  assert.ok(await button('solve').isDisabled())
+  await click('edit-F')
+  await click('square-0')
+  await click('paint-next')
+  await click('solve')
+  assert.match(await page.locator('h2').innerText(), /You did it/)
+  await click('home')
+})
+
+const present = (state, f) => {
+  const offset = colorOrder.indexOf(f) * 9
+  return page.evaluate((face) => (window.face = face), state.slice(offset, offset + 9))
+}
+
+test('worker and live camera: choose device, auto-scan, persist, recover a wrong turn', async () => {
+  await click('scan')
+  await page.locator('#cameras').waitFor()
+  await click('flip')
+  await page.waitForFunction(() => window.cameras.at(-1) === 'user')
+  await page.locator('#cameras').selectOption('environment')
+  assert.deepEqual(await page.evaluate(() => window.cameras), ['environment', 'user', 'environment'])
+  for (const f of 'BLUFDR') {
+    await present(scramble, f)
+    if (f !== 'R') await page.locator(`[data-side=${f}].saved`).waitFor()
+  }
+  await click('solve')
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal((await saved()).start, scramble)
+  await click('play')
+  await click('advance')
+  await page.reload()
+  await click('resume')
+  await click('play')
+  assert.equal((await saved()).index, 1)
+  await page.evaluate(() => (window.face = ''))
+  await click('check')
+  // The actual cube took a wrong L turn from the starting position.
+  const wrong = await page.evaluate(async (state) => {
+    const engine = await (await import('/src/engine.ts')).createEngine()
+    return engine.apply(state, 'L')
+  }, scramble)
+  for (let i = 0; i < 6; i++) {
+    const f = await page.locator('#prompt').getAttribute('data-face')
+    await present(wrong, f)
+    await page.locator(`#prompt[data-face=${f}]`).waitFor({ state: 'detached' })
+    if (await button('accept').count()) break
+  }
+  await click('accept')
+  assert.equal((await saved()).start, wrong)
+})
+
+test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', async () => {
+  await click('home')
+  await click('scan')
+  const files = []
+  for (const [i, f] of [...'DLBLUFR'].entries()) {
+    const offset = colorOrder.indexOf(f) * 9
+    let side = scramble.slice(offset, offset + 9)
+    for (let n = 0; n < i % 4; n++) side = [6, 3, 0, 7, 4, 1, 8, 5, 2].map((j) => side[j]).join('')
+    const photo = await page.evaluate((face) => window.snapshot(face), side)
+    files.push({
+      name: `${i}.png`,
+      mimeType: 'image/png',
+      buffer: Buffer.from(photo.split(',')[1], 'base64'),
+    })
+  }
+  await page.locator('#photo').setInputFiles(files)
+  await click('solve')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), scramble)
+})
+
+test('moving 3D cube: recover six faces through perspective, drift and roll', async () => {
+  const moves = "R U2 L F' D2 R' B2 U F L2 D B' R2 U' L D2 F2"
+  await page.evaluate(setupRotation, { scramble: moves })
+  const result = await page.evaluate(
+    async ({ moves, poses }) => {
+      const { Tracker } = await import('/src/tracker.ts')
+      const { faces, solved } = await import('/src/engine.ts')
+      const engine = window.rotationEngine
+      const tracker = new Tracker()
+      const expected = engine.apply(solved, moves)
+      for (const [i, pose] of poses.entries()) {
+        const { frame } = window.renderRotation(pose, i)
+        tracker.update(engine.detectAll(frame))
+        if (Object.keys(tracker.samples).length === 6) {
+          const a = engine.assemble(
+            [...faces].flatMap((f) => tracker.samples[f]),
+            tracker.up,
+          )
+          if (a.alternatives === 1) return { state: a.state, expected, up: tracker.up }
+        }
+      }
+      return { state: '', expected, up: tracker.up }
+    },
+    { moves, poses: sweep() },
+  )
+  assert.equal(result.state, result.expected)
+  assert.match(result.up, /[URFDLB]/, 'linked neighboring views')
+})
+
+test('two photos from opposite corners capture all six sides', async () => {
+  await click('home')
+  await click('scan')
+  const moves = "R U2 L F' D2 R' B2 U F L2 D B' R2 U' L D2 F2"
+  await page.evaluate(setupRotation, { scramble: moves })
+  const [images, expected] = await page.evaluate(async (moves) => {
+    const { solved } = await import('/src/engine.ts')
+    const c = document.createElement('canvas')
+    c.width = c.height = 360
+    const images = [0, 1].map((i) => {
+      const { frame } = window.renderRotation(
+        { yaw: -35 + i * 180, pitch: i ? -35 : 35, roll: 15, size: 200 },
+        i,
+      )
+      c.getContext('2d').putImageData(frame, 0, 0)
+      return c.toDataURL()
+    })
+    return [images, window.rotationEngine.apply(solved, moves)]
+  }, moves)
+  await page
+    .locator('#photo')
+    .setInputFiles(
+      images.map((img, i) => ({
+        name: `${i}.png`,
+        mimeType: 'image/png',
+        buffer: Buffer.from(img.split(',')[1], 'base64'),
+      })),
+    )
+  await click('solve')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), expected)
+})
+
+test('nearly solved cube needs a shared edge to disambiguate roll', async () => {
+  await page.evaluate(setupRotation, { scramble: 'R' })
+  const result = await page.evaluate(async () => {
+    const { Tracker } = await import('/src/tracker.ts')
+    const { faces, solved } = await import('/src/engine.ts')
+    const engine = window.rotationEngine
+    const tracker = new Tracker()
+    const read = () =>
+      engine.assemble(
+        [...faces].flatMap((f) => tracker.samples[f]),
+        tracker.up,
+      )
+    for (const [i, [yaw, pitch]] of [
+      [0, 0],
+      [-90, 0],
+      [-180, 0],
+      [-270, 0],
+      [0, 90],
+      [0, -90],
+    ].entries()) {
+      const { frame } = window.renderRotation({ yaw, pitch, roll: i * 90, size: 210 }, i)
+      tracker.update(engine.detectAll(frame), true)
+    }
+    const before = read()
+    const { frame } = window.renderRotation({ yaw: -42, pitch: 2, roll: 7, size: 216 })
+    tracker.update(engine.detectAll(frame), true)
+    return { before, after: read(), expected: engine.apply(solved, 'R') }
+  })
+  assert.equal(result.before.alternatives, 2)
+  assert.equal(result.after.alternatives, 1)
+  assert.equal(result.after.state, result.expected)
+})
+
+test('speech waits for German, uses regional voices and drops stale requests', async () => {
+  const tab = await browser.newPage({ locale: 'en-US' })
+  try {
+    await tab.addInitScript(() => {
+      const synth = new EventTarget()
+      const english = { lang: 'en-US', default: true }
+      let voices = [english]
+      window.spoken = []
+      window.loadVoices = (...languages) => {
+        voices = [english, ...languages.map((lang) => ({ lang }))]
+        synth.dispatchEvent(new Event('voiceschanged'))
+      }
+      synth.getVoices = () => voices
+      synth.cancel = () => {}
+      synth.speak = (u) => window.spoken.push([u.voice?.lang, u.lang, u.text])
+      Object.defineProperty(window, 'speechSynthesis', { value: synth })
+      window.SpeechSynthesisUtterance = class {
+        constructor(text) {
+          this.text = text
+        }
+      }
+    })
+    await tab.goto(server.resolvedUrls.local[0])
+    const select = (language) => tab.locator('#language').selectOption(language)
+    const tap = (action) => tab.locator(`[data-action=${action}]`).click()
+    await select('de')
+    await tap('sound')
+    await tap('demo')
+    assert.deepEqual(await tab.evaluate(() => window.spoken), [])
+    await tab.evaluate(() => window.loadVoices('de_AT'))
+    const first = await tab.evaluate(() => window.spoken)
+    assert.equal(first.length, 1)
+    assert.deepEqual(first[0].slice(0, 2), ['de_AT', 'de-AT'])
+    assert.match(first[0][2], /üben/)
+    await tab.evaluate(() => window.loadVoices('de-AT', 'de-DE'))
+    await tap('play')
+    await tab.evaluate(() => window.loadVoices())
+    await tap('why')
+    await select('en')
+    await tab.evaluate(() => window.loadVoices('de-DE'))
+    assert.deepEqual(await tab.evaluate(() => window.spoken.map(([voice]) => voice)), [
+      'de_AT',
+      'de-DE',
+      'en-US',
+    ])
+    await tab.evaluate(() => window.loadVoices())
+    await select('de')
+    await tab.getByText('Keine deutsche Stimme verfügbar.').waitFor({ timeout: 4000 })
+    assert.equal(await tab.evaluate(() => window.spoken.length), 3)
+  } finally {
+    await tab.close()
+  }
+})

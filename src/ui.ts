@@ -1,0 +1,121 @@
+import {
+  createElement,
+  Camera,
+  ChevronDown,
+  ChevronLeft,
+  ArrowRight,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  Globe,
+  Volume2,
+  VolumeX,
+  Shuffle,
+  Palette,
+  ScanLine,
+  SwitchCamera,
+  CirclePlay,
+  ImagePlus,
+  Undo2,
+  Lightbulb,
+  RotateCcw,
+  Home,
+  PaintBucket,
+  Trophy,
+  Pencil,
+  LockKeyhole,
+  Pause,
+} from 'lucide'
+import { COLORS } from './cube'
+import { faces } from './engine'
+
+const icons = {
+  Camera,
+  ChevronDown,
+  ChevronLeft,
+  ArrowRight,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  Globe,
+  Volume2,
+  VolumeX,
+  Shuffle,
+  Palette,
+  ScanLine,
+  SwitchCamera,
+  CirclePlay,
+  ImagePlus,
+  Undo2,
+  Lightbulb,
+  RotateCcw,
+  Home,
+  PaintBucket,
+  Trophy,
+  Pencil,
+  LockKeyhole,
+  Pause,
+}
+export type Icon = keyof typeof icons
+export const icon = (name: Icon, size = 23) =>
+  createElement(icons[name], { width: size, height: size, 'stroke-width': 2.35, 'aria-hidden': 'true' })
+    .outerHTML
+export const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!
+export let german = localStorage.language
+  ? localStorage.language === 'de'
+  : navigator.language.startsWith('de')
+export const t = (en: string, de: string) => (german ? de : en)
+export function language(lang: string) {
+  localStorage.language = lang
+  german = lang === 'de'
+}
+export const colorName = (c: string) =>
+  t('White Red Green Yellow Orange Blue', 'Weiß Rot Grün Gelb Orange Blau').split(' ')[faces.indexOf(c)]
+export const dot = (c: string) => `<i class="dot" style="--c:${COLORS[c]}"></i>`
+export const btn = (action: string, text: string, symbol?: Icon, style = 'secondary', disabled = false) =>
+  `<button data-action="${action}" class="btn ${style}" ${disabled ? 'disabled' : ''}>${symbol ? icon(symbol) : ''}${text}</button>`
+export const tool = (action: string, label: string, symbol: Icon) =>
+  `<button class="tool" data-action="${action}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`
+export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'ChevronLeft', 'link back')
+export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
+  btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)
+export const grid = (colors: string) =>
+  `<div class="grid">${[...colors].map((c) => `<i style="--c:${COLORS[c]}"></i>`).join('')}</div>`
+
+export function header(sound: boolean) {
+  document.documentElement.lang = t('en', 'de')
+  $('header').innerHTML = `
+    <button class="brand" data-action="home"><img alt="" src="./cube.svg">Cube Buddy</button>
+    <div class="row controls">
+      ${'speechSynthesis' in window ? tool('sound', sound ? t('Mute', 'Ton aus') : t('Read aloud', 'Vorlesen'), sound ? 'Volume2' : 'VolumeX') : ''}
+      <label class="language">${icon('Globe', 20)}<span>${t('English', 'Deutsch')}</span><b>${t('EN', 'DE')}</b>${icon('ChevronDown', 17)}
+        <select aria-label="${t('Language', 'Sprache')}" id="language"><option value="en">English</option><option value="de" ${german ? 'selected' : ''}>Deutsch</option></select>
+      </label>
+    </div>`
+}
+
+export const home = (resume: boolean) => `<section class="hero">
+  <div class="title">
+    <h1>${t('Let’s solve<br>your ', 'Löse deinen<br>')}<em>${t('cube!', 'Würfel!')}
+      <svg viewBox="0 0 212 21" preserveAspectRatio="none" aria-hidden="true"><path fill="#ffcd38" d="M3 13Q85 -6 201 5Q215 7 208 13Q206 15 196 14C130 10 76 10 6 21Q-4 18 3 13"/></svg></em></h1>
+    <p>${t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.')}</p>
+  </div>
+  <div class="art">
+    <svg class="doodles" viewBox="0 0 540 500" aria-hidden="true">
+      <path d="M59 301C24 178 107 51 258 36C380 23 482 112 495 230C513 390 389 467 263 460C170 455 88 404 59 301Z" fill="#e6f0ff"/>
+      <g fill="none" stroke-linecap="round" stroke-width="7" stroke="#598afa" transform="translate(-18 -16)"><path d="M94 111 66 92M113 88 100 59M80 137 51 132"/></g>
+      <g transform="translate(22 -18)"><path d="M457 55Q463 84 483 89Q490 92 483 95Q462 100 458 127Q455 134 452 127Q447 101 425 97Q417 94 425 90Q447 84 451 55Q454 47 457 55Z" fill="#ffbf23"/>
+      <path d="M494 119Q497 135 508 138Q512 140 508 142Q497 145 495 159Q493 164 491 159Q489 145 477 143Q473 141 477 139Q489 134 490 119Q492 115 494 119Z" fill="#ffcb39"/></g>
+      <path d="M63 335 Q67 357 84 360Q90 363 84 366Q67 370 65 391Q62 397 59 391Q54 371 39 367Q32 364 39 361Q56 355 57 335Q60 329 63 335" fill="#35c797"/>
+      <circle cx="420" cy="43" r="5" fill="#ffbe27"/><circle cx="90" cy="398" r="6" fill="#38c99e"/>
+    </svg>
+    <div id="model"></div>
+    <div class="spin">${t('Drag to spin!', 'Dreh mich!')}<svg viewBox="0 0 89 60" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M3 51C63 59 90 2 44 14C27 20 57 59 81 6M66 12 82 4 84 20"/></svg></div>
+  </div>
+  <div class="actions">
+    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
+    <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', resume ? 'secondary' : 'primary')}
+      ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette')}</div>
+    ${btn('demo', t('Try a practice cube', 'Mit einem Würfel üben'), 'Shuffle', 'link')}
+  </div>
+</section>`

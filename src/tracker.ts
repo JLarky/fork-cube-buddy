@@ -1,0 +1,234 @@
+import { faces, type Detection, type RGB } from './engine'
+import { guess, hue } from './recovery'
+
+// The four centers around each face, starting above it in solver coordinates.
+export const ring: Record<string, string> = {
+  F: 'URDL',
+  R: 'UBDF',
+  B: 'ULDR',
+  L: 'UFDB',
+  U: 'BRFL',
+  D: 'FRBL',
+}
+export function rotate<T>(grid: T[], turns: number) {
+  for (let n = 0; n < turns; n++) grid = [6, 3, 0, 7, 4, 1, 8, 5, 2].map((i) => grid[i])
+  return grid
+}
+
+type Point = [number, number]
+const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
+// Extrapolate half a sticker beyond each corner. Local tangents also
+// approximate the vanishing lines of a face seen obliquely.
+export function outline(p: Point[]): Point[] {
+  return [
+    [0, 1, 3],
+    [2, 1, 5],
+    [8, 7, 5],
+    [6, 7, 3],
+  ].map(([i, j, k]) => [0, 1].map((d) => 2 * p[i][d] - (p[j][d] + p[k][d]) / 2) as Point)
+}
+function quality(d: Detection) {
+  const w = distance(d.points[3], d.points[5]),
+    h = distance(d.points[1], d.points[7])
+  // Prefer broad views, not the narrow strip just coming around the corner.
+  return 0.65 * d.confidence + 0.2 * Math.min(w / h, h / w) + 0.15 * Math.min(1, Math.min(w, h) / 125)
+}
+function difference(a: RGB, b: RGB) {
+  const x = hue(a),
+    y = hue(b)
+  const dh = Math.abs(x.h - y.h)
+  // Auto white balance can swing a nearly neutral sticker through arbitrary hues.
+  const chroma = Math.max(0, Math.min(1, (Math.min(x.s, y.s) - 0.21) * 2.5))
+  return Math.min(dh, 360 - dh) * chroma + 35 * Math.abs(x.s - y.s)
+}
+
+// Match the pattern, not the screen position: the cube can move freely,
+// including through a diagonal where the detector's row/column axes swap.
+function align(reference: RGB[], colors: RGB[]) {
+  let best = Infinity,
+    turns = 0
+  if (difference(reference[4], colors[4]) > 19) return { cost: best, turns }
+  for (let k = 0; k < 4; k++) {
+    const oriented = rotate(colors, k)
+    const distances = oriented.map((c, i) => Math.min(45, difference(reference[i], c)))
+    const cost = distances.reduce((a, b) => a + b) / 9
+    if (cost < best) {
+      best = cost
+      turns = k
+    }
+  }
+  return { cost: best, turns }
+}
+
+class Track {
+  samples: RGB[] = []
+  private views: { colors: RGB[]; score: number }[] = []
+  links = new Map<Track, number[]>()
+  ready = false
+  last = 0
+  get strength() {
+    return this.views[0].score + Math.min(this.views.length, 5) * 0.035
+  }
+  add(d: Detection, turns: number, snapshot: boolean, frame: number) {
+    this.last = frame
+    const score = quality(d)
+    this.views.push({ colors: rotate(d.colors, turns), score })
+    this.views.sort((a, b) => b.score - a.score)
+    // Keep an odd number of the best views. Channel medians suppress transient glare.
+    if (this.views.length > 7) this.views.pop()
+    const count = this.views.length % 2 ? this.views.length : this.views.length - 1
+    const group = this.views.slice(0, count)
+    this.samples = group[0].colors.map(
+      (c, i) => c.map((_, j) => group.map((v) => v.colors[i][j]).sort((a, b) => a - b)[count >> 1]) as RGB,
+    )
+    if (snapshot || this.views.length >= (this.views[0].score >= 0.73 ? 2 : 3)) this.ready = true
+  }
+  link(other: Track, edge: number, weight: number) {
+    const votes = this.links.get(other) ?? [0, 0, 0, 0]
+    votes[edge] += weight
+    this.links.set(other, votes)
+  }
+}
+
+type View = { d: Detection; track: Track; turns: number }
+// Adjacent faces share a physical edge, traversed in opposite directions.
+// This constrains roll even on a nearly solved cube with repetitive colors.
+function connect(a: View, b: View, snapshot: boolean) {
+  const x = outline(a.d.points),
+    y = outline(b.d.points)
+  let best = 0.18,
+    first = -1,
+    second = -1
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      const u = x[(i + 1) % 4],
+        v = y[(j + 1) % 4]
+      const err = (distance(x[i], v) + distance(y[j], u)) / (distance(x[i], u) + distance(y[j], v))
+      if (err < best) {
+        best = err
+        first = i
+        second = j
+      }
+    }
+  if (first < 0) return
+  const weight = snapshot || best < 0.065 ? 2 : 1
+  a.track.link(b.track, (first + a.turns) % 4, weight)
+  b.track.link(a.track, (second + b.turns) % 4, weight)
+}
+
+// Red, orange and yellow can all skew warmer in indoor light. When two
+// centers get the same label, try an ordered assignment of their actual hues
+// instead of treating orange as a second observation of red.
+function identify(tracks: Track[], centers?: RGB[]) {
+  const labeled = new Map<string, Track>()
+  const warm: { track: Track; h: number }[] = []
+  for (const track of tracks) {
+    const rgb = track.samples[4],
+      label = guess(rgb, centers)
+    if ('RLD'.includes(label)) {
+      const { h } = hue(rgb)
+      warm.push({ track, h: h > 180 ? h - 360 : h })
+    } else if (!labeled.has(label)) labeled.set(label, track)
+  }
+  const targets = centers
+    ? [1, 4, 3].map((i) => {
+        const h = hue(centers[i]).h
+        return h > 180 ? h - 360 : h
+      })
+    : [0, 26, 57]
+  let best = 0,
+    choice: (Track | undefined)[] = []
+  function assign(i: number, prev: number, score: number, slots: (Track | undefined)[]) {
+    if (i === 3) {
+      if (score > best) {
+        best = score
+        choice = slots
+      }
+      return
+    }
+    assign(i + 1, prev, score, [...slots, undefined])
+    for (const { track, h } of warm) {
+      const delta = Math.abs(h - targets[i])
+      if (h - prev < 8 || delta > [30, 23, 23][i]) continue
+      assign(i + 1, h, score + track.strength - 0.018 * delta, [...slots, track])
+    }
+  }
+  assign(0, -100, 0, [])
+  choice.forEach((v, i) => {
+    if (v) labeled.set('RLD'[i], v)
+  })
+  return labeled
+}
+
+export class Tracker {
+  private tracks: Track[] = []
+  private frame = 0
+  private labeled = new Map<string, Track>()
+  samples: Record<string, RGB[]> = {}
+  up = '??????'
+  visible = ''
+  constructor(private centers?: RGB[]) {}
+
+  forget(face: string) {
+    const old = this.labeled.get(face)
+    this.tracks = this.tracks.filter((t) => t !== old)
+    for (const t of this.tracks) if (old) t.links.delete(old)
+    this.update([])
+  }
+  update(detections: Detection[], snapshot = false) {
+    this.frame++
+    const views: View[] = []
+    for (const d of detections) {
+      if (d.confidence < 0.56 || Math.max(...d.colors[4]) < 42) continue
+      let best = 12,
+        turns = 0,
+        match: Track | undefined
+      for (const track of this.tracks) {
+        if (track.last === this.frame) continue
+        const fit = align(track.samples, d.colors)
+        if (fit.cost < best) {
+          best = fit.cost
+          turns = fit.turns
+          match = track
+        }
+      }
+      if (!match) {
+        match = new Track()
+        this.tracks.push(match)
+      }
+      match.add(d, turns, snapshot, this.frame)
+      const view = { d, track: match, turns }
+      for (const other of views) connect(view, other, snapshot)
+      views.push(view)
+    }
+    this.tracks = this.tracks
+      .filter((t) => t.ready || this.frame - t.last < 12)
+      .sort((a, b) => b.strength - a.strength)
+      .slice(0, 20)
+    for (const track of this.tracks)
+      for (const other of track.links.keys()) if (!this.tracks.includes(other)) track.links.delete(other)
+    this.labeled = identify(
+      this.tracks.filter((track) => track.ready),
+      this.centers,
+    )
+    this.samples = Object.fromEntries([...this.labeled].map(([f, t]) => [f, t.samples]))
+    this.visible = [...this.labeled]
+      .filter(([, t]) => t.last === this.frame)
+      .map(([f]) => f)
+      .join('')
+    this.up = [...faces]
+      .map((f) => {
+        const t = this.labeled.get(f)
+        if (!t) return '?'
+        const votes = [0, 0, 0, 0]
+        for (const [neighbor, other] of this.labeled) {
+          const index = ring[f].indexOf(neighbor)
+          if (index < 0) continue
+          t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
+        }
+        const max = Math.max(...votes)
+        return max >= 2 && 2 * max > votes.reduce((a, b) => a + b) ? ring[f][votes.indexOf(max)] : '?'
+      })
+      .join('')
+  }
+}
