@@ -19,10 +19,9 @@ type ColorCue = `${'top' | 'front' | 'center'}:${(typeof names)[number][0]}`
 const colors = {} as Record<ColorCue, Line>
 for (const [en, de] of names) {
   const color = en === 'Lime' ? 'lime green' : en.toLowerCase()
-  const adjective = de === 'Orange' ? 'orangefarbene' : de === 'Lila' ? 'lila' : de.toLowerCase() + 'e'
   colors[`top:${en}`] = [`Keep ${color} on top.`, `Halte ${de} nach oben.`]
-  colors[`front:${en}`] = [`The ${color} center faces you.`, `Die ${adjective} Mitte zeigt zu dir.`]
-  colors[`center:${en}`] = [`Find the ${color} center.`, `Wo ist die ${adjective} Mitte?`]
+  colors[`front:${en}`] = [`The ${color} center faces you.`, `Die Seite mit ${de} in der Mitte zeigt zu dir.`]
+  colors[`center:${en}`] = [`Find the ${color} center.`, `Welche Seite hat ${de} in der Mitte?`]
 }
 
 export const lines = {
