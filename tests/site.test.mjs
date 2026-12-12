@@ -1047,3 +1047,141 @@ test('named groups cover solver lessons, including mirrored insertions, setups a
   assert.equal(flips.length, 3)
   assert.equal(rounds.length, 6)
 })
+
+test('Live uses a full video stream: regrip, correction, camera changes and hands-free completion', async () => {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+  tab.on('pageerror', (e) => errors.push(e))
+  tab.setDefaultTimeout(6000)
+  const tap = (a) => tab.locator(`[data-action=${a}]`).first().click()
+  const phase = (name) => tab.locator(`.live-panel[data-phase=${name}]`).waitFor()
+  const index = () => tab.evaluate(() => JSON.parse(localStorage.progress).index)
+  const show = (moves, x = 32, pitch = 28, yaw = -39, roll = 5) =>
+    tab.evaluate((args) => window.present(...args), [moves, x, pitch, yaw, roll])
+  try {
+    await tab.addInitScript(() => {
+      localStorage.teaching = 'true'
+      localStorage.progress = JSON.stringify({
+        start: 'UUUUUUUULFRRFRRURRFFDFFDLLFDDRDDDFFDLLLLLLDBBBBBBBBBRR',
+        index: 0,
+        practice: false,
+      })
+    })
+    await tab.goto(server.resolvedUrls.local[0])
+    await tap('resume')
+    await tap('play')
+    await tab.evaluate(setupRotation)
+    await tab.evaluate(() => {
+      const start = JSON.parse(localStorage.progress).start
+      const canvas = document.createElement('canvas')
+      canvas.width = 360
+      canvas.height = 270
+      const pen = canvas.getContext('2d')
+      window.present = (moves, x, pitch, yaw, roll) => {
+        window.setRotationState(window.rotationEngine.apply(start, moves))
+        const { frame } = window.renderRotation({ x, pitch, yaw, roll, size: 144 })
+        pen.putImageData(frame, 0, -45)
+      }
+      setInterval(() => pen.drawImage(canvas, 0, 0), 60)
+      window.tracks = []
+      // WebKit's live-stream mediaTime can stay at zero as new frames arrive.
+      const request = HTMLVideoElement.prototype.requestVideoFrameCallback
+      HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+        return request.call(this, (time, frame) => callback(time, { ...frame, mediaTime: 0 }))
+      }
+      navigator.mediaDevices.getUserMedia = async () => {
+        const stream = canvas.captureStream(20)
+        window.tracks.push(stream.getVideoTracks()[0])
+        return stream
+      }
+    })
+    await show("R'") // Can't advance without seeing the starting state first.
+    await tap('live')
+    await tab.waitForSelector('.live-feed polygon')
+    await tab.waitForTimeout(600)
+    await phase('start')
+    await show('')
+    await phase('ready')
+    await show('', -63, 25, 40, 11)
+    await tab.waitForTimeout(650)
+    assert.equal(await index(), 0)
+    await tap('live-flip')
+    await show('')
+    await phase('ready')
+    assert.deepEqual(await tab.evaluate(() => window.tracks.map((t) => t.readyState)), ['ended', 'live'])
+    await show('U')
+    await phase('undo')
+    assert.match(await tab.locator('h2').innerText(), /top to the right/)
+    assert.equal(await index(), 0)
+    await show('')
+    await phase('ready')
+    await tap('goal')
+    assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
+    await tap('play')
+    await phase('ready')
+    await show("R'", 64)
+    await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
+    await tab.waitForTimeout(600)
+    assert.equal(await index(), 1)
+    await show("R' D'", -38)
+    await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 2)
+    await show("R' D' R")
+    await tab.locator('.trophy').waitFor()
+    assert.ok(
+      await tab.evaluate(
+        () => !localStorage.progress && window.tracks.every((t) => t.readyState === 'ended'),
+      ),
+    )
+
+    // In the two-turn Stripes pattern either direction is a valid start to L2.
+    await tap('home')
+    await tap('patterns')
+    await tap('pattern-stripes')
+    await tap('play')
+    const solved = "R' D' R"
+    await show(solved)
+    await tap('live')
+    await phase('ready')
+    await show(solved + " L'")
+    await phase('half')
+    assert.match(await tab.locator('h2').innerText(), /left side up/)
+    assert.equal(await index(), 0)
+    await show(solved + ' L2')
+    await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
+    assert.match(await tab.locator('h2').innerText(), /right side up, twice/)
+    await tap('live')
+    assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
+  } finally {
+    await tab.close()
+  }
+})
+
+test('Live stays optional when the camera is unavailable or the page is hidden', async () => {
+  await click('home')
+  await click('practice')
+  await click('drill-0')
+  await click('play')
+  await page.evaluate(() => {
+    const camera = navigator.mediaDevices.getUserMedia
+    navigator.mediaDevices.getUserMedia = async () => {
+      navigator.mediaDevices.getUserMedia = camera
+      throw new DOMException('Denied', 'NotAllowedError')
+    }
+  })
+  await click('live')
+  await button('live-retry').waitFor()
+  await button('advance').waitFor()
+  await click('live-retry')
+  await page.waitForFunction(() => document.querySelector('.live-panel video')?.srcObject?.active)
+  assert.ok(
+    await page.evaluate(() => {
+      const stream = document.querySelector('.live-panel video').srcObject
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      delete document.hidden
+      return !stream.active && !document.querySelector('.live-panel')
+    }),
+  )
+  await click('advance')
+  assert.match(await page.locator('h2').innerText(), /Your turn/)
+  await click('home')
+})

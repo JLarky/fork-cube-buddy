@@ -1,15 +1,15 @@
 import type { Detection } from './engine'
 
 export const size = 360
+const maxLiveAge = 300
 const canvas = document.createElement('canvas')
 canvas.width = canvas.height = size
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-function crop(image: HTMLVideoElement | ImageBitmap) {
+function crop(image: HTMLVideoElement | ImageBitmap, contain = false) {
   const w = image instanceof HTMLVideoElement ? image.videoWidth : image.width
   const h = image instanceof HTMLVideoElement ? image.videoHeight : image.height
-  // The live preview is object-fit:cover. For imported photos keep the full
-  // image so a cube near the edge isn't sliced off by a square crop.
-  const s = image instanceof HTMLVideoElement ? Math.min(w, h) : Math.max(w, h)
+  // Match object-fit:cover in the scanner and contain for live mode and photos.
+  const s = contain ? Math.max(w, h) : Math.min(w, h)
   ctx.fillStyle = '#171a20'
   ctx.fillRect(0, 0, size, size)
   ctx.drawImage(image, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size)
@@ -19,7 +19,7 @@ function crop(image: HTMLVideoElement | ImageBitmap) {
 export async function photo(file: File) {
   const bitmap = await createImageBitmap(file)
   try {
-    return crop(bitmap)
+    return crop(bitmap, true)
   } finally {
     bitmap.close()
   }
@@ -28,32 +28,25 @@ export async function photo(file: File) {
 export class Camera {
   readonly video = document.createElement('video')
   private stream?: MediaStream
-  private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
-  private timer = 0
+  private worker?: Worker
+  private cancelFrames?: () => void
   private request = 0
-  private busy = false
   private facing = localStorage.facing || 'environment'
   private device = localStorage.device || ''
   private latest: Detection[] = []
-  private initialized = false
+  private latestAt = 0
 
   constructor(
-    private preview: (detections: Detection[], snapshot: boolean) => void,
+    private preview: (detections: Detection[], snapshot: boolean, capturedAt: number) => void,
     private devices: (inputs: MediaDeviceInfo[], current: string) => void,
     private failed: () => void,
+    private live = false,
   ) {
     this.video.playsInline = true
     this.video.muted = true
-    this.worker.onerror = () => this.failed()
-    this.worker.onmessage = ({ data }: MessageEvent<Detection[]>) => {
-      this.busy = false
-      if (!this.initialized) return
-      this.latest = data
-      this.preview(data, false)
-    }
   }
   take() {
-    this.preview(this.latest, true)
+    this.preview(this.latest, true, this.latestAt)
   }
   flip() {
     return this.start('', this.facing === 'environment' ? 'user' : 'environment')
@@ -61,6 +54,11 @@ export class Camera {
   async start(device = this.device, facing = this.facing) {
     this.stopVideo()
     const id = this.request
+    const fail = () => {
+      if (id !== this.request) return
+      this.stopVideo()
+      this.failed()
+    }
     try {
       const video = device ? { deviceId: { exact: device } } : { facingMode: { ideal: facing } }
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -72,19 +70,17 @@ export class Camera {
         return
       }
       this.stream = stream
+      const track = stream.getVideoTracks()[0]
+      if (track.readyState === 'ended') return fail()
+      track.onended = fail
+      stream.addEventListener('inactive', fail)
       this.video.srcObject = stream
       await this.video.play()
       if (id !== this.request) return
-      const settings = stream.getVideoTracks()[0].getSettings()
+      const settings = track.getSettings()
       this.facing = localStorage.facing = settings.facingMode || facing
       this.device = localStorage.device = settings.deviceId || ''
-      this.initialized = true
-      this.timer = window.setInterval(() => {
-        if (this.busy || this.video.readyState < 2 || !this.video.videoWidth) return
-        this.busy = true
-        const frame = crop(this.video)
-        this.worker.postMessage(frame, [frame.data.buffer])
-      }, 66)
+      this.capture(id, fail)
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       if (id === this.request)
         this.devices(
@@ -95,19 +91,69 @@ export class Camera {
       if (id !== this.request) return
       if (device && e instanceof DOMException && e.name === 'OverconstrainedError') {
         void this.start('', facing)
-      } else this.failed()
+      } else fail()
+    }
+  }
+  private capture(id: number, fail: () => void) {
+    const video = this.video
+    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+    this.worker = worker
+    let busy = false
+    let capturedAt = -Infinity
+    let lastFrame = -1
+    worker.onerror = fail
+    worker.onmessage = ({ data }: MessageEvent<Detection[]>) => {
+      busy = false
+      if (id !== this.request || (this.live && performance.now() - capturedAt > maxLiveAge)) return
+      this.latest = data
+      this.latestAt = capturedAt
+      this.preview(data, false, capturedAt)
+    }
+    const sample = (frameId = video.currentTime) => {
+      if (id !== this.request || busy || video.readyState < 2 || !video.videoWidth) return
+      const now = performance.now()
+      if (this.live && (frameId === lastFrame || now - capturedAt < 80)) return
+      busy = true
+      capturedAt = now
+      lastFrame = frameId
+      try {
+        const frame = crop(video, this.live)
+        worker.postMessage(frame, [frame.data.buffer])
+      } catch {
+        fail()
+      }
+    }
+    if (this.live && typeof video.requestVideoFrameCallback === 'function') {
+      const next: VideoFrameRequestCallback = (now, frame) => {
+        if (id !== this.request) return
+        handle = video.requestVideoFrameCallback(next)
+        if (now - frame.presentationTime > maxLiveAge) return
+        // WebKit can report mediaTime = 0 for every MediaStream frame.
+        sample(frame.presentedFrames)
+      }
+      let handle = video.requestVideoFrameCallback(next)
+      this.cancelFrames = () => video.cancelVideoFrameCallback(handle)
+    } else {
+      const timer = window.setInterval(() => {
+        if (this.live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
+        else sample()
+      }, this.live ? 90 : 66)
+      this.cancelFrames = () => clearInterval(timer)
     }
   }
   private stopVideo() {
     this.request++
-    this.initialized = false
     this.latest = []
-    clearInterval(this.timer)
+    this.latestAt = 0
+    this.cancelFrames?.()
+    this.cancelFrames = undefined
+    this.worker?.terminate()
+    this.worker = undefined
     this.stream?.getTracks().forEach((t) => t.stop())
+    this.stream = undefined
     this.video.srcObject = null
   }
   dispose() {
     this.stopVideo()
-    this.worker.terminate()
   }
 }

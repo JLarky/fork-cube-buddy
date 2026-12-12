@@ -382,6 +382,23 @@ export const lines = {
     'I found your step! Let’s keep going from here.',
     'Ich habe deinen Schritt gefunden! Von hier aus geht’s weiter.',
   ],
+  liveStart: [
+    'Show me two sides of your cube. Wait before you turn.',
+    'Zeig mir zwei Seiten deines Würfels. Warte noch mit dem Drehen.',
+  ],
+  liveTilt: [
+    'Tilt the whole cube a little so I can see another side.',
+    'Kipp den ganzen Würfel ein bisschen, damit ich noch eine Seite sehe.',
+  ],
+  liveHalf: [
+    'Halfway there. Once more in the same direction.',
+    'Die Hälfte ist geschafft. Noch einmal in dieselbe Richtung.',
+  ],
+  liveUndo: [
+    'That looks like a different turn. Let’s turn it back.',
+    'Das sieht nach einem anderen Zug aus. Dreh ihn wieder zurück.',
+  ],
+  liveCheck: ['Let’s check your cube.', 'Lass uns deinen Würfel prüfen.'],
   ...colors,
 } satisfies Record<string, Line>
 

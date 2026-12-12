@@ -34,17 +34,21 @@ export async function setupRotation({
   const { Cube } = await import('/src/cube.ts')
   const { createEngine, solved, faces, side } = await import('/src/engine.ts')
   const engine = await createEngine()
-  const state = engine.apply(solved, scramble)
+  let state = engine.apply(solved, scramble)
   // Detached so resize/RAF don't interfere. Let Cube populate its own instance
   // matrices and sticker paints, then control its Three camera and pivot directly.
   const cube = new Cube(document.createElement('div'))
   const { renderer, camera, pivot } = cube
   renderer.setSize(360, 360, false)
-  cube.show(state)
-  cube.draw(0)
-  camera.clearViewOffset()
-  camera.fov = 24
-  camera.updateProjectionMatrix()
+  window.setRotationState = (next) => {
+    state = next
+    cube.show(state)
+    cube.draw(0)
+    camera.clearViewOffset()
+    camera.fov = 24
+    camera.updateProjectionMatrix()
+  }
+  window.setRotationState(state)
   const focal = 180 / Math.tan((camera.fov * Math.PI) / 360)
   const vector = (x, y, z) => pivot.position.clone().set(x, y, z)
   const normals = [vector(0, 1, 0), vector(1, 0, 0), vector(0, 0, 1)]

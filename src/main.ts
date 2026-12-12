@@ -6,7 +6,7 @@ import { Cube } from './cube'
 import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
-import { lines, milestones, stages, type Cue } from './lines'
+import { lines, milestones, stages, type Cue, type Move } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved } from './engine'
 import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
@@ -14,6 +14,7 @@ import { explain, instruction, plan, stageName, milestone, type Progress } from 
 import { patterns, picker } from './patterns'
 import { Setup } from './setup'
 import { search } from './search'
+import { Live } from './live'
 import { Transcript } from './transcript'
 
 const main = $('main')
@@ -25,6 +26,7 @@ let teaching = localStorage.teaching === 'true'
 let notation = localStorage.notation === 'true'
 const transcript = new Transcript()
 let narration: Cue[] = []
+let live: Live | undefined
 let setup: Setup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; failed?: boolean } | undefined
@@ -112,7 +114,17 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solved, moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
+function stopLive() {
+  live?.stop()
+  live = undefined
+}
+function advance() {
+  const { turns, progress } = session!
+  const now = ++progress.index
+  go(turns[now] && turns[now].stage !== turns[now - 1].stage ? 'milestone' : 'turn')
+}
 function openSetup(mode: string) {
+  stopLive()
   choices = undefined
   closeSetup()
   // Stop the render loop while the camera is in use.
@@ -141,7 +153,8 @@ function openSetup(mode: string) {
       jump: (index, palette) => {
         closeSetup()
         session!.progress.index = index
-        if (session!.drill) session!.progress.palette ??= palette
+        // A check can calibrate a manual solve or practice for Live mode.
+        session!.progress.palette ??= palette
         go(view === 'try' ? 'try' : 'hold')
       },
     },
@@ -204,6 +217,10 @@ function phaseTimeline(current: number) {
   return `<ol class="phase-list" aria-label="${t('Solving stages', 'Lösungsschritte')}">${phases.join('')}</ol>`
 }
 function render() {
+  if (view !== 'turn' && view !== 'milestone') stopLive()
+  // Previewing a result or reading a milestone must never advance a turn.
+  if (view !== 'turn' || detail !== 'play') live?.stop()
+  else live?.prepare(session!)
   speak([])
   header(sound)
   if (searching) {
@@ -341,7 +358,29 @@ function render() {
     const beat = teaching ? turn.beat : undefined
     const after = detail === 'result',
       thinking = detail === 'why'
-    if (beat && detail === 'goal') {
+    if (!demo && detail === 'play') {
+      footer = `<div class="row live-actions">${btn('live', live ? t('Stop live', 'Live aus') : t('Live mode', 'Live-Modus'), live ? 'Pause' : 'Camera', 'link')}${check}</div>`
+    }
+    if (live?.phase === 'start') {
+      words = ['liveStart']
+      content = `<span class="goal">${icon('Camera')} Live · Beta</span>
+        <h2>${t('Show me two sides', 'Zeig mir zwei Seiten')}</h2>
+        <p>${t('Hold the cube like this. Wait for the arrow before you turn.', 'Halte den Würfel wie hier. Warte mit dem Drehen, bis der Pfeil erscheint.')}</p>
+        <small>${icon('LockKeyhole', 16)}${t('Video stays on this device.', 'Das Video bleibt auf diesem Gerät.')}</small>`
+      forward = btn('live', t('Show turn manually', 'Ohne Kamera weiter'), 'CirclePlay', 'primary')
+      footer = check
+    } else if (live?.observed) {
+      const half = live.phase === 'half'
+      display = engine.apply(state, live.observed)
+      move = half ? live.observed : (inverse(live.observed) as Move)
+      content = `<span class="goal">${icon(half ? 'RotateCcw' : 'Undo2')}${half ? t('Halfway there!', 'Halb geschafft!') : t('Let’s turn it back', 'Zug rückgängig machen')}</span>
+        <h2>${instruction(move)}</h2><p class="muted">${half ? t('One more turn in the same direction.', 'Noch einmal in dieselbe Richtung.') : t('That looks like a different turn. I’ll wait until your cube matches again.', 'Das sieht nach einem anderen Zug aus. Ich warte, bis dein Würfel wieder passt.')}</p>`
+      words = [half ? 'liveHalf' : 'liveUndo', move]
+      forward = half
+        ? next('advance', t('I did it!', 'Geschafft!'))
+        : btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'primary')
+      if (!half) footer = btn('live', t('Stop live', 'Live aus'), 'Pause', 'link')
+    } else if (beat && detail === 'goal') {
       // Preview the end of this piece's full lesson, not just the next
       // turn or a generic solved cube. Never move the physical playhead.
       display = timeline[index + turn.total - turn.step + 1]
@@ -417,8 +456,9 @@ function render() {
     </div></section>`
   if (notation && turns.length && view !== 'try')
     transcript.show($('.solve .split'), turns, index, previousScroll)
+  if (view === 'turn' && detail === 'play') live?.show($('.solve .split'))
   show(display, move, piece)
-  speak(words)
+  if (!document.hidden) speak(words)
 }
 
 document.addEventListener('keydown', (e) => {
@@ -506,11 +546,13 @@ document.addEventListener('click', (e) => {
     render()
     return
   }
-  if (action === 'advance') {
-    const { turns, progress } = session
-    const now = ++progress.index
-    go(turns[now] && turns[now].stage !== turns[now - 1].stage ? 'milestone' : 'turn')
+  if (action === 'live' || action === 'live-retry') {
+    if (live && action === 'live') stopLive()
+    else live = new Live(engine, render, advance, speak)
+    return render()
   }
+  if (action === 'live-flip') return live?.flip()
+  if (action === 'advance') return advance()
   if (action === 'prev') {
     if (session.progress.index === 0) return go(lastMix && !session.preparing ? 'try' : 'hold')
     session.progress.index--
@@ -522,7 +564,14 @@ document.addEventListener('click', (e) => {
     render()
   }
 })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && live) {
+    stopLive()
+    render()
+  }
+})
 window.addEventListener('pagehide', () => {
+  stopLive()
   closeSetup()
   speak([])
 })

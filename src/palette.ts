@@ -3,7 +3,14 @@ import { names, type Cue } from './lines'
 
 // Solver letters describe positions, not pigments. Only use the illustrated
 // colors for practice, manual entry and faces we haven't seen yet.
-const defaults = ['#fffdf6', '#f13946', '#09c78a', '#ffda32', '#ff8327', '#2784ff']
+export const defaultPalette: RGB[] = [
+  [255, 253, 246],
+  [241, 57, 70],
+  [9, 199, 138],
+  [255, 218, 50],
+  [255, 131, 39],
+  [39, 132, 255],
+]
 export const COLORS: Record<string, string> = { '?': '#8495ae' }
 export const hex = (rgb: RGB) => '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('')
 
@@ -93,7 +100,7 @@ export function usePalette(palette?: (RGB | undefined)[]) {
   const correct = displayCorrection(palette?.filter((c): c is RGB => !!c) ?? [])
   for (const [i, f] of [...faces].entries()) {
     const rgb = palette?.[i]
-    COLORS[f] = rgb ? hex(correct(rgb)) : defaults[i]
+    COLORS[f] = hex(rgb ? correct(rgb) : defaultPalette[i])
     labels[f] = names[rgb ? nameIndex(rgb) : i]
   }
 }

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { runnerImport } from 'vite'
+
+const {
+  module: { LiveGate },
+} = await runnerImport('./src/live-gate.ts', { configFile: false })
+const view = (move, strong = true) => ({ move, strong, faces: strong ? 3 : 2 })
+function hold(gate, move, at, frames, strong = true) {
+  for (let i = 0; i < frames; i++) gate.read(view(move, strong), at + i * 100)
+  return gate.phase
+}
+
+test('requires baseline, fresh consecutive evidence, and latches exactly once', () => {
+  const gate = new LiveGate('R', false, 500)
+  assert.equal(hold(gate, 'R', 600, 6), 'start')
+  assert.equal(hold(gate, '', 1200, 4, false), 'ready')
+  assert.equal(hold(gate, 'R', 1600, 3), 'ready')
+  assert.equal(hold(gate, null, 1900, 1), 'ready')
+  assert.equal(hold(gate, 'R', 2000, 2), 'ready')
+  assert.equal(hold(gate, 'R', 2500, 1), 'ready')
+  assert.equal(hold(gate, 'R', 2200, 4), 'ready')
+  assert.equal(hold(gate, 'R', 2600, 3, false), 'advance')
+  assert.equal(gate.read(view('R'), 3000), false)
+  const next = new LiveGate('R', false, 3000, true)
+  assert.equal(hold(next, 'R', 2600, 5), 'ready')
+  assert.equal(hold(next, '', 3100, 8), 'ready')
+})
+
+test('both quarters of a double are progress, not errors', () => {
+  for (const move of ['U', "U'"]) {
+    const gate = new LiveGate('U2', false, 0, true)
+    assert.equal(hold(gate, move, 100, 6), 'ready')
+    assert.equal(hold(gate, move, 700, 6), 'half')
+    assert.equal(gate.observed, move)
+    assert.equal(hold(gate, 'U2', 1300, 4), 'advance')
+  }
+})
+
+test('corrections need a sustained strong view and a verified return before rearming', () => {
+  const gate = new LiveGate('D', false, 0, true)
+  assert.equal(hold(gate, "D'", 100, 20, false), 'ready')
+  assert.equal(hold(gate, 'B', 2100, 10), 'ready')
+  assert.equal(hold(gate, 'B', 3100, 2), 'undo')
+  assert.equal(gate.observed, 'B')
+  assert.equal(hold(gate, 'D', 3300, 8), 'undo')
+  assert.equal(hold(gate, '', 4100, 6), 'ready')
+  assert.equal(gate.observed, undefined)
+  assert.equal(hold(gate, 'D', 4700, 4), 'advance')
+})
+
+test('after loss or on the last turn, weak matches never auto-advance', () => {
+  for (const final of [true, false]) {
+    const gate = new LiveGate('F', final, 0, true)
+    if (!final) hold(gate, null, 100, 20)
+    const time = final ? 100 : 2100
+    assert.equal(hold(gate, 'F', time, 18, false), 'ready')
+    assert.equal(hold(gate, 'F', time + 1800, 6), 'advance')
+  }
+})
