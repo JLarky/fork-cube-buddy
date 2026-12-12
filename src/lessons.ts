@@ -4,8 +4,17 @@ import { lines, type Move, type Cue } from './lines'
 import type { Drill } from './practice'
 import { patterns } from './patterns'
 import { pieceLocation } from './cube'
+import { coaching, type Beat } from './coach'
 
-export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: Move }
+export type Turn = {
+  step: number
+  total: number
+  stage: number
+  goal: string
+  piece: string
+  move: Move
+  beat?: Beat
+}
 export type Progress = {
   start: string
   index: number
@@ -34,9 +43,11 @@ export function plan(engine: Engine, progress: Progress) {
     if (!moves) continue
     const group = moves.split(' ')
     if (group.some((move) => !/^[URFDLB]['2]?$/.test(move))) throw Error('Invalid move')
+    const start = timeline.length - 1
+    for (const move of group) timeline.push(engine.apply(timeline.at(-1)!, move))
+    const beats = route ? [] : coaching(goal, group, piece, timeline.slice(start))
     group.forEach((move, i) => {
-      turns.push({ step: i + 1, total: group.length, stage, goal, piece, move: move as Move })
-      timeline.push(engine.apply(timeline.at(-1)!, move))
+      turns.push({ step: i + 1, total: group.length, stage, goal, piece, move: move as Move, beat: beats[i] })
     })
   }
   if (timeline.at(-1) !== (route?.target ?? solved)) throw Error('Incomplete solution')

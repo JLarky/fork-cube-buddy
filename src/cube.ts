@@ -200,10 +200,14 @@ export class Cube {
         .join(''),
     )
     const highlight = target && ids.includes(target)
+    const wash = new T.Color('#e6ecf5')
     pieces.forEach(({ stickers }, i) => {
+      // Keep the matching centers bright, too: they tell the child where
+      // the highlighted piece belongs, even while the layer moves.
+      const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
-        if (highlight && ids[i] !== target) color.lerp(new T.Color('#53647e'), 0.56).multiplyScalar(0.73)
+        if (highlight && ids[i] !== target && !matchingCenter) color.lerp(wash, 0.5)
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })

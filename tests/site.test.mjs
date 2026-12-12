@@ -944,3 +944,106 @@ test('practice uses a scan to reach the selected position and can verify the chi
   assert.equal(await button('repeat-drill').count(), 1)
   assert.equal(await page.evaluate(() => localStorage.progress), saved)
 })
+
+test('coach ties the trick to the correct turns, previews the goal and never advances on preview', async () => {
+  await click('home')
+  await page.evaluate(() => {
+    localStorage.teaching = 'true'
+    localStorage.notation = 'true'
+    localStorage.language = 'en'
+    localStorage.progress = JSON.stringify({
+      start: 'UUUUUUUULFRRFRRURRFFDFFDLLFDDRDDDFFDLLLLLLDBBBBBBBBBRR',
+      index: 0,
+      practice: false,
+    })
+  })
+  await page.reload()
+  await click('resume')
+  await click('play')
+  const card = page.locator('.reason .trick-name')
+  const transcript = page.locator('.transcript')
+  assert.match(await card.innerText(), /Open · Slide · Close/)
+  assert.match(await page.locator('.reason .note').innerText(), /which side/i)
+  assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
+  assert.deepEqual(await transcript.locator('[data-trick=door] code').allInnerTexts(), ["R'", "D'", 'R'])
+  await click('advance')
+  assert.match(await page.locator('.note').innerText(), /slide the corner/i)
+  assert.equal(await card.locator('i.now:nth-child(2)').count(), 1)
+  const saved = await page.evaluate(() => localStorage.progress)
+  await click('goal')
+  assert.equal(await button('advance').count(), 0)
+  assert.equal(
+    await page
+      .locator('.target-face .grid i')
+      .evaluateAll((nodes) => new Set(nodes.map((n) => n.style.getPropertyValue('--c'))).size),
+    1,
+  )
+  assert.equal(await transcript.locator('[aria-current] code').innerText(), "D'")
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.evaluate(() => localStorage.progress), saved)
+  assert.equal(await page.locator('.goal code').innerText(), "D'")
+  await page.locator('#language').selectOption('de')
+  assert.match(await card.innerText(), /Auf · Schieben · Zu/)
+  assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
+  await click('advance')
+  assert.match(await page.locator('.note').innerText(), /Tür zu/)
+  await click('teaching')
+  assert.equal(await button('goal').count(), 0)
+  await click('home')
+  await click('practice')
+  await click('demo')
+  await click('fast')
+  await button('play').waitFor()
+  assert.equal(await button('teaching').count(), 0)
+  assert.equal(await transcript.locator('.trick-name').count(), 0)
+  await click('notation')
+  await page.locator('#language').selectOption('en')
+  await click('home')
+})
+
+test('named groups cover solver lessons, including mirrored doors, setups and repeated twists', async () => {
+  const { names, doors, flips, rounds } = await page.evaluate(async () => {
+    const { createEngine, solved } = await import('/src/engine.ts')
+    const { plan } = await import('/src/lessons.ts')
+    const { coachCue, cueText } = await import('/src/coach.ts')
+    const { pieceLocation } = await import('/src/cube.ts')
+    const engine = await createEngine()
+    const names = new Set(),
+      doors = new Set(),
+      flips = new Set(),
+      rounds = new Set()
+    let state = solved,
+      seed = 88
+    for (let i = 0; i < 60; i++) {
+      for (let j = 0; j < 20; j++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        state = engine.apply(state, 'URFDLB'[(seed >>> 8) % 6] + ['', "'", '2'][(seed >>> 16) % 3])
+      }
+      const { turns, timeline } = plan(engine, { start: state, index: 0, practice: false })
+      for (const [index, turn] of turns.entries()) {
+        const { beat, step, total, move, piece, goal } = turn
+        if (!cueText(goal) || !cueText(coachCue(beat, step, turns[index - 1]?.stage !== turn.stage)))
+          throw Error('Missing coach text')
+        if (beat.number > step || beat.length - beat.number > total - step)
+          throw Error('Group crosses lesson')
+        if (beat.number !== 1) continue
+        names.add(beat.trick)
+        const moves = turns.slice(index, index + beat.length).map((t) => t.move)
+        if (beat.trick === 'door') {
+          if (pieceLocation(timeline[index], piece)[0] !== move[0]) throw Error('Wrong door')
+          doors.add(move)
+        }
+        if (beat.trick === 'flip') flips.add(beat.intro)
+        if (beat.trick === 'twist') {
+          if (moves.join(' ') !== "L' U' L U") throw Error('Wrong twist')
+          rounds.add(beat.round)
+        }
+      }
+    }
+    return { names: [...names], doors: [...doors], flips: [...flips], rounds: [...rounds] }
+  })
+  assert.equal(names.length, 12)
+  assert.equal(doors.length, 8)
+  assert.equal(flips.length, 3)
+  assert.equal(rounds.length, 6)
+})

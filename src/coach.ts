@@ -1,0 +1,169 @@
+import { pieceLocation } from './cube'
+import { side } from './engine'
+import { lines, type Cue } from './lines'
+import { t } from './ui'
+
+const tricks = {
+  cross: ['Cross arm', 'Kreuzarm'],
+  setup: ['Line it up', 'Ausrichten'],
+  door: ['Open · Slide · Close', 'Auf · Schieben · Zu'],
+  tip: ['Tip the corner', 'Ecke kippen'],
+  free: ['Free the corner', 'Ecke befreien'],
+  bridge: ['Two doors', 'Zwei Türen'],
+  eject: ['Free the edge', 'Kante befreien'],
+  flip: ['Flip two edges', 'Zwei Kanten kippen'],
+  swap: ['Swap two edges', 'Zwei Kanten tauschen'],
+  cycle: ['Three corners trade', 'Drei Ecken wandern'],
+  twist: ['Twist dance', 'Eckentanz'],
+  finish: ['Last slide', 'Letzter Schub'],
+} as const
+
+export type Beat = {
+  trick: keyof typeof tricks
+  number: number
+  length: number
+  round?: string
+  intro: Cue
+  cue: Cue
+}
+
+export function trickName({ trick, round }: Beat) {
+  const [en, de] = tricks[trick]
+  return t(en, de) + (round ? ` · ${round}` : '')
+}
+
+// Follow the solver's lesson boundaries, not substrings of an arbitrary
+// solution. The same trick can use different faces or be mirrored. Separate
+// an optional bottom setup from the repeated sequence it leads into.
+export function coaching(goal: string, moves: string[], piece: string, states: string[]): Beat[] {
+  const beats: Beat[] = []
+  function group(trick: Beat['trick'], intro: Cue, cues: Cue[], round?: string) {
+    cues.forEach((cue, i) => beats.push({ trick, intro, cue, number: i + 1, length: cues.length, round }))
+  }
+  function setup(intro: Cue, cue: Cue) {
+    if (moves[0][0] === 'D') group('setup', intro, [cue])
+  }
+  switch (goal) {
+    case 'white_edge':
+      // Cross insertions are searched, not a fixed sequence. Describe the
+      // actual edge's movement instead of inventing a trigger for it.
+      group(
+        'cross',
+        'coachCross',
+        moves.map((_, i) => {
+          const from = pieceLocation(states[i], piece)
+          const to = pieceLocation(states[i + 1], piece)
+          if (from === to && i === moves.length - 1) return 'coachRestore'
+          if (from[0] !== 'U' && to[0] === 'U') return 'coachLift'
+          return to === piece ? 'coachAim' : 'coachMakeRoom'
+        }),
+      )
+      break
+    case 'white_corner': {
+      const tip = moves.length >= 7
+      const intro = tip ? 'coachTip' : 'coachCorner'
+      setup(intro, 'coachUnder')
+      if (tip) {
+        group('tip', intro, ['coachOpen', 'coachOut', 'coachShut'])
+        group('setup', intro, ['coachUnder'])
+      }
+      group('door', intro, ['coachDoor', 'coachSlide', 'coachClose'])
+      break
+    }
+    case 'free_corner':
+      group('free', 'free_corner', ['coachOpen', 'coachOut', 'coachShut'])
+      break
+    case 'middle_edge':
+    case 'free_middle': {
+      const insert = goal === 'middle_edge'
+      const intro = insert ? 'coachMiddle' : 'free_middle'
+      setup(intro, insert ? 'coachAside' : 'coachBottom')
+      group(insert ? 'bridge' : 'eject', intro, [
+        'coachOpen',
+        'coachBottom',
+        insert ? 'coachMiddleSlide' : 'coachShut',
+        insert ? 'coachPair' : 'coachBottom',
+        'coachDoorTwo',
+        insert ? 'coachTuck' : 'coachBottom',
+        'coachMiddleClose',
+      ])
+      break
+    }
+    case 'yellow_cross': {
+      // Read only the four edges, even when some corners also face down.
+      const bottom = side(states[0], 'D')
+      const arms = [1, 3, 5, 7].filter((i) => bottom[i] === 'D')
+      const intro = !arms.length ? 'coachDot' : arms[0] + arms[1] === 8 ? 'coachBar' : 'coachElbow'
+      group('flip', intro, [
+        'coachStartFlip',
+        'coachFirst',
+        'coachSecond',
+        'coachUndoFirst',
+        'coachUndoSecond',
+        'coachEndFlip',
+      ])
+      break
+    }
+    case 'yellow_edges':
+      if (moves.length === 1) group('setup', 'coachAlign', ['coachAlign'])
+      else {
+        setup('coachSwap', 'coachSetSwap')
+        group('swap', 'coachSwap', [
+          'coachOpen',
+          'coachBottom',
+          'coachReturn',
+          'coachBottom',
+          'coachOpen',
+          'coachDouble',
+          'coachReturn',
+          'coachAlign',
+        ])
+      }
+      break
+    case 'yellow_positions':
+      group(
+        'cycle',
+        'coachCorners',
+        moves.map((move, i) => {
+          const undo = moves.slice(0, i).some((m) => m[0] === move[0])
+          if (move[0] === 'D') return move.endsWith("'") ? 'coachReturnRow' : 'coachBottom'
+          return undo ? 'coachReturn' : 'coachOpen'
+        }),
+      )
+      break
+    case 'yellow_twist': {
+      setup('coachTwist', 'coachNext')
+      const rounds = (moves.length - beats.length) / 4
+      for (let i = 1; i <= rounds; i++) {
+        group(
+          'twist',
+          'coachTwist',
+          ['coachFirst', 'coachSecond', 'coachUndoFirst', 'coachUndoSecond'],
+          `${i}/${rounds}`,
+        )
+      }
+      break
+    }
+    case 'finish':
+      group('finish', 'finish', ['coachAlign'])
+      break
+  }
+  if (beats.length !== moves.length) throw Error(`Unrecognized ${goal} sequence`)
+  return beats
+}
+
+export function coachCue(beat: Beat, step: number, firstInStage: boolean): Cue {
+  if (beat.trick === 'door') return beat.cue
+  if (
+    step === 1 &&
+    (firstInStage || ['coachTip', 'free_corner', 'free_middle'].includes(beat.intro) || beat.trick === 'flip')
+  )
+    return beat.intro
+  if (beat.trick === 'twist' && beat.number === 1 && step > 2) return 'coachLoop'
+  return beat.cue
+}
+
+export function cueText(cue: Cue) {
+  const [en, de] = lines[cue]
+  return t(en, de)
+}

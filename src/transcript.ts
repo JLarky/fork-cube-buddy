@@ -1,4 +1,5 @@
 import { instruction, stageName, type Turn } from './lessons'
+import { trickName } from './coach'
 import { german, t } from './ui'
 
 // Keep the list and its scroll position when the rest of the lesson rerenders.
@@ -50,9 +51,13 @@ export class Transcript {
       label.append(this.highlight, t('Highlight current turn', 'Aktuellen Zug markieren'))
       this.panel.replaceChildren(title, this.list, label)
       this.list.innerHTML = turns
-        .map(({ move, stage, goal }, i) => {
+        .map(({ move, stage, goal, beat }, i) => {
           const heading = turns[i - 1]?.stage === stage ? '' : `<strong>${stageName(stage, goal)}</strong>`
-          return `<li>${heading}<div><span>${i + 1}</span><code>${move}</code>${instruction(move)}</div></li>`
+          const group = beat?.number === 1 ? `<b class="trick-name">${trickName(beat)}</b>` : ''
+          const marker = beat
+            ? `data-trick="${beat.trick}" title="${trickName(beat)} · ${beat.number}/${beat.length}"`
+            : ''
+          return `<li ${marker}>${heading}${group}<div><span>${i + 1}</span><code>${move}</code>${instruction(move)}</div></li>`
         })
         .join('')
     }

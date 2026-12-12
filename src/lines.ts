@@ -156,6 +156,102 @@ export const lines = {
     'Jede Ecke ist am richtigen Platz! Jetzt drehen wir sie noch richtig herum.',
   ],
 
+  // In coach mode an introduction explains the choice, then short cues
+  // describe the job of each turn. The actual direction is always spoken too.
+  coachCross: [
+    'Find an edge with the top color. Which side matches its other color?',
+    'Such eine Kante mit der Farbe von oben. Zu welcher Seite passt die andere Farbe?',
+  ],
+  coachCorner: [
+    'Open, slide, close. Can you find the three centers that match this corner?',
+    'Auf, schieben, zu. Findest du die drei Mitten, die zu dieser Ecke passen?',
+  ],
+  coachTip: [
+    'The top color points down. First we need to tip the corner onto its side.',
+    'Die Farbe von oben zeigt nach unten. Zuerst kippen wir die Ecke zur Seite.',
+  ],
+  coachMiddle: [
+    'Find an edge without the top or bottom color. We’ll use two doors to tuck it in.',
+    'Such eine Kante ohne die Farben von oben und unten. Mit zwei Türen schieben wir sie hinein.',
+  ],
+  coachDot: [
+    'Look underneath. Just a dot? Flip two edges to start the cross.',
+    'Schau unten nach. Nur ein Punkt? Wir kippen zwei Kanten für das Kreuz.',
+  ],
+  coachBar: [
+    'See the line underneath? Flip two edges to finish the cross.',
+    'Siehst du den Strich unten? Wir kippen zwei Kanten für das Kreuz.',
+  ],
+  coachElbow: [
+    'See the little L underneath? Flip two edges to finish the cross.',
+    'Siehst du unten das kleine L? Wir kippen zwei Kanten für das Kreuz.',
+  ],
+  coachSwap: [
+    'Look at the sides of the cross. Which two edges need to trade places?',
+    'Schau auf die Seiten vom Kreuz. Welche beiden Kanten müssen den Platz tauschen?',
+  ],
+  coachCorners: [
+    'Which corner can stay? The other three trade places. Ignore twists for now.',
+    'Welche Ecke darf bleiben? Drei Ecken wechseln den Platz. Wie sie gedreht sind, ist noch egal.',
+  ],
+  coachTwist: [
+    'Twist the corner at the bottom left in front. Count four turns at a time.',
+    'Wir drehen die Ecke vorne links unten. Zähl immer bis vier.',
+  ],
+  coachAim: ['Line up both colors with their centers.', 'Beide Farben sollen zu ihren Mitten passen.'],
+  coachLift: ['Bring the edge up beside its center.', 'Hol die Kante nach oben neben ihre Mitte.'],
+  coachMakeRoom: [
+    'Make room without losing the other arms of the cross.',
+    'Mach Platz für die Kante. Die anderen Arme brauchen wir noch.',
+  ],
+  coachRestore: ['Bring the other arms of the cross back.', 'Hol die anderen Arme vom Kreuz zurück.'],
+  coachUnder: ['Slide the corner right under its home.', 'Schieb die Ecke direkt unter ihren Platz.'],
+  coachDoor: [
+    'Which side of the corner shows the top color? Open that side like a door.',
+    'Auf welcher Seite der Ecke siehst du die Farbe von oben? Öffne diese Seite wie eine Tür.',
+  ],
+  coachOpen: ['Open the door to make room.', 'Mach die Tür auf, damit Platz ist.'],
+  coachSlide: ['Slide the corner into the gap.', 'Schieb die Ecke in die Lücke.'],
+  coachClose: ['Close the door to lift the corner up.', 'Mach die Tür zu und hol die Ecke nach oben.'],
+  coachOut: ['Slide the corner out of the way.', 'Schieb die Ecke aus dem Weg.'],
+  coachShut: ['Close the door to save the cross.', 'Mach die Tür zu, damit das Kreuz wieder stimmt.'],
+  coachAside: [
+    'Move the edge aside before opening the door.',
+    'Schieb die Kante zur Seite, bevor die Tür aufgeht.',
+  ],
+  coachMiddleSlide: ['Bring the edge and corner together.', 'Bring die Kante und die Ecke zusammen.'],
+  coachPair: ['Keep the two pieces together.', 'Lass die beiden Steine zusammen.'],
+  coachDoorTwo: ['Now open the second door.', 'Mach jetzt die zweite Tür auf.'],
+  coachTuck: ['Slide the pair into the gap.', 'Schieb das Paar in die Lücke.'],
+  coachMiddleClose: [
+    'Close the door to fix the top row.',
+    'Mach die Tür zu, damit die obere Reihe wieder stimmt.',
+  ],
+  coachStartFlip: ['Open a door for the two edges.', 'Mach eine Tür für die beiden Kanten auf.'],
+  coachEndFlip: ['Close it. Look underneath again!', 'Mach wieder zu. Schau noch mal unten nach!'],
+  coachFirst: ['Move one side out.', 'Dreh eine Seite weg.'],
+  coachSecond: ['Move the next side out.', 'Dreh die nächste Seite weg.'],
+  coachUndoFirst: ['Turn the first side back.', 'Dreh die erste Seite zurück.'],
+  coachUndoSecond: ['Turn the second side back.', 'Dreh die zweite Seite zurück.'],
+  coachAlign: ['Match the side colors to the centers.', 'Pass die Farben an die Mitten an.'],
+  coachSetSwap: [
+    'Bring the edges to the swapping spot.',
+    'Hol die Kanten zum Tauschen an die richtige Stelle.',
+  ],
+  coachBottom: ['Slide the bottom to bring in the next piece.', 'Schieb unten den nächsten Stein heran.'],
+  coachDouble: ['This time, go halfway around.', 'Diesmal geht es eine halbe Runde weiter.'],
+  coachReturn: ['Close that door again.', 'Mach diese Tür wieder zu.'],
+  coachReturnRow: ['Slide the bottom back.', 'Schieb die untere Reihe zurück.'],
+  coachNext: [
+    'Move only the bottom to bring the next corner to the front left.',
+    'Dreh nur die untere Reihe, um die nächste Ecke nach vorne links zu holen.',
+  ],
+  coachLoop: [
+    'Same four turns again. Keep holding the cube the same way.',
+    'Noch mal die vier Züge. Halte den Würfel genau wie vorher.',
+  ],
+  coachGoal: ['Here’s our goal. Just look for now.', 'Das ist unser Ziel. Jetzt nur schauen.'],
+
   edgeHome: [
     'This turn puts the edge in its home. See how both colors line up with their centers?',
     'Jetzt kommt die Kante an ihren Platz. Siehst du, wie beide Farben zu ihren Mitten passen?',

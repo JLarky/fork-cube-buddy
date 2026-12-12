@@ -357,3 +357,27 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 body {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+
+/* The spoken trick, its rhythm and the brackets in the move list share a label. */
+.trick-name { display:flex; align-items:center; gap:8px; color:#714717; font-size:16px; font-weight:1000; line-height:1.2 }
+.reason .trick-name { justify-content:space-between; margin-bottom:5px }
+.trick-name span { display:flex; align-items:center; gap:4px }
+.trick-name i { width:8px; height:8px; border-radius:50%; background:#dfcd98 }
+.trick-name .past { background:#a27418 }
+.trick-name .now { background:var(--blue); box-shadow:0 0 0 2px white; transform:scale(1.25) }
+.explain:has([data-action=goal]) { grid-template-columns:repeat(3,auto); justify-content:space-between }
+.explain:has([data-action=goal]) .btn { font-size:16px; gap:5px }
+.transcript .trick-name { font-size:14px; padding:6px 9px; border-radius:9px 9px 0 0; margin-top:5px; background:#fff3cd }
+.transcript li[data-trick] div { border-left:3px solid #f6d478; border-radius:0 10px 10px 0 }
+.transcript li[data-trick=setup] .trick-name { color:#46607b; background:#edf2f8 }
+.transcript li[data-trick=setup] div { border-color:#c5d2e1 }
+@media (max-width:540px) {
+  .reason .trick-name { font-size:15px; margin-bottom:3px }
+  .trick-name i { width:6px; height:6px }
+}
+@media (max-width:365px) {
+  .explain:has([data-action=goal]) .btn { font-size:14px; gap:3px }
+}
+.goal-preview { display:flex; text-align:left; align-items:center; gap:14px; margin-block:8px }
+.target-face { width:clamp(72px,8vw,95px); flex-shrink:0; text-align:center; font-size:14px; color:var(--muted) }
+.target-face .grid { width:100%; padding:4%; gap:4%; margin-bottom:5px }

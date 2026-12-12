@@ -3,6 +3,7 @@ import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { watchUpdates } from './pwa'
 import { Cube } from './cube'
+import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
 import { lines, milestones, stages, type Cue } from './lines'
@@ -30,7 +31,7 @@ let searching: { cancel: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let view: 'home' | 'practice' | 'try' | 'hold' | 'turn' | 'milestone' | 'done' = 'home'
-let detail: 'play' | 'result' | 'why' = 'play'
+let detail: 'play' | 'result' | 'why' | 'goal' = 'play'
 
 const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
 const engine = await createEngine()
@@ -240,6 +241,7 @@ function render() {
     progress: { index, practice, route },
   } = session!
   const state = timeline[index]
+  let display = state
   const pattern = patterns.find((p) => p.id === route?.pattern)?.id
   const symbol = drill ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
   const demo = practice === 'demo'
@@ -336,37 +338,65 @@ function render() {
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
     const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
+    const beat = teaching ? turn.beat : undefined
     const after = detail === 'result',
       thinking = detail === 'why'
-    move = after ? undefined : turn.move
-    piece = thinking ? turn.piece : undefined
-    const note = after
-      ? t('It should look like this after the turn.', 'So soll es nach der Drehung aussehen.')
-      : why?.text
-    content = `${goal}
-      <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
-      <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-      <h2>${title}</h2>
-      ${(!route && teaching) || detail !== 'play' ? `<aside class="reason"><p class="note">${note}</p></aside>` : ''}
-      <div class="row explain">${route ? '' : btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : teaching ? t('Explain', 'Erklären') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
-      ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
-    `
-    forward = next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
-    words = after ? ['result'] : thinking && why ? [why.cue] : [turn.move]
-    if (detail === 'play' && newStage && !pattern && !drill)
-      words.unshift(route ? 'fast' : stages[turn.stage])
+    if (beat && detail === 'goal') {
+      // Preview the end of this piece's full lesson, not just the next
+      // turn or a generic solved cube. Never move the physical playhead.
+      display = timeline[index + turn.total - turn.step + 1]
+      const cue = turn.goal as Cue
+      const face = turn.stage === 2 ? turn.piece[0] : turn.stage >= 3 ? 'D' : 'U'
+      const target = `<div class="target-face">${grid(side(display, face))}${face === 'U' ? t('Top', 'Oben') : face === 'D' ? t('Bottom', 'Unten') : colorName(face)}</div>`
+      content = `<span class="goal">${icon('BookOpen')}${stage}</span>
+        <h2>${t('Our goal', 'Unser Ziel')}</h2>
+        <div class="goal-preview">${target}<p class="note">${cueText(cue)}</p></div>
+        <strong>${t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!')}</strong>`
+      forward = btn('play', t('Back to my turn', 'Zurück zum Zug'), 'RotateCcw', 'primary')
+      footer = ''
+      words = ['coachGoal', cue]
+    } else {
+      move = after ? undefined : turn.move
+      if (after) display = timeline[index + 1]
+      piece = thinking || (beat && !after) ? turn.piece : undefined
+      const cue = beat && !thinking && !after ? coachCue(beat, turn.step, newStage) : undefined
+      const note = after
+        ? t('It should look like this after the turn.', 'So soll es nach der Drehung aussehen.')
+        : cue
+          ? cueText(cue)
+          : why?.text
+      const trick =
+        beat && cue
+          ? `<div class="trick-name">${trickName(beat)}
+        <span>${Array.from({ length: beat.length }, (_, i) => `<i class="${i + 1 === beat.number ? 'now' : i < beat.number ? 'past' : ''}"></i>`).join('')}</span>
+      </div>`
+          : ''
+      content = `${goal}
+        <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
+        <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
+        <h2>${title}</h2>
+        ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
+        <div class="row explain">${route ? '' : btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
+        ${beat ? btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link') : ''}
+        ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : beat ? t('Result', 'Ergebnis') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
+      `
+      forward = next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
+      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
+      if (detail === 'play' && newStage && !pattern && !drill)
+        words.unshift(route ? 'fast' : stages[turn.stage])
+    }
   }
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : practice ? 'practice' : 'home'
   const previous =
-    view === 'turn' || (view === 'try' && lastMix && !index)
+    (view === 'turn' && detail !== 'goal') || (view === 'try' && lastMix && !index)
       ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
       : ''
   const settings = `<div class="lesson-options">
     ${
       route
         ? ''
-        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain every turn', 'Jeden Zug erklären')}">
-      ${icon('BookOpen', 19)}<span>${t('Explain every turn', 'Jeden Zug erklären')}</span><b>${t('Explain', 'Erklären')}</b><i></i></button>`
+        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Learn the tricks', 'Tricks lernen')}">
+      ${icon('BookOpen', 19)}<span>${t('Learn the tricks', 'Tricks lernen')}</span><b>${t('Coach', 'Tricks')}</b><i></i></button>`
     }
     ${
       turns.length && view !== 'try'
@@ -387,7 +417,7 @@ function render() {
     </div></section>`
   if (notation && turns.length && view !== 'try')
     transcript.show($('.solve .split'), turns, index, previousScroll)
-  show(detail === 'result' ? timeline[index + 1] : state, move, piece)
+  show(display, move, piece)
   speak(words)
 }
 
@@ -399,7 +429,8 @@ document.addEventListener('keydown', (e) => {
   if (target.isContentEditable || target.closest('input:not([type=checkbox]), textarea, select')) return
   if (e.key === ' ' && target.closest('button, input')) return // Keep native keyboard activation.
 
-  const action = e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
+  const action =
+    detail === 'goal' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
   const button = main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   if (!button) return
   e.preventDefault()
@@ -471,7 +502,7 @@ document.addEventListener('click', (e) => {
   if (action === 'teaching') {
     teaching = !teaching
     localStorage.teaching = String(teaching)
-    if (detail === 'why') detail = 'play'
+    if (detail === 'why' || detail === 'goal') detail = 'play'
     render()
     return
   }
@@ -485,7 +516,7 @@ document.addEventListener('click', (e) => {
     session.progress.index--
     go('turn')
   }
-  if (action === 'play' || action === 'why' || action === 'result') {
+  if (action === 'play' || action === 'why' || action === 'result' || action === 'goal') {
     if (view === 'hold' || view === 'milestone') return go('turn')
     detail = action
     render()

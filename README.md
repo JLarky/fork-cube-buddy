@@ -4,9 +4,11 @@
 
 A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud plays locally generated recordings, with a matching browser voice as a fallback.
 
-During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Uncheck **Highlight current turn** to read ahead without the list following each move.
+During a lesson, press **Space** or **→** to go forward and **←** to go back. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Uncheck **Highlight current turn** to read ahead without the list following each move.
 
 **Practice** has six hands-on challenges. Start with a solved cube (white up, green in front) and copy the animated turns. If yours is already mixed, scan it instead and follow the moves to the same starting position. Now try to solve it on your own. Choose **Hint** for a clue, **Check my cube** to scan your progress or **Show me** for the solution. No cube handy? Pick **Watch a demo** instead.
+
+**Learn the tricks** adds a coach to beginner solves and demos. It highlights the piece and its matching centers, asks what to look for, and explains each turn. Turn on sound to hear the hints. **Goal** previews the end of the current sequence without advancing; **Result** shows just the next turn. The transcript groups the same tricks (like **Open · Slide · Close**) and counts repeated four-turn dances separately. Shortcuts and patterns don’t pretend to follow the teaching method.
 
 Choose **Fast solve** after scanning or entering colors, or on the demo intro, for a short route instead of the seven lessons. The on-device [min2phase](https://github.com/cs0x7f/min2phase_rust) two-phase search tries progressively shorter solutions in a worker. It counts a half-turn as one move and doesn’t guarantee the absolute minimum. The app verifies the moves and saves the exact route with your progress so it won’t change when you resume.
 
