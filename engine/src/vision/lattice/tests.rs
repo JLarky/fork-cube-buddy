@@ -216,6 +216,41 @@ fn no_shift_across_a_ridge() {
 }
 
 #[test]
+fn faint_white_seams_and_printed_center() {
+    let colors = [0, 0, 5, 0, 0, 5, 0, 0, 4].map(|i| PALETTE[i]);
+    let mut rgba = Vec::new();
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = (x as i32 - 165, y as i32 - 135);
+            let color = if u.abs().max(v.abs()) >= 81 {
+                [86; 3]
+            } else {
+                let (col, row) = ((u + 81) / 54, (v + 81) / 54);
+                let (dx, dy) = ((u + 81) % 54 - 27, (v + 81) % 54 - 27);
+                let rgb = colors[(3 * row + col) as usize];
+                // The caps nearly touch except at their rounded corners.
+                if (dx.abs() - 16).max(0).pow(2) + (dy.abs() - 16).max(0).pow(2) > 11 * 11 {
+                    [36; 3]
+                } else if dx == -27 || dy == -27 {
+                    rgb.map(|c| c.saturating_sub(14))
+                } else if (u + v).abs() <= 11 && (u - v).abs() <= 25 {
+                    [43, 68, 96] // diagonal print over most of the central sample
+                } else {
+                    rgb
+                }
+            };
+            rgba.extend(color);
+            rgba.push(255);
+        }
+    }
+    let faces = crate::vision::detect_all(&rgba, N, N);
+    assert_eq!(faces.len(), 1, "{faces:?}");
+    for (sample, expected) in faces[0].colors.into_iter().zip(colors) {
+        assert!(difference(sample, expected) < 10, "{faces:?}");
+    }
+}
+
+#[test]
 fn repeating_tiles_are_not_faces() {
     let mut rgba = Vec::new();
     for y in 0..N {

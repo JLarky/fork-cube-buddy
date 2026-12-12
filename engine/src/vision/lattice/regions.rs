@@ -106,13 +106,13 @@ impl Image {
         let mut patches = vec![];
         let mut mask = vec![false; n * n];
         let mut stack = Vec::new();
-        for threshold in [10, 23, 48] {
+        for threshold in [5, 10, 23, 48] {
             for (m, &e) in mask.iter_mut().zip(&edges) {
                 *m = e < threshold;
             }
-            // Bridge small breaks in faint same-colour seams on one
-            // pass; erosion costs a pixel around all sticker contours.
-            if threshold == 10 {
+            // Bridge small breaks in faint same-colour seams at low
+            // thresholds; erosion costs a pixel around all contours.
+            if threshold <= 10 {
                 for i in n..n * (n - 1) {
                     mask[i] &= edges[i - 1]
                         .max(edges[i + 1])

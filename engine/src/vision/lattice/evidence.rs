@@ -1,11 +1,12 @@
 use super::{cell, difference, peak, Detection, Grid, Image, Patch, Proposal, Rgb, V};
 
 fn sample(image: &Image, g: Grid, i: usize) -> Option<(Rgb, f32)> {
-    // Sample *inside* the projective cell. Component medians reject dust,
-    // highlights and the common printed logo on a white centre.
+    // Keep samples inside the projective cell. Cover more of the centre
+    // cap so a printed logo doesn't dominate the component medians.
+    let spacing = if i == 4 { 0.11 } else { 0.08 };
     let pixels: [Rgb; 49] = std::array::from_fn(|j| {
         let d = V((j % 7) as f32 - 3., (j / 7) as f32 - 3.);
-        image.at(g.at(cell(i) + d * 0.08))
+        image.at(g.at(cell(i) + d * spacing))
     });
     let rgb = std::array::from_fn(|c| *pixels.map(|p| p[c]).select_nth_unstable(24).1);
     if peak(rgb) < 34 {
@@ -38,7 +39,9 @@ fn contrast(image: &Image, a: V, b: V) -> f32 {
 }
 
 fn seams(image: &Image, g: Grid, outer: bool) -> Option<f32> {
-    let gap = if outer { 1.5 } else { 0.5 };
+    // Like-coloured caps can sit almost flush. Probe the wider gaps near
+    // rounded corners too, but stay clear of background at outer corners.
+    let (gap, step) = if outer { (1.5, 0.13) } else { (0.5, 0.2) };
     let mut sum = 0.;
     let mut strong = 0;
     for normal in [V(1., 0.), V(0., 1.)] {
@@ -48,7 +51,7 @@ fn seams(image: &Image, g: Grid, outer: bool) -> Option<f32> {
             for k in -1..=1 {
                 let mut score = 0.;
                 for j in -2..=2 {
-                    let mid = normal * line + tangent * (k as f32 + j as f32 * 0.13);
+                    let mid = normal * line + tangent * (k as f32 + j as f32 * step);
                     score +=
                         contrast(image, g.at(mid - normal * 0.18), g.at(mid + normal * 0.18)) * 0.2;
                 }
