@@ -1,4 +1,4 @@
-import type { Cue } from './lines'
+import { lines, type Cue } from './lines'
 import { Scanner } from './scanner'
 import { Tracker, rotate, ring } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
@@ -20,7 +20,7 @@ type SetupCallbacks = {
   speak: (cues: Cue[]) => void
   cancel: () => void
   begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
-  jump: (index: number) => void
+  jump: (index: number, palette?: RGB[]) => void
 }
 
 export class Setup {
@@ -44,7 +44,13 @@ export class Setup {
     private engine: Engine,
     private cb: SetupCallbacks,
     private source: string,
-    private check?: { timeline: string[]; current: number; palette?: RGB[] },
+    private check?: {
+      timeline: string[]
+      current: number
+      preparing: boolean
+      trying: boolean
+      palette?: RGB[]
+    },
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (check?.palette) this.tracker = new Tracker(check.palette)
@@ -211,6 +217,20 @@ export class Setup {
     if (!this.check) return
     const { current, timeline } = this.check
     const step = this.matchedStep()
+    if (this.check.preparing && step === undefined)
+      return {
+        cue: 'mixScan',
+        title: t('Let’s set it up', 'Wir bereiten den Würfel vor'),
+        hint: t(...lines.mixScan),
+        action: t('Show me', 'Zeig’s mir'),
+      }
+    if (this.check.preparing && step === timeline.length - 1)
+      return {
+        cue: 'mixReady',
+        title: t('Ready!', 'Bereit!'),
+        hint: t(...lines.mixReady),
+        action: t('Try it', 'Los geht’s'),
+      }
     if (step === undefined)
       return {
         cue: 'replan',
@@ -230,6 +250,13 @@ export class Setup {
             ? t('All six sides are one color each.', 'Jede Seite hat nur noch eine Farbe.')
             : t('Your pattern matches!', 'Dein Muster stimmt!'),
         action: t('Finish', 'Fertig'),
+      }
+    if (this.check.trying)
+      return {
+        cue: 'keepTrying',
+        title: t('Keep going!', 'Weiter so!'),
+        hint: t(...lines.keepTrying),
+        action: t('Try it', 'Los geht’s'),
       }
     const title =
       step === current
@@ -448,7 +475,7 @@ export class Setup {
     }
     if (a === 'solve' || a === 'accept' || a === 'fast' || a === 'patterns') {
       const step = this.matchedStep()
-      if (step !== undefined) return this.cb.jump(step)
+      if (step !== undefined) return this.cb.jump(step, this.centers)
       this.cb.begin(this.state, this.check?.palette ?? this.centers, a)
     }
   }

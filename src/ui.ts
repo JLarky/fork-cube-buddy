@@ -124,6 +124,6 @@ export const home = (resume: boolean) => `<section class="hero">
     <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', resume ? 'secondary' : 'primary')}
       ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette')}</div>
     <div class="row extras">${btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')}
-      ${btn('demo', t('Practice', 'Üben'), 'Shuffle', 'link')}</div>
+      ${btn('practice', t('Practice', 'Üben'), 'Shuffle', 'link')}</div>
   </div>
 </section>`

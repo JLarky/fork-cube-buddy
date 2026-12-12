@@ -44,14 +44,17 @@ try {
         }
       })
       assert.ok((await page.goto(url)).fromServiceWorker())
-      await page.locator('[data-action="demo"]').click()
+      const tap = (action) => page.locator(`[data-action="${action}"]`).first().click()
+      await tap('practice')
+      await tap('drill-0')
       await page.locator('#language').selectOption('en')
       await page.locator('[data-action="sound"]').click()
       await page.waitForFunction(() => window.lastClip === 'en')
       await page.locator('#language').selectOption('de')
       await page.waitForFunction(() => window.lastClip === 'de')
       await page.locator('[data-action="sound"]').click()
-      await page.locator('[data-action="fast"]').click()
+      for (const action of ['play', 'advance', 'hint', 'reveal', 'advance', 'practice', 'demo', 'fast'])
+        await tap(action)
       await page.locator('[data-action="play"]').click()
       await page.locator('[data-action="advance"]').waitFor()
       await page.locator('[data-action="home"]').first().click()
@@ -71,7 +74,7 @@ try {
         worker,
       )
       assert.deepEqual(detections, [])
-      console.log(`Manifest, offline narration, fast solve, patterns and scanner passed at ${base}`)
+      console.log(`Manifest, offline narration, practice, fast solve, patterns and scanner passed at ${base}`)
     } finally {
       await context.close()
       await server.close()

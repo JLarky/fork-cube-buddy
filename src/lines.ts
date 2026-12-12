@@ -30,9 +30,54 @@ export const lines = {
     'Let’s solve your cube! Scan it, or pick the colors yourself.',
     'Lass uns deinen Würfel lösen! Zeig ihn mir mit der Kamera oder wähle die Farben selbst aus.',
   ],
-  practice: [
-    'Let’s practice! Watch the cube. We’ll do one turn at a time.',
-    'Lass uns üben! Schau auf den Würfel. Wir machen eine Drehung nach der anderen.',
+  demo: [
+    'Watch the cube on screen. We’ll solve it together, one turn at a time.',
+    'Schau auf den Würfel am Bildschirm. Wir lösen ihn gemeinsam, Zug für Zug.',
+  ],
+  chooseDrill: [
+    'Pick a challenge. We’ll mix up your cube together. Then you try to solve it!',
+    'Such dir eine Aufgabe aus. Wir mischen deinen Würfel zusammen. Dann versuchst du, ihn zu lösen!',
+  ],
+  prepare: [
+    'Start with a solved cube. Copy my turns to mix it up.',
+    'Nimm einen gelösten Würfel. Mach meine Drehungen nach, um ihn zu mischen.',
+  ],
+  ready: [
+    'Now it’s your turn! Can you get one color on each side again?',
+    'Jetzt bist du dran! Schaffst du es, dass jede Seite wieder nur eine Farbe hat?',
+  ],
+  mixReady: ['Your cube is ready for the challenge!', 'Dein Würfel ist bereit für die Aufgabe!'],
+  mixScan: [
+    'I can show you how to get to the starting position from here.',
+    'Ich zeige dir, wie du von hier zur Startposition kommst.',
+  ],
+  keepTrying: [
+    'Not quite yet. Try another turn, or ask me to show you.',
+    'Fast geschafft! Versuch noch einen Zug oder lass es dir zeigen.',
+  ],
+  hintOne: [
+    'Look at the stripe on the right. Where does it belong?',
+    'Schau auf den Streifen rechts. Wo gehört er hin?',
+  ],
+  hintTwo: [
+    'Start with the top row. Match it to the center in front.',
+    'Fang mit der oberen Reihe an. Pass sie an die Mitte vorne an.',
+  ],
+  hintCorner: [
+    'Find the missing top corner down below. Open a space on the right, slide the corner in, then close it.',
+    'Such unten die fehlende Ecke von oben. Mach rechts Platz, schieb die Ecke hinein und mach wieder zu.',
+  ],
+  hintLoop: [
+    'Try the top, then the right side. Now turn each one back in the same order.',
+    'Versuch es oben, dann rechts. Dreh beide in der gleichen Reihenfolge wieder zurück.',
+  ],
+  hintFive: [
+    'Look at the front. How can you bring the cross back to the top?',
+    'Schau nach vorne. Wie bekommst du das Kreuz wieder nach oben?',
+  ],
+  hintMix: [
+    'Start with a half turn of the bottom. Then look at the back.',
+    'Dreh zuerst die untere Reihe zweimal. Schau dann auf die Rückseite.',
   ],
   hold: ['Look at the centers.', 'Schau auf die Mitten.'],
   result: [

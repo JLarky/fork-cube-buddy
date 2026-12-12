@@ -26,7 +26,7 @@ export const patterns = [
   },
 ] as const
 
-function preview(state: string) {
+export function preview(state: string) {
   // Project each face's row-major 60 × 60 square onto the three isometric axes.
   const face = (f: string, matrix: string) =>
     `<g transform="matrix(${matrix})">${[...side(state, f)]

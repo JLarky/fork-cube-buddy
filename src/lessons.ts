@@ -1,6 +1,7 @@
 import { type Engine, type RGB, solved } from './engine'
 import { colorName, t } from './ui'
 import { lines, type Move, type Cue } from './lines'
+import type { Drill } from './practice'
 import { patterns } from './patterns'
 import { pieceLocation } from './cube'
 
@@ -8,14 +9,23 @@ export type Turn = { step: number; total: number; stage: number; goal: string; p
 export type Progress = {
   start: string
   index: number
-  practice: boolean
+  practice: false | 'demo' | Drill
   palette?: RGB[]
   route?: { moves: string; target: string; pattern?: string }
 }
 export function plan(engine: Engine, progress: Progress) {
-  const { route } = progress
+  const { route, practice } = progress
+  const drill = practice && practice !== 'demo' ? practice : undefined
+  const preparing = !!drill && route?.target !== solved
   const lessons = route
-    ? [{ stage: 7, goal: route.pattern ?? 'fast', piece: '', moves: route.moves }]
+    ? [
+        {
+          stage: 7,
+          goal: preparing ? 'mix' : drill ? 'answer' : (route.pattern ?? 'fast'),
+          piece: '',
+          moves: route.moves,
+        },
+      ]
     : engine.solve(progress.start)
   if (!lessons) throw Error('Invalid cube')
   const timeline = [progress.start],
@@ -30,10 +40,12 @@ export function plan(engine: Engine, progress: Progress) {
     })
   }
   if (timeline.at(-1) !== (route?.target ?? solved)) throw Error('Incomplete solution')
-  return { timeline, turns, progress }
+  return { timeline, turns, progress, drill, preparing }
 }
 
 export function stageName(stage: number, goal?: string) {
+  if (goal === 'mix') return t('Mix your cube', 'Würfel mischen')
+  if (goal === 'answer') return t('Solve it', 'Würfel lösen')
   if (stage === 7) return patterns.find((p) => p.id === goal)?.name() ?? t('Fast solve', 'Schnell lösen')
   const u = colorName('U'),
     d = colorName('D')

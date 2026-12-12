@@ -74,6 +74,7 @@ after(async () => {
 test('bilingual lesson, explanation, replay, and finish', async () => {
   await page.locator('#language').selectOption('de')
   assert.match(await page.locator('h1').innerText(), /Würfel/)
+  await click('practice')
   await click('demo')
   await click('play')
   await click('why')
@@ -96,6 +97,7 @@ test('lesson controls stay put across turns, explanations, and milestones', asyn
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height })
+    await click('practice')
     await click('demo')
     const ready = await bounds()
     await click('play')
@@ -114,6 +116,7 @@ test('lesson controls stay put across turns, explanations, and milestones', asyn
 
 test('teaching mode keeps explanations beside the cube as the lesson advances', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
+  await click('practice')
   await click('demo')
   await click('teaching')
   await click('play')
@@ -126,6 +129,7 @@ test('teaching mode keeps explanations beside the cube as the lesson advances', 
   assert.deepEqual(await button('advance').boundingBox(), pos)
   await click('home')
   await page.reload()
+  await click('practice')
   await click('demo')
   await click('play')
   assert.ok(await note.isVisible())
@@ -137,6 +141,7 @@ test('teaching mode keeps explanations beside the cube as the lesson advances', 
 
 test('optional transcript follows moves, respects highlighting and remembers settings', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
+  await click('practice')
   await click('demo')
   const pane = page.locator('.transcript')
   assert.equal(await pane.count(), 0)
@@ -164,6 +169,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
   await highlight.uncheck()
   assert.notEqual(await bg(), blue)
   await page.reload()
+  await click('practice')
   await click('demo')
   assert.ok(await pane.isVisible())
   assert.ok(!(await highlight.isChecked()))
@@ -199,6 +205,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
 })
 
 test('lesson keys step once, go back, and respect focused controls', async () => {
+  await click('practice')
   await click('demo')
   await page.keyboard.press('Space')
   const heading = () => page.locator('h2').innerText()
@@ -320,6 +327,7 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
 
 test('fast solve skips lessons, saves the verified moves and resumes the same route', async () => {
   await click('home')
+  await click('practice')
   await click('demo')
   await click('fast')
   await click('play')
@@ -518,6 +526,7 @@ test('a pink cube keeps its measured palette through review, resume, language an
   await click('accept')
   assert.equal(await color('.orientation .dot'), pink)
   await click('home')
+  await click('practice')
   await click('demo')
   assert.match(await page.locator('.orientation').innerText(), /White on top/)
   await click('home')
@@ -748,6 +757,7 @@ test('recordings play without system voices and cancel on new moves, mute or lan
     const tap = (action) => tab.locator(`[data-action=${action}]`).first().click()
     const played = (n) => tab.waitForFunction((count) => window.played.length === count, n)
     await tab.goto(server.resolvedUrls.local[0])
+    await tap('practice')
     await tap('demo')
     assert.deepEqual(files, [])
     await tap('sound')
@@ -797,13 +807,14 @@ test('fallback speech waits for German, uses regional voices and drops stale req
     const tap = (action) => tab.locator(`[data-action=${action}]`).click()
     await select('de')
     await tap('sound')
+    await tap('practice')
     await tap('demo')
     assert.deepEqual(await tab.evaluate(() => window.spoken), [])
     await tab.evaluate(() => window.loadVoices('de_AT'))
     const first = await tab.evaluate(() => window.spoken)
     assert.equal(first.length, 1)
     assert.deepEqual(first[0].slice(0, 2), ['de_AT', 'de-AT'])
-    assert.match(first[0][2], /üben/)
+    assert.match(first[0][2], /Bildschirm/)
     await tab.evaluate(() => window.loadVoices('de-AT', 'de-DE'))
     await tap('play')
     await tab.evaluate(() => window.loadVoices())
@@ -822,4 +833,114 @@ test('fallback speech waits for German, uses regional voices and drops stale req
   } finally {
     await tab.close()
   }
+})
+
+test('hands-on practice sets up each challenge, hides the answer and returns to solved', async () => {
+  await click('home')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate((start) => {
+    localStorage.progress = JSON.stringify({ start, index: 3, practice: false })
+  }, scramble)
+  const saved = await page.evaluate(() => localStorage.progress)
+  await click('practice')
+  const mixes = ['R', 'R U', "R' D R", "R U R' U'", "R' D R U F", "R B' L U2 D F2 R U' L2 B D2"]
+  for (const [i, mix] of mixes.entries()) {
+    const card = button('drill-' + i)
+    assert.equal(await card.locator('svg rect').count(), 27)
+    await card.click()
+    assert.match(await page.locator('.lesson-copy p').innerText(), /solved cube/)
+    if ((await button('notation').getAttribute('aria-pressed')) === 'false') await click('notation')
+    const moves = mix.split(' ')
+    assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), moves)
+    await click('play')
+    for (const move of moves) {
+      assert.match(await page.locator('.goal').innerText(), /Mix your cube/)
+      assert.equal(await page.locator('.goal code').innerText(), move)
+      await page.keyboard.press('ArrowRight')
+    }
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await page.locator('.goal code').innerText(), moves.at(-1))
+    await click('advance')
+    await page.keyboard.press('Space')
+    assert.equal(await page.locator('h2').innerText(), 'Your turn!')
+    assert.equal(await page.locator('.transcript, .goal code, [data-action=advance]').count(), 0)
+    await click('hint')
+    await page.locator('#language').selectOption('de')
+    assert.match(await page.locator('h2').innerText(), /Tipp/)
+    assert.ok(
+      await page.evaluate(
+        () =>
+          document.body.scrollWidth <= innerWidth &&
+          document.querySelector('.lesson-footer').getBoundingClientRect().bottom <= innerHeight,
+      ),
+    )
+    await page.locator('#language').selectOption('en')
+    await click('reveal')
+    assert.match(await page.locator('.goal').innerText(), /Solve it/)
+    const answer = await page.locator('.transcript code').allInnerTexts()
+    assert.equal(answer.length, moves.length)
+    assert.ok(
+      await page.evaluate(
+        async (seq) => {
+          const { createEngine, solved } = await import('/src/engine.ts')
+          return (await createEngine()).apply(solved, seq) === solved
+        },
+        [mix, ...answer].join(' '),
+      ),
+    )
+    for (const move of answer) {
+      assert.equal(await page.locator('.goal code').innerText(), move)
+      await click('advance')
+    }
+    await click('practice')
+  }
+  await click('drill-0')
+  await click('notation')
+  await click('play')
+  await click('advance')
+  await click('solved-it')
+  await click('repeat-drill')
+  assert.match(await page.locator('.goal').innerText(), /Mix your cube/)
+  assert.equal(await page.evaluate(() => localStorage.progress), saved)
+  await click('home')
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await page.evaluate(() => localStorage.removeItem('progress'))
+})
+
+test('practice uses a scan to reach the selected position and can verify the child’s solve', async () => {
+  await click('home')
+  await page.reload()
+  const saved = await page.evaluate(() => localStorage.progress)
+  await click('practice')
+  await click('drill-4')
+  await click('check')
+  await sendPhotos(scramble)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /set it up/)
+  await click('accept')
+  await button('play').waitFor()
+  if ((await button('notation').getAttribute('aria-pressed')) === 'false') await click('notation')
+  const moves = await page.locator('.transcript code').allInnerTexts()
+  const [target, solved] = await page.evaluate(
+    async ({ scramble, moves }) => {
+      const { createEngine, solved } = await import('/src/engine.ts')
+      return [(await createEngine()).apply(scramble, moves.join(' ')), solved]
+    },
+    { scramble, moves },
+  )
+  assert.equal(target, 'UUUUUUBLDLBBURRURRLFFLFRFDRUFBDDDFFDFFDLLDDBRLLLBBBBRR')
+  await click('play')
+  await click('check')
+  await sendPhotos(target)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /Ready!/)
+  await click('accept')
+  assert.equal(await page.locator('h2').innerText(), 'Your turn!')
+  await click('check')
+  await sendPhotos(solved)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /You solved it/)
+  await click('accept')
+  assert.equal(await button('repeat-drill').count(), 1)
+  assert.equal(await page.evaluate(() => localStorage.progress), saved)
 })
