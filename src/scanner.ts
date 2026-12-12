@@ -1,5 +1,5 @@
 import { Camera, photo, size } from './camera'
-import { hex } from './palette'
+import { displayCorrection, hex } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
 import { outline } from './tracker'
 import { $, back, btn, colorName, grid, icon, t, tool } from './ui'
@@ -127,12 +127,13 @@ export class Scanner {
     if (detections.length || now - this.lastSeen > 150)
       $('.samples').innerHTML = detections
         .map((d) => {
+          const correct = displayCorrection(d.colors)
           const quad = outline(d.points)
           const r = Math.max(
             2,
             Math.min(7, Math.hypot(d.points[0][0] - d.points[8][0], d.points[0][1] - d.points[8][1]) * 0.034),
           )
-          return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(d.colors[i])}"/>`).join('')}`
+          return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(correct(d.colors[i]))}"/>`).join('')}`
         })
         .join('')
     if (now < this.holdUntil) return
@@ -161,8 +162,9 @@ export class Scanner {
       this.speak(`${title}. ${hint}`)
     }
     $('#prompt').dataset.face = target ?? ''
+    const correct = displayCorrection(Object.values(samples).flat())
     const tiles = [...order].map((f) => {
-      const s = samples[f] ?? (showCenters ? `????${f}????` : '?????????')
+      const s = samples[f]?.map(correct) ?? (showCenters ? `????${f}????` : '?????????')
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])

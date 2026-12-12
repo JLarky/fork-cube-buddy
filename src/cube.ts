@@ -98,8 +98,11 @@ function body() {
         float panel = pow(max(0., dot(r, normalize(vec3(-.75, .7, .28)))), 14.);
         float rim = pow(max(0., dot(r, normalize(vec3(.8, .59, -.3)))), 22.);
         float fresnel = pow(1. - clamp(dot(n, v), 0., 1.), 4.);
-        vec3 color = paint * light;
-        color -= .68 * max(color - vec3(.77, .8, .86), 0.);
+        // Diffuse bounce keeps the shadow side readable. White caps reflect
+        // more of the environment, but the seams still get full occlusion.
+        float white = smoothstep(.70, .93, min(paint.r, min(paint.g, paint.b)));
+        vec3 color = paint * mix(light, vec3(1.), .20 + .56 * white);
+        color -= (.68 - .5 * white) * max(color - vec3(.77, .8, .86), 0.);
         color += .43 * panel + .34 * rim + (.065 - .21 * paint) * fresnel;
         gl_FragColor = vec4(color * mix(.21, 1., ao), 1.);
         #include <colorspace_fragment>

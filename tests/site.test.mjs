@@ -318,6 +318,46 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), scramble)
 })
 
+test('dim sticker colors brighten for display but the original measurements survive', async () => {
+  await click('home')
+  await page.evaluate(() =>
+    Object.assign(window.palette, {
+      U: '#bebbba',
+      R: '#a01f2b',
+      F: '#0b8e58',
+      D: '#c0ab1f',
+      L: '#eb752b',
+      B: '#237aac',
+    }),
+  )
+  await click('scan')
+  await sendPhotos(scramble)
+  await button('solve').waitFor()
+  const center = (f) =>
+    button(`edit-${f}`)
+      .locator('.grid i:nth-child(5)')
+      .evaluate((el) => getComputedStyle(el).backgroundColor.match(/\d+/g).map(Number))
+  const white = await center('U')
+  assert.ok(Math.min(...white) >= 245)
+  const blue = await center('B')
+  assert.ok(blue[2] > 200 && blue[2] > blue[1] && blue[1] > blue[0])
+  assert.ok((await center('L'))[1] > (await center('R'))[1] + 50)
+  await click('solve')
+  const { start, palette } = await page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal(start, scramble)
+  assert.deepEqual(palette[0], [190, 187, 186])
+  assert.deepEqual(palette[5], [35, 122, 172])
+  await page.reload()
+  await click('resume')
+  assert.equal(
+    await page
+      .locator('.orientation .dot')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    `rgb(${white.join(', ')})`,
+  )
+})
+
 test('a pink cube keeps its measured palette through review, resume, language and checks', async () => {
   await click('home')
   await page.evaluate(() => {
