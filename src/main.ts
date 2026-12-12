@@ -7,6 +7,7 @@ import { createEngine, side, solved, type RGB } from './engine'
 import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
 import { Setup } from './setup'
+import { Transcript } from './transcript'
 
 const engine = await createEngine()
 const scramble = engine.apply(solved, "R B' L U2 D F2 R U' L2 B D2")
@@ -16,6 +17,8 @@ holder.className = 'scene'
 let model: Cube | undefined
 let sound = localStorage.sound === 'true'
 let teaching = localStorage.teaching === 'true'
+let notation = localStorage.notation === 'true'
+const transcript = new Transcript()
 let narration = ''
 let setup: Setup | undefined
 let session: ReturnType<typeof plan> | undefined
@@ -207,7 +210,7 @@ function render() {
     const stageTurns = turns.filter((t) => t.stage === turn.stage)
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
-    const goal = `<div class="goal">${turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}</div>`
+    const goal = `<div class="goal">${turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
     const after = detail === 'result',
       thinking = detail === 'why'
     move = after ? undefined : turn.move
@@ -228,9 +231,18 @@ function render() {
   }
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : 'home'
   const previous = view === 'turn' ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft') : ''
-  const toggle = `<button class="teaching" data-action="teaching" aria-pressed="${teaching}">
-      ${icon('BookOpen', 19)}${t('Explain every turn', 'Jeden Zug erklären')}<i></i></button>`
-  main.innerHTML = `<section class="work solve">${back(action)}${toggle}
+  const settings = `<div class="lesson-options">
+    <button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain every turn', 'Jeden Zug erklären')}">
+      ${icon('BookOpen', 19)}<span>${t('Explain every turn', 'Jeden Zug erklären')}</span><b>${t('Explain', 'Erklären')}</b><i></i></button>
+    ${
+      turns.length
+        ? `<button data-action="notation" aria-pressed="${notation}" aria-label="${t('Notation and transcript', 'Notation und Zugfolge')}">
+      ${icon('ListOrdered', 19)}<span>${t('Notation and transcript', 'Notation und Zugfolge')}</span><b>Notation</b><i></i></button>`
+        : ''
+    }
+  </div>`
+  const previousScroll = transcript.scrollTop
+  main.innerHTML = `<section class="work solve">${back(action)}${settings}
     ${phaseTimeline(turns[index]?.stage ?? 7)}
     <div class="split"><div class="stage"><div id="model"></div></div>
       <div class="instructions">
@@ -239,6 +251,7 @@ function render() {
         <div class="lesson-footer">${footer}</div>
       </div>
     </div></section>`
+  if (notation && turns.length) transcript.show($('.solve .split'), turns, index, previousScroll)
   show(detail === 'result' ? timeline[index + 1] : state, move, piece)
   speak(words)
 }
@@ -248,8 +261,8 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
-  if (target.isContentEditable || target.closest('input, textarea, select')) return
-  if (e.key === ' ' && target.closest('button')) return // Keep native keyboard activation.
+  if (target.isContentEditable || target.closest('input:not([type=checkbox]), textarea, select')) return
+  if (e.key === ' ' && target.closest('button, input')) return // Keep native keyboard activation.
 
   const action = e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
   const button = main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
@@ -281,6 +294,12 @@ document.addEventListener('click', (e) => {
   if (action === 'demo') return start(engine.apply(solved, "R' D R U F"), true)
   if (action === 'long-demo') return start(scramble, true)
   if (!session) return
+  if (action === 'notation') {
+    notation = !notation
+    localStorage.notation = String(notation)
+    render()
+    return
+  }
   if (action === 'teaching') {
     teaching = !teaching
     localStorage.teaching = String(teaching)

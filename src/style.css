@@ -143,12 +143,14 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .solve .instructions { width:100%; min-width:0; gap:16px }
 .lesson-copy { width:100%; height:clamp(335px,40svh,380px); display:flex; flex-direction:column; justify-content:center; align-items:center; gap:16px }
 .lesson-copy h2 { font-size:clamp(32px,3.35vw,47px) }
-.teaching { position:absolute; top:0; right:0; z-index:4; height:44px; gap:9px; font-size:16px; color:var(--muted) }
-.teaching i { background:#c9d4e5; width:38px; padding:3px; border-radius:20px; transition:background .2s }
-.teaching i:before { content:''; display:block; width:16px; height:16px; border-radius:50%; background:white; transition:transform .2s }
-.teaching[aria-pressed=true] { color:#254fbb }
-.teaching[aria-pressed=true] i { background:var(--blue) }
-.teaching[aria-pressed=true] i:before { transform:translateX(16px) }
+.lesson-options { position:absolute; top:0; right:0; z-index:4; display:flex; gap:24px }
+.lesson-options b {display:none}
+.lesson-options button { height:44px; gap:9px; font-size:16px; color:var(--muted) }
+.lesson-options i { background:#c9d4e5; width:38px; padding:3px; border-radius:20px; transition:background .2s }
+.lesson-options i:before { content:''; display:block; width:16px; height:16px; border-radius:50%; background:white; transition:transform .2s }
+.lesson-options [aria-pressed=true] { color:#254fbb }
+.lesson-options [aria-pressed=true] i { background:var(--blue) }
+.lesson-options [aria-pressed=true] i:before { transform:translateX(16px) }
 .reason { background:#fff3cd; border-radius:18px; padding:10px 16px; width:100%; text-align:left; text-wrap:pretty }
 .reason .note { color:#57401a }
 .lesson-copy:has(.note) h2 { font-size:clamp(26px,2.4vw,36px) }
@@ -229,8 +231,6 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .editor,.scan {padding-top:38px}
   .editor .muted, .muted {font-size:15px}
   .solve .back {left:-6px;padding:0;font-size:15px}
-  .teaching {font-size:14px;gap:6px}
-  .teaching svg {display:none}
   .reason {padding:8px 12px;border-radius:12px}
   .solve .instructions {gap:13px}
   .solve .note {font-size:16px}
@@ -300,4 +300,50 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .solve .lesson-copy {height:242px}
   .solve .lesson-copy:has(.note) {gap:3px}
   .solve .note {font-size:15px}
+}
+
+/* Optional notation and move-by-move instructions. */
+.solve code { font: bold 16px/1.3 ui-monospace, monospace; color:#274b9a; border-radius:8px; background:#e9f1ff; padding:2px 6px }
+.goal code { margin-left:9px; background:white }
+.transcript { width:100%; min-width:0; height:clamp(390px,56svh,510px); display:flex; flex-direction:column; text-align:left; background:#fff; border:2px solid var(--border); border-radius:22px; overflow:hidden }
+.transcript h3 { margin:0; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; font-size:21px; border-bottom:1px solid var(--border) }
+.transcript h3 span { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums }
+.transcript ol { position:relative; flex:1; list-style:none; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; margin:0; padding:0 8px 8px }
+.transcript ol:focus-visible { outline:3px solid #87b2ff; outline-offset:-3px }
+.transcript strong { display:block; padding:14px 10px 6px; color:#305dcf; font-size:15px; font-weight:950 }
+.transcript li div { display:grid; grid-template-columns:23px 34px 1fr; gap:9px; align-items:center; border-radius:12px; padding:10px 8px 10px 2px; font-size:15px; line-height:1.28; color:var(--muted) }
+.transcript li span { text-align:right; font-size:12px; font-variant-numeric:tabular-nums }
+.transcript code { text-align:center; padding:4px 0; color:#172945; background:#eff2f7 }
+.transcript:has(:checked) [aria-current] div { background:#e9f1ff; color:#173e9d; font-weight:950 }
+.transcript:has(:checked) [aria-current] code {background:var(--blue);color:white}
+.transcript label { display:flex; align-items:center; gap:9px; border-top:1px solid var(--border); padding:14px 16px; font-size:15px; font-weight:850; cursor:pointer }
+.transcript input {width:19px;height:19px; margin:0; accent-color:var(--blue)}
+@media (min-width:1000px) {
+  .solve:has(.transcript) { width:min(100%,1350px) }
+  .solve .split:has(.transcript) {grid-template-columns: minmax(0,1.08fr) minmax(332px,1fr) minmax(266px,.82fr); gap:2.5%}
+  .split:has(.transcript) .lesson-copy h2 {font-size:clamp(29px,3vw,42px)}
+  .split:has(.transcript) .lesson-copy:has(.note) h2 {font-size:clamp(24px,2.1vw,30px)}
+  .split:has(.transcript) .note {font-size:clamp(16px,1.28vw,18px)}
+}
+@media (min-width:761px) and (max-width:999px) {
+  .solve .split:has(.transcript) {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:8px 4%; justify-items:center}
+  .split:has(.transcript) .stage {width:min(100%,34svh)}
+  .split:has(.transcript) .instructions {grid-column:1; padding:0}
+  .split:has(.transcript) .lesson-copy {height:312px}
+  .transcript {grid-column:2; grid-row:1/3; height:0; min-height:100%}
+}
+@media (max-width:760px) {
+  .transcript {max-width:490px;height:360px; margin-top:12px}
+  .lesson-options {gap:14px}
+  .lesson-options span {display:none}
+  .lesson-options b {display:block;font-weight:900}
+  .lesson-options button {font-size:14px;gap:6px}
+  .lesson-options svg {display:none}
+}
+@media (max-width:365px) {
+  .lesson-options {gap:9px}
+  .lesson-options button {font-size:13px;gap:4px}
+  .lesson-options i {width:30px}
+  .lesson-options i:before {width:14px;height:14px}
+  .lesson-options [aria-pressed=true] i:before {transform:translateX(10px)}
 }

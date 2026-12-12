@@ -4,7 +4,7 @@
 
 A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
 
-During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on.
+During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Uncheck **Highlight current turn** to read ahead without the list following each move.
 
 ## Run
 
