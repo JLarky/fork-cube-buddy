@@ -282,7 +282,7 @@ function render() {
         ? t(...lines.demo)
         : t(
             `Look at the centers. Keep ${up.toLowerCase()} on top and ${front.toLowerCase()} facing you.`,
-            `Schau auf die Mitten. Halte ${up} nach oben und ${front} zu dir.`,
+            `Schau auf die Mittelsteine. Halte ${up} nach oben und ${front} zu dir.`,
           )
     content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t(`${up} on top`, `${up} oben`)}</div><div>${dot('F')}${t(`${front} in front`, `${front} vorne`)}</div></div>`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
@@ -395,8 +395,8 @@ function render() {
     ${
       route
         ? ''
-        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Learn the tricks', 'Tricks lernen')}">
-      ${icon('BookOpen', 19)}<span>${t('Learn the tricks', 'Tricks lernen')}</span><b>${t('Coach', 'Tricks')}</b><i></i></button>`
+        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain turns', 'Züge erklären')}">
+      ${icon('BookOpen', 19)}<span>${t('Explain turns', 'Züge erklären')}</span><b>${t('Coach', 'Erklären')}</b><i></i></button>`
     }
     ${
       turns.length && view !== 'try'

@@ -83,12 +83,12 @@ export function explain(turn: Turn, before: string, after: string) {
       return piece.length === 2
         ? why(
             'edgeHome',
-            `This turn puts the ${colors} edge in its home. See how both colors line up with their centers?`,
-            `Jetzt kommt die Kante ${colors} an ihren Platz. Siehst du, wie beide Farben zu ihren Mitten passen?`,
+            `This turn puts the ${colors} edge in place. See how both colors line up with their centers?`,
+            `Jetzt kommt die Kante ${colors} an ihren Platz. Siehst du, wie beide Farben zu den Mittelsteinen passen?`,
           )
         : why(
             'cornerHome',
-            `This brings the ${colors} corner home. All three colors will match their sides!`,
+            `This brings the ${colors} corner into place. All three colors will match their sides!`,
             `So kommt die Ecke ${colors} an ihren Platz. Alle drei Farben passen dann zu ihren Seiten!`,
           )
     }
@@ -124,8 +124,8 @@ export function explain(turn: Turn, before: string, after: string) {
     case 'white_corner':
       return why(
         'white_corner',
-        'A corner has three colors. It belongs between the three centers of those colors. We’ll open a space, slide it in and close it again.',
-        'Eine Ecke hat drei Farben. Sie gehört zwischen die drei passenden Mitten. Wir machen Platz, schieben die Ecke hinein und schließen die Lücke wieder.',
+        'A corner has three colors. It belongs between the three centers of those colors. Slide it into place and turn the side back.',
+        'Eine Ecke hat drei Farben. Sie gehört zwischen die drei passenden Mittelsteine. Schieb die Ecke an ihren Platz und dreh die Seite zurück.',
       )
     case 'free_corner':
       return why(
@@ -137,7 +137,7 @@ export function explain(turn: Turn, before: string, after: string) {
       return why(
         'middle_edge',
         `An edge without ${u.toLowerCase()} or ${d.toLowerCase()} belongs in the middle row. Let’s tuck it between its two matching centers.`,
-        `Eine Kante ohne ${u} und ${d} gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mitten.`,
+        `Eine Kante ohne ${u} und ${d} gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mittelsteine.`,
       )
     case 'free_middle':
       return why(
@@ -148,8 +148,8 @@ export function explain(turn: Turn, before: string, after: string) {
     case 'yellow_cross':
       return why(
         'yellow_cross',
-        `Look underneath. We want four ${d.toLowerCase()} edges around the ${d.toLowerCase()} center. This trick flips edges to make the cross.`,
-        `Schau unten nach. Wir möchten vier Kanten in ${d} um die passende Mitte. Dieser Trick kippt Kanten für das Kreuz um.`,
+        `Look underneath. We want four ${d.toLowerCase()} edges around the ${d.toLowerCase()} center. We’ll flip two edges to make the cross.`,
+        `Schau unten nach. Wir möchten vier Kanten in ${d} um die passende Mitte. Dafür drehen wir zwei Kanten um.`,
       )
     case 'yellow_edges':
       return why(
@@ -161,7 +161,7 @@ export function explain(turn: Turn, before: string, after: string) {
       return why(
         'yellow_positions',
         `Let’s move the corners between their matching centers. It’s okay if ${d.toLowerCase()} still points sideways.`,
-        `Wir schieben die Ecken zwischen die passenden Mitten. ${d} darf noch zur Seite zeigen.`,
+        `Wir schieben die Ecken zwischen die passenden Mittelsteine. ${d} darf noch zur Seite zeigen.`,
       )
     case 'yellow_twist':
       return why(

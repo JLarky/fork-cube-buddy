@@ -63,8 +63,8 @@ export const lines = {
     'Fang mit der oberen Reihe an. Pass sie an die Mitte vorne an.',
   ],
   hintCorner: [
-    'Find the missing top corner down below. Open a space on the right, slide the corner in, then close it.',
-    'Such unten die fehlende Ecke von oben. Mach rechts Platz, schieb die Ecke hinein und mach wieder zu.',
+    'Find the missing corner below. Turn the right side down, slide the corner in and turn the right side back up.',
+    'Such unten die fehlende Ecke. Dreh die rechte Seite nach unten, schieb die Ecke hinein und dreh die rechte Seite wieder hoch.',
   ],
   hintLoop: [
     'Try the top, then the right side. Now turn each one back in the same order.',
@@ -78,7 +78,7 @@ export const lines = {
     'Start with a half turn of the bottom. Then look at the back.',
     'Dreh zuerst die untere Reihe zweimal. Schau dann auf die Rückseite.',
   ],
-  hold: ['Look at the centers.', 'Schau auf die Mitten.'],
+  hold: ['Look at the centers.', 'Schau auf die Mittelsteine.'],
   result: [
     'After the turn, your cube should look like this.',
     'So soll dein Würfel nach der Drehung aussehen.',
@@ -163,28 +163,28 @@ export const lines = {
     'Such eine Kante mit der Farbe von oben. Zu welcher Seite passt die andere Farbe?',
   ],
   coachCorner: [
-    'Open, slide, close. Can you find the three centers that match this corner?',
-    'Auf, schieben, zu. Findest du die drei Mitten, die zu dieser Ecke passen?',
+    'Find the three centers that match this corner. Slide it underneath its spot.',
+    'Such die drei Mittelsteine, die zu dieser Ecke passen. Schieb die Ecke genau darunter.',
   ],
   coachTip: [
     'The top color points down. First we need to tip the corner onto its side.',
     'Die Farbe von oben zeigt nach unten. Zuerst kippen wir die Ecke zur Seite.',
   ],
   coachMiddle: [
-    'Find an edge without the top or bottom color. We’ll use two doors to tuck it in.',
-    'Such eine Kante ohne die Farben von oben und unten. Mit zwei Türen schieben wir sie hinein.',
+    'Find an edge without the top or bottom color. It belongs between its two matching centers.',
+    'Such eine Kante ohne die Farben von oben und unten. Sie gehört zwischen die beiden passenden Mittelsteine.',
   ],
   coachDot: [
     'Look underneath. Just a dot? Flip two edges to start the cross.',
-    'Schau unten nach. Nur ein Punkt? Wir kippen zwei Kanten für das Kreuz.',
+    'Schau unten nach. Nur ein Punkt? Für das Kreuz drehen wir zwei Kanten um.',
   ],
   coachBar: [
     'See the line underneath? Flip two edges to finish the cross.',
-    'Siehst du den Strich unten? Wir kippen zwei Kanten für das Kreuz.',
+    'Siehst du den Strich unten? Für das Kreuz drehen wir zwei Kanten um.',
   ],
   coachElbow: [
     'See the little L underneath? Flip two edges to finish the cross.',
-    'Siehst du unten das kleine L? Wir kippen zwei Kanten für das Kreuz.',
+    'Siehst du unten das kleine L? Für das Kreuz drehen wir zwei Kanten um.',
   ],
   coachSwap: [
     'Look at the sides of the cross. Which two edges need to trade places?',
@@ -198,50 +198,59 @@ export const lines = {
     'Twist the corner at the bottom left in front. Count four turns at a time.',
     'Wir drehen die Ecke vorne links unten. Zähl immer bis vier.',
   ],
-  coachAim: ['Line up both colors with their centers.', 'Beide Farben sollen zu ihren Mitten passen.'],
+  coachAim: ['Line up both colors with their centers.', 'Beide Farben sollen zu den Mittelsteinen passen.'],
   coachLift: ['Bring the edge up beside its center.', 'Hol die Kante nach oben neben ihre Mitte.'],
   coachMakeRoom: [
     'Make room without losing the other arms of the cross.',
     'Mach Platz für die Kante. Die anderen Arme brauchen wir noch.',
   ],
   coachRestore: ['Bring the other arms of the cross back.', 'Hol die anderen Arme vom Kreuz zurück.'],
-  coachUnder: ['Slide the corner right under its home.', 'Schieb die Ecke direkt unter ihren Platz.'],
-  coachDoor: [
-    'Which side of the corner shows the top color? Open that side like a door.',
-    'Auf welcher Seite der Ecke siehst du die Farbe von oben? Öffne diese Seite wie eine Tür.',
+  coachUnder: ['Move the corner right under its spot.', 'Schieb die Ecke direkt unter ihren Platz.'],
+  coachChooseSide: [
+    'Which side of the corner shows the top color? Turn that side first.',
+    'Wo siehst du an der Ecke die Farbe von oben? Dreh diese Seite zuerst.',
   ],
-  coachOpen: ['Open the door to make room.', 'Mach die Tür auf, damit Platz ist.'],
+  coachMakeSpace: ['Turn this side to make room.', 'Dreh diese Seite, um Platz zu machen.'],
   coachSlide: ['Slide the corner into the gap.', 'Schieb die Ecke in die Lücke.'],
-  coachClose: ['Close the door to lift the corner up.', 'Mach die Tür zu und hol die Ecke nach oben.'],
-  coachOut: ['Slide the corner out of the way.', 'Schieb die Ecke aus dem Weg.'],
-  coachShut: ['Close the door to save the cross.', 'Mach die Tür zu, damit das Kreuz wieder stimmt.'],
-  coachAside: [
-    'Move the edge aside before opening the door.',
-    'Schieb die Kante zur Seite, bevor die Tür aufgeht.',
+  coachCornerUp: [
+    'Turn the side back. That brings the corner up.',
+    'Dreh die Seite zurück. So kommt die Ecke nach oben.',
   ],
+  coachOut: ['Slide the corner out of the way.', 'Schieb die Ecke aus dem Weg.'],
+  coachRestoreCross: [
+    'Turn the side back to restore the cross.',
+    'Dreh die Seite zurück, damit das Kreuz wieder stimmt.',
+  ],
+  coachAside: ['Slide the edge out of the way first.', 'Schieb die Kante zuerst zur Seite.'],
   coachMiddleSlide: ['Bring the edge and corner together.', 'Bring die Kante und die Ecke zusammen.'],
   coachPair: ['Keep the two pieces together.', 'Lass die beiden Steine zusammen.'],
-  coachDoorTwo: ['Now open the second door.', 'Mach jetzt die zweite Tür auf.'],
+  coachOtherSide: ['Now turn the other side.', 'Dreh jetzt die andere Seite.'],
   coachTuck: ['Slide the pair into the gap.', 'Schieb das Paar in die Lücke.'],
-  coachMiddleClose: [
-    'Close the door to fix the top row.',
-    'Mach die Tür zu, damit die obere Reihe wieder stimmt.',
+  coachRestoreRow: [
+    'Turn the side back to fix the top row.',
+    'Dreh die Seite zurück, damit die obere Reihe wieder stimmt.',
   ],
-  coachStartFlip: ['Open a door for the two edges.', 'Mach eine Tür für die beiden Kanten auf.'],
-  coachEndFlip: ['Close it. Look underneath again!', 'Mach wieder zu. Schau noch mal unten nach!'],
-  coachFirst: ['Move one side out.', 'Dreh eine Seite weg.'],
-  coachSecond: ['Move the next side out.', 'Dreh die nächste Seite weg.'],
+  coachStartFlip: ['Turn this side to move two edges.', 'Dreh diese Seite, um zwei Kanten zu bewegen.'],
+  coachEndFlip: [
+    'Turn the first side back. Look underneath again!',
+    'Dreh die erste Seite zurück. Schau noch mal unten nach!',
+  ],
+  coachFirst: ['Turn the first side.', 'Dreh die erste Seite.'],
+  coachSecond: ['Turn the second side.', 'Dreh die zweite Seite.'],
   coachUndoFirst: ['Turn the first side back.', 'Dreh die erste Seite zurück.'],
   coachUndoSecond: ['Turn the second side back.', 'Dreh die zweite Seite zurück.'],
-  coachAlign: ['Match the side colors to the centers.', 'Pass die Farben an die Mitten an.'],
+  coachAlign: ['Match the side colors to the centers.', 'Pass die Farben an die Mittelsteine an.'],
   coachSetSwap: [
     'Bring the edges to the swapping spot.',
     'Hol die Kanten zum Tauschen an die richtige Stelle.',
   ],
-  coachBottom: ['Slide the bottom to bring in the next piece.', 'Schieb unten den nächsten Stein heran.'],
+  coachBottom: [
+    'Turn the bottom row to move the next piece into place.',
+    'Dreh die untere Reihe, um den nächsten Stein zu verschieben.',
+  ],
   coachDouble: ['This time, go halfway around.', 'Diesmal geht es eine halbe Runde weiter.'],
-  coachReturn: ['Close that door again.', 'Mach diese Tür wieder zu.'],
-  coachReturnRow: ['Slide the bottom back.', 'Schieb die untere Reihe zurück.'],
+  coachReturn: ['Turn that side back again.', 'Dreh diese Seite wieder zurück.'],
+  coachReturnRow: ['Slide the bottom back.', 'Dreh die untere Reihe zurück.'],
   coachNext: [
     'Move only the bottom to bring the next corner to the front left.',
     'Dreh nur die untere Reihe, um die nächste Ecke nach vorne links zu holen.',
@@ -253,11 +262,11 @@ export const lines = {
   coachGoal: ['Here’s our goal. Just look for now.', 'Das ist unser Ziel. Jetzt nur schauen.'],
 
   edgeHome: [
-    'This turn puts the edge in its home. See how both colors line up with their centers?',
-    'Jetzt kommt die Kante an ihren Platz. Siehst du, wie beide Farben zu ihren Mitten passen?',
+    'This turn puts the edge in place. See how both colors line up with their centers?',
+    'Jetzt kommt die Kante an ihren Platz. Siehst du, wie beide Farben zu den Mittelsteinen passen?',
   ],
   cornerHome: [
-    'This brings the corner home. All three colors will match their sides!',
+    'This brings the corner into place. All three colors will match their sides!',
     'Jetzt sitzt die Ecke richtig. Alle drei Farben passen dann zu ihren Seiten!',
   ],
   stays: [
@@ -274,11 +283,11 @@ export const lines = {
   ],
   white_edge: [
     'A piece with two colors is an edge. Both colors need to match their centers.',
-    'Ein Stein mit zwei Farben heißt Kante. Beide Farben sollen zu ihren Mitten passen.',
+    'Ein Stein mit zwei Farben heißt Kante. Beide Farben sollen zu den Mittelsteinen passen.',
   ],
   white_corner: [
-    'A corner has three colors. It belongs between the three centers of those colors. We’ll make space, slide it in, and close it again.',
-    'Eine Ecke hat drei Farben. Sie gehört zwischen die drei passenden Mitten. Wir machen Platz, schieben die Ecke hinein und schließen die Lücke wieder.',
+    'A corner has three colors. It belongs between the three matching centers. Slide it into place and turn the side back.',
+    'Eine Ecke hat drei Farben. Sie gehört zwischen die drei passenden Mittelsteine. Schieb die Ecke an ihren Platz und dreh die Seite zurück.',
   ],
   free_corner: [
     'This corner is stuck the wrong way. Let’s bring it down so it can go back up the right way.',
@@ -286,15 +295,15 @@ export const lines = {
   ],
   middle_edge: [
     'This edge belongs in the middle row. Let’s tuck it between its two matching centers.',
-    'Diese Kante gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mitten.',
+    'Diese Kante gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mittelsteine.',
   ],
   free_middle: [
     'This edge is in the wrong spot. Let’s push it out so we can put it back the right way.',
     'Diese Kante sitzt falsch. Wir schieben sie heraus und setzen sie dann richtig ein.',
   ],
   yellow_cross: [
-    'Look underneath. We want four edges around the center to make a cross. This trick flips the edges.',
-    'Schau mal unten nach. Wir möchten vier Kanten um die Mitte legen. Dieser Trick kippt die Kanten für das Kreuz.',
+    'Look underneath. We want four edges around the center to make a cross. We’ll flip two edges.',
+    'Schau mal unten nach. Wir möchten vier Kanten um die Mitte legen. Dafür drehen wir zwei Kanten um.',
   ],
   yellow_edges: [
     'The cross is ready. Now we move the edges so their other colors match the sides.',
@@ -302,7 +311,7 @@ export const lines = {
   ],
   yellow_positions: [
     'Let’s move the corners between their matching centers. It’s okay if they still point sideways.',
-    'Wir schieben die Ecken zwischen die passenden Mitten. Sie dürfen noch zur Seite zeigen.',
+    'Wir schieben die Ecken zwischen die passenden Mittelsteine. Sie dürfen noch zur Seite zeigen.',
   ],
   yellow_twist: [
     'We twist one corner at a time. Some pieces will look mixed up. Keep going and they’ll come back!',

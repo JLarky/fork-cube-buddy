@@ -4,18 +4,18 @@ import { lines, type Cue } from './lines'
 import { t } from './ui'
 
 const tricks = {
-  cross: ['Cross arm', 'Kreuzarm'],
+  cross: ['Edge of the cross', 'Kante fürs Kreuz'],
   setup: ['Line it up', 'Ausrichten'],
-  door: ['Open · Slide · Close', 'Auf · Schieben · Zu'],
-  tip: ['Tip the corner', 'Ecke kippen'],
-  free: ['Free the corner', 'Ecke befreien'],
-  bridge: ['Two doors', 'Zwei Türen'],
-  eject: ['Free the edge', 'Kante befreien'],
-  flip: ['Flip two edges', 'Zwei Kanten kippen'],
+  insert: ['Insert a corner', 'Ecke einsetzen'],
+  tip: ['Turn the corner', 'Ecke drehen'],
+  free: ['Remove a corner', 'Ecke herausholen'],
+  bridge: ['Insert an edge', 'Kante einsetzen'],
+  eject: ['Remove an edge', 'Kante herausholen'],
+  flip: ['Flip two edges', 'Zwei Kanten umdrehen'],
   swap: ['Swap two edges', 'Zwei Kanten tauschen'],
-  cycle: ['Three corners trade', 'Drei Ecken wandern'],
-  twist: ['Twist dance', 'Eckentanz'],
-  finish: ['Last slide', 'Letzter Schub'],
+  cycle: ['Move three corners', 'Drei Ecken versetzen'],
+  twist: ['Twist the corner', 'Ecke drehen'],
+  finish: ['Align the bottom row', 'Untere Reihe ausrichten'],
 } as const
 
 export type Beat = {
@@ -64,14 +64,14 @@ export function coaching(goal: string, moves: string[], piece: string, states: s
       const intro = tip ? 'coachTip' : 'coachCorner'
       setup(intro, 'coachUnder')
       if (tip) {
-        group('tip', intro, ['coachOpen', 'coachOut', 'coachShut'])
+        group('tip', intro, ['coachMakeSpace', 'coachOut', 'coachRestoreCross'])
         group('setup', intro, ['coachUnder'])
       }
-      group('door', intro, ['coachDoor', 'coachSlide', 'coachClose'])
+      group('insert', intro, ['coachChooseSide', 'coachSlide', 'coachCornerUp'])
       break
     }
     case 'free_corner':
-      group('free', 'free_corner', ['coachOpen', 'coachOut', 'coachShut'])
+      group('free', 'free_corner', ['coachMakeSpace', 'coachOut', 'coachRestoreCross'])
       break
     case 'middle_edge':
     case 'free_middle': {
@@ -79,13 +79,13 @@ export function coaching(goal: string, moves: string[], piece: string, states: s
       const intro = insert ? 'coachMiddle' : 'free_middle'
       setup(intro, insert ? 'coachAside' : 'coachBottom')
       group(insert ? 'bridge' : 'eject', intro, [
-        'coachOpen',
+        'coachMakeSpace',
         'coachBottom',
-        insert ? 'coachMiddleSlide' : 'coachShut',
+        insert ? 'coachMiddleSlide' : 'coachRestoreCross',
         insert ? 'coachPair' : 'coachBottom',
-        'coachDoorTwo',
+        'coachOtherSide',
         insert ? 'coachTuck' : 'coachBottom',
-        'coachMiddleClose',
+        'coachRestoreRow',
       ])
       break
     }
@@ -109,11 +109,11 @@ export function coaching(goal: string, moves: string[], piece: string, states: s
       else {
         setup('coachSwap', 'coachSetSwap')
         group('swap', 'coachSwap', [
-          'coachOpen',
+          'coachMakeSpace',
           'coachBottom',
           'coachReturn',
           'coachBottom',
-          'coachOpen',
+          'coachMakeSpace',
           'coachDouble',
           'coachReturn',
           'coachAlign',
@@ -127,7 +127,7 @@ export function coaching(goal: string, moves: string[], piece: string, states: s
         moves.map((move, i) => {
           const undo = moves.slice(0, i).some((m) => m[0] === move[0])
           if (move[0] === 'D') return move.endsWith("'") ? 'coachReturnRow' : 'coachBottom'
-          return undo ? 'coachReturn' : 'coachOpen'
+          return undo ? 'coachReturn' : 'coachMakeSpace'
         }),
       )
       break
@@ -153,7 +153,7 @@ export function coaching(goal: string, moves: string[], piece: string, states: s
 }
 
 export function coachCue(beat: Beat, step: number, firstInStage: boolean): Cue {
-  if (beat.trick === 'door') return beat.cue
+  if (beat.trick === 'insert') return beat.cue
   if (
     step === 1 &&
     (firstInStage || ['coachTip', 'free_corner', 'free_middle'].includes(beat.intro) || beat.trick === 'flip')

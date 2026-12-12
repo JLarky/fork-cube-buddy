@@ -9,7 +9,7 @@ export const drills = [
   { name: () => t('The stripe', 'Der Streifen'), moves: 'R', hint: 'hintOne' },
   { name: () => t('Top row', 'Obere Reihe'), moves: 'R U', hint: 'hintTwo' },
   { name: () => t('Missing corner', 'Fehlende Ecke'), moves: "R' D R", hint: 'hintCorner' },
-  { name: () => t('Four-turn trick', 'Vierertrick'), moves: "R U R' U'", hint: 'hintLoop' },
+  { name: () => t('Four turns', 'Vier Züge'), moves: "R U R' U'", hint: 'hintLoop' },
   { name: () => t('Broken cross', 'Kaputtes Kreuz'), moves: "R' D R U F", hint: 'hintFive' },
   { name: () => t('Big mix', 'Großer Mix'), moves: "R B' L U2 D F2 R U' L2 B D2", hint: 'hintMix' },
 ] as const

@@ -962,10 +962,10 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   await click('play')
   const card = page.locator('.reason .trick-name')
   const transcript = page.locator('.transcript')
-  assert.match(await card.innerText(), /Open · Slide · Close/)
+  assert.match(await card.innerText(), /Insert a corner/)
   assert.match(await page.locator('.reason .note').innerText(), /which side/i)
   assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
-  assert.deepEqual(await transcript.locator('[data-trick=door] code').allInnerTexts(), ["R'", "D'", 'R'])
+  assert.deepEqual(await transcript.locator('[data-trick=insert] code').allInnerTexts(), ["R'", "D'", 'R'])
   await click('advance')
   assert.match(await page.locator('.note').innerText(), /slide the corner/i)
   assert.equal(await card.locator('i.now:nth-child(2)').count(), 1)
@@ -983,10 +983,10 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   assert.equal(await page.evaluate(() => localStorage.progress), saved)
   assert.equal(await page.locator('.goal code').innerText(), "D'")
   await page.locator('#language').selectOption('de')
-  assert.match(await card.innerText(), /Auf · Schieben · Zu/)
+  assert.match(await card.innerText(), /Ecke einsetzen/)
   assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
   await click('advance')
-  assert.match(await page.locator('.note').innerText(), /Tür zu/)
+  assert.match(await page.locator('.note').innerText(), /Seite zurück/)
   await click('teaching')
   assert.equal(await button('goal').count(), 0)
   await click('home')
@@ -1001,15 +1001,15 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   await click('home')
 })
 
-test('named groups cover solver lessons, including mirrored doors, setups and repeated twists', async () => {
-  const { names, doors, flips, rounds } = await page.evaluate(async () => {
+test('named groups cover solver lessons, including mirrored insertions, setups and repeated twists', async () => {
+  const { names, insertions, flips, rounds } = await page.evaluate(async () => {
     const { createEngine, solved } = await import('/src/engine.ts')
     const { plan } = await import('/src/lessons.ts')
     const { coachCue, cueText } = await import('/src/coach.ts')
     const { pieceLocation } = await import('/src/cube.ts')
     const engine = await createEngine()
     const names = new Set(),
-      doors = new Set(),
+      insertions = new Set(),
       flips = new Set(),
       rounds = new Set()
     let state = solved,
@@ -1029,9 +1029,9 @@ test('named groups cover solver lessons, including mirrored doors, setups and re
         if (beat.number !== 1) continue
         names.add(beat.trick)
         const moves = turns.slice(index, index + beat.length).map((t) => t.move)
-        if (beat.trick === 'door') {
-          if (pieceLocation(timeline[index], piece)[0] !== move[0]) throw Error('Wrong door')
-          doors.add(move)
+        if (beat.trick === 'insert') {
+          if (pieceLocation(timeline[index], piece)[0] !== move[0]) throw Error('Wrong insert')
+          insertions.add(move)
         }
         if (beat.trick === 'flip') flips.add(beat.intro)
         if (beat.trick === 'twist') {
@@ -1040,10 +1040,10 @@ test('named groups cover solver lessons, including mirrored doors, setups and re
         }
       }
     }
-    return { names: [...names], doors: [...doors], flips: [...flips], rounds: [...rounds] }
+    return { names: [...names], insertions: [...insertions], flips: [...flips], rounds: [...rounds] }
   })
   assert.equal(names.length, 12)
-  assert.equal(doors.length, 8)
+  assert.equal(insertions.length, 8)
   assert.equal(flips.length, 3)
   assert.equal(rounds.length, 6)
 })
