@@ -149,10 +149,10 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .teaching[aria-pressed=true] { color:#254fbb }
 .teaching[aria-pressed=true] i { background:var(--blue) }
 .teaching[aria-pressed=true] i:before { transform:translateX(16px) }
-.reason { background:#fff3cd; border-radius:18px; padding:12px 18px; width:100%; text-align:left; text-wrap:pretty }
+.reason { background:#fff3cd; border-radius:18px; padding:10px 16px; width:100%; text-align:left; text-wrap:pretty }
 .reason .note { color:#57401a }
 .lesson-copy:has(.note) h2 { font-size:clamp(26px,2.4vw,36px) }
-.lesson-copy:has(.note) { gap:8px }
+.lesson-copy:has(.note) { gap:6px }
 .lesson-copy:has(.note) .progress + small { margin:0 }
 .explain { margin-top:auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; width:min(100%,360px) }
 .lesson-copy:has(.explain) h2 { margin-block:auto }
