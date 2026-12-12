@@ -144,6 +144,14 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .solve .instructions { width:100%; min-width:0; gap:16px }
 .lesson-copy { width:100%; height:clamp(335px,40svh,380px); display:flex; flex-direction:column; justify-content:center; align-items:center; gap:16px }
 .lesson-copy h2 { font-size:clamp(32px,3.35vw,47px) }
+.teaching { position:absolute; top:0; right:0; z-index:4; height:44px; gap:9px; font-size:16px; color:var(--muted) }
+.teaching i { background:#c9d4e5; width:38px; padding:3px; border-radius:20px; transition:background .2s }
+.teaching i:before { content:''; display:block; width:16px; height:16px; border-radius:50%; background:white; transition:transform .2s }
+.teaching[aria-pressed=true] { color:#254fbb }
+.teaching[aria-pressed=true] i { background:var(--blue) }
+.teaching[aria-pressed=true] i:before { transform:translateX(16px) }
+.reason { background:#fff3cd; border-radius:18px; padding:12px 18px; width:100%; text-align:left; text-wrap:pretty }
+.reason .note { color:#57401a }
 .lesson-copy:has(.note) h2 { font-size:clamp(26px,2.4vw,36px) }
 .lesson-copy:has(.note) { gap:8px }
 .lesson-copy:has(.note) .progress + small { margin:0 }
@@ -222,6 +230,9 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .editor,.scan {padding-top:38px}
   .editor .muted, .muted {font-size:15px}
   .solve .back {left:-6px;padding:0;font-size:15px}
+  .teaching {font-size:14px;gap:6px}
+  .teaching svg {display:none}
+  .reason {padding:8px 12px;border-radius:12px}
   .solve .instructions {gap:13px}
   .solve .note {font-size:16px}
   .solve .stage {width:min(82vw,34svh); margin-top:18px}

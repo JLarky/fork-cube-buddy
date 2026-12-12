@@ -14,6 +14,7 @@ const holder = document.createElement('div')
 holder.className = 'scene'
 let model: Cube | undefined
 let sound = localStorage.sound === 'true'
+let teaching = localStorage.teaching === 'true'
 let narration = ''
 let setup: Setup | undefined
 let session: ReturnType<typeof plan> | undefined
@@ -203,8 +204,8 @@ function render() {
       <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
       <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
       <h2>${title}</h2>
-      ${detail === 'play' ? '' : `<p class="note">${note}</p>`}
-      <div class="row explain">${btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
+      ${teaching || detail !== 'play' ? `<aside class="reason"><p class="note">${note}</p></aside>` : ''}
+      <div class="row explain">${btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : teaching ? t('Explain', 'Erklären') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
       ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
     `
     forward = next('advance', practice ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
@@ -212,7 +213,9 @@ function render() {
   }
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : 'home'
   const previous = view === 'turn' ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft') : ''
-  main.innerHTML = `<section class="work solve">${back(action)}
+  const toggle = `<button class="teaching" data-action="teaching" aria-pressed="${teaching}">
+      ${icon('BookOpen', 19)}${t('Explain every turn', 'Jeden Zug erklären')}<i></i></button>`
+  main.innerHTML = `<section class="work solve">${back(action)}${toggle}
     <div class="split"><div class="stage"><div id="model"></div></div>
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
@@ -262,6 +265,13 @@ document.addEventListener('click', (e) => {
   if (action === 'demo') return start(engine.apply(solved, "R' D R U F"), true)
   if (action === 'long-demo') return start(scramble, true)
   if (!session) return
+  if (action === 'teaching') {
+    teaching = !teaching
+    localStorage.teaching = String(teaching)
+    if (detail === 'why') detail = 'play'
+    render()
+    return
+  }
   if (action === 'advance') {
     const { turns, progress } = session
     const now = ++progress.index
