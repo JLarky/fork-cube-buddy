@@ -10,6 +10,10 @@ Choose **Fast solve** after scanning or entering colors, or on the practice intr
 
 Choose **Patterns** on the home screen to make or undo Stripes, Checkerboard, Six spots, Cube in a cube, Crosses or Superflip. Start with a solved cube, or choose **Patterns** on the scan review to go directly from your cube to a pattern. This uses the same short-path search, with the destination stickers relabeled to turn the pattern into the solver’s goal. Cube checks and replanning keep that goal.
 
+## Install on iPhone or iPad
+
+Open [Cube Buddy](https://mitsuhiko.github.io/cube-buddy/) in Safari, tap **Share → Add to Home Screen**, leave **Open as Web App** on if shown, then tap **Add**. Launch the new icon once while online. The production app caches its files, fonts, camera worker and solver for offline use, never photos. Voices depend on the device. Close all Cube Buddy windows to let a downloaded update take over.
+
 ## Run
 
 Use Node 22.12+ and a recent stable Rust toolchain (1.88+).
@@ -20,11 +24,12 @@ npm ci
 npm run dev
 ```
 
-Open the printed localhost address. On an iPad, serve the site over **HTTPS** and allow camera access in Safari. A plain HTTP LAN address won't enable camera access. Use Safari's Share → Add to Home Screen for a standalone window. `npm run build` makes a static site in `dist/` for hosting at an origin root. Re-run `npm run wasm` after Rust edits.
+Open the printed localhost address. On an iPad, serve the site over **HTTPS** and allow camera access in Safari. A plain HTTP LAN address won't enable camera access. `npm run build` makes a static site in `dist/` for hosting at an origin root. Re-run `npm run wasm` after Rust edits.
 
 ```sh
 npm test                  # Rust tests + Playwright using installed Google Chrome
 node tests/rotation.mjs   # detector benchmark and annotated /tmp/rotation.png
+npm run build -- --base=./ && node tests/pwa.mjs  # offline production test at / and /cube-buddy/
 ```
 
 The release test suite solves 5,000 deterministic scrambles and checks impossible cubes, last-layer cases, synthetic camera frames, ambiguous colors and noise. Browser tests use a generated video stream, not the computer's camera. Physical-device checks still matter: try front and back cameras, uneven light and glare, and check red/orange before starting.

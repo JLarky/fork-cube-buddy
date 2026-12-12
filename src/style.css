@@ -352,3 +352,8 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 @media (max-width:365px) {
   .extras .link, .review .btn { font-size:14px; gap:5px }
 }
+
+/* Keep controls clear of the notch and home indicator in standalone mode. */
+body {
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}

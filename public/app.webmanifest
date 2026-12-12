@@ -1,7 +1,9 @@
 {
   "name": "Cube Buddy",
   "short_name": "Cube Buddy",
+  "description": "Scan a 3×3 cube and learn to solve it step by step in English or German.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "theme_color": "#fffdf7",
   "background_color": "#fffdf7",
