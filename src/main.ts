@@ -127,6 +127,16 @@ function go(to: typeof view) {
   }
   render()
 }
+function phaseTimeline(current: number) {
+  const phases = Array.from({ length: 7 }, (_, i) => {
+    const name = stageName(i)
+    const complete = i < current
+    const label = complete ? `${name} – ${t('done', 'geschafft')}` : name
+    return `<li class="${complete ? 'complete' : ''}" ${i === current ? 'aria-current="step"' : ''} aria-label="${label}" title="${label}">
+      <b>${complete ? icon('Check', 16) : i + 1}</b><span>${name}</span></li>`
+  })
+  return `<ol class="phase-list" aria-label="${t('Solving stages', 'Lösungsschritte')}">${phases.join('')}</ol>`
+}
 function render() {
   speak('')
   header(sound)
@@ -216,6 +226,7 @@ function render() {
   const toggle = `<button class="teaching" data-action="teaching" aria-pressed="${teaching}">
       ${icon('BookOpen', 19)}${t('Explain every turn', 'Jeden Zug erklären')}<i></i></button>`
   main.innerHTML = `<section class="work solve">${back(action)}${toggle}
+    ${phaseTimeline(turns[index]?.stage ?? 7)}
     <div class="split"><div class="stage"><div id="model"></div></div>
       <div class="instructions">
         <div class="lesson-copy">${content}</div>

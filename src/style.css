@@ -113,7 +113,6 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .scan .panel .grid i:nth-child(5){transform:scale(1.05)}
 #scan-help:empty {display:none}
 #cameras { border:1px solid var(--border); border-radius:12px; padding:9px; font-size:16px; max-width:90%; background:white }
-.narrow { max-width:580px; gap:24px }
 .editor { padding-top:30px }
 .board,.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:1.7%; background:#1b2c47; width:min(36vh,340px,78vw); aspect-ratio:1; padding:7px; border-radius:8% }
 .board button,.grid i { background:var(--c); border-radius:16%; box-shadow:inset 0 -3px 0 #12264d1a }
@@ -258,4 +257,47 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .scan .example {margin-top:0}
   .scan .split {padding-top:0}
   .scan .camera-tools .btn {padding:0 14px}
+}
+
+/* Each step owns half of the connecting line on either side. */
+.solve { padding-top:50px; gap:clamp(10px,2.4svh,32px) }
+.phase-list { list-style:none; display:grid; grid-template-columns:repeat(7,1fr); margin:0; padding:0; width:100%; isolation:isolate }
+.phase-list li { position:relative; font-size:clamp(13px,1.15vw,16px); line-height:1.15; font-weight:800; color:var(--muted) }
+.phase-list li:not(:first-child):before { content:''; position:absolute; z-index:-1; right:50%; top:13px; width:100%; height:3px; background:#dce4ef }
+.phase-list b { display:grid; place-items:center; margin:0 auto 8px; width:30px; height:30px; background:#e9eef6; border-radius:50%; font-weight:1000; box-shadow:0 0 0 4px var(--paper) }
+.phase-list .complete { color:#08765c }
+.phase-list .complete b { background:#d6f5e9 }
+.phase-list .complete svg { stroke-width:3.5 }
+.phase-list .complete + li:before { background:#55cba8 }
+.phase-list [aria-current] { color:#254fbb; font-weight:1000 }
+.phase-list [aria-current] b { background:var(--blue); color:white; box-shadow:0 0 0 4px #dae6ff }
+.phase-list span { display:block; min-height:2.3em; padding-inline:4px; text-wrap:balance }
+@media (max-width:760px), (max-height:750px) {
+  .phase-list span { display:none }
+  .phase-list b { margin-bottom:0; width:26px; height:26px }
+  .phase-list li:not(:first-child):before { top:12px }
+  .solve { gap:8px; padding-top:46px }
+}
+@media (max-width:760px) {
+  .solve .stage { margin:0; width:min(73vw,30svh) }
+  .solve .instructions { gap:10px }
+  .solve .split {gap:4px}
+}
+@media (max-width:365px) {
+  .solve .note {font-size:15px}
+  .solve .reason {padding:6px 8px}
+  .solve .lesson-copy:has(.note) h2 {font-size:20px}
+}
+@media (min-width:541px) and (max-width:760px), (min-width:761px) and (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .solve {gap:8px}
+  .solve .split {gap:4px}
+  .solve .stage {width:clamp(220px,100svh - 690px,475px)}
+  .solve .lesson-copy {height:304px}
+  .solve .instructions {gap:10px}
+}
+@media (max-width:540px) and (max-height:730px) {
+  .solve .stage {width:clamp(130px,100svh - 526px,210px)}
+  .solve .lesson-copy {height:242px}
+  .solve .lesson-copy:has(.note) {gap:3px}
+  .solve .note {font-size:15px}
 }
