@@ -29,6 +29,8 @@ function median(pixels: RGB[]) {
   ) as RGB
 }
 
+const ramp = (x: number, low: number, high: number) => Math.max(0, Math.min(1, (x - low) / (high - low)))
+
 // Camera exposure and shading are already baked into the samples. Estimate
 // the plastic's color under diffuse light before the 3D scene lights it again.
 // This transform is display-only: never feed corrected pixels back to tracking.
@@ -37,7 +39,7 @@ export function displayCorrection(samples: RGB[]) {
   const whites = samples.filter(neutral)
   const white = whites.length ? median(whites) : undefined
   // Use a restrained white balance: sides are seen at different angles and
-  // their color casts may differ. No neutral? Keep the measured hue intact.
+  // their color casts may differ. Don't infer a global cast without a neutral.
   const balance =
     white && hue(white).s > 0.03
       ? white.map((v) => Math.pow((white[0] + white[1] + white[2]) / (3 * v), 0.65))
@@ -48,13 +50,26 @@ export function displayCorrection(samples: RGB[]) {
   const exposure = Math.max(1, Math.min(2.4, 250 / reference))
   return (rgb: RGB): RGB => {
     if (neutral(rgb)) return [255, 254, 252]
-    const balanced = rgb.map((v, i) => v * balance[i])
+    const balanced = rgb.map((v, i) => v * balance[i]) as RGB
     const peak = Math.max(...rgb)
     // Fill shadows on individual faces. Scale all channels together instead
     // of clipping them independently (which turns orange into yellow).
     const fill = peak + 0.68 * Math.max(0, 218 - peak)
     const value = Math.max(peak, Math.min(250, peak * 2.4, Math.max(fill, peak * exposure)))
-    const gain = value / Math.max(1, ...balanced)
+
+    // Dark orange and gold look brown, especially once the model shades
+    // them again. Give these hues extra fill even on a single shadowed side.
+    // Fade out toward reds, lime, pale colors and near-black sensor noise.
+    const { h, s } = hue(balanced)
+    const warm = ramp(h, 10, 16) * (1 - ramp(h, 65, 75)) * ramp(s, 0.35, 0.6) * ramp(peak, 15, 40)
+    const gain = (value + warm * Math.max(0, 250 - value)) / Math.max(1, ...balanced)
+
+    // Warm indoor light can also suppress green. In shadow, nudge the
+    // hue toward orange (27°) or yellow (55°), blending between them so
+    // nearby shades stay distinct and a live sample can't jump between bins.
+    const target = 27 + (55 - 27) * ramp(h, 32, 44)
+    const lift = warm * (1 - ramp(peak, 130, 230)) * 0.7 * Math.max(0, target - h)
+    balanced[1] += (lift / 60) * (balanced[0] - balanced[2])
     return balanced.map((v) => Math.round(v * gain)) as RGB
   }
 }
