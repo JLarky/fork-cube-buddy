@@ -56,6 +56,8 @@ try {
       await page.locator('[data-action="sound"]').click()
       for (const action of ['play', 'advance', 'hint', 'reveal', 'advance', 'practice', 'demo', 'fast'])
         await tap(action)
+      await page.locator('[data-action="play"]').waitFor()
+      assert.match(await page.locator('.goal').innerText(), /Kürzeste Lösung · 5 Züge/)
       await page.locator('[data-action="play"]').click()
       await page.locator('[data-action="advance"]').waitFor()
       await page.locator('[data-action="home"]').first().click()

@@ -20,7 +20,7 @@ export type Progress = {
   index: number
   practice: false | 'demo' | Drill
   palette?: RGB[]
-  route?: { moves: string; target: string; pattern?: string }
+  route?: { moves: string; target: string; pattern?: string; optimal?: boolean }
 }
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress

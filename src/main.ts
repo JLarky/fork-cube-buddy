@@ -75,22 +75,23 @@ function inverse(moves: string) {
     .join(' ')
 }
 function startFast(progress: Progress, target = solved, pattern?: string) {
-  // In particular, Superflip has a known 20-turn recipe but can take a long
-  // time to rediscover within the worker's budget.
-  if (target === solved) {
-    const preset = patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
-    if (preset) return start({ ...progress, route: { target: solved, moves: inverse(preset.moves) } })
-  }
+  // Keep the inverse recipe as a verified fallback, especially for Superflip.
+  const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
-    cancel: search(progress.start, target, (moves) => {
-      if (moves === null) {
-        searching!.failed = true
-        render()
-        return
-      }
-      searching = undefined
-      start({ ...progress, route: { moves, target, pattern } })
-    }),
+    cancel: search(
+      progress.start,
+      target,
+      (result) => {
+        if (!result) {
+          searching!.failed = true
+          render()
+          return
+        }
+        searching = undefined
+        start({ ...progress, route: { ...result, target, pattern } })
+      },
+      preset ? inverse(preset.moves) : undefined,
+    ),
   }
   render()
 }
@@ -313,8 +314,12 @@ function render() {
     else if (!drill) footer = `<div class="row extras">${changeMode}${more}</div>`
     if (route) {
       const count = turns.length - index
+      const label =
+        route.optimal && !pattern && !drill
+          ? t('Shortest solution', 'Kürzeste Lösung')
+          : stageName(7, turns[index].goal)
       content =
-        `<span class="goal">${icon(symbol)} ${stageName(7, turns[index].goal)} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
+        `<span class="goal">${icon(symbol)} ${label} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
     }
     words = demo ? ['demo'] : [beginning ? 'prepare' : 'hold', colorCue('top', 'U'), colorCue('front', 'F')]

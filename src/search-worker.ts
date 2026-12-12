@@ -1,11 +1,13 @@
 import { createEngine } from './engine'
 
-// Give the UI a verified answer first. Then try tighter move budgets until
-// the UI terminates this worker. Proving that a shorter path doesn't exist
-// could take much longer than a child should wait.
-self.onmessage = async ({ data: { start, goal } }) => {
+self.onmessage = async ({ data: { start, goal, optimal, limit } }) => {
   const engine = await createEngine()
-  let limit = 22
+  if (optimal) {
+    self.postMessage(engine.optimal(start, goal, limit))
+    return
+  }
+  // Publish each verified improvement immediately. The exact worker is
+  // much better at small depths, so leave the last few moves to it.
   for (;;) {
     const moves = engine.fast(start, goal, limit)
     self.postMessage(moves)

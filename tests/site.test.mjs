@@ -330,6 +330,8 @@ test('fast solve skips lessons, saves the verified moves and resumes the same ro
   await click('practice')
   await click('demo')
   await click('fast')
+  await button('play').waitFor()
+  assert.match(await page.locator('.goal').innerText(), /Shortest solution · 5 turns/)
   await click('play')
   assert.match(await page.locator('.goal').innerText(), /Fast solve/)
   assert.match(await page.locator('.progress + small').innerText(), /1 of 5/)
@@ -356,6 +358,44 @@ test('fast solve skips lessons, saves the verified moves and resumes the same ro
   for (let i = 1; i < moves.length; i++) await click('advance')
   assert.match(await page.locator('h2').innerText(), /You did it/)
   assert.equal(await page.evaluate(() => localStorage.progress), undefined)
+})
+
+test('Fast solve replaces a six-turn shortcut with a proven five-turn route and remembers it', async () => {
+  await click('home')
+  const start = await page.evaluate(async () => {
+    const { createEngine, solved } = await import('/src/engine.ts')
+    const engine = await createEngine()
+    return engine.apply(solved, "F' U F2 U2 D2")
+  })
+  await click('scan')
+  await sendPhotos(start)
+  await click('fast')
+  await button('play').waitFor()
+  assert.match(await page.locator('.goal').innerText(), /Shortest solution · 5 turns/)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal(saved.start, start)
+  assert.equal(saved.route.optimal, true)
+  assert.equal(saved.route.moves.split(' ').length, 5)
+  await page.reload()
+  await click('resume')
+  await page.locator('#language').selectOption('de')
+  assert.match(await page.locator('.goal').innerText(), /Kürzeste Lösung · 5 Züge/)
+  await page.locator('#language').selectOption('en')
+})
+
+test('hard scrambles fall back to verified moves without claiming optimality', async () => {
+  const result = await page.evaluate(async () => {
+    const { createEngine, solved } = await import('/src/engine.ts')
+    const { search } = await import('/src/search.ts')
+    const engine = await createEngine()
+    const start = engine.apply(solved, "U R2 L' D B2 D2 F R' U2 L D2 F2 B L' R D' F' L")
+    let callbacks = 0
+    const cancel = search(start, solved, () => callbacks++)
+    cancel()
+    const route = await new Promise((resolve) => search(start, solved, resolve))
+    return { callbacks, optimal: route.optimal, valid: engine.apply(start, route.moves) === solved }
+  })
+  assert.deepEqual(result, { callbacks: 0, optimal: false, valid: true })
 })
 
 test('all six home patterns work in both directions and finish with the right goal', async () => {
