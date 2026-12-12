@@ -147,6 +147,8 @@ function render() {
   const state = timeline[index]
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
   let content = '',
+    forward = '',
+    footer = practice ? '' : check,
     words = '',
     move,
     piece
@@ -161,18 +163,23 @@ function render() {
           'Centers tell us where each color belongs. Keep the white center on top and the green one facing you.',
           'Die Mitten zeigen, wohin die Farben gehören. Halte die weiße Mitte oben und die grüne zu dir.',
         )
-    content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t('White on top', 'Weiß oben')}</div><div>${dot('F')}${t('Green in front', 'Grün vorne')}</div></div>${next('play', t('I’m ready!', 'Bin bereit!'))}`
+    content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t('White on top', 'Weiß oben')}</div><div>${dot('F')}${t('Green in front', 'Grün vorne')}</div></div>`
+    forward = next('play', t('I’m ready!', 'Bin bereit!'))
+    footer = ''
     words = `${title}. ${note}`
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
     const note = milestone(turns[index - 1].stage)
     content = `<span class="goal">${icon('Check')}${stageName(turns[index - 1].stage)}</span>
-      <h2>${title}</h2><p>${note}</p>${next('play', stageName(turns[index].stage))}${practice ? '' : check}`
+      <h2>${title}</h2><p>${note}</p>`
+    forward = next('play', stageName(turns[index].stage))
     words = `${title} ${note}`
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
     const note = t('All six sides match. Nice work!', 'Alle sechs Seiten stimmen. Gut gemacht!')
-    content = `<span class="trophy">${icon('Trophy', 58)}</span><h2>${title}</h2><p>${note}</p>${btn('home', t('Back home', 'Zur Startseite'), 'Home', 'primary')}${practice ? btn('long-demo', t('Try a bigger challenge', 'Mehr üben'), 'Shuffle', 'link') : check}`
+    content = `<span class="trophy">${icon('Trophy', 58)}</span><h2>${title}</h2><p>${note}</p>`
+    forward = btn('home', t('Back home', 'Zur Startseite'), 'Home', 'primary')
+    if (practice) footer = btn('long-demo', t('Try a bigger challenge', 'Mehr üben'), 'Shuffle', 'link')
     words = `${title} ${note}`
   } else {
     const turn = turns[index]
@@ -199,12 +206,20 @@ function render() {
       ${detail === 'play' ? '' : `<p class="note">${note}</p>`}
       <div class="row explain">${btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
       ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
-      <div class="row">${tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')}${next('advance', practice ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))}</div>
-      ${practice ? '' : check}`
+    `
+    forward = next('advance', practice ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
     words = detail === 'play' ? `${newStage ? stage + '. ' : ''}${title}` : note
   }
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : 'home'
-  main.innerHTML = `<section class="work solve">${back(action)}<div class="split"><div class="stage"><div id="model"></div></div><div class="instructions">${content}</div></div></section>`
+  const previous = view === 'turn' ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft') : ''
+  main.innerHTML = `<section class="work solve">${back(action)}
+    <div class="split"><div class="stage"><div id="model"></div></div>
+      <div class="instructions">
+        <div class="lesson-copy">${content}</div>
+        <div class="step-buttons">${previous}${forward}</div>
+        <div class="lesson-footer">${footer}</div>
+      </div>
+    </div></section>`
   show(detail === 'result' ? timeline[index + 1] : state, move, piece)
   speak(words)
 }

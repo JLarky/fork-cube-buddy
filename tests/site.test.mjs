@@ -82,6 +82,29 @@ test('bilingual lesson, explanation, replay, and finish', async () => {
   await click('home')
 })
 
+test('lesson controls stay put across turns, explanations, and milestones', async () => {
+  const bounds = () => page.locator('.step-buttons .primary').boundingBox()
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await click('demo')
+    const ready = await bounds()
+    await click('play')
+    await click('why')
+    assert.deepEqual(await bounds(), ready)
+    await click('result')
+    assert.deepEqual(await bounds(), ready)
+    for (let i = 0; i < 15 && !(await button('long-demo').count()); i++) {
+      await page.keyboard.press('ArrowRight')
+      assert.deepEqual(await bounds(), ready)
+    }
+    await click('home')
+  }
+  await page.setViewportSize({ width: 820, height: 1180 })
+})
+
 test('lesson keys step once, go back, and respect focused controls', async () => {
   await click('demo')
   await page.keyboard.press('Space')

@@ -141,10 +141,21 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .progress { height:10px; border-radius:9px; background:#e3eaf3; width:70%; overflow:hidden }
 .progress i { display:block; height:100%; border-radius:9px; background:#22c499; min-width:7px }
 .progress + small { margin-top:-9px }
-.explain { gap:26px }
-.solve .primary { min-width:210px; font-size:22px }
+.solve .instructions { width:100%; min-width:0; gap:16px }
+.lesson-copy { width:100%; height:clamp(335px,40svh,380px); display:flex; flex-direction:column; justify-content:center; align-items:center; gap:16px }
+.lesson-copy h2 { font-size:clamp(32px,3.35vw,47px) }
+.lesson-copy:has(.note) h2 { font-size:clamp(26px,2.4vw,36px) }
+.lesson-copy:has(.note) { gap:8px }
+.lesson-copy:has(.note) .progress + small { margin:0 }
+.explain { margin-top:auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; width:min(100%,360px) }
+.lesson-copy:has(.explain) h2 { margin-block:auto }
+.step-buttons { display:grid; grid-template-columns:60px 1fr; gap:12px; align-items:center; width:min(100%,328px) }
+.step-buttons .primary { grid-column:2; height:64px; padding:0 10px; font-size:21px }
+.lesson-footer { min-height:44px }
+.solve .step-buttons button:not(:disabled):hover, .solve .explain button:not(:disabled):hover { transform:none }
+.solve .step-buttons button:active { filter:brightness(.92) }
 .solve .tool { width:60px; height:60px; border-radius:18px }
-.solve .note { font-size:19px }
+.solve .note { font-size:clamp(16px,1.42vw,19px); line-height:1.35 }
 @media (min-width:761px) and (max-width:1050px) {
   .hero {grid-template-columns:50% 50%}
   .start { gap:10px }
@@ -213,8 +224,17 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .solve .back {left:-6px;padding:0;font-size:15px}
   .solve .instructions {gap:13px}
   .solve .note {font-size:16px}
-  .solve .stage {width:min(82vw,36svh); margin-top:24px}
-  .solve h2 {font-size:31px}
+  .solve .stage {width:min(82vw,34svh); margin-top:18px}
+  .lesson-copy {height:clamp(264px,33svh,305px);gap:10px}
+  .lesson-copy h2 {font-size:clamp(25px,7vw,31px)}
+  .lesson-copy:has(.note) h2 {font-size:22px}
+  .lesson-copy:has(.note) {gap:5px}
+  .lesson-copy:has(.note) .progress, .lesson-copy:has(.note) small {display:none}
+  .lesson-copy .goal {font-size:16px;padding:6px 12px}
+  .step-buttons {grid-template-columns:54px 1fr;gap:10px}
+  .step-buttons .primary {font-size:18px;height:56px}
+  .step-buttons .tool {width:54px;height:54px}
+  .explain .btn {gap:6px}
   .goal {font-size:17px}
   .faces {gap:16px 12px}
   .faces span {font-size:14px}
