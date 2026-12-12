@@ -1,6 +1,7 @@
 import '@fontsource-variable/nunito'
 import '@fontsource/caveat/latin-700.css'
 import './style.css'
+import { watchUpdates } from './pwa'
 import { Cube } from './cube'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
@@ -14,8 +15,6 @@ import { Setup } from './setup'
 import { search } from './search'
 import { Transcript } from './transcript'
 
-const engine = await createEngine()
-const scramble = engine.apply(solved, longDemo)
 const main = $('main')
 const holder = document.createElement('div')
 holder.className = 'scene'
@@ -32,6 +31,10 @@ let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let view: 'home' | 'practice' | 'try' | 'hold' | 'turn' | 'milestone' | 'done' = 'home'
 let detail: 'play' | 'result' | 'why' = 'play'
+
+const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
+const engine = await createEngine()
+const scramble = engine.apply(solved, longDemo)
 
 function speak(cues: Cue[]) {
   narration = cues
@@ -223,6 +226,7 @@ function render() {
     return
   }
   if (view === 'home') {
+    reloadIfUpdated()
     main.innerHTML = home(Boolean(localStorage.progress))
     show(scramble)
     narration = ['home']

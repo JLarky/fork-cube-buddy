@@ -14,7 +14,9 @@ Choose **Patterns** on the home screen to make or undo Stripes, Checkerboard, Si
 
 ## Install on iPhone or iPad
 
-Open [Cube Buddy](https://mitsuhiko.github.io/cube-buddy/) in Safari, tap **Share → Add to Home Screen**, leave **Open as Web App** on if shown, then tap **Add**. Launch the new icon once while online. The production app caches its files, fonts, English and German narration, camera worker and solver for offline use, never photos. Close all Cube Buddy windows to let a downloaded update take over.
+Open [Cube Buddy](https://mitsuhiko.github.io/cube-buddy/) in Safari, tap **Share → Add to Home Screen**, leave **Open as Web App** on if shown, then tap **Add**. Launch the new icon once while online. The production app caches its files, fonts, English and German narration, camera worker and solver for offline use, never photos.
+
+Cube Buddy checks for updates on launch, when you return to the app or reconnect, and every 30 minutes while open. A complete update loads automatically on the Cube Buddy home screen. If you’re scanning or solving, finish first and tap **Cube Buddy** to return home. A failed download leaves the existing offline version in place.
 
 ## Run
 
@@ -31,7 +33,7 @@ Open the printed localhost address. On an iPad, serve the site over **HTTPS** an
 ```sh
 npm test                  # Rust tests + Playwright using installed Google Chrome
 node tests/rotation.mjs   # detector benchmark and annotated /tmp/rotation.png
-npm run build -- --base=./ && node tests/pwa.mjs  # offline production test at / and /cube-buddy/
+npm run build -- --base=./ && node tests/pwa.mjs  # offline production tests and live upgrade
 ```
 
 The release test suite solves 5,000 deterministic scrambles and checks impossible cubes, last-layer cases, synthetic camera frames, ambiguous colors and noise. Browser tests use a generated video stream, not the computer's camera. Physical-device checks still matter: try front and back cameras, uneven light and glare, and check red/orange before starting.
