@@ -20,20 +20,27 @@ fn relabel<const N: usize>(colors: &mut Cube, goal: Cube, slots: &[[usize; N]]) 
     }
 }
 
-/// The two-phase search returns the first route within the requested budget,
-/// not a proof of optimality. Check against our own face turns before use.
-pub fn fast(start: &str, goal: &str, limit: u8) -> Option<String> {
+// Both searches use this change of labels. It commutes with every turn,
+// so it preserves distances as well as solutions for non-solved goals.
+pub(super) fn relative(start: &str, goal: &str) -> Option<Cube> {
     if !valid(start) || !valid(goal) {
         return None;
-    }
-    if start == goal {
-        return Some(String::new());
     }
     let mut cube = Cube::parse(start)?;
     if goal != SOLVED {
         let target = Cube::parse(goal)?;
         relabel(&mut cube, target, &CORNERS);
         relabel(&mut cube, target, &EDGES);
+    }
+    Some(cube)
+}
+
+/// The two-phase search returns the first route within the requested budget,
+/// not a proof of optimality. Check against our own face turns before use.
+pub fn fast(start: &str, goal: &str, limit: u8) -> Option<String> {
+    let cube = relative(start, goal)?;
+    if start == goal {
+        return Some(String::new());
     }
     let state = String::from_utf8(cube.0.to_vec()).unwrap();
     let answer = min2phase::solve(&state, limit);

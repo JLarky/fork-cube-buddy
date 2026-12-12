@@ -234,3 +234,50 @@ fn short_routes() {
         }
     }
 }
+
+#[test]
+fn optimal_agrees_with_breadth_first_search() {
+    // Independent ground truth: full sticker states, all 18 turns, no pruning.
+    let mut seen = std::collections::HashSet::from([SOLVED.to_owned()]);
+    let mut frontier = vec![SOLVED.to_owned()];
+    for (depth, expected) in [(1, 18), (2, 243), (3, 3240)] {
+        let mut next = Vec::new();
+        for state in frontier {
+            for &f in FACES {
+                for suffix in ["", "'", "2"] {
+                    let child = apply(&state, &format!("{}{suffix}", f as char));
+                    if seen.insert(child.clone()) {
+                        let path = optimal(&child, SOLVED, depth).unwrap();
+                        assert_eq!(path.split_whitespace().count(), depth as usize);
+                        assert_eq!(apply(&child, &path), SOLVED);
+                        next.push(child);
+                    }
+                }
+            }
+        }
+        assert_eq!(next.len(), expected);
+        frontier = next;
+    }
+}
+
+#[test]
+fn optimal_routes_to_any_goal() {
+    assert!(optimal("invalid", SOLVED, 8).is_none());
+    assert!(optimal(SOLVED, "invalid", 8).is_none());
+    assert_eq!(optimal(SOLVED, SOLVED, 0).as_deref(), Some(""));
+    for goal in [SOLVED, &apply(SOLVED, "R U2 B L' F D2 R'")] {
+        for (scramble, depth) in [
+            ("R L R'", 1),
+            ("F' U F2 U2 D2", 5),
+            ("D R' U B2 D' B2 U' D", 6),
+            ("D' L F L' F' U B2 R", 8),
+            ("R B' L U2 D F2 R U' L2 B D2", 11),
+        ] {
+            let start = apply(goal, scramble);
+            assert!(optimal(&start, goal, depth - 1).is_none());
+            let path = optimal(&start, goal, 20).unwrap();
+            assert_eq!(path.split_whitespace().count(), depth as usize);
+            assert_eq!(apply(&start, &path), goal);
+        }
+    }
+}

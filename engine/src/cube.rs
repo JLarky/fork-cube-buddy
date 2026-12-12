@@ -3,11 +3,13 @@
 
 mod fast;
 mod lessons;
+mod optimal;
 #[cfg(test)]
 mod tests;
 
 pub use fast::fast;
 pub use lessons::{solve, Lesson};
+pub use optimal::optimal;
 
 pub const SOLVED: &str = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";
 const HOME: &[u8] = SOLVED.as_bytes();
