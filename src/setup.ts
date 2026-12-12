@@ -1,8 +1,9 @@
+import type { Cue } from './lines'
 import { Scanner } from './scanner'
 import { Tracker, rotate, ring } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
-import { COLORS, difference, measuredPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, difference, measuredPalette, missingColor, usePalette } from './palette'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -16,7 +17,7 @@ const orientation = (f: string) =>
   `<div class="orientation"><div>${dot(f)}${center(f)}</div><div>${dot(above(f))}${top(f)}</div></div>`
 
 type SetupCallbacks = {
-  speak: (text: string) => void
+  speak: (cues: Cue[]) => void
   cancel: () => void
   begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
   jump: (index: number) => void
@@ -76,12 +77,15 @@ export class Setup {
       'Fang an, wo du magst. Dreh langsam, ich mache die Fotos.',
     )
     let target = ''
+    let cues: Cue[] = ['scan']
     if (retaking) {
       target = this.face
+      cues = [colorCue('center', target), 'retake']
       title = center(target)
       hint = t('Show me this side. Either way up works!', 'Zeig mir diese Seite. Egal, was oben ist!')
     } else if (this.draft) {
       target = this.draft.uncertain[0]
+      cues = this.draft.alternatives > 1 ? [colorCue('center', target), 'tilt'] : ['retry']
       title = t('One more look', 'Noch ein Blick')
       hint =
         this.draft.alternatives > 1
@@ -99,12 +103,17 @@ export class Setup {
         missing.length === 1
           ? t('One side left!', 'Noch eine Seite!')
           : t('Two sides left!', 'Noch zwei Seiten!')
+      cues = [
+        missing.length === 1 ? 'oneLeft' : 'twoLeft',
+        this.check?.palette || lastColor ? colorCue('center', target) : 'newColor',
+      ]
       const colors = missing.map(colorName).join(t(' or ', ' oder '))
       hint =
         this.check?.palette || lastColor
           ? t(`Show me a center: ${colors}.`, `Zeig mir die Mitte in ${colors}.`)
           : t('Show me a new color in the middle.', 'Zeig mir eine neue Farbe in der Mitte.')
     } else if (missing.length < 6) {
+      cues = ['keepTurning']
       hint = t(
         'Keep turning slowly. You can show two sides at once!',
         'Dreh langsam weiter. Du kannst zwei Seiten auf einmal zeigen!',
@@ -121,6 +130,7 @@ export class Setup {
       showCenters: !!(lastColor || this.check?.palette || retaking),
       title,
       hint,
+      cues,
       target,
       uncertain: this.draft?.uncertain,
       retaking,
@@ -197,12 +207,13 @@ export class Setup {
   private matchedStep() {
     if (this.check) return matchingStep(this.check.timeline, this.check.current, this.state)
   }
-  private checkMessage() {
+  private checkMessage(): { title: string; hint: string; action: string; cue: Cue } | undefined {
     if (!this.check) return
     const { current, timeline } = this.check
     const step = this.matchedStep()
     if (step === undefined)
       return {
+        cue: 'replan',
         title: t('Let’s try a new plan', 'Wir machen einen neuen Plan'),
         hint: t(
           'Your cube looks different. If the colors are right, I’ll show you what to do next.',
@@ -212,6 +223,7 @@ export class Setup {
       }
     if (step === timeline.length - 1)
       return {
+        cue: this.state === solved ? 'done' : 'patternDone',
         title: t('You solved it!', 'Geschafft!'),
         hint:
           this.state === solved
@@ -226,6 +238,7 @@ export class Setup {
           ? t('You did that turn!', 'Die Drehung stimmt!')
           : t('I found your step!', 'Ich habe deinen Schritt gefunden!')
     return {
+      cue: step === current ? 'matched' : step === current + 1 ? 'advanced' : 'jumped',
       title,
       hint:
         step === current
@@ -249,7 +262,7 @@ export class Setup {
       ${this.samples[f] && this.editing ? btn('retake', t('Scan this side again', 'Diese Seite neu scannen'), 'Camera', 'link') : ''}
       <p class="muted">${t('Pick a color, then tap a square. The center stays put.', 'Wähle eine Farbe und tippe auf ein Feld. Die Mitte bleibt fest.')}</p></section>`
     this.drawBoard()
-    this.cb.speak(`${center(f)}. ${top(f)}. ${$('.muted').textContent}`)
+    this.cb.speak([colorCue('center', f), colorCue('top', above(f)), 'paint'])
   }
   private drawBoard() {
     const s = side(this.state, this.face)
@@ -277,29 +290,35 @@ export class Setup {
     const result = valid ? this.checkMessage() : undefined
     let title = t('Let’s check the colors', 'Prüfen wir die Farben')
     let hint: string
+    let cues: Cue[]
     if (valid) {
       title = t('Is this your cube?', 'Ist das dein Würfel?')
       if (this.lowConfidence) {
+        cues = ['unsure']
         hint = t(
           'I’m not sure about these pictures. Check the colors and which way up each side goes.',
           'Ich bin bei den Bildern nicht sicher. Prüfe die Farben und was auf jeder Seite oben ist.',
         )
       } else {
+        cues = [result?.cue ?? 'review']
         title = result?.title ?? title
         hint =
           result?.hint ?? t('Tap a side to fix its colors.', 'Tippe auf eine Seite, um Farben zu ändern.')
       }
     } else if (fix) {
+      cues = [colorCue('center', fix.face), 'rotated']
       hint = t(
         `The side with the ${colorName(fix.face).toLowerCase()} center looks turned. Try rotating its picture.`,
         `Die Seite mit der Mitte in ${colorName(fix.face)} sieht verdreht aus. Dreh das Bild einmal.`,
       )
     } else if (counts.length) {
+      cues = ['counts']
       hint = t(
         'We need 9 of each color. Tap a side to fix it.',
         'Wir brauchen jede Farbe 9 Mal. Tippe auf eine Seite zum Ändern.',
       )
     } else {
+      cues = ['invalid']
       hint = t(
         'These pieces don’t fit together yet. Check the colors and which edge was on top.',
         'Diese Steine passen noch nicht zusammen. Prüfe die Farben und welche Kante oben war.',
@@ -314,7 +333,7 @@ export class Setup {
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
       <div class="row">${valid && !this.check && !picking ? btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap') : ''}${primary}</div>
       <div class="row extras">${valid && !this.check && !picking ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
-    this.cb.speak(`${title} ${hint}`)
+    this.cb.speak(cues)
   }
   action(a: string) {
     if (a === 'rotate') {

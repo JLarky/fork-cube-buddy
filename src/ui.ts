@@ -94,7 +94,7 @@ export function header(sound: boolean) {
   $('header').innerHTML = `
     <button class="brand" data-action="home"><img alt="" src="./cube.svg">Cube Buddy</button>
     <div class="row controls">
-      ${'speechSynthesis' in window ? tool('sound', sound ? t('Mute', 'Ton aus') : t('Read aloud', 'Vorlesen'), sound ? 'Volume2' : 'VolumeX') : ''}
+      ${'speechSynthesis' in window || 'AudioContext' in window ? tool('sound', sound ? t('Mute', 'Ton aus') : t('Read aloud', 'Vorlesen'), sound ? 'Volume2' : 'VolumeX') : ''}
       <label class="language">${icon('Globe', 20)}<span>${t('English', 'Deutsch')}</span><b>${t('EN', 'DE')}</b>${icon('ChevronDown', 17)}
         <select aria-label="${t('Language', 'Sprache')}" id="language"><option value="en">English</option><option value="de" ${german ? 'selected' : ''}>Deutsch</option></select>
       </label>

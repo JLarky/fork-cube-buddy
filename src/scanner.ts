@@ -1,3 +1,4 @@
+import type { Cue } from './lines'
 import { Camera, photo, size } from './camera'
 import { displayCorrection, hex } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
@@ -9,6 +10,7 @@ export type Prompt = {
   samples: Record<string, RGB[]>
   title: string
   hint: string
+  cues: Cue[]
   target?: string
   showCenters: boolean
   uncertain?: string
@@ -30,7 +32,7 @@ export class Scanner {
   private angle = 0
   constructor(
     engine: Engine,
-    private speak: (words: string) => void,
+    private speak: (cues: Cue[]) => void,
     receive: (d: Detection[], snapshot: boolean) => void,
   ) {
     const photos = t('Choose photos', 'Fotos auswählen')
@@ -147,7 +149,7 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, target, showCenters, uncertain = '', retaking }: Prompt) {
+  update({ samples, title, hint, cues, target, showCenters, uncertain = '', retaking }: Prompt) {
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace || 'F'
@@ -159,7 +161,7 @@ export class Scanner {
     if (this.lastPrompt !== title + hint) {
       this.lastPrompt = title + hint
       $('#prompt').innerHTML = `<h2>${title}</h2><p>${hint}</p>`
-      this.speak(`${title}. ${hint}`)
+      this.speak(cues)
     }
     $('#prompt').dataset.face = target ?? ''
     const correct = displayCorrection(Object.values(samples).flat())

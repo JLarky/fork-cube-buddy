@@ -2,7 +2,9 @@ import '@fontsource-variable/nunito'
 import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { Cube } from './cube'
-import { usePalette } from './palette'
+import { narrate } from './speech'
+import { milestones, stages, type Cue } from './lines'
+import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved } from './engine'
 import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
@@ -21,7 +23,7 @@ let sound = localStorage.sound === 'true'
 let teaching = localStorage.teaching === 'true'
 let notation = localStorage.notation === 'true'
 const transcript = new Transcript()
-let narration = ''
+let narration: Cue[] = []
 let setup: Setup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; failed?: boolean } | undefined
@@ -29,46 +31,9 @@ let session: ReturnType<typeof plan> | undefined
 let view: 'home' | 'hold' | 'turn' | 'milestone' | 'done' = 'home'
 let detail: 'play' | 'result' | 'why' = 'play'
 
-// Ask for the voice list early. Some browsers populate it asynchronously.
-window.speechSynthesis?.getVoices()
-let pendingVoice: AbortController | undefined
-
-function speak(text: string) {
-  narration = text
-  if (!window.speechSynthesis) return
-  pendingVoice?.abort()
-  speechSynthesis.cancel()
-  $('#voice-status').textContent = ''
-  if (!sound || !text) return
-
-  const locale = t('en-US', 'de-DE')
-  const request = (pendingVoice = new AbortController())
-  function tryVoice() {
-    if (request.signal.aborted) return
-    const voices = speechSynthesis.getVoices()
-    const tag = (v: SpeechSynthesisVoice) => v.lang.replace('_', '-').toLowerCase()
-    const voice =
-      voices.find((v) => tag(v) === locale.toLowerCase()) ??
-      voices.find((v) => tag(v).split('-')[0] === locale.slice(0, 2))
-    // Setting lang alone can still cause Safari to use the default English voice.
-    if (!voice) return
-    request.abort()
-    const speech = new SpeechSynthesisUtterance(text)
-    speech.voice = voice
-    speech.lang = voice.lang.replace('_', '-')
-    speech.rate = 0.85
-    speechSynthesis.speak(speech)
-  }
-  tryVoice()
-  if (request.signal.aborted) return
-  speechSynthesis.addEventListener('voiceschanged', tryVoice, { signal: request.signal })
-  const timer = window.setTimeout(() => {
-    tryVoice()
-    if (request.signal.aborted) return
-    request.abort()
-    $('#voice-status').textContent = t('No English voice available.', 'Keine deutsche Stimme verfügbar.')
-  }, 2000)
-  request.signal.addEventListener('abort', () => clearTimeout(timer))
+function speak(cues: Cue[]) {
+  narration = cues
+  narrate(sound ? cues : [])
 }
 function show(state: string, move?: string, piece?: string) {
   $('#model').append(holder)
@@ -201,7 +166,7 @@ function phaseTimeline(current: number) {
   return `<ol class="phase-list" aria-label="${t('Solving stages', 'Lösungsschritte')}">${phases.join('')}</ol>`
 }
 function render() {
-  speak('')
+  speak([])
   header(sound)
   if (searching) {
     const title = searching.failed
@@ -213,7 +178,7 @@ function render() {
   if (choices) {
     usePalette(choices.cube.palette)
     main.innerHTML = picker(engine, choices.source)
-    speak($('.patterns p').textContent!)
+    speak([choices.source])
     return
   }
   if (setup) return setup.render()
@@ -221,10 +186,7 @@ function render() {
   if (view === 'home') {
     main.innerHTML = home(Boolean(localStorage.progress))
     show(scramble)
-    narration = t(
-      'Let’s solve your cube! Scan your cube or enter the colors.',
-      'Löse deinen Würfel! Scanne deinen Würfel oder wähle die Farben.',
-    )
+    narration = ['home']
     return
   }
   const {
@@ -233,14 +195,14 @@ function render() {
     progress: { index, practice, route },
   } = session!
   const state = timeline[index]
-  const pattern = route?.pattern
+  const pattern = patterns.find((p) => p.id === route?.pattern)?.id
   const symbol = pattern ? 'Puzzle' : 'Zap'
   const more = btn('more-patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
+  let words: Cue[]
   let content = '',
     forward = '',
     footer = practice ? '' : check,
-    words = '',
     move,
     piece
   if (view === 'hold') {
@@ -268,14 +230,15 @@ function render() {
         `<span class="goal">${icon(symbol)} ${stageName(7, pattern)} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
     }
-    words = `${pattern ? stageName(7, pattern) + '. ' : ''}${title}. ${note}`
+    words = practice ? ['practice'] : ['hold', colorCue('top', 'U'), colorCue('front', 'F')]
+    if (pattern) words.unshift(pattern)
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
     const note = milestone(turns[index - 1].stage)
     content = `<span class="goal">${icon('Check')}${stageName(turns[index - 1].stage)}</span>
       <h2>${title}</h2><p>${note}</p>`
     forward = next('play', stageName(turns[index].stage))
-    words = `${title} ${note}`
+    words = [milestones[turns[index - 1].stage]]
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
     const note = pattern
@@ -291,12 +254,12 @@ function render() {
       footer = more
     } else if (practice)
       footer = btn('long-demo', t('Try a bigger challenge', 'Mehr üben'), 'Shuffle', 'link')
-    words = `${title} ${note}`
+    words = [pattern ? 'patternDone' : 'done']
   } else {
     const turn = turns[index]
     const stage = stageName(turn.stage, turn.goal)
     const title = instruction(turn.move)
-    const why = route ? '' : explain(turn, state, timeline[index + 1])
+    const why = route ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
     const stageTurns = turns.filter((t) => t.stage === turn.stage)
@@ -309,7 +272,7 @@ function render() {
     piece = thinking ? turn.piece : undefined
     const note = after
       ? t('It should look like this after the turn.', 'So soll es nach der Drehung aussehen.')
-      : why
+      : why?.text
     content = `${goal}
       <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
       <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
@@ -319,7 +282,8 @@ function render() {
       ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
     `
     forward = next('advance', practice ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
-    words = detail === 'play' ? `${newStage ? stage + '. ' : ''}${title}` : note
+    words = after ? ['result'] : thinking && why ? [why.cue] : [turn.move]
+    if (detail === 'play' && newStage && !pattern) words.unshift(route ? 'fast' : stages[turn.stage])
   }
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : 'home'
   const previous = view === 'turn' ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft') : ''
@@ -438,7 +402,7 @@ document.addEventListener('click', (e) => {
 })
 window.addEventListener('pagehide', () => {
   closeSetup()
-  speak('')
+  speak([])
 })
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) render()

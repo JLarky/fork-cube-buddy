@@ -8,7 +8,10 @@ import { preview } from 'vite'
 const outDir = process.argv[2] || 'dist'
 const worker = readdirSync(join(outDir, 'assets')).find((file) => /^worker-.*\.js$/.test(file))
 assert.ok(worker)
-const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || 'chrome',
+  args: ['--mute-audio'],
+})
 try {
   for (const base of ['/', '/cube-buddy/']) {
     const server = await preview({ base, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
@@ -33,8 +36,21 @@ try {
 
       await context.setOffline(true)
       const page = await context.newPage()
+      await page.addInitScript(() => {
+        const start = AudioBufferSourceNode.prototype.start
+        AudioBufferSourceNode.prototype.start = function (at) {
+          window.lastClip = document.documentElement.lang
+          start.call(this, at)
+        }
+      })
       assert.ok((await page.goto(url)).fromServiceWorker())
       await page.locator('[data-action="demo"]').click()
+      await page.locator('#language').selectOption('en')
+      await page.locator('[data-action="sound"]').click()
+      await page.waitForFunction(() => window.lastClip === 'en')
+      await page.locator('#language').selectOption('de')
+      await page.waitForFunction(() => window.lastClip === 'de')
+      await page.locator('[data-action="sound"]').click()
       await page.locator('[data-action="fast"]').click()
       await page.locator('[data-action="play"]').click()
       await page.locator('[data-action="advance"]').waitFor()
@@ -55,7 +71,7 @@ try {
         worker,
       )
       assert.deepEqual(detections, [])
-      console.log(`Manifest, offline fast solve, patterns and scanner passed at ${base}`)
+      console.log(`Manifest, offline narration, fast solve, patterns and scanner passed at ${base}`)
     } finally {
       await context.close()
       await server.close()

@@ -1,5 +1,6 @@
 import './patterns.css'
 import { side, solved, type Engine } from './engine'
+import { lines } from './lines'
 import { COLORS } from './palette'
 import { back, btn, t } from './ui'
 
@@ -23,7 +24,7 @@ export const patterns = [
     name: () => 'Superflip',
     moves: "U R2 F B R B2 R U2 L B2 R U' D' R2 F R' L B2 U2 F2",
   },
-]
+] as const
 
 function preview(state: string) {
   // Project each face's row-major 60 × 60 square onto the three isometric axes.
@@ -46,17 +47,8 @@ function preview(state: string) {
 export function picker(engine: Engine, source: 'solved' | 'pattern' | 'scanned'): string {
   const scanned = source === 'scanned'
   const undo = source === 'pattern'
-  const hint = scanned
-    ? t('Pick a new pattern for your cube!', 'Wähle ein neues Muster für deinen Würfel!')
-    : undo
-      ? t(
-          'Pick the pattern on your cube to solve it.',
-          'Wähle das Muster auf deinem Würfel, um ihn zu lösen.',
-        )
-      : t(
-          'Start with a solved cube or scan yours first.',
-          'Starte mit einem gelösten Würfel oder scanne deinen.',
-        )
+  const [en, de] = lines[source]
+  const hint = t(en, de)
   const scan = scanned ? t('Scan again', 'Neu scannen') : t('Scan my cube', 'Würfel scannen')
   const tabs = `<div class="pattern-modes" role="group" aria-label="${t('What do you want to do?', 'Was möchtest du tun?')}">
     <button data-action="patterns-solved" aria-pressed="${!undo}">${t('Make a pattern', 'Muster bauen')}</button>

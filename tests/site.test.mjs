@@ -16,7 +16,7 @@ before(async () => {
   await server.listen()
   browser = await chromium.launch({
     channel: process.env.CHROME_CHANNEL || 'chrome',
-    args: ['--enable-unsafe-swiftshader'],
+    args: ['--enable-unsafe-swiftshader', '--mute-audio'],
   })
   page = await browser.newPage({ viewport: { width: 820, height: 1180 }, locale: 'en-US' })
   page.setDefaultTimeout(5000)
@@ -691,10 +691,89 @@ test('nearly solved cube needs a shared edge to disambiguate roll', async () => 
   assert.equal(result.after.state, result.expected)
 })
 
-test('speech waits for German, uses regional voices and drops stale requests', async () => {
+test('both generated packs match the current script and every clip decodes', async () => {
+  const checked = await page.evaluate(async () => {
+    const { lines } = await import('/src/lines.ts')
+    const audio = new OfflineAudioContext(1, 1, 24000)
+    const results = []
+    for (const [i, lang] of ['en', 'de'].entries()) {
+      const pack = await (await fetch(`/src/voices/${lang}.bin`)).arrayBuffer()
+      const end = new Uint8Array(pack).indexOf(10)
+      const { index, sha256 } = JSON.parse(new TextDecoder().decode(pack.slice(0, end)))
+      const script = Object.values(lines)
+        .map((pair) => pair[i])
+        .join('\n')
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script))
+      const digest = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
+      if (sha256 !== digest) throw Error(`Stale ${lang} narration. Run npm run voices.`)
+      for (const key of Object.keys(lines)) {
+        const [from, to] = index[key]
+        const clip = await audio.decodeAudioData(pack.slice(end + 1 + from, end + 1 + to))
+        if (clip.duration < 0.25 || !clip.getChannelData(0).some((x) => Math.abs(x) > 0.05))
+          throw Error(`${lang}: ${key}`)
+      }
+      results.push(Object.keys(index).length)
+    }
+    return results
+  })
+  assert.ok(checked[0] >= 100)
+  assert.equal(checked[0], checked[1])
+})
+
+test('recordings play without system voices and cancel on new moves, mute or language switch', async () => {
+  const tab = await browser.newPage({ locale: 'en-US' })
+  tab.setDefaultTimeout(5000)
+  try {
+    await tab.addInitScript(() => {
+      Object.defineProperty(window, 'speechSynthesis', { value: undefined })
+      window.played = []
+      const src = AudioBufferSourceNode.prototype
+      const start = src.start,
+        stop = src.stop
+      src.start = function (at) {
+        this.entry = { at, duration: this.buffer.duration, stopped: false }
+        window.played.push(this.entry)
+        start.call(this, at)
+      }
+      src.stop = function () {
+        this.entry.stopped = true
+        stop.call(this)
+      }
+    })
+    const files = []
+    tab.on('request', (req) => {
+      const match = new URL(req.url()).pathname.match(/\/(en|de)\.bin$/)
+      if (match && req.resourceType() === 'fetch') files.push(match[1])
+    })
+    const tap = (action) => tab.locator(`[data-action=${action}]`).first().click()
+    const played = (n) => tab.waitForFunction((count) => window.played.length === count, n)
+    await tab.goto(server.resolvedUrls.local[0])
+    await tap('demo')
+    assert.deepEqual(files, [])
+    await tap('sound')
+    await played(1)
+    await tap('play')
+    await played(3)
+    const [intro, stage, turn] = await tab.evaluate(() => window.played)
+    assert.ok(intro.stopped)
+    assert.ok(turn.at >= stage.at + stage.duration)
+    await tab.locator('#language').selectOption('de')
+    await played(5)
+    await tap('why')
+    await played(6)
+    await tap('sound')
+    assert.ok(await tab.evaluate(() => window.played.every((clip) => clip.stopped)))
+    assert.deepEqual(files, ['en', 'de'])
+  } finally {
+    await tab.close()
+  }
+})
+
+test('fallback speech waits for German, uses regional voices and drops stale requests', async () => {
   const tab = await browser.newPage({ locale: 'en-US' })
   try {
     await tab.addInitScript(() => {
+      Object.defineProperty(window, 'AudioContext', { value: undefined })
       const synth = new EventTarget()
       const english = { lang: 'en-US', default: true }
       let voices = [english]

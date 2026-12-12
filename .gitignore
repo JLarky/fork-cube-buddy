@@ -3,3 +3,5 @@ dist/
 engine/target/
 src/engine.wasm
 .DS_Store
+
+.voice-cache/

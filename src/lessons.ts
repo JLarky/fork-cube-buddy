@@ -1,9 +1,10 @@
 import { type Engine, type RGB, solved } from './engine'
 import { colorName, t } from './ui'
+import { lines, type Move, type Cue } from './lines'
 import { patterns } from './patterns'
 import { pieceLocation } from './cube'
 
-export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: string }
+export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: Move }
 export type Progress = {
   start: string
   index: number
@@ -24,7 +25,7 @@ export function plan(engine: Engine, progress: Progress) {
     const group = moves.split(' ')
     if (group.some((move) => !/^[URFDLB]['2]?$/.test(move))) throw Error('Invalid move')
     group.forEach((move, i) => {
-      turns.push({ step: i + 1, total: group.length, stage, goal, piece, move })
+      turns.push({ step: i + 1, total: group.length, stage, goal, piece, move: move as Move })
       timeline.push(engine.apply(timeline.at(-1)!, move))
     })
   }
@@ -47,6 +48,7 @@ export function stageName(stage: number, goal?: string) {
   ][stage]
 }
 export function explain(turn: Turn, before: string, after: string) {
+  const why = (cue: Cue, en: string, de: string) => ({ cue, text: t(en, de) })
   const { goal, piece, step, total } = turn
   const u = colorName('U'),
     d = colorName('D')
@@ -56,29 +58,34 @@ export function explain(turn: Turn, before: string, after: string) {
     const colors = [...piece].map(colorName).join(' + ')
     if (to === piece && from !== to && goal !== 'yellow_twist') {
       return piece.length === 2
-        ? t(
+        ? why(
+            'edgeHome',
             `This turn puts the ${colors} edge in its home. See how both colors line up with their centers?`,
             `Jetzt kommt die Kante ${colors} an ihren Platz. Siehst du, wie beide Farben zu ihren Mitten passen?`,
           )
-        : t(
+        : why(
+            'cornerHome',
             `This brings the ${colors} corner home. All three colors will match their sides!`,
             `So kommt die Ecke ${colors} an ihren Platz. Alle drei Farben passen dann zu ihren Seiten!`,
           )
     }
     if (step > 1 && from === to && step === total) {
-      return t(
+      return why(
+        'stays',
         'Our piece stays put. This turn puts the pieces we moved out of the way back in place.',
         'Unser Stein bleibt stehen. Jetzt bringen wir die Steine zurück, die wir aus dem Weg gedreht haben.',
       )
     }
     if ((goal === 'white_corner' || goal === 'middle_edge') && step === 1 && turn.move[0] === 'D') {
-      return t(
+      return why(
+        'slide',
         `We slide ${colors} along the bottom to line it up. That way the pieces on top stay safe.`,
         `Wir schieben ${colors} unten an die richtige Stelle. So bleiben die Steine oben an ihrem Platz.`,
       )
     }
     if (goal === 'yellow_twist' && to[0] === 'D' && step === total) {
-      return t(
+      return why(
+        'twisted',
         `Now ${d.toLowerCase()} points down. We can leave this corner alone!`,
         `Jetzt zeigt ${d} nach unten. Diese Ecke ist fertig!`,
       )
@@ -86,52 +93,62 @@ export function explain(turn: Turn, before: string, after: string) {
   }
   switch (goal) {
     case 'white_edge':
-      return t(
+      return why(
+        'white_edge',
         `A piece with two colors is an edge. Let’s put its ${u.toLowerCase()} square next to the ${u.toLowerCase()} center. Its other color has to match the side, too!`,
         `Ein Stein mit zwei Farben heißt Kante. Lege ${u} neben die Mitte in ${u}. Die andere Farbe muss auch zur Seite passen!`,
       )
     case 'white_corner':
-      return t(
+      return why(
+        'white_corner',
         'A corner has three colors. It belongs between the three centers of those colors. We’ll open a space, slide it in and close it again.',
         'Eine Ecke hat drei Farben. Sie gehört zwischen die drei passenden Mitten. Wir machen Platz, schieben die Ecke hinein und schließen die Lücke wieder.',
       )
     case 'free_corner':
-      return t(
+      return why(
+        'free_corner',
         'This corner is stuck the wrong way. Let’s bring it down so it can go back up the right way.',
         'Diese Ecke steckt falsch drin. Wir holen sie nach unten, damit sie richtig nach oben kann.',
       )
     case 'middle_edge':
-      return t(
+      return why(
+        'middle_edge',
         `An edge without ${u.toLowerCase()} or ${d.toLowerCase()} belongs in the middle row. Let’s tuck it between its two matching centers.`,
         `Eine Kante ohne ${u} und ${d} gehört in die mittlere Reihe. Wir schieben sie zwischen die zwei passenden Mitten.`,
       )
     case 'free_middle':
-      return t(
+      return why(
+        'free_middle',
         'This edge is in the wrong spot. Let’s push it out so we can put it back the right way.',
         'Diese Kante sitzt falsch. Wir schieben sie heraus und setzen sie dann richtig ein.',
       )
     case 'yellow_cross':
-      return t(
+      return why(
+        'yellow_cross',
         `Look underneath. We want four ${d.toLowerCase()} edges around the ${d.toLowerCase()} center. This trick flips edges to make the cross.`,
         `Schau unten nach. Wir möchten vier Kanten in ${d} um die passende Mitte. Dieser Trick kippt Kanten für das Kreuz um.`,
       )
     case 'yellow_edges':
-      return t(
+      return why(
+        'yellow_edges',
         `The ${d.toLowerCase()} cross is ready. Now we’re moving its edges around so their other colors match the sides.`,
         `Das Kreuz in ${d} ist fertig. Wir verschieben die Kanten, damit ihre anderen Farben zu den Seiten passen.`,
       )
     case 'yellow_positions':
-      return t(
+      return why(
+        'yellow_positions',
         `Let’s move the corners between their matching centers. It’s okay if ${d.toLowerCase()} still points sideways.`,
         `Wir schieben die Ecken zwischen die passenden Mitten. ${d} darf noch zur Seite zeigen.`,
       )
     case 'yellow_twist':
-      return t(
+      return why(
+        'yellow_twist',
         `We twist one corner at a time until ${d.toLowerCase()} faces down. Some pieces will look mixed up. Keep going and they’ll come back!`,
         `Wir drehen eine Ecke nach der anderen mit ${d} nach unten. Ein paar Steine geraten durcheinander. Mach weiter, sie kommen zurück!`,
       )
     case 'finish':
-      return t(
+      return why(
+        'finish',
         `All the ${d.toLowerCase()} squares face down. Just line up the bottom row with the sides!`,
         `Alle Felder in ${d} zeigen nach unten. Jetzt muss die unterste Reihe noch zu den Seiten passen!`,
       )
@@ -139,29 +156,9 @@ export function explain(turn: Turn, before: string, after: string) {
   throw Error('Unknown lesson')
 }
 
-export function instruction(move: string) {
-  const reverse = move.endsWith("'")
-  const direction: Record<string, string> = {
-    U: reverse
-      ? t('Slide the top to the right', 'Dreh die obere Reihe nach rechts')
-      : t('Slide the top to the left', 'Dreh die obere Reihe nach links'),
-    D: reverse
-      ? t('Slide the bottom to the left', 'Dreh die untere Reihe nach links')
-      : t('Slide the bottom to the right', 'Dreh die untere Reihe nach rechts'),
-    R: reverse
-      ? t('Turn the right side down', 'Dreh die rechte Seite nach unten')
-      : t('Turn the right side up', 'Dreh die rechte Seite nach oben'),
-    L: reverse
-      ? t('Turn the left side up', 'Dreh die linke Seite nach oben')
-      : t('Turn the left side down', 'Dreh die linke Seite nach unten'),
-    F: reverse
-      ? t('Turn the front face counterclockwise', 'Dreh die Vorderseite gegen den Uhrzeigersinn')
-      : t('Turn the front face clockwise', 'Dreh die Vorderseite im Uhrzeigersinn'),
-    B: reverse
-      ? t('Move the top of the back face to the right', 'Dreh die hintere Seite oben nach rechts')
-      : t('Move the top of the back face to the left', 'Dreh die hintere Seite oben nach links'),
-  }
-  return direction[move[0]] + (move.endsWith('2') ? t(' twice.', ' – zweimal.') : '.')
+export function instruction(move: Move) {
+  const [en, de] = lines[move]
+  return t(en, de)
 }
 
 export function milestone(stage: number) {

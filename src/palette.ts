@@ -1,4 +1,5 @@
 import { faces, type RGB } from './engine'
+import { names, type Cue } from './lines'
 
 // Solver letters describe positions, not pigments. Only use the illustrated
 // colors for practice, manual entry and faces we haven't seen yet.
@@ -59,18 +60,6 @@ export function displayCorrection(samples: RGB[]) {
 }
 
 // Descriptive names are only for speech and labels, never for classification.
-const names = [
-  ['White', 'Weiß'],
-  ['Red', 'Rot'],
-  ['Green', 'Grün'],
-  ['Yellow', 'Gelb'],
-  ['Orange', 'Orange'],
-  ['Blue', 'Blau'],
-  ['Pink', 'Pink'],
-  ['Purple', 'Lila'],
-  ['Turquoise', 'Türkis'],
-  ['Lime', 'Hellgrün'],
-]
 function nameIndex(rgb: RGB) {
   const { h, s } = hue(rgb)
   if (s < 0.26) return 0
@@ -84,7 +73,7 @@ function nameIndex(rgb: RGB) {
   return h < 258 ? 5 : 7
 }
 
-const labels: Record<string, string[]> = {}
+const labels: Record<string, (typeof names)[number]> = {}
 export function usePalette(palette?: (RGB | undefined)[]) {
   const correct = displayCorrection(palette?.filter((c): c is RGB => !!c) ?? [])
   for (const [i, f] of [...faces].entries()) {
@@ -95,6 +84,8 @@ export function usePalette(palette?: (RGB | undefined)[]) {
 }
 usePalette()
 export const paintName = (f: string, german: boolean) => labels[f]?.[german ? 1 : 0]
+
+export const colorCue = (kind: 'top' | 'front' | 'center', face: string): Cue => `${kind}:${labels[face][0]}`
 
 // Before the last center appears we may already have seen its color on
 // several other faces. Suggest it only when the stickers agree.

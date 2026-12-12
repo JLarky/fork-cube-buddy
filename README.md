@@ -2,7 +2,7 @@
 
 [Open Cube Buddy](https://mitsuhiko.github.io/cube-buddy/)
 
-A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud uses the browser's speech voices.
+A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud plays locally generated recordings, with a matching browser voice as a fallback.
 
 During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Uncheck **Highlight current turn** to read ahead without the list following each move.
 
@@ -12,7 +12,7 @@ Choose **Patterns** on the home screen to make or undo Stripes, Checkerboard, Si
 
 ## Install on iPhone or iPad
 
-Open [Cube Buddy](https://mitsuhiko.github.io/cube-buddy/) in Safari, tap **Share → Add to Home Screen**, leave **Open as Web App** on if shown, then tap **Add**. Launch the new icon once while online. The production app caches its files, fonts, camera worker and solver for offline use, never photos. Voices depend on the device. Close all Cube Buddy windows to let a downloaded update take over.
+Open [Cube Buddy](https://mitsuhiko.github.io/cube-buddy/) in Safari, tap **Share → Add to Home Screen**, leave **Open as Web App** on if shown, then tap **Add**. Launch the new icon once while online. The production app caches its files, fonts, English and German narration, camera worker and solver for offline use, never photos. Close all Cube Buddy windows to let a downloaded update take over.
 
 ## Run
 
@@ -33,6 +33,23 @@ npm run build -- --base=./ && node tests/pwa.mjs  # offline production test at /
 ```
 
 The release test suite solves 5,000 deterministic scrambles and checks impossible cubes, last-layer cases, synthetic camera frames, ambiguous colors and noise. Browser tests use a generated video stream, not the computer's camera. Physical-device checks still matter: try front and back cameras, uneven light and glare, and check red/orange before starting.
+
+## Regenerate narration
+
+The app ships two compressed voice packs. No model, Python, API keys or TTS service are needed to build, deploy or play them. To change the narration, edit `src/lines.ts`. It supplies the spoken copy, the 18 turn instructions and complete color phrases for custom palettes. Explanations use the highlighted piece instead of reading out a list of color names.
+
+Install [uv](https://docs.astral.sh/uv/) and FFmpeg with `libmp3lame`, then run:
+
+```sh
+npm run voices -- --lang de --preview 'R2'          # prints a local MP3 path; no pack changes
+npm run voices -- --lang en --preview home --voice M2
+npm run voices                                     # both languages, F1 at 0.94 speed
+npm run voices -- --lang de                        # rebuild just German
+```
+
+`scripts/voices.py` runs [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) ([OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE)) locally on CPU. The first run downloads the Python dependencies and about 400 MB of weights. After that it can run offline. `--voice` accepts F1–F5 or M1–M5, and `--speed` adjusts the pace. The ignored `.voice-cache/` reuses unchanged clips; remove it for a clean render. Audition changes before committing `src/voices/{en,de}.bin` with the script edits. `npm test` checks the text digest and decodes every clip.
+
+Each pack is one JSON index line followed by individually trimmed, volume-normalized mono MP3 clips (48 kb/s, 24 kHz). MP3 keeps older iPhones and iPads without Ogg Opus support working. Web Audio decodes only the requested phrases and cancels outstanding playback when the child changes moves or languages.
 
 ## Deployment
 
