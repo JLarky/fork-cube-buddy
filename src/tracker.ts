@@ -166,7 +166,6 @@ export class Tracker {
   private labeled = new Map<string, Track>()
   samples: Record<string, RGB[]> = {}
   up = '??????'
-  visible = ''
   constructor(private centers?: RGB[]) {}
 
   forget(face: string) {
@@ -212,10 +211,6 @@ export class Tracker {
       this.centers,
     )
     this.samples = Object.fromEntries([...this.labeled].map(([f, t]) => [f, t.samples]))
-    this.visible = [...this.labeled]
-      .filter(([, t]) => t.last === this.frame)
-      .map(([f]) => f)
-      .join('')
     this.up = [...faces]
       .map((f) => {
         const t = this.labeled.get(f)

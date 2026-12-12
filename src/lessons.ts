@@ -1,9 +1,9 @@
-import { type Engine, type RGB, solved } from './engine'
+import { type Engine, solved } from './engine'
 import { colorName, t } from './ui'
 import { pieceLocation } from './cube'
 
 export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: string }
-export type Progress = { start: string; index: number; centers?: RGB[]; practice: boolean }
+export type Progress = { start: string; index: number; practice: boolean }
 export function plan(engine: Engine, progress: Progress) {
   const lessons = engine.solve(progress.start)
   if (!lessons) throw Error('Invalid cube')

@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito'
 import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { Cube } from './cube'
-import { createEngine, side, solved, type RGB } from './engine'
+import { createEngine, side, solved } from './engine'
 import { $, back, btn, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
 import { Setup } from './setup'
@@ -75,14 +75,14 @@ function closeSetup() {
   setup?.dispose()
   setup = undefined
 }
-function start(start: string, centers?: RGB[], practice = false, index = 0) {
+function start(start: string, practice = false, index = 0) {
   closeSetup()
-  session = plan(engine, { start, centers, practice, index })
+  session = plan(engine, { start, practice, index })
   go('hold')
 }
 function resume() {
   const saved: Progress = JSON.parse(localStorage.progress)
-  start(saved.start, saved.centers, saved.practice, saved.index)
+  start(saved.start, saved.practice, saved.index)
 }
 function openSetup(mode: string) {
   closeSetup()
@@ -96,7 +96,7 @@ function openSetup(mode: string) {
         closeSetup()
         render()
       },
-      begin: (state, colors) => start(state, colors),
+      begin: (state) => start(state),
       jump: (index) => {
         closeSetup()
         session!.progress.index = index
@@ -108,7 +108,6 @@ function openSetup(mode: string) {
       ? {
           timeline: session.timeline,
           current: session.progress.index,
-          centers: session.progress.centers,
         }
       : undefined,
   )
@@ -231,8 +230,8 @@ document.addEventListener('click', (e) => {
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'resume') return resume()
-  if (action === 'demo') return start(engine.apply(solved, "R' D R U F"), undefined, true)
-  if (action === 'long-demo') return start(scramble, undefined, true)
+  if (action === 'demo') return start(engine.apply(solved, "R' D R U F"), true)
+  if (action === 'long-demo') return start(scramble, true)
   if (!session) return
   if (action === 'advance') {
     const { turns, progress } = session

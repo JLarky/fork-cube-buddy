@@ -106,7 +106,7 @@ const present = (state, f) => {
   return page.evaluate((face) => (window.face = face), state.slice(offset, offset + 9))
 }
 
-test('worker and live camera: choose device, auto-scan, persist, recover a wrong turn', async () => {
+test('worker and live camera: choose device, auto-scan, persist, replan after several wrong turns', async () => {
   await click('scan')
   await page.locator('#cameras').waitFor()
   await click('flip')
@@ -128,28 +128,28 @@ test('worker and live camera: choose device, auto-scan, persist, recover a wrong
   assert.equal((await saved()).index, 1)
   await page.evaluate(() => (window.face = ''))
   await click('check')
-  // The actual cube took a wrong L turn from the starting position.
+  // Don't bail out on a single unexpected face, or infer the rest of the
+  // cube from one plausible mistake. Keep collecting until all six are in.
+  assert.match(await page.locator('#prompt').innerText(), /Start on any side/)
   const wrong = await page.evaluate(async (state) => {
     const engine = await (await import('/src/engine.ts')).createEngine()
-    return engine.apply(state, 'L')
+    return engine.apply(state, "L U R' F2")
   }, scramble)
-  for (let i = 0; i < 6; i++) {
-    const f = await page.locator('#prompt').getAttribute('data-face')
+  for (const f of 'RBFDUL') {
     await present(wrong, f)
-    await page.locator(`#prompt[data-face=${f}]`).waitFor({ state: 'detached' })
-    if (await button('accept').count()) break
+    if (f !== 'L') await page.locator(`[data-side=${f}].saved`).waitFor()
   }
+  assert.match(await button('accept').innerText(), /Make a new plan/)
+  assert.equal((await saved()).start, scramble)
   await click('accept')
   assert.equal((await saved()).start, wrong)
 })
 
-test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', async () => {
-  await click('home')
-  await click('scan')
+async function sendPhotos(state) {
   const files = []
   for (const [i, f] of [...'DLBLUFR'].entries()) {
     const offset = colorOrder.indexOf(f) * 9
-    let side = scramble.slice(offset, offset + 9)
+    let side = state.slice(offset, offset + 9)
     for (let n = 0; n < i % 4; n++) side = [6, 3, 0, 7, 4, 1, 8, 5, 2].map((j) => side[j]).join('')
     const photo = await page.evaluate((face) => window.snapshot(face), side)
     files.push({
@@ -159,8 +159,48 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
     })
   }
   await page.locator('#photo').setInputFiles(files)
+}
+
+test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', async () => {
+  await click('home')
+  await click('scan')
+  await sendPhotos(scramble)
   await click('solve')
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), scramble)
+})
+
+test('check: resume a distant step without replacing the original lesson', async () => {
+  await click('home')
+  await click('scan')
+  await sendPhotos(scramble)
+  await click('solve')
+  const [next, later] = await page.evaluate(async (start) => {
+    const engine = await (await import('/src/engine.ts')).createEngine()
+    const { plan } = await import('/src/lessons.ts')
+    const { timeline } = plan(engine, { start, index: 0, practice: false })
+    return [timeline[1], timeline[8]]
+  }, scramble)
+  await click('play')
+  await click('check')
+  await sendPhotos(later)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /I found your step/)
+  await click('review-back')
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal((await saved()).index, 0)
+  await click('result')
+  await click('check')
+  await sendPhotos(next)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /You did that turn/)
+  await click('accept')
+  assert.equal((await saved()).index, 1)
+  await click('play')
+  await click('check')
+  await sendPhotos(later)
+  await click('accept')
+  assert.equal((await saved()).start, scramble)
+  assert.equal((await saved()).index, 8)
 })
 
 test('moving 3D cube: recover six faces through perspective, drift and roll', async () => {
@@ -211,17 +251,26 @@ test('two photos from opposite corners capture all six sides', async () => {
     })
     return [images, window.rotationEngine.apply(solved, moves)]
   }, moves)
-  await page
-    .locator('#photo')
-    .setInputFiles(
-      images.map((img, i) => ({
-        name: `${i}.png`,
-        mimeType: 'image/png',
-        buffer: Buffer.from(img.split(',')[1], 'base64'),
-      })),
-    )
+  const files = images.map((img, i) => ({
+    name: `${i}.png`,
+    mimeType: 'image/png',
+    buffer: Buffer.from(img.split(',')[1], 'base64'),
+  }))
+  await page.locator('#photo').setInputFiles(files)
   await click('solve')
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), expected)
+  await click('play')
+  await click('check')
+  await page.locator('#photo').setInputFiles(files[1])
+  await page.locator('.collection[data-count="3"]').waitFor()
+  assert.equal(await button('accept').count(), 0)
+  await page.locator('.thumbnail.saved').first().click()
+  await page.locator('.collection[data-count="2"]').waitFor()
+  await page.locator('#photo').setInputFiles(files)
+  await button('accept').waitFor()
+  assert.match(await page.locator('h2').innerText(), /That matches/)
+  await click('accept')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).index), 0)
 })
 
 test('nearly solved cube needs a shared edge to disambiguate roll', async () => {

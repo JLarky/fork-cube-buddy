@@ -12,7 +12,6 @@ export type Prompt = {
   hint: string
   target?: string
   uncertain?: string
-  checking?: boolean
   retaking?: boolean
 }
 
@@ -147,7 +146,7 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, target, uncertain = '', checking, retaking }: Prompt) {
+  update({ samples, title, hint, target, uncertain = '', retaking }: Prompt) {
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace || 'F'
@@ -167,7 +166,7 @@ export class Scanner {
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])
-      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''}" data-side="${f}" ${samples[f] && !checking && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
+      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
     })
     if (this.lastFace !== face) {
       this.lastFace = face
@@ -179,7 +178,7 @@ export class Scanner {
     }
     const collection = $('.collection')
     collection.dataset.count = String(found.length)
-    collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${checking ? t('Check my cube', 'Würfel prüfen') : t(`${found.length} of 6 sides`, `${found.length} von 6 Seiten`)}</small>`
+    collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${t(`${found.length} of 6 sides`, `${found.length} von 6 Seiten`)}</small>`
     $('#scan-help').innerHTML = retaking
       ? ''
       : uncertain

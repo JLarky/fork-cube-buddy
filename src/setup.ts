@@ -1,7 +1,7 @@
 import { Scanner } from './scanner'
 import { Tracker, rotate, ring } from './tracker'
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { candidates, guess, nextFace, rotatedFace, type Candidate } from './recovery'
+import { guess, matchingStep, rotatedFace } from './recovery'
 import { COLORS } from './cube'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 
@@ -18,12 +18,12 @@ const orientation = (f: string) =>
 type SetupCallbacks = {
   speak: (text: string) => void
   cancel: () => void
-  begin: (state: string, centers?: RGB[]) => void
+  begin: (state: string) => void
   jump: (index: number) => void
 }
 
 export class Setup {
-  private mode: 'scan' | 'paint' | 'review' | 'match'
+  private mode: 'scan' | 'paint' | 'review'
   private face = 'F'
   private state = blank
   private editing = false
@@ -36,10 +36,6 @@ export class Setup {
   private nextAttempt = 0
   private samples: Record<string, RGB[]> = {}
   private centers?: RGB[]
-  private possible?: Candidate[]
-  private seen = ''
-  private sameStep = -1
-  private manualNotice = false
   private retaking = false
   private lowConfidence = false
 
@@ -47,16 +43,9 @@ export class Setup {
     private engine: Engine,
     private cb: SetupCallbacks,
     manual: boolean,
-    check?: { timeline: string[]; current: number; centers?: RGB[] },
+    private check?: { timeline: string[]; current: number },
   ) {
     this.mode = manual ? 'paint' : 'scan'
-    if (check) {
-      this.sameStep = check.current
-      this.centers = check.centers
-      this.tracker = new Tracker(this.centers)
-      this.possible = candidates(engine, check.timeline, check.current)
-      this.face = nextFace(this.possible, '')
-    }
   }
   dispose() {
     this.scanner?.dispose()
@@ -72,19 +61,17 @@ export class Setup {
     }
     if (this.mode === 'paint') this.editor()
     if (this.mode === 'review') this.review()
-    if (this.mode === 'match') this.match()
   }
   private prompt() {
     const missing = [...order].filter((f) => !this.samples[f])
-    const checking = !!this.possible,
-      retaking = this.retaking
+    const retaking = this.retaking
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
       'Start on any side. Turn slowly and I’ll take the pictures.',
       'Fang an, wo du magst. Dreh langsam, ich mache die Fotos.',
     )
     let target = ''
-    if (checking || retaking) {
+    if (retaking) {
       target = this.face
       title = center(target)
       hint = t('Show me this side. Either way up works!', 'Zeig mir diese Seite. Egal, was oben ist!')
@@ -127,43 +114,12 @@ export class Setup {
       hint,
       target,
       uncertain: this.draft?.uncertain,
-      checking,
       retaking,
     })
   }
   private observe(views: Detection[], snapshot: boolean) {
     this.tracker.update(views, snapshot)
     const tracked = this.tracker.samples
-    if (this.possible) {
-      // A child checking a move can offer any side, at any roll. Use all
-      // the visible faces before deciding that a nearby step is a match.
-      const fresh = [...this.tracker.visible].filter((f) => !this.seen.includes(f))
-      if (!fresh.length) return
-      let options = this.possible
-      for (const f of fresh) {
-        const colors = tracked[f].map((rgb) => guess(rgb, this.centers))
-        const roll = ring[f].indexOf(this.tracker.up[faces.indexOf(f)])
-        const rolls = (roll < 0 ? [0, 1, 2, 3] : [roll]).map((n) => rotate(colors, n).join(''))
-        options = options.filter((o) => rolls.includes(side(o.state, f)))
-      }
-      if (!options.length || (options.length > 1 && this.seen.length + fresh.length === 6)) {
-        this.manualNotice = true
-        this.mode = 'match'
-        this.render()
-        return
-      }
-      for (const f of fresh) this.samples[f] = tracked[f]
-      this.seen += fresh.join('')
-      this.possible = options
-      if (options.length === 1) {
-        this.mode = 'match'
-        this.render()
-        return
-      }
-      this.face = nextFace(options, this.seen)
-      this.prompt()
-      return
-    }
     if (this.retaking) {
       if (!tracked[this.face]) return
       this.samples[this.face] = tracked[this.face]
@@ -223,38 +179,45 @@ export class Setup {
     this.mode = 'review'
     this.render()
   }
-  private match() {
-    const options = this.possible!
-    const atStep = options.find((o) => o.index === this.sameStep)
-    const title = this.manualNotice
-      ? t('Let’s check again', 'Schauen wir noch mal')
-      : atStep
+  private matchedStep() {
+    if (this.check) return matchingStep(this.check.timeline, this.check.current, this.state)
+  }
+  private checkMessage() {
+    if (!this.check) return
+    const { current, timeline } = this.check
+    const step = this.matchedStep()
+    if (step === undefined)
+      return {
+        title: t('Let’s try a new plan', 'Wir machen einen neuen Plan'),
+        hint: t(
+          'Your cube looks different. If the colors are right, I’ll show you what to do next.',
+          'Dein Würfel sieht anders aus. Wenn die Farben stimmen, zeige ich dir, wie es weitergeht.',
+        ),
+        action: t('Make a new plan', 'Neuer Plan'),
+      }
+    if (step === timeline.length - 1)
+      return {
+        title: t('You solved it!', 'Geschafft!'),
+        hint: t('All six sides are one color each.', 'Jede Seite hat nur noch eine Farbe.'),
+        action: t('Finish', 'Fertig'),
+      }
+    const title =
+      step === current
         ? t('That matches!', 'Das passt!')
-        : t('I found a match!', 'Das sieht gut aus!')
-    const text = this.manualNotice
-      ? t(
-          'I’m not sure yet. Show that side again or turn the whole cube for a new scan.',
-          'Ich bin noch nicht sicher. Zeig die Seite nochmal oder dreh den ganzen Würfel für einen neuen Scan.',
-        )
-      : atStep
-        ? t(
-            'The sides we checked match this step. Let’s keep going!',
-            'Die geprüften Seiten stimmen mit diesem Schritt überein. Weiter geht’s!',
-          )
-        : options[0].index != null
-          ? t(
-              'It looks like you’re on another step. Let’s pick up there.',
-              'Du bist wohl bei einem anderen Schritt. Machen wir dort weiter.',
-            )
+        : step === current + 1
+          ? t('You did that turn!', 'Die Drehung stimmt!')
+          : t('I found your step!', 'Ich habe deinen Schritt gefunden!')
+    return {
+      title,
+      hint:
+        step === current
+          ? t('Your cube is ready for the turn on screen.', 'Jetzt kannst du die gezeigte Drehung machen.')
           : t(
-              'It looks like one turn went differently. I can make a new plan from here.',
-              'Eine Drehung war wohl anders. Ich kann dir von hier aus weiterhelfen.',
-            )
-    $('main').innerHTML = `<section class="work narrow">${back('cancel')}<h2>${title}</h2><p>${text}</p>
-      ${this.manualNotice ? btn('retry', t('Try again', 'Nochmal'), 'RotateCcw', 'primary') : next('accept', t('Continue', 'Weiter'))}
-      ${!this.manualNotice && this.seen.length < 6 ? btn('another', t('Check another side', 'Weitere Seite prüfen'), 'Camera') : ''}
-      ${btn('scan', t('Scan all six sides', 'Alle Seiten scannen'), 'ScanLine', 'link')}</section>`
-    this.cb.speak(`${title} ${text}`)
+              'All six sides match. Let’s keep going from here!',
+              'Alle sechs Seiten stimmen. Von hier aus geht’s weiter!',
+            ),
+      action: t('Continue', 'Weiter'),
+    }
   }
   private editor() {
     const f = this.face
@@ -293,33 +256,42 @@ export class Setup {
       .map((c) => [c, [...this.state].filter((v) => v === c).length] as const)
       .filter(([, n]) => n !== 9)
     const fix = !valid && !counts.length && rotatedFace(this.engine, this.state)
-    const hint = fix
-      ? t(
-          `The side with the ${colorName(fix.face).toLowerCase()} center looks turned. Try rotating its picture.`,
-          `Die Seite mit der Mitte in ${colorName(fix.face)} sieht verdreht aus. Dreh das Bild einmal.`,
+    const result = valid ? this.checkMessage() : undefined
+    let title = t('Let’s check the colors', 'Prüfen wir die Farben')
+    let hint: string
+    if (valid) {
+      title = t('Is this your cube?', 'Ist das dein Würfel?')
+      if (this.lowConfidence) {
+        hint = t(
+          'I’m not sure about these pictures. Check the colors and which way up each side goes.',
+          'Ich bin bei den Bildern nicht sicher. Prüfe die Farben und was auf jeder Seite oben ist.',
         )
-      : valid && this.lowConfidence
-        ? t(
-            'Some colors were hard to read. Please check every side before continuing.',
-            'Einige Farben waren schwer zu erkennen. Bitte prüfe jede Seite, bevor du weitermachst.',
-          )
-        : valid
-          ? t('Tap a side to fix its colors.', 'Tippe auf eine Seite, um Farben zu ändern.')
-          : counts.length
-            ? t(
-                'We need 9 of each color. Tap a side to fix it.',
-                'Wir brauchen jede Farbe 9 Mal. Tippe auf eine Seite zum Ändern.',
-              )
-            : t(
-                'These pieces don’t fit together yet. Check the colors and which edge was on top.',
-                'Diese Steine passen noch nicht zusammen. Prüfe die Farben und welche Kante oben war.',
-              )
-    $('main').innerHTML =
-      `<section class="work review">${back('review-back')}<h2>${valid ? t('Is this your cube?', 'Ist das dein Würfel?') : t('Let’s check the colors', 'Prüfen wir die Farben')}</h2>
+      } else {
+        title = result?.title ?? title
+        hint =
+          result?.hint ?? t('Tap a side to fix its colors.', 'Tippe auf eine Seite, um Farben zu ändern.')
+      }
+    } else if (fix) {
+      hint = t(
+        `The side with the ${colorName(fix.face).toLowerCase()} center looks turned. Try rotating its picture.`,
+        `Die Seite mit der Mitte in ${colorName(fix.face)} sieht verdreht aus. Dreh das Bild einmal.`,
+      )
+    } else if (counts.length) {
+      hint = t(
+        'We need 9 of each color. Tap a side to fix it.',
+        'Wir brauchen jede Farbe 9 Mal. Tippe auf eine Seite zum Ändern.',
+      )
+    } else {
+      hint = t(
+        'These pieces don’t fit together yet. Check the colors and which edge was on top.',
+        'Diese Steine passen noch nicht zusammen. Prüfe die Farben und welche Kante oben war.',
+      )
+    }
+    $('main').innerHTML = `<section class="work review">${back('review-back')}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${btn('scan', t('Scan again', 'Neu scannen'), 'ScanLine')}${next('solve', t('Let’s go!', 'Los geht’s!'), !valid)}</div></section>`
-    this.cb.speak(hint)
+      <div class="row">${btn(this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine')}${next(this.check ? 'accept' : 'solve', result?.action ?? t('Let’s go!', 'Los geht’s!'), !valid)}</div></section>`
+    this.cb.speak(`${title} ${hint}`)
   }
   action(a: string) {
     if (a === 'rotate') {
@@ -360,18 +332,6 @@ export class Setup {
     if (a === 'cancel') return this.cb.cancel()
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
-    if (a === 'retry' || a === 'another') {
-      this.tracker = new Tracker(this.centers)
-      this.manualNotice = false
-      if (a === 'another') this.face = nextFace(this.possible!, this.seen)
-      this.mode = 'scan'
-      this.render()
-    }
-    if (a === 'accept') {
-      const picked = this.possible!.find((o) => o.index === this.sameStep) ?? this.possible![0]
-      if (picked.index != null) return this.cb.jump(picked.index)
-      return this.cb.begin(picked.state, this.centers)
-    }
     if (a === 'switch-manual') {
       for (const [f, samples] of Object.entries(this.samples)) {
         const i = startOf(f)
@@ -382,7 +342,6 @@ export class Setup {
             .join('') +
           this.state.slice(i + 9)
       }
-      this.possible = undefined
       this.centers = undefined
       this.samples = {}
       this.face = 'F'
@@ -432,6 +391,10 @@ export class Setup {
       this.state = this.history.pop() ?? this.state
       this.drawBoard()
     }
-    if (a === 'solve') this.cb.begin(this.state, this.lowConfidence ? undefined : this.centers)
+    if (a === 'solve' || a === 'accept') {
+      const step = this.matchedStep()
+      if (step !== undefined) return this.cb.jump(step)
+      this.cb.begin(this.state)
+    }
   }
 }
