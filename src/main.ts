@@ -3,10 +3,11 @@ import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { Cube } from './cube'
 import { usePalette } from './palette'
-import { createEngine, side, solved, type RGB } from './engine'
+import { createEngine, side, solved } from './engine'
 import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
 import { explain, instruction, plan, stageName, milestone, type Progress } from './lessons'
 import { Setup } from './setup'
+import { search } from './search'
 import { Transcript } from './transcript'
 
 const engine = await createEngine()
@@ -21,6 +22,7 @@ let notation = localStorage.notation === 'true'
 const transcript = new Transcript()
 let narration = ''
 let setup: Setup | undefined
+let searching: { cancel: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let view: 'home' | 'hold' | 'turn' | 'milestone' | 'done' = 'home'
 let detail: 'play' | 'result' | 'why' = 'play'
@@ -80,14 +82,31 @@ function closeSetup() {
   setup?.dispose()
   setup = undefined
 }
-function start(start: string, practice = false, index = 0, palette?: RGB[]) {
+function start(progress: Progress) {
   closeSetup()
-  session = plan(engine, { start, practice, index, palette })
+  session = plan(engine, progress)
   go('hold')
 }
-function resume() {
-  const saved: Progress = JSON.parse(localStorage.progress)
-  start(saved.start, saved.practice, saved.index, saved.palette)
+function startFast(progress: Progress, target = solved) {
+  searching = {
+    cancel: search(progress.start, target, (moves) => {
+      if (moves === null) {
+        searching!.failed = true
+        render()
+        return
+      }
+      searching = undefined
+      start({ ...progress, route: { moves, target } })
+    }),
+  }
+  render()
+}
+function fromHere() {
+  const {
+    timeline,
+    progress: { practice, index, palette },
+  } = session!
+  return { start: timeline[index], practice, index: 0, palette }
 }
 function openSetup(mode: string) {
   closeSetup()
@@ -101,7 +120,12 @@ function openSetup(mode: string) {
         closeSetup()
         render()
       },
-      begin: (state, palette) => start(state, false, 0, palette),
+      begin: (state, palette, fast) => {
+        const progress = { start: state, practice: false, index: 0, palette }
+        const route = mode === 'check' ? session?.progress.route : undefined
+        if (fast || route) startFast(progress, route?.target)
+        else start(progress)
+      },
       jump: (index) => {
         closeSetup()
         session!.progress.index = index
@@ -120,6 +144,8 @@ function openSetup(mode: string) {
   setup.render()
 }
 function go(to: typeof view) {
+  searching?.cancel()
+  searching = undefined
   closeSetup()
   detail = 'play'
   view = to
@@ -145,6 +171,13 @@ function phaseTimeline(current: number) {
 function render() {
   speak('')
   header(sound)
+  if (searching) {
+    const title = searching.failed
+      ? t('I couldn’t find a shortcut.', 'Ich habe keine Abkürzung gefunden.')
+      : t('Looking for a shortcut…', 'Ich suche eine Abkürzung…')
+    main.innerHTML = `<section class="work">${back('stop-search')}${icon('Zap', 44)}<h2 role="status">${title}</h2></section>`
+    return
+  }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (view === 'home') {
@@ -159,7 +192,7 @@ function render() {
   const {
     timeline,
     turns,
-    progress: { index, practice },
+    progress: { index, practice, route },
   } = session!
   const state = timeline[index]
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
@@ -184,7 +217,13 @@ function render() {
         )
     content = `<h2>${title}</h2><p>${note}</p><div class="orientation"><div>${dot('U')}${t(`${up} on top`, `${up} oben`)}</div><div>${dot('F')}${t(`${front} in front`, `${front} vorne`)}</div></div>`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
-    footer = ''
+    footer = route
+      ? btn('learn', t('Teach me instead', 'Schritt für Schritt lernen'), 'BookOpen', 'link')
+      : btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap', 'link')
+    if (route)
+      content =
+        `<span class="goal">${icon('Zap')} ${t(`Fast solve · ${turns.length} ${turns.length === 1 ? 'turn' : 'turns'}`, `Schnell lösen · ${turns.length} ${turns.length === 1 ? 'Zug' : 'Züge'}`)}</span>` +
+        content
     words = `${title}. ${note}`
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
@@ -204,13 +243,13 @@ function render() {
     const turn = turns[index]
     const stage = stageName(turn.stage)
     const title = instruction(turn.move)
-    const why = explain(turn, state, timeline[index + 1])
+    const why = route ? '' : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
     const stageTurns = turns.filter((t) => t.stage === turn.stage)
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
-    const goal = `<div class="goal">${turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
+    const goal = `<div class="goal">${route ? icon('Zap') : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.move}</code>` : ''}</div>`
     const after = detail === 'result',
       thinking = detail === 'why'
     move = after ? undefined : turn.move
@@ -222,8 +261,8 @@ function render() {
       <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
       <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
       <h2>${title}</h2>
-      ${teaching || detail !== 'play' ? `<aside class="reason"><p class="note">${note}</p></aside>` : ''}
-      <div class="row explain">${btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : teaching ? t('Explain', 'Erklären') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
+      ${(!route && teaching) || detail !== 'play' ? `<aside class="reason"><p class="note">${note}</p></aside>` : ''}
+      <div class="row explain">${route ? '' : btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : teaching ? t('Explain', 'Erklären') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
       ${btn(after ? 'play' : 'result', after ? t('Replay', 'Nochmal') : t('Show result', 'Ergebnis'), after ? 'RotateCcw' : 'Pause', 'link')}</div>
     `
     forward = next('advance', practice ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
@@ -232,8 +271,12 @@ function render() {
   const action = (view === 'done' || view === 'milestone') && index ? 'prev' : 'home'
   const previous = view === 'turn' ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft') : ''
   const settings = `<div class="lesson-options">
-    <button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain every turn', 'Jeden Zug erklären')}">
-      ${icon('BookOpen', 19)}<span>${t('Explain every turn', 'Jeden Zug erklären')}</span><b>${t('Explain', 'Erklären')}</b><i></i></button>
+    ${
+      route
+        ? ''
+        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain every turn', 'Jeden Zug erklären')}">
+      ${icon('BookOpen', 19)}<span>${t('Explain every turn', 'Jeden Zug erklären')}</span><b>${t('Explain', 'Erklären')}</b><i></i></button>`
+    }
     ${
       turns.length
         ? `<button data-action="notation" aria-pressed="${notation}" aria-label="${t('Notation and transcript', 'Notation und Zugfolge')}">
@@ -243,7 +286,7 @@ function render() {
   </div>`
   const previousScroll = transcript.scrollTop
   main.innerHTML = `<section class="work solve">${back(action)}${settings}
-    ${phaseTimeline(turns[index]?.stage ?? 7)}
+    ${route ? '' : phaseTimeline(turns[index]?.stage ?? 7)}
     <div class="split"><div class="stage"><div id="model"></div></div>
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
@@ -288,12 +331,19 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home') return go('home')
+  if (action === 'stop-search') {
+    searching?.cancel()
+    searching = undefined
+    return render()
+  }
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
-  if (action === 'resume') return resume()
-  if (action === 'demo') return start(engine.apply(solved, "R' D R U F"), true)
-  if (action === 'long-demo') return start(scramble, true)
+  if (action === 'resume') return start(JSON.parse(localStorage.progress))
+  if (action === 'demo') return start({ start: engine.apply(solved, "R' D R U F"), practice: true, index: 0 })
+  if (action === 'long-demo') return start({ start: scramble, practice: true, index: 0 })
   if (!session) return
+  if (action === 'fast') return startFast(fromHere())
+  if (action === 'learn') return start(fromHere())
   if (action === 'notation') {
     notation = !notation
     localStorage.notation = String(notation)

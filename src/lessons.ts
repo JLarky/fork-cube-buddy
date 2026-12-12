@@ -3,20 +3,31 @@ import { colorName, t } from './ui'
 import { pieceLocation } from './cube'
 
 export type Turn = { step: number; total: number; stage: number; goal: string; piece: string; move: string }
-export type Progress = { start: string; index: number; practice: boolean; palette?: RGB[] }
+export type Progress = {
+  start: string
+  index: number
+  practice: boolean
+  palette?: RGB[]
+  route?: { moves: string; target: string }
+}
 export function plan(engine: Engine, progress: Progress) {
-  const lessons = engine.solve(progress.start)
+  const { route } = progress
+  const lessons = route
+    ? [{ stage: 7, goal: 'fast', piece: '', moves: route.moves }]
+    : engine.solve(progress.start)
   if (!lessons) throw Error('Invalid cube')
   const timeline = [progress.start],
     turns: Turn[] = []
   for (const { moves, stage, goal, piece } of lessons) {
+    if (!moves) continue
     const group = moves.split(' ')
+    if (group.some((move) => !/^[URFDLB]['2]?$/.test(move))) throw Error('Invalid move')
     group.forEach((move, i) => {
       turns.push({ step: i + 1, total: group.length, stage, goal, piece, move })
       timeline.push(engine.apply(timeline.at(-1)!, move))
     })
   }
-  if (timeline.at(-1) !== solved) throw Error('Incomplete solution')
+  if (timeline.at(-1) !== (route?.target ?? solved)) throw Error('Incomplete solution')
   return { timeline, turns, progress }
 }
 
@@ -31,6 +42,7 @@ export function stageName(stage: number) {
     t(`${d} edges`, d === 'Gelb' ? 'Gelbe Kanten' : `Kanten in ${d}`),
     t('Last corners', 'Letzte Ecken'),
     t('Final twists', 'Letzte Drehungen'),
+    t('Fast solve', 'Schnell lösen'),
   ][stage]
 }
 export function explain(turn: Turn, before: string, after: string) {

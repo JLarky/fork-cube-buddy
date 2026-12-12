@@ -6,6 +6,8 @@ A bilingual English/German guide for a standard 3×3 speed cube. Start scanning 
 
 During a lesson, press **Space** or **→** to go forward and **←** to go back. Turn on **Explain every turn** for a running explanation beside the cube. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Uncheck **Highlight current turn** to read ahead without the list following each move.
 
+Choose **Fast solve** after scanning or entering colors, or on the practice intro, for a short route instead of the seven lessons. The on-device [min2phase](https://github.com/cs0x7f/min2phase_rust) two-phase search tries progressively shorter solutions in a worker. It counts a half-turn as one move and doesn’t guarantee the absolute minimum. The app verifies the moves and saves the exact route with your progress so it won’t change when you resume.
+
 ## Run
 
 Use Node 22.12+ and a recent stable Rust toolchain (1.88+).

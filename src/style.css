@@ -347,3 +347,4 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .lesson-options i:before {width:14px;height:14px}
   .lesson-options [aria-pressed=true] i:before {transform:translateX(10px)}
 }
+.explain:has(> :only-child) { grid-template-columns:1fr }

@@ -49,6 +49,7 @@ pub extern "C" fn command(len: usize) -> *const u8 {
         let state = args[1];
         match args[0] {
             "apply" => respond(cube::apply(state, args[2])),
+            "fast" => respond(cube::fast(state, args[2], args[3].parse().unwrap_or(21))),
             "solve" if cube::valid(state) => respond(cube::solve(state)),
             "valid" => respond(cube::valid(state)),
             _ => respond(None::<()>),

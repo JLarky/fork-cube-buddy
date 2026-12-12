@@ -36,6 +36,8 @@ export async function createEngine() {
   }
   return {
     valid: (state: string): boolean => command('valid', state),
+    fast: (start: string, goal: string, limit: number): string | null =>
+      command('fast', start, goal, String(limit)),
     solve: (state: string): Lesson[] | null => command('solve', state),
     apply: (state: string, moves: string): string => command('apply', state, moves),
     assemble(samples: RGB[], up: string): Assembly {

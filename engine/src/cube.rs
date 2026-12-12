@@ -1,10 +1,12 @@
 //! Facelets in URFDLB order, each read left-to-right from outside the cube.
 //! Keep the same frame throughout a solve: white up, green front, red right.
 
+mod fast;
 mod lessons;
 #[cfg(test)]
 mod tests;
 
+pub use fast::fast;
 pub use lessons::{solve, Lesson};
 
 pub const SOLVED: &str = "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB";

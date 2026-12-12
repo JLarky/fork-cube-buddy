@@ -18,7 +18,7 @@ const orientation = (f: string) =>
 type SetupCallbacks = {
   speak: (text: string) => void
   cancel: () => void
-  begin: (state: string, palette?: RGB[]) => void
+  begin: (state: string, palette?: RGB[], fast?: boolean) => void
   jump: (index: number) => void
 }
 
@@ -305,7 +305,8 @@ export class Setup {
     $('main').innerHTML = `<section class="work review">${back('review-back')}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${btn(this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine')}${next(this.check ? 'accept' : 'solve', result?.action ?? t('Let’s go!', 'Los geht’s!'), !valid)}</div></section>`
+      <div class="row">${valid && !this.check ? btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap') : ''}${next(this.check ? 'accept' : 'solve', result?.action ?? t('Teach me', 'Zeig’s mir'), !valid)}</div>
+      <div class="row">${btn(this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
     this.cb.speak(`${title} ${hint}`)
   }
   action(a: string) {
@@ -419,10 +420,10 @@ export class Setup {
       this.state = this.history.pop() ?? this.state
       this.drawBoard()
     }
-    if (a === 'solve' || a === 'accept') {
+    if (a === 'solve' || a === 'accept' || a === 'fast') {
       const step = this.matchedStep()
       if (step !== undefined) return this.cb.jump(step)
-      this.cb.begin(this.state, this.check?.palette ?? this.centers)
+      this.cb.begin(this.state, this.check?.palette ?? this.centers, a === 'fast')
     }
   }
 }

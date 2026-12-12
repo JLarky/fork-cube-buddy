@@ -210,3 +210,27 @@ fn random_scrambles() {
         check_lessons(&apply(SOLVED, &moves));
     }
 }
+
+#[test]
+fn short_routes() {
+    assert!(fast("invalid", SOLVED, 22).is_none());
+    assert!(fast(SOLVED, "invalid", 22).is_none());
+    assert_eq!(fast(SOLVED, SOLVED, 22).as_deref(), Some(""));
+    for goal in [SOLVED, &apply(SOLVED, "R U2 B L' F D2 R'")] {
+        for &f in FACES {
+            for suffix in ["", "'", "2"] {
+                let start = apply(goal, &format!("{}{suffix}", f as char));
+                let path = fast(&start, goal, 22).unwrap();
+                assert_eq!(path.split_whitespace().count(), 1);
+                assert_eq!(apply(&start, &path), goal);
+            }
+        }
+        let mut start = goal.to_owned();
+        for _ in 0..50 {
+            start = apply(&start, "L2 U' R B' L U2 D F2 R U' L2 B D2");
+            let path = fast(&start, goal, 20).unwrap();
+            assert!(path.split_whitespace().count() <= 20);
+            assert_eq!(apply(&start, &path), goal);
+        }
+    }
+}
