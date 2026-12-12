@@ -64,6 +64,7 @@ function body() {
     'home',
     new T.InstancedBufferAttribute(new Float32Array(pieces.flatMap((p) => p.home.toArray())), 3),
   )
+  geometry.setAttribute('border', new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
   for (const name of ['paintX', 'paintY', 'paintZ']) {
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length * 3), 3))
   }
@@ -73,12 +74,15 @@ function body() {
   const material = new T.ShaderMaterial({
     vertexShader: `
       attribute vec3 side, home, paintX, paintY, paintZ;
-      varying vec3 paint, N, eye;
+      attribute float border;
+      varying vec3 paint, N, eye, sticker;
       varying float ao;
       void main() {
         paint = abs(side.x) * paintX + abs(side.y) * paintY + abs(side.z) * paintZ;
         float exposure = dot(home, normal);
+        sticker = vec3(uv - .5, border);
         if (dot(home, side) < .5) {
+          sticker.z = 0.;
           paint = vec3(.018, .024, .053) + .36 * (paintX + paintY + paintZ) * smoothstep(.27, .7, exposure);
         }
         ao = smoothstep(.48, 1., exposure);
@@ -88,7 +92,7 @@ function body() {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      varying vec3 paint, N, eye;
+      varying vec3 paint, N, eye, sticker;
       varying float ao;
       void main() {
         vec3 n = normalize(N), v = normalize(eye);
@@ -104,7 +108,17 @@ function body() {
         vec3 color = paint * mix(light, vec3(1.), .20 + .56 * white);
         color -= (.68 - .5 * white) * max(color - vec3(.77, .8, .86), 0.);
         color += .43 * panel + .34 * rim + (.065 - .21 * paint) * fresnel;
-        gl_FragColor = vec4(color * mix(.21, 1., ao), 1.);
+        color *= mix(.21, 1., ao);
+        // Each sticker has its own UV square. Trace a rounded rectangle in
+        // that space so the ink stays on the plastic throughout a turn.
+        float width = sticker.z;
+        if (width > 0.) {
+          float d = length(max(abs(sticker.xy) - .27, 0.)) - .11;
+          float aa = clamp(.5 * fwidth(d), .001, .05);
+          vec3 ink = mix(vec3(1.), vec3(.009, .015, .045), smoothstep(-aa, aa, d));
+          color = mix(ink, color, smoothstep(width - aa, width + aa, abs(d)));
+        }
+        gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>
       }`,
   })
@@ -192,25 +206,25 @@ export class Cube {
     const { right, up, out } = basis(Object.hasOwn(normal, view) ? view : 'F')
     this.orientation.setFromRotationMatrix(new T.Matrix4().makeBasis(right, up, out).transpose())
     const paints = ['paintX', 'paintY', 'paintZ'].map((k) => this.blocks.geometry.attributes[k])
-    const target = piece && [...piece].sort().join('')
     const ids = pieces.map(({ stickers }) =>
       stickers
         .map((s) => state[s.index])
         .sort()
         .join(''),
     )
-    const highlight = target && ids.includes(target)
-    const wash = new T.Color('#e6ecf5')
+    const requested = piece && [...piece].sort().join('')
+    const target = requested && ids.includes(requested) ? requested : undefined
+    const borders = this.blocks.geometry.attributes.border
     pieces.forEach(({ stickers }, i) => {
-      // Keep the matching centers bright, too: they tell the child where
-      // the highlighted piece belongs, even while the layer moves.
+      // Thinner outlines mark the centers where the piece belongs.
       const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
+      borders.setX(i, ids[i] === target ? 0.045 : matchingCenter ? 0.018 : 0)
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
-        if (highlight && ids[i] !== target && !matchingCenter) color.lerp(wash, 0.5)
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
+    borders.needsUpdate = true
     for (const a of paints) a.needsUpdate = true
     this.turn = undefined
     if (move && /^[URFDLB](['2])?$/.test(move)) {
