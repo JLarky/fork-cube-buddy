@@ -1,19 +1,20 @@
 import type { Detection } from './engine'
 
 export const size = 360
+export const liveSize = 480
 const maxLiveAge = 300
 const canvas = document.createElement('canvas')
-canvas.width = canvas.height = size
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-function crop(image: HTMLVideoElement | ImageBitmap, contain = false) {
+function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size) {
+  if (canvas.width !== side) canvas.width = canvas.height = side
   const w = image instanceof HTMLVideoElement ? image.videoWidth : image.width
   const h = image instanceof HTMLVideoElement ? image.videoHeight : image.height
   // Match object-fit:cover in the scanner and contain for live mode and photos.
   const s = contain ? Math.max(w, h) : Math.min(w, h)
   ctx.fillStyle = '#171a20'
-  ctx.fillRect(0, 0, size, size)
-  ctx.drawImage(image, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size)
-  return ctx.getImageData(0, 0, size, size)
+  ctx.fillRect(0, 0, side, side)
+  ctx.drawImage(image, (w - s) / 2, (h - s) / 2, s, s, 0, 0, side, side)
+  return ctx.getImageData(0, 0, side, side)
 }
 
 export async function photo(file: File) {
@@ -152,8 +153,8 @@ export class Camera {
       capturedAt = now
       lastFrame = frameId
       try {
-        const frame = crop(video, this.live)
-        worker.postMessage(frame, [frame.data.buffer])
+        const frame = crop(video, this.live, this.live ? liveSize : size)
+        worker.postMessage({ frame, live: this.live }, [frame.data.buffer])
       } catch {
         fail()
       }
@@ -169,10 +170,13 @@ export class Camera {
       let handle = video.requestVideoFrameCallback(next)
       this.cancelFrames = () => video.cancelVideoFrameCallback(handle)
     } else {
-      const timer = window.setInterval(() => {
-        if (this.live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
-        else sample()
-      }, this.live ? 90 : 66)
+      const timer = window.setInterval(
+        () => {
+          if (this.live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
+          else sample()
+        },
+        this.live ? 90 : 66,
+      )
       this.cancelFrames = () => clearInterval(timer)
     }
   }

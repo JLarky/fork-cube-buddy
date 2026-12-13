@@ -272,3 +272,40 @@ fn repeating_tiles_are_not_faces() {
     })
     .is_empty());
 }
+
+#[test]
+fn live_recovers_the_visible_rows_beside_a_finger() {
+    let (mut pixels, truth) = Scene {
+        center: V(180., 180.),
+        pitch: 37.,
+        yaw: 0.62,
+        tilt: 0.04,
+        roll: 0.,
+        distance: 19.,
+        sides: 2,
+        solved: false,
+        gap: 0.025,
+    }
+    .render();
+    // Cover the outer row of the left-hand face, including its boundary.
+    let left = truth[1];
+    let cut = ((left[4][0] + left[7][0]) * 0.5) as usize;
+    for y in 0..N {
+        for x in 0..cut {
+            let start = (y * N + x) * 4;
+            pixels[start..start + 3].copy_from_slice(&[224, 156, 132]);
+        }
+    }
+    let scanned = crate::vision::detect_all(&pixels, N, N);
+    assert_eq!(scanned.len(), 1);
+    let live = crate::vision::detect(&pixels, N, N, true);
+    assert_eq!(live.len(), 2, "{live:?}");
+    for [x, y] in &left[..6] {
+        assert!(
+            live.iter()
+                .flat_map(|d| d.points)
+                .any(|[u, v]| (x - u).hypot(y - v) < 6.),
+            "{x},{y} {live:?}"
+        );
+    }
+}

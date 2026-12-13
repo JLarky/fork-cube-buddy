@@ -2,7 +2,7 @@ import type { LiveMatch } from './live-match'
 import type { Move } from './lines'
 
 // One gate per physical turn. The camera may move or lose the cube during
-// a turn; only fresh, consecutive observations of its result count.
+// a turn; only fresh observations of its result count.
 export class LiveGate {
   phase: 'start' | 'ready' | 'half' | 'undo' | 'advance'
   observed?: Move
@@ -12,6 +12,7 @@ export class LiveGate {
   private since = 0
   private frames = 0
   private gap = false
+  progress = 0
 
   constructor(
     private expected: Move,
@@ -25,14 +26,21 @@ export class LiveGate {
 
   // A return value of false asks the UI for a clearer view. In particular,
   // waiting longer cannot turn a weak view into evidence for a correction.
-  read({ move, strong }: LiveMatch, at: number) {
+  read({ move, strong, faces }: LiveMatch, at: number) {
     if (this.phase === 'advance' || at <= this.lastFrame) return false
     if (at - this.lastFrame > 350) this.candidate = null
     this.lastFrame = at
     if (this.phase !== 'start' && at - this.lastSeen > 1500) this.gap = true
+    // A hand may briefly obscure the whole cube. Don't count those frames
+    // or throw away a clean observation on either side of one missed frame.
+    if (!faces && move === null && at - this.lastSeen <= 225) return false
     const half = move && this.expected.endsWith('2') && move[0] === this.expected[0] && move !== this.expected
     const wrong = move && move !== this.expected && !half
-    const requireStrong = this.gap || wrong || this.phase === 'undo' || (this.final && move === this.expected)
+    const requireStrong =
+      (this.gap && (move !== '' || faces < 2)) ||
+      wrong ||
+      this.phase === 'undo' ||
+      (this.final && move === this.expected)
     if (move === null || (this.phase === 'start' && move !== '') || (requireStrong && !strong)) {
       this.candidate = null
       return false
@@ -43,8 +51,13 @@ export class LiveGate {
       this.frames = 0
       this.candidate = move
     }
-    const wait = wrong ? 1100 : half ? 750 : requireStrong ? 500 : 300
-    if (++this.frames < 4 || at - this.since < wait) return true
+    // Show the arrow promptly. Only confirming a turn changes the solve.
+    const baseline = this.phase === 'start'
+    const required = baseline ? 2 : 4
+    const wait = baseline ? 80 : wrong ? 1100 : half ? 750 : requireStrong ? 500 : 300
+    this.frames++
+    this.progress = Math.min(1, this.frames / required, (at - this.since + 80) / (wait + 80))
+    if (this.frames < required || at - this.since < wait) return true
     this.gap = false
     if (move === '') {
       this.phase = 'ready'

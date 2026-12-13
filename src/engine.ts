@@ -25,7 +25,7 @@ interface Exports {
   input(): number
   output_len(): number
   command(len: number): number
-  detect_all(size: number): number
+  detect_all(size: number, live: boolean): number
   assemble(): number
 }
 
@@ -63,10 +63,10 @@ export async function createEngine() {
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
       return read(wasm.assemble())
     },
-    detectAll(frame: ImageData): Detection[] {
+    detectAll(frame: ImageData, live = false): Detection[] {
       if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
       write(frame.data)
-      return read(wasm.detect_all(frame.width))
+      return read(wasm.detect_all(frame.width, live))
     },
   }
 }

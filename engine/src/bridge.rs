@@ -28,8 +28,8 @@ fn respond(data: impl Serialize) -> *const u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn detect_all(size: usize) -> *const u8 {
-    INPUT.with_borrow(|buf| respond(vision::detect_all(&buf[..size * size * 4], size, size)))
+pub extern "C" fn detect_all(size: usize, live: bool) -> *const u8 {
+    INPUT.with_borrow(|buf| respond(vision::detect(&buf[..size * size * 4], size, size, live)))
 }
 
 #[no_mangle]

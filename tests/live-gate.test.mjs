@@ -58,3 +58,12 @@ test('after loss or on the last turn, weak matches never auto-advance', () => {
     assert.equal(hold(gate, 'F', time + 1800, 6), 'advance')
   }
 })
+
+test('brief blank frames do not count as evidence or lose an otherwise clear turn', () => {
+  const gate = new LiveGate('R', false, 0)
+  assert.equal(hold(gate, '', 100, 2, false), 'ready')
+  hold(gate, 'R', 300, 2)
+  assert.equal(gate.read({ move: null, strong: false, faces: 0 }, 500), false)
+  assert.equal(hold(gate, 'R', 600, 1), 'ready')
+  assert.equal(hold(gate, 'R', 700, 1), 'advance')
+})

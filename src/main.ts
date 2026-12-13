@@ -459,15 +459,7 @@ function render() {
     if (!demo && detail === 'play') {
       footer = `<div class="row live-actions">${btn('live', live ? t('Stop live', 'Live aus') : t('Live mode', 'Live-Modus'), live ? 'Pause' : 'Camera', 'link')}${check}</div>`
     }
-    if (live?.phase === 'start') {
-      words = ['liveStart']
-      content = `<span class="goal">${icon('Camera')} Live · Beta</span>
-        <h2>${t('Show me two sides', 'Zeig mir zwei Seiten')}</h2>
-        <p>${t('Hold the cube like this. Wait for the arrow before you turn.', 'Halte den Würfel wie hier. Warte mit dem Drehen, bis der Pfeil erscheint.')}</p>
-        <small>${icon('LockKeyhole', 16)}${t('Video stays on this device.', 'Das Video bleibt auf diesem Gerät.')}</small>`
-      forward = btn('live', t('Show turn manually', 'Ohne Kamera weiter'), 'CirclePlay', 'primary')
-      footer = check
-    } else if (live?.observed) {
+    if (live?.observed) {
       const half = live.phase === 'half'
       display = engine.apply(state, live.observed)
       move = half ? live.observed : (inverse(live.observed) as Move)
@@ -719,6 +711,7 @@ document.addEventListener('click', (e) => {
     else live = new Live(engine, render, advance, speak)
     return render()
   }
+  if (action === 'live-replay') return render()
   if (action === 'live-flip') return live?.flip()
   if (action === 'advance') return advance()
   if (action === 'prev') {

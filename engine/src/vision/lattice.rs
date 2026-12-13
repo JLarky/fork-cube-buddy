@@ -6,6 +6,7 @@ use super::{difference, peak, Detection, Frame, Rgb};
 use std::ops::{Add, Mul, Sub};
 
 mod evidence;
+pub(super) mod live;
 mod regions;
 #[cfg(test)]
 mod tests;
@@ -317,9 +318,17 @@ fn adjacent(g: Grid, h: Grid) -> bool {
 pub(super) fn find(frame: &Frame<'_>) -> Vec<Detection> {
     let image = Image::new(frame);
     let patches = image.patches();
-    let mut faces: Vec<_> = propose(&patches, image.n as f32)
+    select(&image, &patches, &propose(&patches, image.n as f32))
         .into_iter()
-        .filter_map(|p| evidence::check(&image, &patches, p).map(|d| (p.grid, d)))
+        .map(|(_, d)| d)
+        .collect()
+}
+
+fn select(image: &Image, patches: &[Patch], proposals: &[Proposal]) -> Vec<(Grid, Detection)> {
+    let mut faces: Vec<_> = proposals
+        .iter()
+        .copied()
+        .filter_map(|p| evidence::check(image, patches, p).map(|d| (p.grid, d)))
         .collect();
     faces.sort_by(|a, b| b.1.confidence.total_cmp(&a.1.confidence));
     // Select jointly, not greedily: a perfect but shifted grid across a
@@ -365,6 +374,6 @@ pub(super) fn find(frame: &Frame<'_>) -> Vec<Detection> {
     faces
         .into_iter()
         .enumerate()
-        .filter_map(|(i, (_, d))| (best.1 & (1 << i) != 0).then_some(d))
+        .filter_map(|(i, d)| (best.1 & (1 << i) != 0).then_some(d))
         .collect()
 }

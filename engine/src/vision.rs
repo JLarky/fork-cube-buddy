@@ -35,6 +35,10 @@ struct Frame<'a> {
 }
 
 pub fn detect_all(rgba: &[u8], width: usize, height: usize) -> Vec<Detection> {
+    detect(rgba, width, height, false)
+}
+
+pub(crate) fn detect(rgba: &[u8], width: usize, height: usize, live: bool) -> Vec<Detection> {
     let side = width.min(height) as f32;
     if side < 96.0
         || width
@@ -50,5 +54,9 @@ pub fn detect_all(rgba: &[u8], width: usize, height: usize) -> Vec<Detection> {
         height,
         side,
     };
-    lattice::find(&frame)
+    if live {
+        lattice::live::find(&frame)
+    } else {
+        lattice::find(&frame)
+    }
 }

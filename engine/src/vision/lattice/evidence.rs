@@ -1,6 +1,6 @@
 use super::{cell, difference, peak, Detection, Grid, Image, Patch, Proposal, Rgb, V};
 
-fn sample(image: &Image, g: Grid, i: usize) -> Option<(Rgb, f32)> {
+pub(super) fn sample(image: &Image, g: Grid, i: usize) -> Option<(Rgb, f32)> {
     // Keep samples inside the projective cell. Cover more of the centre
     // cap so a printed logo doesn't dominate the component medians.
     let spacing = if i == 4 { 0.11 } else { 0.08 };
@@ -38,7 +38,7 @@ fn contrast(image: &Image, a: V, b: V) -> f32 {
     (difference(hi, lo).saturating_sub(9) as f32 / 48.).min(1.)
 }
 
-fn seams(image: &Image, g: Grid, outer: bool) -> Option<f32> {
+pub(super) fn seams(image: &Image, g: Grid, outer: bool) -> Option<f32> {
     // Like-coloured caps can sit almost flush. Probe the wider gaps near
     // rounded corners too, but stay clear of background at outer corners.
     let (gap, step) = if outer { (1.5, 0.13) } else { (0.5, 0.2) };
