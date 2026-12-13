@@ -1,5 +1,6 @@
 import './home.css'
 import { type Engine, solved } from './engine'
+import { cases, frames, yellowUp } from './pll'
 import { patterns, preview } from './patterns'
 import { longDemo } from './practice'
 import { back, btn, next, t } from './ui'
@@ -38,6 +39,13 @@ export function home(engine: Engine, resume: boolean) {
         t('Make a design', 'Kleine Kunstwerke'),
         engine.apply(solved, checker.moves),
         '<path fill="currentColor" stroke-width="3" d="M147 8Q149 24 164 25Q149 27 147 42Q145 27 130 25Q145 24 147 8ZM23 86Q24 96 33 97Q24 98 23 108Q22 98 13 97Q22 96 23 86Z"/>',
+      )}
+      ${destination(
+        'speed',
+        'Speedcubing',
+        t('Train your PLL', 'PLL trainieren'),
+        yellowUp(frames(cases.find((p) => p.id === 'Ub')!)[0]),
+        '<path d="M4 57h22M12 72h14M2 87h24M154 31h12M158 44h20"/>',
       )}
     </div>
   </section>`

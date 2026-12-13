@@ -31,6 +31,9 @@ import {
   Pencil,
   LockKeyhole,
   Pause,
+  Plus,
+  Timer,
+  ChartColumn,
 } from 'lucide'
 import { COLORS, hex, paintName } from './palette'
 import type { CubeStyle } from './cube'
@@ -68,6 +71,9 @@ const icons = {
   Pencil,
   LockKeyhole,
   Pause,
+  Plus,
+  Timer,
+  ChartColumn,
 }
 export type Icon = keyof typeof icons
 export const icon = (name: Icon, size = 23) =>

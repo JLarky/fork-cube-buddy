@@ -1,0 +1,91 @@
+main:has(.pll) { justify-content:start; padding-bottom:0 }
+.work.pll { width:min(100%,850px); gap:12px }
+.pll h2 { font-size:clamp(29px,5vw,46px) }
+.pll p,.pll-notes p { font-size:clamp(16px,1.55vw,19px); line-height:1.35 }
+.pll p { max-width:32em; text-wrap:balance }
+.pll-credit { font-size:15px; color:var(--muted); line-height:1.6; text-align:center }
+.pll-credit a { color:#2955bd; text-underline-offset:3px }
+.btn.pll-corner { position:absolute; right:0; top:0; gap:5px }
+.pll-corner[aria-pressed=true] { color:#087451 }
+.pll-presets,.pll-modes,.pll-controls { display:flex; align-items:center; justify-content:center; gap:10px }
+.pll-presets { flex-wrap:wrap; gap:2px clamp(10px,4vw,36px); border-block:1px solid var(--border); width:100% }
+.pll-presets .btn { font-size:clamp(14px,3.8vw,17px) }
+.pll-family { width:100%; text-align:left }
+.pll-family h3 { margin:2px 0 10px; font-size:clamp(20px,2.4vw,26px) }
+.pll-family > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.pll-card { border:2px solid var(--border); border-radius:18px; box-shadow:0 3px 0 #e4e8ee; background:white; display:grid; grid-template-columns:1fr 44px; grid-template-rows:auto 42px }
+.pll-card[data-picked=true] { background:#edf4ff; border-color:#5683ef; box-shadow:0 3px 0 #c6d6ff }
+.pll-card > button:first-child { grid-area:1/1/3/3; flex-direction:column; padding:12% 0 0; gap:0; border-radius:16px; font-size:19px }
+.pll-card > button:first-child > svg { width:76%; aspect-ratio:1 }
+.pll-card b { display:flex; align-items:center; gap:2px; height:42px; align-self:start; padding-left:12%; font-weight:1000 }
+.pll-card b svg { color:#047356; stroke-width:4 }
+.pll-card > button:last-child { grid-area:2/2; position:relative; border-radius:12px }
+.pll-card i { color:transparent; background:white; border:2px solid #aeb8c9; border-radius:6px; padding:2px }
+.pll-card [aria-pressed=true] i { color:white; background:var(--blue); border-color:var(--blue) }
+.pll-card i svg { stroke-width:4 }
+@media (hover:hover) {
+  .pll-card:hover { border-color:#5683ef }
+  .pll-card > button:hover i { outline:3px solid #a9c5ff }
+}
+.pll-dock { position:sticky; bottom:0; z-index:1; width:min(100%,580px); border:2px solid var(--border); border-bottom:none; border-radius:22px 22px 0 0; padding:9px 10px max(16px,env(safe-area-inset-bottom)); background:white; box-shadow:0 -4px 20px #13245114 }
+.pll-dock small { margin-bottom:8px; line-height:1.15 }
+.pll-modes .btn { flex:1; padding:4px; min-height:50px; font-size:17px; gap:6px }
+.pll-study { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:center; width:100%; gap:5% }
+.pll-view { display:grid; justify-items:center; gap:10px }
+.pll-view .stage { width:min(100%,43svh,410px) }
+.pll-controls .primary { min-height:48px; padding:0 8px; font-size:17px; width:110px }
+.pll-position { font-variant-numeric:tabular-nums }
+.pll-notation { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; font: bold 16px/1 ui-monospace,monospace }
+.pll-notation span { display:flex; align-items:center; background:#e9f1ff; color:#274b9a; border-radius:10px }
+.pll-notation .pll-auf { background:#fff0c1; color:#714717; padding-left:8px; font-size:14px }
+.pll-notation button { padding:0 6px; min-width:30px; min-height:40px; border-radius:9px; font-size:16px }
+.pll-notation [aria-current=step] { background:var(--blue); color:white }
+.pll-notes { display:grid; text-align:left; gap:18px }
+.pll-spot { display:flex; gap:16px; align-items:center }
+.pll-spot svg { width:26% }
+.pll-notes h3 { font-size:21px; margin:0 0 4px }
+.pll-notes summary { cursor:pointer; font-weight:900; color:#305dcf }
+.pll-notes details p { margin-top:6px }
+@media (max-width:760px) {
+  .pll-family > div { gap:12px 8px }
+  .pll-study { grid-template-columns:minmax(0,1fr); gap:22px; max-width:480px }
+  .pll-view .stage { width:min(31svh,260px) }
+  .pll-view h2 { font-size:32px }
+  .pll-controls { gap:6px }
+  .pll-controls .primary { width:94px }
+  .pll-notes { gap:14px }
+  .pll-spot { gap:12px }
+}
+@media (max-width:540px) {
+  .pll-family:nth-child(3) > div { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .pll-dock { width:106%; padding-inline:6px }
+  .pll-dock small { font-size:14px }
+  .pll-modes { gap:6px }
+  .pll-modes .btn { font-size:clamp(14px,3.8vw,16px); gap:3px }
+  .pll-modes svg { width:18px }
+  .pll-controls .tool { min-height:42px; width:42px }
+  .pll-controls .primary { min-height:44px }
+  .pll-card b { padding-left:9%; font-size:17px }
+}
+@media (max-width:370px) {
+  .pll-family > div { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .pll-modes svg { display:none }
+  .pll-card b { gap:0; padding-left:6% }
+  .pll-card b svg { width:12px }
+  .pll-controls .primary { width:80px }
+  .pll-controls .primary svg { display:none }
+}
+.pll-intro { width:min(100%,560px) }
+.pll-intro summary { cursor:pointer; font-weight:900; color:#305dcf }
+.pll-intro p { margin:12px auto; text-align:left; font-size:16px }
+.pll-groups { width:100%; display:grid; gap:16px }
+.pll-card button { scroll-margin-block-end:140px }
+@media (min-width:761px) {
+  .pll-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px }
+  .pll-family:nth-child(3) { grid-column:1/-1 }
+  .pll-family:nth-child(3) > div { grid-template-columns:repeat(8,minmax(0,1fr)) }
+}
+@media (min-width:370px) and (max-width:870px) {
+  .pll-card b { padding-left:6px }
+  .pll-card b svg { width:12px }
+}

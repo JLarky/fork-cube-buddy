@@ -7,6 +7,8 @@
 .destination small { font-size:clamp(15px,1.35vw,18px); font-weight:750 }
 .destination[data-action=lessons] { --ink:#098962; --wash:#d5f9ec }
 .destination[data-action=patterns] { --ink:#efa200; --wash:#fff2ca }
+.destination[data-action=speed] { --ink:#905aec; --wash:#f0e9ff }
+.destination[data-action=speed] .illustration svg:first-child { transform:rotate(12deg) }
 .illustration { position:relative; isolation:isolate; display:grid; place-items:center; width:min(98%,220px); aspect-ratio:180/140; margin:4% 0 8%; color:var(--ink) }
 .illustration:before { content:''; position:absolute; inset:-4% 6%; z-index:-1; background:var(--wash); border-radius:51% 49% 46% 54% / 57% 47% 53% 43%; transform:rotate(-9deg) }
 .illustration svg:first-child { position:absolute; height:90%; filter:drop-shadow(0 5px 2px #17294524) }

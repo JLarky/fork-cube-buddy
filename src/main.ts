@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito'
 import '@fontsource/caveat/latin-700.css'
 import './style.css'
 import { watchUpdates } from './pwa'
-import { Cube } from './cube'
+import { Cube, type CubeOptions } from './cube'
 import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
@@ -46,6 +46,7 @@ import { Setup } from './setup'
 import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
+import { Speed } from './speed'
 import { Library } from './library'
 import { home, startPage } from './home'
 import { Navigation } from './navigation'
@@ -65,7 +66,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | undefined
+let section: Library | Speed | undefined
 let pickerState: TrickPicker | undefined
 let view:
   | 'home'
@@ -89,6 +90,7 @@ const scramble = engine.apply(solved, longDemo)
 const navigation = new Navigation(openAnchor)
 
 function leavePage() {
+  if (section instanceof Speed) section.dispose()
   section = undefined
   stopLive()
   closeSetup()
@@ -103,6 +105,7 @@ function openAnchor(name: string) {
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
+  if (name === 'speed' || name.startsWith('speed/')) section = new Speed(render, name.split('/')[1])
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -160,16 +163,13 @@ function speak(cues: Cue[]) {
   narration = cues
   narrate(sound ? cues : [])
 }
-function show(state: string, move?: string, piece?: string, orientation?: string, selectable?: string[]) {
+function show(state: string, options: CubeOptions = {}) {
   $('#model').append(holder)
   try {
     model ??= new Cube(holder, cubeStyle())
     model.show(state, {
       interactive: true,
-      move,
-      piece,
-      orientation,
-      selectable,
+      ...options,
       onPick: (id) => {
         if (pickerState?.pick('piece-' + id)) render()
       },
@@ -298,6 +298,7 @@ function openSetup(mode: string) {
   render()
 }
 function go(to: typeof view) {
+  if (section instanceof Speed) section.dispose()
   section = undefined
   searching?.cancel()
   searching = undefined
@@ -361,6 +362,7 @@ function lessonToggle(action: string, on: boolean, symbol: Icon, label: string, 
 }
 
 function render() {
+  if (section instanceof Speed) section.dispose()
   const canLive = (view === 'turn' || view === 'milestone') && session?.progress.practice !== 'demo'
   if (!canLive) stopLive()
   // Previewing a result or reading a milestone must never advance a turn.
@@ -386,9 +388,11 @@ function render() {
   usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (section) {
     main.innerHTML = section.render()
+    if (section instanceof Speed)
+      return section.mount((state, move, duration) => show(state, { move, duration }))
     const example = section.example
     if (example) {
-      show(example.state, example.move, example.piece, example.hold)
+      show(example.state, { move: example.move, piece: example.piece, orientation: example.hold })
       if (!document.hidden && example.local) speak([example.local])
     }
     return
@@ -432,7 +436,7 @@ function render() {
     const start = pickerState ? state : timeline[index - turns[index].step + 1]
     const example = trickExample(engine, start, explaining, exampleStep)
     main.innerHTML = trickGuide(explaining, exampleStep, example, !pickerState && !trick)
-    show(example.state, example.move, explaining.pieces[0], explaining.hold)
+    show(example.state, { move: example.move, piece: explaining.pieces[0], orientation: explaining.hold })
     if (!document.hidden && example.move) speak([example.local[exampleStep - 1]])
     return
   }
@@ -447,7 +451,7 @@ function render() {
       <div class="split"><div class="stage"><div id="model"></div>
       ${selectable ? tool('reset-view', t('Reset view', 'Ansicht zurücksetzen'), 'RotateCcw') : ''}</div>
       <div class="instructions">${pickerState.render(demo ? '' : check)}</div></div></section>`
-    show(display, undefined, selected?.pieces[0], look, selectable)
+    show(display, { piece: selected?.pieces[0], orientation: look, selectable })
     if (!document.hidden && selected && !result)
       speak(['hold', colorCue('top', look[0]), colorCue('front', look[1])])
     return
@@ -675,7 +679,7 @@ function render() {
     </div></section>`
   if (notation && canShowTranscript) transcript.show($('.solve .split'), turns, index, previousScroll)
   live?.show($('.solve .split'), view !== 'turn' || detail !== 'play')
-  show(display, move, piece, hold)
+  show(display, { move, piece, orientation: hold })
   if (!document.hidden) speak(words)
 }
 
@@ -720,7 +724,7 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
-  if (action === 'library') return openAnchor(action)
+  if (action === 'library' || action === 'speed') return openAnchor(action)
   if (section) return section.action(action)
   if (action === 'stop-search') {
     searching?.cancel()
@@ -846,6 +850,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => {
+  if (section instanceof Speed) section.dispose()
   stopLive()
   closeSetup()
   speak([])
