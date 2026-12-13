@@ -25,6 +25,12 @@ export class LiveGate {
     this.lastFrame = this.lastSeen = start
   }
 
+  // Only surface a check that has held for more than a single frame.
+  // Keep the meter steady during the same brief gaps as the candidate.
+  get checking() {
+    return this.candidate === this.expected && this.frames >= 2 && this.phase !== 'undo'
+  }
+
   // Tracking a partial result keeps contact across regrips, but is not
   // a vote for the turn and cannot recover from an earlier loss.
   read({ move, strong, faces, tracking, corroborated }: LiveMatch, at: number) {
@@ -43,6 +49,17 @@ export class LiveGate {
     // guessed correction. A single side or merely waiting isn't evidence.
     // After Back the result is still in view. Don't undo the child's navigation.
     const recovering = ((this.phase === 'start' && !this.rewound) || this.gap) && move === this.expected
+    // A briefly covered neighbor can leave the same unique result with
+    // too little support for recovery. Pause, but don't count that frame.
+    if (
+      recovering &&
+      !this.final &&
+      !strong &&
+      !corroborated &&
+      this.candidate === move &&
+      at - this.lastSeen <= 225
+    )
+      return false
     const requireStrong =
       wrong ||
       this.phase === 'undo' ||

@@ -56,6 +56,7 @@ const moves = ['', ...[...faces].flatMap((f) => [f, f + "'", f + '2'])]
 // Keep scores, never frames, and count a given side at most once.
 type Sighting = { face: string; at: number; cells: number; misses: Uint8Array }
 const memoryMs = 4500
+const readingsPerFace = 4
 
 function errors(state: string, offset: number, grid: string[]) {
   let count = 0
@@ -92,6 +93,7 @@ export class LiveMatcher {
   private states: string[]
   private history = new Map<string, Sighting[]>()
   private lastFrame = -Infinity
+  private lastPlausible = -Infinity
 
   constructor(
     engine: Engine,
@@ -114,7 +116,8 @@ export class LiveMatcher {
   private color(rgb: RGB) {
     if (Math.max(...rgb) < 42) return ''
     const { h, s } = hue(rgb)
-    if (s > 0.21 && s < (h >= 9 && h < 36 ? 0.56 : 0.43) && (h < 44 || h > 342)) return ''
+    const warm = h < 36 || h > 350
+    if (s > 0.21 && (h < 44 || h > 342) && s < (warm ? 0.56 : 0.43)) return ''
     // The illustrations use a turquoise green and a deep blue. Real
     // stickerless cubes range from lime to emerald, and from sky to navy.
     if (!this.palette) {
@@ -129,7 +132,8 @@ export class LiveMatcher {
     }
     let first = Infinity,
       second = Infinity,
-      label = ''
+      label = '',
+      saturation = 0
     for (let i = 0; i < this.palette.length; i++) {
       const ref = this.palette[i]
       const other = hue(ref)
@@ -142,8 +146,12 @@ export class LiveMatcher {
         second = first
         first = cost
         label = faces[i]
+        saturation = other.s
       } else second = Math.min(second, cost)
     }
+    // A fingertip can have the same hue as a sticker, but much less
+    // pigment than the reds and oranges measured on this particular cube.
+    if (warm && s > 0.21 && s < 0.76 * saturation) return ''
     return first <= 24 && second - first >= 5 ? label : ''
   }
 
@@ -181,12 +189,22 @@ export class LiveMatcher {
     for (const s of observations) {
       if (s.cells < 4) continue
       const samples = this.history.get(s.face) ?? []
-      this.history.set(s.face, [s, ...samples.slice(0, 3)])
+      this.history.set(s.face, [s, ...samples.slice(0, readingsPerFace - 1)])
     }
+    return this.evidence()
+  }
+
+  private evidence(since = -Infinity, target?: number) {
     const evidence: Sighting[] = []
-    for (const samples of this.history.values()) {
+    const finishing = target !== undefined && this.states[target] === solved
+    for (const list of this.history.values()) {
+      // Two complete, consecutive readings are still required at the
+      // finish. Elsewhere, a covered sticker needn't erase two recent
+      // votes against a rival from the same side.
+      const samples = (finishing ? list.slice(0, 2) : list).filter((s) => s.at >= since)
       if (samples.length < 2) continue
       const [last, prev] = samples
+      if (target !== undefined && (last.misses[target] || prev.misses[target])) continue
       const misses = last.misses.map((_, i) => {
         let best = 0,
           second = 0
@@ -243,10 +261,10 @@ export class LiveMatcher {
     return { move: moves[winner], faces: evidence.length, strong }
   }
 
-  track(detections: Detection[], expected: string, at: number): LiveMatch {
+  track(detections: Detection[], expected: string, at: number, detail?: Detection[]): LiveMatch {
     if (at <= this.lastFrame) return { move: null, strong: false, faces: 0 }
     const previous = at - this.lastFrame < 300 ? this.views : []
-    const match = this.update(detections, expected, at)
+    const match = this.update(detections, expected, at, detail)
     if (match.move !== null && this.views.length === 1) {
       const view = this.views[0]
       const state = this.states[moves.indexOf(match.move)]
@@ -259,16 +277,36 @@ export class LiveMatcher {
     return match
   }
 
-  private update(detections: Detection[], expected: string, at: number): LiveMatch {
+  private update(detections: Detection[], expected: string, at: number, detail?: Detection[]): LiveMatch {
     this.lastFrame = at
     const target = moves.indexOf(expected)
-    const current = this.observe(detections, at)
+    const full = this.observe(detections, at)
+    const close = detail?.length ? this.observe(detail, at) : undefined
+    // Judge both scales against the same set, including wrong turns and
+    // two-turn vetoes. Never prefer the instruction, or vote twice.
+    const best = close && close.cells > full.cells ? close : full
+    const both = close?.cells && full.cells ? [...full.sightings, ...close.sightings] : undefined
+    if (both && !this.plausible(both)) {
+      this.views = []
+      this.history.clear()
+      return { move: null, strong: false, faces: best.views.length }
+    }
+    this.views = best.views
+    const current = best.sightings
+    if (!current.length) {
+      // Impossible readings during a twist or regrip are not votes. Let
+      // brief glitches pass, but don't bridge a sustained contradiction.
+      if ((full.invalid || close?.invalid) && at - this.lastPlausible > 500) this.history.clear()
+      return { move: null, strong: false, faces: 0 }
+    }
+    this.lastPlausible = at
     const match = this.decide(current, target, false)
-    if (!current.length) return match
     const evidence = this.remember(current, at, match.move === '')
     if (match.strong || !evidence.some((s) => s.at === at)) return match
     const combined = this.decide(evidence, target, true)
-    const fits = (i: number) => current.every((s) => !s.misses[i])
+    // The other scale may veto a match built from older sightings, even
+    // though only one scale contributes votes to that history.
+    const fits = (i: number) => (both ?? current).every((s) => !s.misses[i])
     if (
       combined.move !== null &&
       fits(moves.indexOf(combined.move)) &&
@@ -277,12 +315,7 @@ export class LiveMatcher {
       // For recovery without a baseline, don't let an older glimpse back
       // up a single current face. Require two fresh readings of each side.
       if (!combined.strong && combined.move === expected) {
-        const fresh: Sighting[] = []
-        for (const [last, prev] of this.history.values()) {
-          if (!prev || at - prev.at > 1500 || last.misses[target] || prev.misses[target]) continue
-          const misses = last.misses.map((n, i) => Math.min(n, prev.misses[i]))
-          fresh.push({ ...last, cells: Math.min(last.cells, prev.cells), misses })
-        }
+        const fresh = this.evidence(at - 1500, target)
         if (this.decide(fresh, target, true).move === expected) {
           combined.corroborated = true
           // A solved side looks identical in all four rolls. Two complete
@@ -302,12 +335,17 @@ export class LiveMatcher {
   }
 
   read(detections: Detection[]): LiveMatch {
-    return this.decide(this.observe(detections, 0), -1, false)
+    const frame = this.observe(detections, 0)
+    this.views = frame.views
+    return this.decide(frame.sightings, -1, false)
+  }
+
+  private plausible(sightings: Sighting[]) {
+    return this.states.some((_, i) => sightings.every((s) => !s.misses[i]))
   }
 
   private observe(detections: Detection[], at: number) {
     const views: View[] = []
-    this.views = views
     for (const d of detections) {
       if (d.confidence < 0.72) continue
       const colors = d.colors.map((c) => this.color(c))
@@ -317,11 +355,15 @@ export class LiveMatcher {
     for (let i = 0; i < views.length; i++) {
       for (let j = 0; j < i; j++) {
         if (!align(views[i], views[j])) {
-          this.views = []
-          return []
+          return { views: [], sightings: [], cells: 0, invalid: true }
         }
       }
     }
-    return views.map((view) => this.sight(view, at))
+    const sightings = views.map((view) => this.sight(view, at))
+    if (!this.plausible(sightings)) {
+      return { views: [], sightings: [], cells: 0, invalid: true }
+    }
+    const cells = sightings.reduce((sum, s) => sum + s.cells, 0)
+    return { views, sightings, cells, invalid: false }
   }
 }

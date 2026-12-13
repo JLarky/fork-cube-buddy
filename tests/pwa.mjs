@@ -78,7 +78,7 @@ try {
           }),
         worker,
       )
-      assert.deepEqual(detections, [])
+      assert.deepEqual(detections.full, [])
       console.log(`Manifest, offline narration, practice, fast solve, patterns and scanner passed at ${base}`)
     } finally {
       await context.close()

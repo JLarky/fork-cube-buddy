@@ -48,7 +48,12 @@ export class Camera {
   private latestAt = 0
 
   constructor(
-    private preview: (detections: Detection[], snapshot: boolean, capturedAt: number) => void,
+    private preview: (
+      detections: Detection[],
+      snapshot: boolean,
+      capturedAt: number,
+      detail?: Detection[],
+    ) => void,
     private devices: (inputs: MediaDeviceInfo[], current: string) => void,
     private failed: () => void,
     private live = false,
@@ -138,12 +143,12 @@ export class Camera {
     let capturedAt = -Infinity
     let lastFrame = -1
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<Detection[]>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: Detection[]; detail?: Detection[] }>) => {
       busy = false
       if (id !== this.request || (this.live && performance.now() - capturedAt > maxLiveAge)) return
-      this.latest = data
+      this.latest = data.full
       this.latestAt = capturedAt
-      this.preview(data, false, capturedAt)
+      this.preview(data.full, false, capturedAt, data.detail)
     }
     const sample = (frameId = video.currentTime) => {
       if (id !== this.request || busy || video.readyState < 2 || !video.videoWidth) return

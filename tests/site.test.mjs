@@ -1319,6 +1319,7 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     await phase('ready')
     await tab.waitForSelector('.live-feed .live-arrow')
     assert.equal(await tab.locator('.live-strip i').count(), 3)
+    assert.equal(await tab.locator('.live-status').innerText(), 'Target colors')
     await tap('live-replay')
     await phase('ready')
     assert.equal(await tab.evaluate(() => window.tracks.length), 1)

@@ -252,3 +252,61 @@ test('last L: solved adjacent sides can confirm across a regrip, not one solid s
   assert.equal(look(solved, 'R', 9), 'ready')
   assert.equal(look(solved, 'U', 9), 'advance')
 })
+
+test('choose a plausible scale even with two grids, without favoring the expected turn', () => {
+  const matcher = new LiveMatcher(engine, scrambled, palette)
+  const target = frame(engine.apply(scrambled, 'U'))
+  const wrong = frame(engine.apply(scrambled, 'L'))
+  const bad = frame(scrambled)
+  bad[0].colors[0] = palette[4]
+  assert.equal(matcher.track(bad, 'U', 100, target).move, 'U')
+  assert.equal(matcher.track(bad, 'U', 200, wrong).move, 'L')
+  assert.equal(matcher.track(target, 'U', 300, wrong).move, null)
+  assert.equal(matcher.views.length, 0)
+  // The detail crop is not a second sighting of the same side.
+  const front = target.slice(0, 1)
+  assert.ok(!matcher.track(front, 'U', 400, front).tracking)
+  assert.ok(matcher.track(front, 'U', 500, front).tracking)
+})
+
+test('impossible grids briefly interrupt a regrip, sustained contradictions discard the old side', () => {
+  const target = engine.apply(scrambled, 'U')
+  const bad = frame(target, 'FR')
+  bad[1].colors.fill(palette[0])
+  for (const duration of [300, 800]) {
+    const matcher = new LiveMatcher(engine, scrambled, palette)
+    for (const at of [100, 200]) matcher.track(frame(target, 'F'), 'U', at)
+    for (let at = 300; at <= 200 + duration; at += 100) {
+      const match = matcher.track(bad, 'U', at)
+      assert.deepEqual(match, { move: null, strong: false, faces: 0 })
+    }
+    matcher.track(frame(target, 'R'), 'U', duration + 300)
+    const match = matcher.track(frame(target, 'R'), 'U', duration + 400)
+    assert.equal(match.move, duration === 300 ? 'U' : null)
+  }
+})
+
+test('mask desaturated warm samples without masking the calibrated red and orange', () => {
+  const matcher = new LiveMatcher(engine, solved, palette)
+  const pair = frame(solved, 'FR')
+  pair[1].colors[0] = [230, 129, 117]
+  pair[1].colors[1] = [220, 147, 90]
+  matcher.track(pair, 'U', 100)
+  assert.deepEqual(matcher.views[1].colors.slice(0, 3), ['', '', 'R'])
+  const orange = frame(solved, 'F', 0, palette.with(2, palette[3]))
+  const calibrated = new LiveMatcher(engine, solved, palette.with(2, palette[3]).with(3, palette[2]))
+  calibrated.track(orange, 'U', 100)
+  assert.equal(calibrated.views[0].colors.join(''), 'FFFFFFFFF')
+})
+
+test('briefly covered stickers keep two recent votes, not a single surviving vote', () => {
+  const matcher = new LiveMatcher(engine, scrambled, palette)
+  const target = engine.apply(scrambled, 'U')
+  let at = 0
+  for (const face of 'FFRR') matcher.track(frame(target, face), 'U', (at += 100))
+  const covered = frame(target, 'F')
+  for (const i of [0, 3]) covered[0].colors[i] = [0, 0, 0]
+  assert.ok(matcher.track(covered, 'U', (at += 100)).corroborated)
+  assert.ok(matcher.track(covered, 'U', (at += 100)).corroborated)
+  assert.ok(!matcher.track(covered, 'U', (at += 100)).corroborated)
+})

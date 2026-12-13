@@ -87,3 +87,19 @@ test('catch up on a missed start or a covered turn, only for the expected result
     final.read({ move: 'U', faces: 2, strong: false, corroborated: true }, 100 + i * 100)
   assert.equal(final.phase, 'start')
 })
+
+test('a briefly weaker reading pauses a recovery check but is not a vote or a final confirmation', () => {
+  for (const final of [false, true]) {
+    const gate = new LiveGate('D', final, 0)
+    hold(gate, 'D', 100, 1)
+    assert.equal(gate.checking, false)
+    hold(gate, 'D', 200, 2)
+    assert.equal(gate.checking, true)
+    const progress = gate.progress
+    assert.equal(gate.read(view('D', false), 400), false)
+    assert.equal(gate.checking, !final)
+    assert.equal(gate.progress, progress)
+    assert.equal(hold(gate, 'D', 500, 1), 'start')
+    assert.equal(hold(gate, 'D', 600, 1), final ? 'start' : 'advance')
+  }
+})

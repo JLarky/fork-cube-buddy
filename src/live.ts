@@ -86,7 +86,7 @@ export class Live {
     const fresh = !this.failed && !this.camera
     if (fresh) {
       this.camera = new Camera(
-        (detections, _, at) => this.observe(detections, at),
+        (detections, _, at, detail) => this.observe(detections, at, detail),
         () => {},
         () => {
           this.stop()
@@ -148,14 +148,14 @@ export class Live {
           ? t('Turn it back, then pause.', 'Dreh zurück und warte kurz.')
           : this.phase === 'half'
             ? t('One more quarter turn.', 'Noch eine Vierteldrehung.')
-            : t('Follow the animation.', 'Mach den Zug nach.'))
+            : t('Watching your cube…', 'Ich schaue zu…'))
     const feedback = badge + `<span>${message}</span>`
     if (feedback !== this.feedback) this.status.innerHTML = this.feedback = feedback
   }
 
-  private observe(detections: Detection[], at: number) {
+  private observe(detections: Detection[], at: number, detail?: Detection[]) {
     if (!this.gate || !this.matcher || document.hidden) return
-    const match = this.matcher.track(detections, this.expected, at)
+    const match = this.matcher.track(detections, this.expected, at, detail)
     const previous = this.observed
     const clear = this.gate.read(match, at)
     if (this.phase === 'advance') return this.advance()
@@ -173,16 +173,13 @@ export class Live {
     // Keep detector diagnostics out of the preview. Only paint an actionable
     // arrow, never a shifting set of tentative grids or sticker samples.
     this.overlay.innerHTML = guide?.svg ?? ''
-    const confirming = clear && match.move !== '' && !showing
+    const confirming = this.gate.checking
     this.panel.style.setProperty('--confirm', String(confirming ? this.gate.progress : 0))
     if (guide?.row && !this.observed) {
       this.lastFeedback = at
       const { colors, vertical } = guide.row
       const strip = `<b class="live-strip${vertical ? ' vertical' : ''}">${colors.map((c) => `<i style="background:${COLORS[c]}"></i>`).join('')}</b>`
-      return this.message(
-        vertical ? t('Make this column!', 'Mach diese Spalte!') : t('Make this row!', 'Mach diese Reihe!'),
-        strip,
-      )
+      return this.message(t('Target colors', 'Zielfarben'), strip)
     }
     if (confirming) {
       this.lastFeedback = at
@@ -190,10 +187,16 @@ export class Live {
     }
     // One recognizable side can be useful without being enough to advance.
     // Never ask the child to chase a different camera angle or repeat a turn.
-    if (this.phase !== 'undo' && (match.move === this.expected || (match.partial && match.tracking))) {
+    if (
+      !clear &&
+      this.phase !== 'undo' &&
+      (match.move === this.expected || (match.partial && match.tracking))
+    ) {
       this.lastFeedback = at
-      return this.message(t('This side matches!', 'Diese Seite passt!'))
+      return this.message(t('Looks right so far!', 'Sieht gut aus!'))
     }
-    if (clear || at - this.lastFeedback > 500) this.message()
+    // A regrip can hide the arrow or the changed side for a moment. The
+    // drawing always follows the current pose; don't flash a new prompt.
+    if (at - this.lastFeedback > 750) this.message()
   }
 }
