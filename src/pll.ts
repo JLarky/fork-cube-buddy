@@ -313,13 +313,17 @@ function quarter(move: string) {
 
 const turns = Object.fromEntries([...(faces + 'Mxy')].map((m) => [m, quarter(m)]))
 
+function turn(state: string, move: string) {
+  return turns[move].map((i) => state[i]).join('')
+}
+
 export function frames(p: PLL): string[] {
   const states = [solved]
   let state = solved
   for (const move of inverse(p)) {
     // Walk backward from solved, so each diagram and its setup agree.
     const count = move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1
-    for (let n = 0; n < count; n++) state = turns[move[0]].map((i) => state[i]).join('')
+    for (let n = 0; n < count; n++) state = turn(state, move[0])
     states.push(state)
   }
   return states.reverse()
@@ -334,6 +338,17 @@ export function vary(state: string, n: number): string {
 // orange on the right, with green still in front. Repaint, don't move.
 export function yellowUp(state: string): string {
   return [...state].map((c) => 'DLFURB'[faces.indexOf(c)]).join('')
+}
+
+// The solver requires fixed centers. Keep the final grip, then rotate the
+// entire pictured cube back to white up, green front. V includes a y rotation.
+export function pllTarget(p: PLL) {
+  let state = yellowUp(frames(p)[0])
+  const front = startOf('F') + 4
+  const hold = state[4] + state[front]
+  for (let i = 0; i < 3 && state[front] !== 'F'; i++) state = turn(state, 'y')
+  for (const move of 'xxyy') state = turn(state, move)
+  return { state, hold }
 }
 
 const colors = Object.fromEntries([...faces].map((face, i) => [face, hex(defaultPalette[i])]))
