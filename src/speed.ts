@@ -1,12 +1,14 @@
 import './speed.css'
+import type { CubeOptions } from './cube'
 import { cases, diagram, frames, sequence, yellowUp, type PLL } from './pll'
-import { Tutorial, twoLook } from './pll-tutorial'
+import { chapterNames, learnOrder, Tutorial, tutorialProgress, twoLook } from './pll-tutorial'
 import { Training } from './training'
 import { $, back, btn, icon, t, tool } from './ui'
 
 const modes = ['recognize', 'recall', 'execute', 'stats'] as const
 const credit = () =>
   `<div class="pll-credit">${t('Based on', 'Nach')} <a href="https://www.cube.academy/pll-algs" target="_blank" rel="noopener noreferrer">CubeHead’s PLL Algs v1.1 ↗</a></div>`
+// The six 2-look cases head the list. The rest follow by what moves.
 const families = () => [
   t('Edges only', 'Nur Kanten'),
   t('Corners only', 'Nur Ecken'),
@@ -62,8 +64,9 @@ export class Speed {
   constructor(
     private redraw: () => void,
     id?: string,
+    chapter?: string,
   ) {
-    if (id === 'tutorial') this.tutorial = new Tutorial()
+    if (id === 'tutorial') this.tutorial = new Tutorial(redraw, chapter ? Number(chapter) - 1 : undefined)
     this.current = cases.find((p) => p.id === id)
   }
 
@@ -86,6 +89,7 @@ export class Speed {
 
   dispose() {
     clearTimeout(this.timeout)
+    this.tutorial?.dispose()
     this.training?.dispose()
   }
 
@@ -117,8 +121,11 @@ export class Speed {
     }
     if (this.training) return this.training.action(action)
     if (this.tutorial) {
-      if (action === 'tutorial-exit') this.tutorial = undefined
-      else if (action === 'tutorial-practice') {
+      if (action === 'tutorial-exit') {
+        // Don't let a running demo reach for a cube that is no longer there.
+        this.tutorial.dispose()
+        this.tutorial = undefined
+      } else if (action === 'tutorial-practice') {
         const pool = cases.filter((p) => twoLook.includes(p.id))
         this.training = new Training('recognize', pool, () => this.endTraining(), this.redraw)
       } else this.tutorial.action(action)
@@ -183,9 +190,10 @@ export class Speed {
 
   // Keep the cube and playback controls mounted for the whole sequence.
   // The solve engine's playhead, progress, and camera are never involved.
-  mount(show: (state: string, move?: string, duration?: number) => void) {
+  mount(show: (state: string, options?: CubeOptions) => void) {
     if (this.settingUp) return
     if (this.training) return this.training.mount()
+    if (this.tutorial) return this.tutorial.mount(show)
     if (!this.current) return
     const moves = sequence(this.current)
     const states = frames(this.current)
@@ -197,7 +205,7 @@ export class Speed {
         return
       }
       const move = moves[this.step]
-      show(yellowUp(states[this.step]), move, duration * 0.85)
+      show(yellowUp(states[this.step]), { move, duration: duration * 0.85 })
       this.step++
       $('.pll-position').textContent = `${this.step} / ${moves.length}`
       document
@@ -279,28 +287,48 @@ export class Speed {
       <button data-action="case-${p.id}">${diagram(frames(p)[0])}<b>${p.id}${learned.includes(p) ? `<span aria-label="${t('Learned', 'Gelernt')}">${icon('Check', 16)}</span>` : ''}</b></button>
       <button data-action="pick-${p.id}" aria-pressed="${selected.includes(p)}" aria-label="${t('Train', 'Üben')}: ${p.id}"><i>${icon('Check', 14)}</i></button>
     </div>`
+    const first = learnOrder.map((id) => cases.find((p) => p.id === id)!)
+    const upcoming = first.find((p) => !learned.includes(p))
+    const { started, done, chapter, finished } = tutorialProgress()
+    const names = chapterNames()
+    // Until the tutorial is finished it is the way in. Afterwards it steps aside.
+    const course = done
+      ? btn('speed/tutorial', t('Repeat the tutorial', 'Tutorial wiederholen'), 'BookOpen', 'link')
+      : `<div class="pll-start">
+        <h3>${icon('BookOpen', 24)}${started ? t('Your tutorial', 'Dein Tutorial') : t('New here? Start with the tutorial', 'Neu hier? Starte mit dem Tutorial')}</h3>
+        <p>${t('Six short chapters: what speedcubing is, how to read the pictures and moves, and your first algorithm.', 'Sechs kurze Kapitel: was Speedcubing ist, wie du Bilder und Züge liest, und dein erster Algorithmus.')}</p>
+        <ol>${names.map((name, i) => `<li><button data-action="speed/tutorial/${i + 1}" class="${finished[i] ? 'done' : ''}"><b>${finished[i] ? icon('Check', 15) : i + 1}</b>${name}</button></li>`).join('')}</ol>
+        ${btn('speed/tutorial', (started ? `${t('Continue', 'Weiter')}: ${names[chapter]}` : t('Start the tutorial', 'Tutorial starten')) + icon('ArrowRight'), undefined, 'primary')}
+      </div>`
     return `<section class="work pll">
       ${back('home')}${btn('pll-stats', t('Stats', 'Statistik'), 'ChartColumn', 'link pll-corner')}
-      <h2>Speedcubing · PLL</h2>
-      <button class="pll-start" data-action="speed/tutorial">
-        ${icon('BookOpen', 26)}<span>${t('PLL tutorial', 'PLL lernen')}
-        <small>${t('Learn to read the diagrams and spot your first six cases.', 'Lerne die Bilder zu lesen und die ersten sechs Fälle zu erkennen.')}</small></span>${icon('ArrowRight')}
-      </button>
-      <p>${t('Tap a diagram to study it. Tick cases to practice together.', 'Tippe zum Lernen auf ein Bild. Hake Fälle an, um sie zusammen zu üben.')}</p>
+      <h2>Speedcubing</h2>
+      <p>${t('Finish the cube in one go: spot the case on top, then play its algorithm from memory.', 'Lös den Würfel in einem Rutsch: Erkenne den Fall oben und spiel seinen Algorithmus auswendig.')}</p>
+      ${course}
       <div class="pll-presets">
+        <small>${t('Tick cases to train them together', 'Hake Fälle an, um sie zusammen zu üben')}</small>
         ${btn('pick-all', t('All', 'Alle'), undefined, 'link')}
-        ${btn('pick-two', '2-look PLL', undefined, 'link')}
+        ${btn('pick-two', t('First six', 'Erste sechs'), undefined, 'link')}
         ${btn('pick-learned', `${t('Learned', 'Gelernt')} (${learned.length})`, undefined, 'link', !learned.length)}
         ${btn('pick-none', t('Clear', 'Keine'), undefined, 'link')}
       </div>
+      <section class="pll-family pll-first">
+        <h3>${t('Your first six', 'Deine ersten sechs')}</h3>
+        <p>${t('Learn them in this order. Tap a picture to study its case.', 'Lern sie in dieser Reihenfolge. Tippe auf ein Bild, um den Fall zu lernen.')}
+          ${upcoming ? `<button class="btn link" data-action="speed/${upcoming.id}">${t('Next up', 'Als Nächstes')}: ${upcoming.id}${icon('ArrowRight', 18)}</button>` : ''}</p>
+        <div>${first.map(card).join('')}</div>
+      </section>
+      <section class="pll-family pll-rest">
+        <h3>${t('The other 15', 'Die anderen 15')}</h3>
+        <p>${t('For later. Once you know all 21, one look is enough.', 'Für später. Wer alle 21 kennt, braucht nur noch einen Blick.')}</p>
+      </section>
       <div class="pll-groups">${families()
-        .map(
-          (name, i) =>
-            `<section class="pll-family"><h3>${name}</h3><div>${cases
-              .filter((p) => p.family === i)
-              .map(card)
-              .join('')}</div></section>`,
-        )
+        .map((name, i) => {
+          const rest = cases.filter((p) => p.family === i && !first.includes(p))
+          return rest.length
+            ? `<section class="pll-family${rest.length > 4 ? ' wide' : ''}"><h3>${name}</h3><div>${rest.map(card).join('')}</div></section>`
+            : ''
+        })
         .join('')}</div>
       ${credit()}
       <div class="pll-dock">

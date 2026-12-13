@@ -2170,66 +2170,167 @@ test('PLL video loads only on request, pauses the cube and links to the same cha
   }
 })
 
-test('PLL tutorial navigation stays put across steps, answers and languages', async () => {
-  const tab = await browser.newPage({ locale: 'en-US' })
-  try {
-    await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
-    await tab.locator('.pll-tour').waitFor()
-    await tab.evaluate(() => document.fonts.ready)
-    for (const [width, height] of [
-      [390, 844],
-      [1280, 720],
-      [820, 1180],
-    ]) {
-      await tab.setViewportSize({ width, height })
-      let initial
-      for (const lang of ['en', 'de']) {
-        await tab.selectOption('#language', lang)
-        const positions = await tab.evaluate(() => {
-          const box = (s) => document.querySelector(`.pll-tour ${s}`).getBoundingClientRect()
-          const top = () => [box('.back').top, box('.pll-corner').top, box('.primary').top]
-          const result = [top()]
-          const steps = 'next next pick-Z pick-H next pick-Ua next pick-Y next'.split(' ')
-          for (const step of [...steps, ...Array(5).fill('prev')]) {
-            document.querySelector(`[data-action="tutorial-${step}"]`).click()
-            result.push(top())
+test('PLL tutorial: every step and every answer fits a phone, in both languages', async () => {
+  for (const lang of ['en', 'de']) {
+    const tab = await browser.newPage({ viewport: { width: 390, height: 664 }, locale: 'en-US' })
+    tab.setDefaultTimeout(5000)
+    const failures = []
+    tab.on('pageerror', (e) => failures.push(e))
+    const control = (a) => tab.locator(`[data-action="${a}"]`).first()
+    const tap = (a) => control(a).click()
+    const fits = (step) =>
+      tab
+        .evaluate(() => {
+          const nav = document.querySelector('.teach-nav').getBoundingClientRect()
+          const copy = [...document.querySelectorAll('.teach-stage > *, .teach-copy > *, .teach-links > *')]
+          return {
+            page: document.documentElement.scrollHeight <= innerHeight,
+            wide: document.documentElement.scrollWidth <= innerWidth,
+            clear: copy.every((el) => el.getBoundingClientRect().bottom <= nav.top + 14),
           }
-          return result
         })
-        initial ??= positions[0]
-        for (const position of positions) assert.deepEqual(position, initial, `${lang} ${width}`)
+        .then((result) => assert.deepEqual(result, { page: true, wide: true, clear: true }, `${lang} ${step}`))
+    try {
+      await tab.addInitScript((lang) => (localStorage.language = lang), lang)
+      await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
+      await tab.locator('.pll-course').waitFor()
+      await tab.evaluate(() => document.fonts.ready)
+      const chapters = new Set()
+      let steps = 0
+      for (;;) {
+        const title = await tab.locator('.pll-course h2').innerText()
+        chapters.add(await tab.locator('.teach-phases .now').first().innerText())
+        await fits(title)
+        if (await control('tutorial-reveal').count()) {
+          assert.ok(await control('tutorial-next').isDisabled(), title)
+          await tap('tutorial-reveal')
+          await fits(title)
+        }
+        if (await control('tutorial-drill-no').count()) {
+          assert.ok(await control('tutorial-next').isDisabled(), title)
+          await tap('tutorial-drill-no')
+          await fits(title)
+          await tap('tutorial-drill-yes')
+          await fits(title)
+        }
+        // Try every answer in turn. Only the right one opens the way on.
+        const picks = await tab
+          .locator('[data-action^="tutorial-pick-"]')
+          .evaluateAll((all) => all.map((el) => el.dataset.action))
+        for (const pick of picks) {
+          if (await control('tutorial-next').isEnabled()) break
+          await tap(pick)
+          await fits(`${title} ${pick}`)
+        }
+        if (picks.length) assert.ok(await tab.locator('.teach-note.good').count(), title)
+        steps++
+        if (!(await control('tutorial-next').count())) break
+        await tap('tutorial-next')
       }
+      assert.equal(chapters.size, 6)
+      assert.ok(steps > 30)
+      assert.equal(await control('speed/Ub').count(), 1)
+      assert.deepEqual(failures, [])
+    } finally {
+      await tab.close()
     }
-  } finally {
-    await tab.close()
   }
 })
 
-test('PLL tutorial teaches pairs before practice; explanations use the question colors without scoring', async () => {
-  const tab = await browser.newPage({ viewport: { width: 360, height: 800 }, locale: 'en-US' })
+test('PLL tutorial starts with the idea, lets the learner find, read and answer, and remembers the place', async () => {
+  const tab = await browser.newPage({ viewport: { width: 820, height: 1180 }, locale: 'en-US' })
   tab.setDefaultTimeout(5000)
   const control = (a) => tab.locator(`[data-action="${a}"]`).first()
   const tap = (a) => control(a).click()
+  const title = () => tab.locator('.pll-course h2').innerText()
+  const failures = []
+  tab.on('pageerror', (e) => failures.push(e))
   const picture = () =>
     tab.locator('.train-picture').evaluate((el) => ({
       angle: getComputedStyle(el).transform,
       paint: [...el.querySelectorAll('rect')].map((r) => r.getAttribute('fill')),
     }))
+  const skip = async (n) => {
+    for (let i = 0; i < n; i++) await tap('tutorial-next')
+  }
   try {
-    await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
-    await control('tutorial-next').waitFor()
-    assert.ok(await tab.evaluate(() => document.body.scrollWidth <= innerWidth))
-    await tap('tutorial-next')
-    assert.match(await tab.locator('main').innerText(), /Headlights/)
-    await tap('tutorial-next')
-    await tap('tutorial-pick-Z')
+    await tab.goto(server.resolvedUrls.local[0] + '#speed')
+    assert.equal(await tab.locator('.pll-start ol button').count(), 6)
+    assert.match(await tab.locator('.pll-start').innerText(), /New here\? Start with the tutorial/)
+    assert.equal(await tab.locator('.pll-first .pll-card').count(), 6)
+    assert.deepEqual(await tab.locator('.pll-first .pll-card b').allInnerTexts(), ['Ub', 'Ua', 'H', 'Z', 'T', 'Y'])
+    await tap('speed/tutorial')
+    assert.equal(await title(), 'Solving without stopping')
+    // The opening solve plays by itself and can be watched again.
+    await control('tutorial-replay').waitFor({ timeout: 9000 })
+    await skip(3)
+    // Only the last step changes. The lower layers are solved as before.
+    assert.equal(await title(), 'The first two layers stay as they are')
+    assert.equal(await tab.locator('.pll-stages .now').count(), 2)
+    await skip(2)
+    assert.equal(await title(), 'Which pieces are wrong?')
     assert.ok(await control('tutorial-next').isDisabled())
-    await tab.selectOption('#language', 'de')
-    assert.match(await tab.locator('.pll-prompt').innerText(), /Tippe auf H/)
-    for (const id of ['H', 'Ua', 'Y']) {
-      await tap(`tutorial-pick-${id}`)
-      await tap('tutorial-next')
+    const box = await tab.locator('#model canvas').boundingBox()
+    const seen = new Set()
+    sweep: for (let y = 0.2; y < 0.85; y += 0.1) {
+      for (let x = 0.2; x < 0.85; x += 0.1) {
+        await tab.mouse.click(box.x + box.width * x, box.y + box.height * y)
+        if (await tab.locator('.teach-note.good').count()) break sweep
+        const note = tab.locator('.teach-note.warn')
+        if (await note.count()) seen.add(await note.innerText())
+      }
     }
+    assert.match(await tab.locator('.teach-note.good').innerText(), /^Yes! It shows .+ but sits above /)
+    assert.ok([...seen].some((note) => /That corner is home|That edge is home|That piece is finished/.test(note)))
+    await skip(3)
+    assert.equal(await title(), 'Which picture shows this cube?')
+    await tap('tutorial-pick-Ua')
+    assert.match(await tab.locator('.teach-note.warn').innerText(), /Orange, Red, Orange/)
+    assert.ok(await control('tutorial-next').isDisabled())
+    await tap('tutorial-pick-Ub')
+    assert.ok(await control('tutorial-next').isEnabled())
+
+    // Leaving keeps the place. The list shows what is done and what comes next.
+    await tap('tutorial-exit')
+    assert.equal(await tab.locator('.pll-start .done').count(), 1)
+    assert.match(await tab.locator('.pll-start .primary').innerText(), /Continue: The last step/)
+    await tap('speed/tutorial')
+    assert.equal(await title(), 'Which picture shows this cube?')
+    await tap('tutorial-exit')
+    await tap('speed/tutorial/3')
+    assert.equal(await title(), 'Moves are written in letters')
+    await skip(1)
+    assert.equal(await tab.locator('.pll-course h2 code').innerText(), 'R')
+    await tab.keyboard.press('ArrowRight')
+    assert.equal(await tab.locator('.pll-course h2 code').innerText(), 'R′')
+    await tab.keyboard.press('ArrowLeft')
+    await tap('tutorial-prev')
+    await tap('tutorial-skip')
+    assert.equal(await title(), 'Your first algorithm: Ub')
+    await skip(2)
+    // Chunks light up as they are played. Leaving stops the demonstration.
+    await tab.locator('.pll-chunks code.now').first().waitFor()
+    await tap('tutorial-exit')
+    await tab.waitForTimeout(1200)
+    assert.deepEqual(failures, [])
+    await tap('speed/tutorial')
+    assert.equal(await title(), 'Four pairs')
+    await skip(3)
+    assert.equal(await title(), 'Three times in a row')
+    await tap('tutorial-drill-no')
+    assert.equal(await control('solver').count(), 1)
+    await tap('tutorial-drill-yes')
+    assert.match(await tab.locator('.teach-note.good').innerText(), /three times over/)
+
+    // A chapter opened from the list is where a reload continues.
+    await tap('tutorial-exit')
+    await tap('speed/tutorial/6')
+    await tab.reload()
+    assert.equal(await title(), 'One at a time')
+    await skip(4)
+    assert.equal(await title(), 'You’re ready!')
+    await tab.selectOption('#language', 'de')
+    assert.equal(await title(), 'Du bist startklar!')
     await tap('tutorial-practice')
     for (let i = 0; i < 6; i++) {
       const before = await picture()
@@ -2259,6 +2360,12 @@ test('PLL tutorial teaches pairs before practice; explanations use the question 
     assert.equal(await tab.evaluate(() => localStorage.getItem('pllTraining.v1')), null)
     await tap('train-exit')
     await tap('tutorial-exit')
+    // Chapters 1, 3 (skipped), 4 and 6 are read. The others still wait in the list.
+    assert.equal(await tab.locator('.pll-start .done').count(), 4)
+    await tab.evaluate(() => (localStorage.pllTutorial = '0 111111'))
+    await tab.reload()
+    assert.equal(await tab.locator('.pll-start').count(), 0)
+    assert.match(await tab.locator('.pll-first').innerText(), /Als Nächstes: Ub/)
     assert.equal(await tab.locator('.pll-card[data-picked=true]').count(), 2)
     await tap('pll-recognize')
     await tap('train-help')
@@ -2267,6 +2374,7 @@ test('PLL tutorial teaches pairs before practice; explanations use the question 
     await tap('train-pick-Ua')
     await tap('train-next')
     assert.match(await tab.locator('.train-totals').innerText(), /[01] \/ 1/)
+    assert.deepEqual(failures, [])
   } finally {
     await tab.close()
   }

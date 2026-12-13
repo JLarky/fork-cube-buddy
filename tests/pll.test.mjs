@@ -88,6 +88,33 @@ test('every frame follows its move and physical setup retraces the frames', () =
   }
 })
 
+test('the tutorial’s promises about the first six cases hold', () => {
+  const six = ['Ub', 'Ua', 'H', 'Z', 'T', 'Y'].map((id) => cases.find((p) => p.id === id))
+  const strips = (id) => rows[id].split(' ') // front, right, back, left
+  const opposite = { F: 'B', B: 'F', R: 'L', L: 'R' }
+  const headlights = (id) => strips(id).map(([a, , c]) => a === c)
+  const across = (id) => strips(id).map(([a, b]) => b === opposite[a])
+  const only = (i) => [0, 1, 2, 3].map((n) => n === i)
+  // Look 1: headlights on the left mean T, none mean Y, and afterwards all four sides have them.
+  assert.deepEqual(headlights('T'), only(3))
+  assert.deepEqual(headlights('Y'), only(-1))
+  for (const id of ['Ua', 'Ub', 'H', 'Z']) assert.deepEqual(headlights(id), Array(4).fill(true), id)
+  // Look 2: with the finished side in front, the opposite color sits left for Ua and right for Ub.
+  assert.equal(strips('Ua')[0], 'FFF')
+  assert.equal(strips('Ub')[0], 'FFF')
+  assert.deepEqual(across('Ua'), only(3))
+  assert.deepEqual(across('Ub'), only(1))
+  assert.deepEqual(across('H'), Array(4).fill(true))
+  assert.deepEqual(across('Z'), only(-1))
+  // “Reading moves” teaches R, U, F and M. No other letter appears.
+  for (const p of six) for (const move of sequence(p)) assert.match(move, /^[RUFM]['2]?$/, p.id)
+  // The first drill: eleven moves, and three rounds on a solved cube solve it again.
+  const ub = sequence(six[0])
+  assert.equal(ub.length, 11)
+  assert.notEqual(ub.reduce(apply, solved), solved)
+  assert.equal([...ub, ...ub, ...ub].reduce(apply, solved), solved)
+})
+
 test('rotating and recoloring the quiz never makes two PLLs look alike', () => {
   const seen = new Map()
   for (const p of cases) {

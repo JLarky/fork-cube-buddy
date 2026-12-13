@@ -1,15 +1,20 @@
-main:has(.pll,.pll-tour) { justify-content:start; padding-bottom:max(18px,env(safe-area-inset-bottom)) }
+main:has(.pll) { justify-content:start; padding-bottom:max(18px,env(safe-area-inset-bottom)) }
 .work.pll { width:min(100%,850px); gap:12px }
 .pll h2 { font-size:clamp(29px,5vw,46px) }
 .pll p,.pll-notes p { font-size:clamp(16px,1.55vw,19px); line-height:1.35 }
 .pll p { max-width:32em; text-wrap:balance }
+.pll-family p { max-width:none; margin:-6px 0 10px; text-wrap:pretty }
+.pll-family p .btn { display:inline-flex; min-height:0; gap:4px; margin-left:4px; font-size:inherit; vertical-align:baseline }
+.pll-rest { margin-top:10px; padding-top:16px; border-top:1px solid var(--border) }
+.pll-rest p { margin-bottom:0 }
 .pll-credit { font-size:15px; color:var(--muted); line-height:1.6; text-align:center }
 .pll-credit a { color:#2955bd; text-underline-offset:3px }
 .btn.pll-corner { position:absolute; right:0; top:0; gap:5px }
 .pll-corner[aria-pressed=true] { color:#087451 }
 .pll-presets,.pll-modes,.pll-controls { display:flex; align-items:center; justify-content:center; gap:10px }
-.pll-presets { flex-wrap:wrap; gap:2px clamp(10px,4vw,36px); border-block:1px solid var(--border); width:100% }
+.pll-presets { flex-wrap:wrap; gap:2px clamp(10px,3.4vw,32px); border-block:1px solid var(--border); width:100% }
 .pll-presets .btn { font-size:clamp(14px,3.8vw,17px) }
+.pll-presets small { flex-basis:100%; margin:8px 0 -6px }
 .pll-family { width:100%; text-align:left }
 .pll-family h3 { margin:2px 0 10px; font-size:clamp(20px,2.4vw,26px) }
 .pll-family > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
@@ -62,7 +67,6 @@ main:has(.pll,.pll-tour) { justify-content:start; padding-bottom:max(18px,env(sa
   .pll-spot { gap:12px }
 }
 @media (max-width:540px) {
-  .pll-family:nth-child(3) > div { grid-template-columns:repeat(3,minmax(0,1fr)) }
   .pll-dock { width:104%; padding-inline:8px }
   .pll-dock small { font-size:14px }
   .pll-modes { gap:6px }
@@ -81,39 +85,86 @@ main:has(.pll,.pll-tour) { justify-content:start; padding-bottom:max(18px,env(sa
   .pll-controls .primary svg { display:none }
 }
 .pll-groups { width:100%; display:grid; gap:16px }
+.pll-first > div { grid-template-columns:repeat(6,minmax(0,1fr)) }
+@media (max-width:760px) {
+  .pll-first > div { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
 .pll-card button { scroll-margin-block-end:140px }
 @media (min-width:761px) {
-  .pll-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px }
-  .pll-family:nth-child(3) { grid-column:1/-1 }
-  .pll-family:nth-child(3) > div { grid-template-columns:repeat(8,minmax(0,1fr)) }
+  .pll-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; grid-auto-flow:dense }
+  .pll-family.wide { grid-column:1/-1 }
+  .pll-family.wide > div { grid-template-columns:repeat(8,minmax(0,1fr)) }
+}
+@media (max-width:540px) {
+  .pll-family.wide > div { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
 @media (min-width:370px) and (max-width:870px) {
   .pll-card b { padding-left:6px }
   .pll-card b svg { width:12px }
 }
-.pll-start { width:min(100%,575px); padding:14px 20px; border-radius:20px; background:#e9f1ff; color:#254fbb; gap:16px; font-size:20px; text-align:left }
-.pll-start:hover { background:#deebff }
-.pll-start span { flex:1 }
-.pll-start small { display:block; font-size:16px; line-height:1.3; margin-top:2px }
-.work.pll-tour,.work.pll-setup { width:min(100%,590px); gap:clamp(12px,2.4svh,21px) }
-/* On short screens, keep enough scroll room for the sticky row even
-   when a long explanation is followed by a much shorter question. */
-main:has(.pll-tour) { min-height:min(100svh,590px) }
-.work.pll-tour { padding-top:0; flex:1 0 auto; min-height:min-content; max-height:700px }
-.pll-tour nav { position:sticky; top:env(safe-area-inset-top); z-index:1; width:100%; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; background:var(--paper) }
-.pll-tour nav .back { position:static; justify-self:start }
-.pll-tour nav .pll-corner { position:static; justify-self:end }
-.pll-tour nav small { font-variant-numeric:tabular-nums }
-.pll-tour > .btn.primary { margin-top:auto }
-.pll-tour .btn:not(:disabled):hover { transform:none }
-@media (max-height:790px) {
-  .work.pll-tour { gap:10px }
-  .pll-tour .pll-pair > * { padding-block:10px }
-  .pll-tour .pll-pair svg { width:min(100%,20svh) }
+.pll-start { width:100%; display:grid; justify-items:start; gap:10px; padding:16px 18px 18px; border-radius:22px; background:#e9f1ff; text-align:left }
+.pll-start h3 { display:flex; align-items:center; gap:10px; margin:0; font-size:clamp(20px,2.4vw,25px); line-height:1.15; color:#254fbb }
+.pll-start h3 svg { flex:none }
+.pll .pll-start p { max-width:none; margin:0; text-wrap:pretty }
+.pll-start ol { list-style:none; margin:2px 0 4px; padding:0; width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.pll-start ol button { width:100%; min-height:44px; justify-content:start; gap:8px; padding:4px 10px; border-radius:13px; background:white; font-size:clamp(14px,1.5vw,16px); line-height:1.15; text-align:left }
+.pll-start ol b { flex:none; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; background:#dbe6fb; color:#254fbb; font-size:14px }
+.pll-start ol .done b { background:#22c499; color:white }
+.pll-start ol svg { stroke-width:3.5 }
+.pll-start > .btn { min-height:54px; justify-self:stretch }
+@media (min-width:541px) {
+  .pll-start > .btn { justify-self:start; padding-inline:30px }
 }
-.pll-tour h2,.pll-setup h2 { font-size:clamp(30px,5vw,43px) }
-.pll-tour p,.pll-setup p { font-size:clamp(17px,2.3vw,20px); line-height:1.35; text-wrap:balance }
-.pll-tour b { color:#172945; font-weight:950 }
+.work.pll-setup { width:min(100%,590px); gap:clamp(12px,2.4svh,21px) }
+/* The tutorial borrows the lessons' layout: where we are, one picture,
+   one sentence, and the button to go on. */
+.pll-course .teach-phases li { overflow:hidden }
+.pll-course .teach-phases li.now { background:#cfdcfb }
+.pll-course .teach-phases i { display:block; height:100%; border-radius:9px; background:var(--blue) }
+.pll-course h2 code { font-size:1.25em; padding:2px 18px; border-radius:16px }
+.pll-course .teach-choices code { font-size:21px; background:none; color:inherit; padding:0 }
+.pll-course .split:has(.teach-stage:empty) { grid-template-columns:minmax(0,560px); justify-content:center }
+.pll-course .teach-stage:empty { display:none }
+.pll-course .teach-note code { white-space:nowrap }
+.pll-course .teach-stage > svg { width:min(62vw,30svh,300px) }
+.pll-course .teach-stage > .teach-steps { align-self:center }
+.pll-course figure { margin:0; display:grid; justify-items:center; gap:4px; font-weight:1000; font-size:clamp(17px,2vw,21px) }
+.pll-course .teach-stage > figure svg { width:min(56vw,27svh,270px) }
+.pll-course figcaption b { color:#254fbb }
+.pll-course .teach-steps span { flex:1 }
+.pll-course .teach-steps span b { display:inline; width:auto; height:auto; border-radius:0; background:none; color:#254fbb; font-size:inherit; font-weight:1000 }
+@media (min-width:541px) {
+  .pll-course .teach-copy .pll-pair svg { width:min(100%,14svh,175px) }
+  .pll-course .teach-stage .pll-pair svg { width:min(100%,32svh,250px) }
+}
+.pll-course .teach-steps li b svg { stroke-width:3 }
+.pll-stages { display:flex; align-items:center; justify-content:center; gap:2px; width:100%; color:#8a9ab3 }
+.pll-stages > span { flex:none; display:grid; justify-items:center; font-size:clamp(12.5px,1.4vw,15px); font-weight:1000; color:#254fbb }
+.pll-stages figure { flex:1; min-width:0; padding:10px 2px 8px; border-radius:16px; color:var(--muted); font-size:clamp(12.5px,1.4vw,15px); line-height:1.15 }
+.pll-stages figure.now { background:#e9f1ff; color:#254fbb }
+.pll-stages figure svg { width:min(100%,104px) }
+.pll-chunks { display:flex; flex-wrap:wrap; justify-content:center; gap:6px }
+.pll-course .pll-chunks code { padding:6px 9px; border-radius:10px; font-size:17px; white-space:nowrap; transition:background .15s,color .15s }
+.pll-course .pll-chunks code.now { background:var(--blue); color:white }
+.pll-course .pll-six { align-items:start }
+.pll-course .pll-six figure { flex:1; min-width:0; font-size:clamp(14px,1.7vw,18px) }
+.pll-course .pll-six[data-count='2'] { gap:16px }
+.pll-course .pll-six[data-count='2'] figure { max-width:min(40%,200px); font-size:clamp(17px,2vw,21px) }
+.pll-pair .correct { border-color:#22c499; background:#dff5ec }
+.pll-pair .wrong { opacity:.5 }
+@media (max-width:540px) {
+  .pll-start { padding:14px 12px 14px }
+  .pll-start ol { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .pll-course .pll-pair svg { width:min(100%,19svh) }
+  .pll-course .pll-pair > * { padding:10px 6px }
+  .pll-course .pll-above svg:not(:nth-child(2)) { width:min(36vw,22svh) }
+  .pll-course .pll-chunks code { font-size:16px; padding:5px 7px }
+  .pll-course .pll-six[data-count='6'] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 12px; width:min(100%,330px,42svh) }
+  .pll-course.tight .teach-stage .stage { width:clamp(120px,100svh - 544px,min(64vw,330px)) }
+  .pll-stages figure { font-size:12px; padding-inline:0 }
+}
+.pll-setup h2 { font-size:clamp(30px,5vw,43px) }
+.pll-setup p { font-size:clamp(17px,2.3vw,20px); line-height:1.35; text-wrap:balance }
 .pll-above,.pll-opposites,.pll-six { display:flex; align-items:center; justify-content:center; gap:16px; color:#254fbb }
 .pll-above svg:not(:nth-child(2)) { width:min(34vw,25svh,185px) }
 .pll-opposites { flex-wrap:wrap; gap:8px 18px; font-weight:900 }
@@ -125,7 +176,6 @@ main:has(.pll-tour) { min-height:min(100svh,590px) }
 .pll-pair svg { width:min(100%,24svh,175px) }
 .pll-pair b { font-size:clamp(17px,3vw,21px) }
 .pll-pair p { font-size:clamp(15px,2vw,17px) }
-.pll-tour .pll-prompt { color:#254fbb; font-weight:900 }
 .pll-six { gap:clamp(6px,2vw,16px); width:100% }
 .pll-six button { flex:1; min-width:0; flex-direction:column; gap:4px }
 .pll-six svg { width:100% }
@@ -133,12 +183,9 @@ main:has(.pll-tour) { min-height:min(100svh,590px) }
 .pll-setup .btn:not(.link) { width:min(100%,315px) }
 .pll-setup p { max-width:32ch }
 @media (max-width:540px) {
-  .pll-start { gap:10px; padding:12px; font-size:18px }
-  .pll-start small { font-size:14px }
   .pll-pair { gap:8px }
   .pll-pair > * { padding:12px 6px }
   .pll-opposites { font-size:15px }
-  .pll-tour > .btn.primary { min-height:52px }
 }
 .solve code.pll-moves { max-width:100%; padding:12px 16px; border-radius:14px; background:#e9f1ff; color:#274b9a; font:700 clamp(17px,5cqw,20px)/1.6 ui-monospace,monospace; word-spacing:3px; text-align:left }
 .instructions:has(.pll-moves, [data-action=pll-practice]) .step-buttons { grid-template-columns:1fr }

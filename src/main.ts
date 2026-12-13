@@ -151,7 +151,8 @@ function openAnchor(name: string) {
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
-  if (name === 'speed' || name.startsWith('speed/')) section = new Speed(render, name.split('/')[1])
+  const [place, id, chapter] = name.split('/')
+  if (place === 'speed') section = new Speed(render, id, chapter)
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -599,7 +600,7 @@ function render() {
   if (section) {
     main.innerHTML = section.render()
     if (section instanceof Speed)
-      return section.mount((state, move, duration) => show(state, { move, duration }))
+      return section.mount(show)
     const example = section.example
     if (example) {
       show(example.state, { move: example.move, piece: example.piece, orientation: example.hold })
@@ -1025,7 +1026,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ' && target.closest('button, input, summary')) return // Keep native keyboard activation.
   if (section instanceof Speed) {
     const control = e.key === ' ' ? 'pll-play' : e.key === 'ArrowLeft' ? 'pll-prev' : 'pll-next'
-    const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"]`)
+    const step = e.key === 'ArrowLeft' ? 'tutorial-prev' : 'tutorial-next'
+    const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"], [data-action="${step}"]`)
     if (!button) return // The timer handles Space during execution drills.
     e.preventDefault()
     if (!e.repeat) button.click()
