@@ -173,9 +173,11 @@ export class Tutorial {
     const last = pairsToTry.length + 2
     const pair = pairsToTry[this.step - 2]
     return `<section class="work pll-tour">
-      ${back(this.step ? 'tutorial-prev' : 'tutorial-exit')}
-      ${btn('tutorial-exit', t('All cases', 'Alle Fälle'), 'ListOrdered', 'link pll-corner')}
-      <small>PLL · ${this.step + 1} / ${last + 1}</small>
+      <nav>
+        ${back(this.step ? 'tutorial-prev' : 'tutorial-exit')}
+        <small>PLL · ${this.step + 1} / ${last + 1}</small>
+        ${btn('tutorial-exit', t('All cases', 'Alle Fälle'), 'ListOrdered', 'link pll-corner')}
+      </nav>
       ${this.step === 0 ? intro() : this.step === 1 ? pairs() : pair ? this.compare(pair) : finish()}
       ${this.step === last ? next('tutorial-practice', t('Practice these six', 'Diese sechs üben')) : next('tutorial-next', undefined, pair && this.picked !== pair.answer)}
     </section>`

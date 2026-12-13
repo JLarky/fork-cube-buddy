@@ -2101,6 +2101,41 @@ test('PLL selection, playback and training live independently of solve progress'
   }
 })
 
+test('PLL tutorial navigation stays put across steps, answers and languages', async () => {
+  const tab = await browser.newPage({ locale: 'en-US' })
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
+    await tab.locator('.pll-tour').waitFor()
+    await tab.evaluate(() => document.fonts.ready)
+    for (const [width, height] of [
+      [390, 844],
+      [1280, 720],
+      [820, 1180],
+    ]) {
+      await tab.setViewportSize({ width, height })
+      let initial
+      for (const lang of ['en', 'de']) {
+        await tab.selectOption('#language', lang)
+        const positions = await tab.evaluate(() => {
+          const box = (s) => document.querySelector(`.pll-tour ${s}`).getBoundingClientRect()
+          const top = () => [box('.back').top, box('.pll-corner').top, box('.primary').top]
+          const result = [top()]
+          const steps = 'next next pick-Z pick-H next pick-Ua next pick-Y next'.split(' ')
+          for (const step of [...steps, ...Array(5).fill('prev')]) {
+            document.querySelector(`[data-action="tutorial-${step}"]`).click()
+            result.push(top())
+          }
+          return result
+        })
+        initial ??= positions[0]
+        for (const position of positions) assert.deepEqual(position, initial, `${lang} ${width}`)
+      }
+    }
+  } finally {
+    await tab.close()
+  }
+})
+
 test('PLL tutorial teaches pairs before practice; explanations use the question colors without scoring', async () => {
   const tab = await browser.newPage({ viewport: { width: 360, height: 800 }, locale: 'en-US' })
   tab.setDefaultTimeout(5000)
