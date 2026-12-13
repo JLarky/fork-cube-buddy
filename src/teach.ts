@@ -1960,9 +1960,9 @@ export function huntView(h: Hunt, feedback: string, intro: boolean, extras: stri
   if (intro)
     return `<div class="teach-copy hunting">
         <h2>${stageName(h.stage)}</h2>
-        ${note(h.goal)}
+        ${note(h.goal)}${holdLabel(h.hold)}
       </div>
-      <div class="teach-links"></div>
+      <div class="teach-links">${extras}</div>
       <div class="step-buttons teach-nav">${back}${next('hunt-go')}</div>`
   const what = feedback
     ? note(feedback, 'warn')

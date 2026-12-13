@@ -176,8 +176,8 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .lesson-copy:has(.progress) h2 { grid-row:4; min-height:calc(2lh + 1px); font-size:clamp(21px,7.5cqw,36px) }
 /* Fast solves and patterns have no coach or trick row. Give the move
    a larger, centered three-line slot, including during result previews. */
-.lesson-copy:has(.explain > :only-child) { grid-template-rows:auto 20px 18px auto 1fr 44px }
-.lesson-copy:has(.explain > :only-child) h2 { font-size:clamp(25px,9cqw,42px); min-height:calc(3lh + 1px); align-content:center }
+:where(.solve:not(.guide)) .lesson-copy:has(.explain > :only-child) { grid-template-rows:auto 20px 18px auto 1fr 44px }
+:where(.solve:not(.guide)) .lesson-copy:has(.explain > :only-child) h2 { font-size:clamp(25px,9cqw,42px); min-height:calc(3lh + 1px); align-content:center }
 .lesson-copy .reason { grid-row:5; align-self:start; padding:6px 10px }
 .lesson-copy .reason:has(.trick-name) { align-self:stretch; display:flex; flex-direction:column }
 .lesson-copy .reason .note { font-size:clamp(15px,4.6cqw,18px); line-height:1.25 }
@@ -413,6 +413,67 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .lesson-options i {width:30px}
   .lesson-options i:before {width:14px;height:14px}
   .lesson-options [aria-pressed=true] i:before {transform:translateX(10px)}
+}
+/* The beginner guide keeps the same toolbar, seven stages and cube across
+   searching, teaching, picking a trick and following the turns. */
+main:has(.guide) { justify-content:start; padding-bottom:30px }
+.solve.guide {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:clamp(8px,1.8svh,22px) 12px;
+  padding-top:0; --cube-size:min(100%,56svh);
+}
+.guide .back, .guide .lesson-options { position:static }
+.guide .lesson-options { justify-content:flex-end; flex-wrap:wrap }
+.guide .lesson-options button { min-height:44px; height:auto }
+.guide .phase-list, .guide .split { grid-column:1/-1; justify-self:center }
+.guide .split { align-items:start }
+.guide .split .stage { justify-self:center; width:var(--cube-size); margin:0 }
+.guide .instructions { padding:8px 0; gap:12px }
+.guide .lesson-footer .extras { flex-wrap:wrap; gap:0 16px }
+@media (max-width:1099px) {
+  .guide .lesson-options { gap:14px }
+  .guide .lesson-options svg { display:none }
+}
+@media (min-width:851px) and (max-width:1099px) {
+  .guide .lesson-options button { font-size:clamp(14px,1.6vw,16px); gap:6px }
+}
+@media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .solve.guide { row-gap:8px; --cube-size:min(100%,clamp(210px,100svh - 750px,475px)) }
+  .guide .split { gap:8px }
+  .guide .instructions { padding:0; gap:8px }
+}
+@media (min-width:761px) and (max-width:999px) {
+  .guide .split:has(.transcript) { --cube-size:min(100%,34svh) }
+}
+@media (max-width:600px) {
+  .guide .lesson-options button { flex-direction:column; gap:1px; min-width:44px }
+}
+@media (max-width:540px) {
+  .solve.guide { --cube-size:clamp(130px,100svh - 514px,min(64vw,330px)) }
+  .guide .back { margin-left:-6px }
+  .guide .split:not(:has(.live-panel)) .instructions:has(.step-buttons) {
+    /* Reserve header, toolbar, stages, three gaps and fixed navigation
+       (58 + 44 + 26 + 3×8 + 82). The secondary actions sit just above it. */
+    min-height:calc(100svh - var(--cube-size) - 234px);
+  }
+  .guide :is(.lesson-footer,.teach-links) { margin-top:auto }
+  .guide .lesson-footer, .guide .lesson-footer .btn { min-height:40px }
+  .guide.entry .lesson-copy { min-height:0; padding-block:clamp(0px,100svh - 600px,16px) }
+}
+@media (max-width:540px) and (max-height:800px) {
+  .guide .lesson-copy { min-height:235px }
+  .guide .lesson-copy:has(.progress) { grid-template-rows:auto 18px 30px auto 1fr 40px; row-gap:2px }
+  .guide .lesson-copy:has(.progress) h2 { font-size:21px }
+  .guide .lesson-copy .goal { min-height:30px }
+  .guide .explain .btn { min-height:40px }
+  .guide .lesson-copy .reason { padding-block:4px }
+  .guide .lesson-copy .reason .note { font-size:15px }
+}
+@media (max-width:400px) {
+  .solve.guide { column-gap:10px }
+  .guide .lesson-options { justify-content:space-between; gap:4px }
+}
+@media (max-width:355px) {
+  .guide .back { font-size:0; width:44px; gap:0 }
 }
 .explain:has(> :only-child) { grid-template-columns:1fr }
 .extras { gap:clamp(16px,3vw,34px) }

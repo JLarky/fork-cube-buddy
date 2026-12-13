@@ -12,10 +12,6 @@ main:has(.library) { justify-content:start }
 .library-card small { margin-top:3px; justify-content:start; font-size:clamp(14px,1.5vw,16px) }
 .library-card svg:first-child { width:clamp(44px,6vw,56px); filter:drop-shadow(0 2px 1px #17294524) }
 .library-card svg:last-child { color:var(--blue); margin-left:auto }
-/* Leave enough space for “Zurück” beside the longer German titles. */
-@media (max-width:480px) {
-  .trick-guide:has(.library-index) h2 { width:100%; padding-inline:80px 8px }
-}
 @media (min-width:720px) {
   .work.library { padding-top:0; gap:16px }
   .library-shelves { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 26px }

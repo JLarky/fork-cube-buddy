@@ -56,7 +56,8 @@ export class Camera {
     ) => void,
     private devices: (inputs: MediaDeviceInfo[], current: string) => void,
     private failed: () => void,
-    private live = false,
+    // A Live turn supplies a unique token. Outside a turn only show video.
+    private liveTurn?: () => object | undefined,
   ) {
     this.video.playsInline = true
     this.video.muted = true
@@ -139,13 +140,17 @@ export class Camera {
     const video = this.video
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
     this.worker = worker
+    const live = !!this.liveTurn
+    let turn: object | undefined
     let busy = false
     let capturedAt = -Infinity
     let lastFrame = -1
     worker.onerror = fail
     worker.onmessage = ({ data }: MessageEvent<{ full: Detection[]; detail?: Detection[] }>) => {
       busy = false
-      if (id !== this.request || (this.live && performance.now() - capturedAt > maxLiveAge)) return
+      // A seek or preview can replace the turn while the worker is busy.
+      if (id !== this.request || turn !== this.liveTurn?.()) return
+      if (live && performance.now() - capturedAt > maxLiveAge) return
       this.latest = data.full
       this.latestAt = capturedAt
       this.preview(data.full, false, capturedAt, data.detail)
@@ -153,23 +158,24 @@ export class Camera {
     const sample = (frameId = video.currentTime) => {
       if (id !== this.request || busy || video.readyState < 2 || !video.videoWidth) return
       const now = performance.now()
-      if (this.live && (frameId === lastFrame || now - capturedAt < 80)) return
+      turn = this.liveTurn?.()
+      if (live && (!turn || frameId === lastFrame || now - capturedAt < 80)) return
       busy = true
       capturedAt = now
       lastFrame = frameId
       try {
-        const frame = crop(video, this.live, this.live ? liveSize : size)
+        const frame = crop(video, live, live ? liveSize : size)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
-        const detail = this.live ? crop(video, true, liveSize, 0.5) : undefined
+        const detail = live ? crop(video, true, liveSize, 0.5) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
-        worker.postMessage({ frame, live: this.live, detail }, transfer)
+        worker.postMessage({ frame, live, detail }, transfer)
       } catch {
         fail()
       }
     }
-    if (this.live && typeof video.requestVideoFrameCallback === 'function') {
+    if (live && typeof video.requestVideoFrameCallback === 'function') {
       const next: VideoFrameRequestCallback = (now, frame) => {
         if (id !== this.request) return
         handle = video.requestVideoFrameCallback(next)
@@ -182,10 +188,10 @@ export class Camera {
     } else {
       const timer = window.setInterval(
         () => {
-          if (this.live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
+          if (live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
           else sample()
         },
-        this.live ? 90 : 66,
+        live ? 90 : 66,
       )
       this.cancelFrames = () => clearInterval(timer)
     }

@@ -2,7 +2,7 @@
    and the button to go on. Wide screens keep the two columns. */
 main:has(.teach) { justify-content:start }
 .teach .split { align-items:start }
-.teach .instructions { gap:14px }
+.pll-course .instructions { gap:14px }
 .teach-phases { display:flex; align-items:center; gap:12px; width:100%; font-size:15px; font-weight:900; line-height:1.2; text-align:left }
 .teach-phases b { color:var(--muted); font-weight:900; white-space:nowrap }
 .teach-phases .now { color:#254fbb; white-space:nowrap; font-variant-numeric:tabular-nums }
@@ -10,6 +10,9 @@ main:has(.teach) { justify-content:start }
 .teach-phases li { flex:1; height:9px; border-radius:9px; background:#e3eaf3 }
 .teach-phases li.done { background:#22c499 }
 .teach-phases li.now { background:var(--blue) }
+/* Within a guide the lesson steps share the instruction column. */
+.guide .teach-phases { margin:0; gap:8px; font-size:14px; line-height:18px }
+.guide .teach-phases b { white-space:normal }
 
 .teach-stage { position:relative; width:100%; display:grid; justify-items:center }
 .teach-stage .tool { position:absolute; z-index:3; bottom:0; right:0; height:46px; width:46px; min-height:0; border-radius:50% }
@@ -49,10 +52,6 @@ main:has(.teach) { justify-content:start }
 .teach-nick, .teach-goal, .teach-tip { font-size:15px; line-height:1.3; color:var(--muted); font-weight:800 }
 .teach-tip { display:flex; align-items:center; gap:6px; text-align:left }
 .teach-links { display:flex; flex-wrap:wrap; justify-content:center; gap:0 22px; min-height:44px }
-.teach-entry { display:grid; justify-items:center }
-/* Before a lesson there is only the grip to show: no need to hold space
-   for a turn's explanation. */
-.solve.entry .lesson-copy { min-height:0; padding-block:clamp(10px,3svh,40px) }
 .swatch { white-space:nowrap }
 .swatch .dot { margin-right:.2em }
 /* The words for what is marked on the cube carry the mark's color. */
@@ -71,25 +70,30 @@ main:has(.teach) { justify-content:start }
   .teach-stage .stage { width:min(100%,56svh) }
 }
 @media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
-  .solve.teach { gap:10px; padding-top:46px }
-  .teach .split { gap:10px }
-  .teach .instructions { gap:10px; max-width:560px }
-  .teach .teach-stage .stage { margin:0; width:clamp(240px,100svh - 700px,min(70vw,560px)) }
+  .solve.pll-course { gap:10px; padding-top:46px }
+  .pll-course .split { gap:10px }
+  .pll-course .instructions { gap:10px; max-width:560px }
+  .pll-course .teach-stage .stage { margin:0; width:clamp(240px,100svh - 700px,min(70vw,560px)) }
   .teach-copy { min-height:340px; justify-content:start }
   .teach-copy h2 { font-size:clamp(26px,4.4vw,36px) }
   .teach-lines li, .teach-note, .teach-steps li, .teach-ticks li { font-size:clamp(17px,2.4vw,20px) }
-  .teach-nav { width:min(100%,420px) }
+  .teach-nav, .guide .step-buttons { width:min(100%,420px) }
+}
+@media (min-width:541px) {
+  /* Align Next and Check with a normal turn, accounting for the lesson steps. */
+  .guide .teach-copy { min-height:330px }
+  .guide .teach-links { order:1 }
 }
 @media (max-width:540px) {
   /* One sentence at a time, right under the cube. The button stays put at
      the bottom of the screen, within reach of a thumb. */
-  main:has(.teach) { padding-bottom:calc(82px + env(safe-area-inset-bottom)) }
+  main:has(.teach, .guide .step-buttons) { padding-bottom:calc(82px + env(safe-area-inset-bottom)) }
   /* Every line counts on a phone: the app's own header gives way. */
-  body:has(.teach) header { padding:10px 0 4px }
-  .solve.teach { gap:8px }
-  .teach .split { gap:8px }
-  .teach .instructions { gap:8px }
-  .teach .teach-stage .stage { width:clamp(150px,100svh - 478px,min(64vw,330px)) }
+  body:has(.teach, .guide) header { padding:10px 0 4px }
+  .solve.pll-course { gap:8px }
+  .pll-course .split { gap:8px }
+  .pll-course .instructions { gap:8px }
+  .pll-course .teach-stage .stage { width:clamp(150px,100svh - 478px,min(64vw,330px)) }
   .teach-copy { gap:8px; min-height:0 }
   .teach-copy.hunting { gap:6px }
   .teach-copy h2 { font-size:clamp(22px,6.3vw,30px) }
@@ -105,7 +109,7 @@ main:has(.teach) { justify-content:start }
   .teach-links { min-height:40px }
   .teach-links:empty { display:none }
   .teach-links .btn { min-height:40px; font-size:15px }
-  .teach-nav { position:fixed; z-index:6; left:0; right:0; bottom:0; width:auto; grid-template-columns:54px minmax(0,1fr); padding:14px 5% calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(#fffdf700,var(--paper) 14px) }
+  .teach-nav, .guide .step-buttons { position:fixed; z-index:6; left:0; right:0; bottom:0; width:auto; grid-template-columns:54px minmax(0,1fr); padding:14px 5% calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(#fffdf700,var(--paper) 14px) }
   .teach-nav .secondary { height:56px; font-size:17px }
   .underside { font-size:12px }
   .underside .grid { width:58px }
@@ -114,8 +118,17 @@ main:has(.teach) { justify-content:start }
   .teach-phases { font-size:13.5px; gap:8px }
   .teach-phases ol { gap:3px }
 }
+/* On shorter phones reserve space for feedback and the check action,
+   including when all three answers are still on screen. */
+@media (max-width:540px) and (max-height:740px) {
+  .guide .teach-copy h2 { font-size:21px }
+  .guide .teach-copy :is(li,.teach-note) { font-size:15px; padding:6px 10px }
+  .guide .teach-copy { gap:5px }
+  .guide .teach-choices .btn { min-height:44px }
+  .guide .instructions { gap:6px }
+}
 @media (max-width:340px), (max-width:540px) and (max-height:600px) {
-  .teach .teach-stage .stage { width:clamp(120px,100svh - 440px,64vw) }
+  .pll-course .teach-stage .stage { width:clamp(120px,100svh - 440px,64vw) }
   .teach-copy h2 { font-size:20px }
   .teach-lines li, .teach-note, .teach-steps li, .teach-ticks li { font-size:15px; padding:6px 10px }
   .teach-choices .btn { min-height:44px; font-size:15px }

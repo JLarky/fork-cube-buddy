@@ -1,13 +1,7 @@
 /* Trick selection uses the same cube and the space normally occupied by the
    next-turn instructions. Keep the entry point off the rotating stickers. */
 .solve .try-tricks { position:absolute; z-index:3; bottom:0; right:0; min-height:46px; font-size:17px; padding:0 16px; background:#fff3cd; border-color:#ffd56a; color:#72450c; box-shadow:0 3px 0 #f4cd6d }
-.achievements li:before { display:none }
-.picking .guided { position:absolute; top:0; right:0 }
 .picking .stage .tool { position:absolute; z-index:3; bottom:0; right:0; height:46px; width:46px; min-height:0; border-radius:50% }
-/* A filtered card list or a preview can be much shorter than the full
-   list. Anchor the stage and the navigation, not the center of the list. */
-main:has(.picking) { justify-content:start }
-.picking .split { align-items:start }
 .picking .instructions { gap:14px }
 .picking h2 { font-size:clamp(30px,3vw,42px) }
 .picking p { font-size:clamp(17px,1.45vw,20px); line-height:1.35; max-width:32ch }
@@ -39,15 +33,19 @@ main:has(.picking) { justify-content:start }
   .picker-tools .btn { font-size:15px }
   .lesson-copy .orientation { font-size:14px }
 }
-.achievements button { display:block; margin:auto; color:#254fbb; width:100%; min-height:44px }
+.achievements button { display:block; margin:auto; color:#254fbb; width:100% }
 .achievements button b { background:#e2ebff; box-shadow:0 0 0 2px var(--blue) }
 @media (max-width:760px), (max-height:750px) {
-  .picking .achievements li { display:grid; place-items:center; min-height:44px }
+  /* Extend the tap target without shifting the badges off the line. */
+  .achievements button:after { content:''; position:absolute; inset:-7px 0 }
+}
+
+@media (min-width:761px) {
+  .split:has(.transcript) .stage :is(.try-tricks,.tool) { right:0 }
 }
 
 /* The example has its own controls, separate from the child's real turns. */
-.trick-guide { padding-top:0; gap:10px }
-.trick-guide h2 { font-size:clamp(28px,3vw,40px); line-height:1.15; padding:0 90px }
+.trick-guide h2 { font-size:clamp(28px,3vw,40px); line-height:1.15; text-align:center }
 .trick-guide h3 { font-size:19px; margin-bottom:3px; color:#254fbb }
 .trick-guide .instructions { text-align:left; align-items:stretch; gap:18px }
 .trick-guide p { font-size:clamp(16px,1.35vw,19px); line-height:1.4 }
@@ -68,8 +66,7 @@ main:has(.picking) { justify-content:start }
 .example-moves code { padding:8px; min-width:35px }
 .example-moves button:is([aria-current=step],:hover) code { background:var(--blue); color:white }
 @media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
-  .solve.trick-guide { padding-top:0; gap:4px }
-  .trick-guide h2 { font-size:23px; padding:8px 65px; min-height:44px }
+  .trick-guide h2 { font-size:23px }
   .trick-guide .instructions { gap:12px; margin-top:10px }
   .trick-guide .stage { width:min(62vw,28svh) }
   .trick-guide h3 { font-size:17px }

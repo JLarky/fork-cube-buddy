@@ -405,6 +405,7 @@ export class Cube {
   private look: [number, number] = [0, 0]
   private observer: ResizeObserver
   private orientation = new T.Quaternion()
+  private regrip?: T.Quaternion
   private start = 0
   private frame = 0
   private wake = 0
@@ -482,13 +483,9 @@ export class Cube {
       rotation.multiply(new T.Matrix4().makeBasis(top.clone().cross(front), top, front).transpose())
     }
     this.orientation.setFromRotationMatrix(rotation)
-    if (from) {
-      // A regrip with the same color on top is a turn around the vertical axis.
-      const turned = from.multiply(this.orientation.clone().invert())
-      if (Math.abs(turned.x) + Math.abs(turned.z) < 0.001) this.yaw += 2 * Math.atan2(turned.y, turned.w)
-      else this.pitch = this.yaw = 0
-      this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))
-    }
+    // A change of top color needs a whole-cube flip, not a yaw. Interpolate
+    // the grip separately from the learner's camera angle and any face turn.
+    this.regrip = from && from.angleTo(this.orientation) > 0.001 ? from : undefined
     const paints = ['paintX', 'paintY', 'paintZ'].map((k) => this.blocks.geometry.attributes[k])
     const ids = pieces.map(({ stickers }) =>
       stickers
@@ -569,9 +566,9 @@ export class Cube {
     this.request()
   }
 
-  private orient(pitch: number, yaw: number) {
+  private orient(pitch: number, yaw: number, grip = this.orientation) {
     this.pivot.rotation.set(0.44 + this.look[0] + pitch, -0.58 + this.look[1] + yaw, 0)
-    this.pivot.quaternion.multiply(this.orientation)
+    this.pivot.quaternion.multiply(grip)
   }
 
   private request = () => {
@@ -590,7 +587,14 @@ export class Cube {
       else this.request()
     }
     this.last = now
-    this.orient(this.pitch, this.yaw)
+    let grip = this.orientation
+    if (this.regrip) {
+      const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
+      grip = this.regrip.clone().slerp(this.orientation, fraction)
+      if (fraction < 1) this.request()
+      else this.regrip = undefined
+    }
+    this.orient(this.pitch, this.yaw, grip)
     // Recenter the perspective projection when at rest; leave room for corners
     // to swing out when dragging or showing a move.
     const offset = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)

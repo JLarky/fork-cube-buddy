@@ -18,6 +18,7 @@ export class Live {
   private matcher?: LiveMatcher
   private gate?: LiveGate
   private index = -1
+  private rewound = false
   private expected = ''
   private goal = ''
   private start = ''
@@ -50,11 +51,11 @@ export class Live {
       timeline,
       turns,
     } = session
-    if (this.failed || index === this.index) return
+    if (this.failed || (this.gate && index === this.index)) return
     // “I did it!” also establishes the starting state for the next turn.
     // Only celebrate camera confirmations. A jump or a restart is neither.
     const anchored = !!this.gate && index === this.index + 1 && this.goal === timeline[index]
-    const rewound = index < this.index
+    if (this.index >= 0 && index !== this.index) this.rewound = index < this.index
     this.celebrate = anchored && this.phase === 'advance'
     this.expected = turns[index].move
     this.start = timeline[index]
@@ -68,21 +69,27 @@ export class Live {
       index === turns.length - 1,
       this.lastFeedback,
       anchored,
-      rewound,
+      this.rewound,
     )
   }
 
-  show(container: HTMLElement, paused: boolean) {
-    // A preview stops the stream, but removing the panel would also move
-    // the cube and every control to a different column.
-    if (paused) {
-      this.panel.dataset.phase = 'paused'
-      this.panel.innerHTML = `<div class="live-window">${icon('Pause', 48)}</div>
-        <div class="live-tools row" aria-hidden="true"></div>
-        <div class="live-status">${t('Live paused', 'Live pausiert')}</div>`
-      container.append(this.panel)
-      return
-    }
+  // Keep the preview and navigation history, but no evidence from the turn.
+  watch() {
+    this.gate = undefined
+    this.matcher = undefined
+    this.overlay.replaceChildren()
+    this.celebrate = false
+  }
+
+  // After a seek the result may still be in view. Require the starting
+  // state before counting a turn, even if a lesson comes first.
+  reset() {
+    this.watch()
+    this.index = -1
+    this.rewound = true
+  }
+
+  show(container: HTMLElement) {
     const fresh = !this.failed && !this.camera
     if (fresh) {
       this.camera = new Camera(
@@ -93,7 +100,7 @@ export class Live {
           this.failed = true
           this.render()
         },
-        true,
+        () => this.gate,
       )
     }
     this.panel.innerHTML = `<div class="live-window">
@@ -104,7 +111,7 @@ export class Live {
       <b title="${t('Video stays on this device.', 'Das Video bleibt auf diesem Gerät.')}">Live · Beta</b>
       ${this.failed ? tool('live-retry', t('Retry', 'Erneut versuchen'), 'RotateCcw') : tool('live-flip', t('Flip camera', 'Kamera wechseln'), 'SwitchCamera')}
       ${this.failed ? '' : mirrorTool()}
-      ${this.failed ? '' : tool('live-replay', t('Show this turn again', 'Zug noch mal zeigen'), 'RotateCcw')}
+      ${this.gate ? tool('live-replay', t('Show this turn again', 'Zug noch mal zeigen'), 'RotateCcw') : ''}
     </div>`
     this.celebrate = false
     this.panel.style.removeProperty('--confirm')
@@ -120,9 +127,7 @@ export class Live {
   }
 
   flip() {
-    this.index = -1
-    this.gate = undefined
-    this.overlay.replaceChildren()
+    this.watch()
     void this.camera?.flip()
     this.render()
   }
@@ -130,35 +135,34 @@ export class Live {
   stop() {
     this.camera?.dispose()
     this.camera = undefined
-    this.gate = undefined
-    this.matcher = undefined
+    this.watch()
     this.failed = false
     this.index = -1
-    this.overlay.replaceChildren()
-    this.celebrate = false
+    this.rewound = false
   }
 
-  private message(text?: string, badge = '') {
-    this.panel.dataset.phase = this.failed ? 'failed' : this.phase
-    const message =
-      text ??
-      (this.failed
-        ? t('No camera. You can still play by hand.', 'Keine Kamera. Du kannst trotzdem weitermachen.')
-        : this.phase === 'undo'
-          ? t('Turn it back, then pause.', 'Dreh zurück und warte kurz.')
-          : this.phase === 'half'
-            ? t('One more quarter turn.', 'Noch eine Vierteldrehung.')
-            : t('Watching your cube…', 'Ich schaue zu…'))
-    const feedback = badge + `<span>${message}</span>`
+  private prompt() {
+    if (this.failed)
+      return t('No camera. You can still play by hand.', 'Keine Kamera. Du kannst trotzdem weitermachen.')
+    if (!this.gate) return t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.')
+    if (this.phase === 'undo') return t('Turn it back, then pause.', 'Dreh zurück und warte kurz.')
+    if (this.phase === 'half') return t('One more quarter turn.', 'Noch eine Vierteldrehung.')
+    return t('Watching your cube…', 'Ich schaue zu…')
+  }
+
+  private message(text = this.prompt(), badge = '') {
+    this.panel.dataset.phase = this.failed ? 'failed' : (this.phase ?? 'watch')
+    const feedback = badge + `<span>${text}</span>`
     if (feedback !== this.feedback) this.status.innerHTML = this.feedback = feedback
   }
 
   private observe(detections: Detection[], at: number, detail?: Detection[]) {
-    if (!this.gate || !this.matcher || document.hidden) return
+    if (!this.gate || !this.matcher || this.gate.phase === 'advance' || document.hidden) return
     const match = this.matcher.track(detections, this.expected, at, detail)
     const previous = this.observed
     const clear = this.gate.read(match, at)
     if (this.phase === 'advance') return this.advance()
+    if (this.phase === 'ready') this.rewound = false
     // Starting the camera no longer replaces the lesson. Only redraw it
     // when the actual instruction changes (a half turn or a correction).
     if (previous !== this.observed) {

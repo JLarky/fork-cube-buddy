@@ -305,20 +305,22 @@ test('the grip screen leads into the lesson, and one switch brings back the plai
   try {
     const toggle = button('explain', tab)
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
-    // Hold the cube for the search, with the cross underneath.
-    assert.match(await tab.locator('.orientation').innerText(), /Yellow on top/)
+    // Switching the teacher on or off must not silently change the grip.
+    const grip = await tab.locator('.orientation').innerText()
+    assert.match(grip, /White on top/)
     assert.match(await button('tricks', tab).innerText(), /Let’s go!/)
     assert.equal(await tab.locator('.try-tricks').count(), 0)
-    await tab.locator('.teach-entry [data-action=explain]').click()
+    await toggle.click()
     assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
     assert.equal(await tab.evaluate(() => localStorage.explain), 'false')
-    assert.match(await tab.locator('.orientation').innerText(), /White on top/)
+    assert.equal(await tab.locator('.orientation').innerText(), grip)
     assert.match(await button('play', tab).innerText(), /I’m ready!/)
     assert.equal(await tab.locator('.try-tricks').count(), 1)
     await toggle.click()
     assert.equal(await tab.evaluate(() => localStorage.explain), 'true')
     await click('tricks', tab)
-    // A new step is introduced before anything is asked.
+    // The change of grip is explicit at the start of the search.
+    assert.match(await tab.locator('.orientation').innerText(), /Yellow on top/)
     assert.equal(await tab.locator('.teach-copy h2').innerText(), 'White corners')
     assert.match(await tab.locator('.teach-note').innerText(), /Flip the cube over: yellow goes on top/)
     assert.match(await tab.locator('.teach-phases span.now').innerText(), /1\/6 · Find/)
@@ -329,6 +331,83 @@ test('the grip screen leads into the lesson, and one switch brings back the plai
     // The list of tricks is still there for whoever wants it.
     await click('hunt-list', tab)
     assert.ok((await tab.locator('.trick-card').count()) > 0)
+  } finally {
+    await tab.close()
+  }
+})
+
+test('guide settings stay available together on grip, search, pick, preview, independent and turn screens', async () => {
+  const tab = await open(cubes.insertLeft, { language: 'de' })
+  const tap = (action) => click(action, tab)
+  const options = tab.locator('.lesson-options button')
+  const settings = async (expected) => {
+    const values = await options.evaluateAll((buttons) =>
+      buttons.map((b) => [b.dataset.action, b.ariaPressed]),
+    )
+    assert.deepEqual(
+      values,
+      ['explain', 'teaching', 'notation', 'live'].map((a, i) => [a, String(expected[i])]),
+    )
+    assert.equal(await tab.locator('.phase-list li:visible').count(), 7)
+    assert.equal(await tab.locator('.guide .back[data-action=lessons]').count(), 1)
+    assert.equal(await tab.locator('.guide [data-action=check]').count(), 1)
+  }
+  try {
+    await settings([true, false, false, false])
+    for (const width of [320, 360, 390, 600, 850, 1024, 1280]) {
+      await tab.setViewportSize({ width, height: 800 })
+      assert.ok(
+        await tab.evaluate(() => {
+          const rects = [...document.querySelectorAll('.guide .back, .lesson-options button')].map((el) =>
+            el.getBoundingClientRect(),
+          )
+          return rects.every(
+            (r, i) =>
+              r.width > 0 &&
+              r.left >= 0 &&
+              r.right <= innerWidth &&
+              rects.slice(0, i).every((p) => p.right <= r.left || p.bottom <= r.top),
+          )
+        }),
+        `toolbar fits at ${width}`,
+      )
+    }
+    await tap('teaching')
+    await settings([false, true, false, false])
+    await tap('explain')
+    await settings([true, false, false, false])
+    assert.deepEqual(await tab.evaluate(() => [localStorage.explain, localStorage.teaching]), [
+      'true',
+      'false',
+    ])
+    await tap('tricks')
+    await tap('notation')
+    await settings([true, false, true, false])
+    await tap('hunt-list')
+    await tap('recommend')
+    await tap('why')
+    await settings([true, false, true, false])
+    await tap('teaching')
+    await tap('close-example')
+    await settings([false, true, true, false])
+    await tap('own-trick')
+    await tap('compare')
+    await settings([false, true, true, false])
+    await tab.keyboard.press('ArrowLeft')
+    assert.ok(await button('compare', tab).isVisible())
+    await tab.keyboard.press('ArrowLeft')
+    assert.ok(await button('own-trick', tab).isVisible())
+    await tap('own-trick')
+    await tap('play')
+    const move = await tab.locator('.goal code').innerText()
+    await tap('result')
+    await tab.keyboard.press('ArrowRight')
+    assert.equal(await tab.locator('.goal code').innerText(), move)
+    assert.equal((await saved(tab)).index, 0)
+    await tap('teaching')
+    await settings([false, false, true, false])
+    await tab.locator('.guide .back').click()
+    assert.equal((await saved(tab)).index, 0)
   } finally {
     await tab.close()
   }
@@ -648,11 +727,35 @@ test('every lesson fits a phone in both languages, from the search to the check'
 test('a whole solve, lesson after lesson: search, learn, turn, and the cube ends up solved', async () => {
   const tab = await open(cubes.cross, { language: 'de' })
   try {
+    await tab.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      setInterval(() => context.fillRect(0, 0, 50, 50), 100)
+      window.streams = []
+      navigator.mediaDevices.getUserMedia = async () => {
+        const stream = canvas.captureStream(10)
+        window.streams.push(stream)
+        return stream
+      }
+    })
+    await click('live', tab)
     await click('tricks', tab)
     const steps = new Set()
     let lessons = 0
     let moves = 0
     for (let step = 0; step < 3000 && !(await tab.locator('.trophy').count()); step++) {
+      assert.ok(
+        await tab.evaluate(() => {
+          const stream = document.querySelector('.live-feed video')?.srcObject
+          const watching = document.querySelector('.live-panel')?.dataset.phase === 'watch'
+          return (
+            stream?.active &&
+            stream === window.streams[0] &&
+            watching === !document.querySelector('.teach[data-kind=turn]')
+          )
+        }),
+        `camera and recognition at step ${step}`,
+      )
       if (await button('hunt-go', tab).count()) {
         steps.add(await tab.locator('.teach-copy h2').innerText())
         await click('hunt-go', tab)
@@ -676,6 +779,7 @@ test('a whole solve, lesson after lesson: search, learn, turn, and the cube ends
     }
     assert.equal(await tab.locator('.trophy').count(), 1)
     assert.equal(await tab.evaluate(() => localStorage.progress), undefined)
+    assert.deepEqual(await tab.evaluate(() => window.streams.map((s) => s.active)), [false])
     assert.deepEqual([...steps], ['Weißes Kreuz', 'Weiße Ecken', 'Mittlere Reihe'])
     assert.ok(lessons >= 12 && moves > 60, `${lessons} searches, ${moves} turns`)
     // Tricks recognized at the first try are remembered, the last layer's as well.

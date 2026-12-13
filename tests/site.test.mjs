@@ -292,6 +292,8 @@ test('lesson keys step once, go back, and respect focused controls', async () =>
   await page.keyboard.press('Space')
   assert.ok(await page.locator('.note').isVisible())
   await page.keyboard.press('Space')
+  assert.equal(await heading(), first) // Close the preview without confirming a move.
+  await page.keyboard.press('Space')
   assert.equal(await heading(), second)
   for (let i = 0; i < 15 && !(await button('long-demo').count()); i++) {
     await page.keyboard.press('ArrowRight')
@@ -1271,7 +1273,6 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     })
     await tab.goto(server.resolvedUrls.local[0])
     await tap('resume')
-    await tap('play')
     await tab.evaluate(setupRotation)
     await tab.evaluate(() => {
       const start = JSON.parse(localStorage.progress).start
@@ -1316,6 +1317,11 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     assert.equal(await toggle.getAttribute('aria-label'), 'Live mode')
     await tap('live')
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+    await phase('watch')
+    // The camera sees the result on the grip screen, but this isn't a turn yet.
+    await tab.waitForFunction(() => document.querySelector('.live-feed video')?.currentTime > 0.8)
+    assert.equal(await index(), 0)
+    await tap('play')
     assert.ok(await tab.locator('[data-action=advance]').isVisible())
     assert.match(await tab.locator('h2').innerText(), /right side down/i)
     await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
@@ -1366,6 +1372,12 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     await checkMirror(tab, false)
     await phase('ready')
     assert.deepEqual(await tab.evaluate(() => window.tracks.map((t) => t.readyState)), ['ended', 'live'])
+    // Jumping the transcript clears the previous observation, not the camera.
+    await tap('notation')
+    await tap('jump-1')
+    await tap('jump-0')
+    await tap('notation')
+    await phase('ready')
     await show('U')
     await phase('undo')
     await checkMirror(tab, false)
@@ -1383,9 +1395,15 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     assert.equal(await tab.locator('[data-action=live]').count(), 1)
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
     assert.deepEqual(await liveBounds(), playing)
-    assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
+    assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'live')
+    await phase('watch')
+    await show("R'")
+    await tab.waitForTimeout(900)
+    assert.equal(await index(), 0)
+    await show('')
     await tap('play')
     await phase('ready')
+    assert.equal(await tab.evaluate(() => window.tracks.length), 2) // only the explicit camera flip
     // A turn and a natural regrip, not a simultaneous corner scan.
     await show("R'", 64, 0, 0, 0)
     await tab.waitForTimeout(2100)

@@ -3,7 +3,7 @@ import { type Engine, type Trick } from './engine'
 import { pieceLocation } from './cube'
 import { stageName, trickLesson, inverse, instruction, localMove, type Turn } from './lessons'
 import { trickTitle, trickInfo } from './trick-copy'
-import { back, btn, colorName, dot, icon, next, t, tool, turnWords } from './ui'
+import { btn, colorName, dot, icon, next, t, tool, turnWords } from './ui'
 
 export function achievement(i: number) {
   const d = colorName('D')
@@ -75,11 +75,7 @@ export function trickGuide(
         `<button data-action="example-${i + 1}" aria-label="${i + 1}. ${instruction(m)}" aria-current="${step === i + 1 ? 'step' : 'false'}"><code>${m}</code></button>`,
     )
     .join('')
-  return `<section class="work solve trick-guide">
-    ${back('close-example')}
-    <h2>${trickTitle(trick.id)}</h2>
-    <div class="split">
-      <div class="trick-example">
+  return `<div class="trick-example">
         <div class="stage"><div id="model"></div></div>
         <div class="example-controls">
           ${tool(`example-${step - 1}`, t('Previous example turn', 'Voriger Beispielzug'), 'ArrowLeft', !step)}
@@ -89,6 +85,7 @@ export function trickGuide(
         <div class="example-moves">${buttons}</div>
       </div>
       <div class="instructions">
+        <h2>${trickTitle(trick.id)}</h2>
         ${guided && trick.hold !== 'UF' ? `<p class="example-grip">${t('I turned the cube to show the trick. Keep yours still!', 'Für den Trick habe ich den Würfel anders gehalten. Lass deinen so, wie er ist!')}</p>` : ''}
         ${holdLabel(trick.hold)}
         <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${turnWords(why)}</p></div>
@@ -103,8 +100,7 @@ export function trickGuide(
               : ''
         }
         ${close}
-      </div>
-    </div></section>`
+      </div>`
 }
 
 const colors = (piece: string) =>
@@ -114,6 +110,7 @@ const unique = (values: string[]) => [...new Set(values)]
 // A picker never owns the playhead. Filtering, inspecting a different hold
 // and previewing an outcome must all leave the saved route untouched.
 export class TrickPicker {
+  parent?: TrickPicker
   readonly done: boolean[]
   readonly options: Trick[]
   private family?: string
@@ -189,6 +186,7 @@ export class TrickPicker {
   }
 
   pick(action: string) {
+    const parent = this.snapshot()
     if (action.startsWith('aim-')) {
       this.goal = Number(action.slice(4))
     } else if (action.startsWith('family-')) {
@@ -210,16 +208,17 @@ export class TrickPicker {
       this.rethink = !this.options.length
       this.result = false
     } else return false
+    if (action !== 'outcome') this.parent = this.root ? undefined : parent
     return true
   }
 
-  render(check: string) {
+  render(independent: boolean) {
     const selected = this.selected
     const explain = btn('why', t('Explain trick', 'Trick erklären'), 'BookOpen', 'link')
     if (this.rethink)
       return `<h2>${t('Let’s rethink!', 'Neuer Plan!')}</h2>
       <p>${t('I don’t know how to finish with these tricks. Let’s find another way from here.', 'Mit diesen Tricks komme ich nicht weiter. Suchen wir einen anderen Weg!')}</p>
-      ${next('guided', t('Make a new plan', 'Neuen Plan machen'))}${check}`
+      ${next('guided', t('Make a new plan', 'Neuen Plan machen'))}`
     if (selected) {
       const n = trickLesson(selected).moves.split(' ').length
       const warning = selected.loses.map(achievement).join(', ')
@@ -231,7 +230,7 @@ export class TrickPicker {
         ${
           this.result
             ? next('outcome', t('Back to my cube', 'Zurück zu meinem Würfel'))
-            : `<div class="picker-tools">${next('begin-trick', t('Step by step', 'Schritt für Schritt'))}${!check || selected.id === 'undo' ? '' : btn('own-trick', t('I know it!', 'Kann ich schon!'), 'Lightbulb', 'link')}</div>
+            : `<div class="picker-tools">${next('begin-trick', t('Step by step', 'Schritt für Schritt'))}${!independent || selected.id === 'undo' ? '' : btn('own-trick', t('I know it!', 'Kann ich schon!'), 'Lightbulb', 'link')}</div>
         <div class="picker-tools">${explain}
         ${btn('outcome', t(`See the result · ${n} ${n === 1 ? 'turn' : 'turns'}`, `Ergebnis ansehen · ${n} ${n === 1 ? 'Zug' : 'Züge'}`), 'CirclePlay', 'link')}</div>`
         }`
@@ -262,7 +261,7 @@ export class TrickPicker {
         this.target
           ? ''
           : `<div class="picker-tools">${btn('recommend', t('Show me', 'Zeig’s mir'), 'Lightbulb', 'link')}
-      ${this.previous && this.previous.id !== 'undo' ? btn('undo-trick', t('Undo trick', 'Trick zurück'), 'Undo2', 'link') : ''}${check}</div>`
+      ${this.previous && this.previous.id !== 'undo' ? btn('undo-trick', t('Undo trick', 'Trick zurück'), 'Undo2', 'link') : ''}</div>`
       }`
   }
 }

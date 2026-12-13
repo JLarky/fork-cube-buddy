@@ -159,7 +159,8 @@ export class Library {
       const train = pll
         ? btn(`speed/${pll}`, t(`Train ${pll} in Speedcubing`, `${pll} beim Speedcubing üben`), 'Timer')
         : ''
-      return trickGuide(trick, this.step, example, false, train + close)
+      return `<section class="work solve trick-guide">${back('close-example')}
+        <div class="split">${trickGuide(trick, this.step, example, false, train + close)}</div></section>`
     }
     const layers = [t('First layer', 'Erste Ebene'), t('Middle', 'Mitte'), t('Last layer', 'Letzte Ebene')]
     const entries = this.entries.filter((entry) => entry.layer === this.layer)

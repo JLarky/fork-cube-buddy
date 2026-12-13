@@ -18,8 +18,6 @@
 .solve .live-tools .tool { min-height:40px; width:40px; height:40px; border-radius:14px }
 .live-status { padding:6px 12px; min-height:80px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; line-height:1.22; text-wrap:balance; font-weight:900; background:#def8ee; color:#075941 }
 .live-panel:is([data-phase=undo],[data-phase=failed]) .live-status { background:#fff3cd; color:#654112 }
-.live-panel[data-phase=paused] .live-window { display:grid; place-items:center; background:#e9f1ff; color:var(--blue) }
-.live-panel[data-phase=paused] .live-tools:before { content:""; height:40px }
 .live-panel[data-phase=failed] .live-window { display:none }
 .live-panel[data-phase=failed] b:before { background:#a27418 }
 .solve:has(.live-panel) { width:min(100%,1300px) }
@@ -46,7 +44,20 @@
   .live-tools b { font-size:0 }
   .live-tools b:before { margin-right:0 }
   .live-status { font-size:14px; min-height:70px; line-height:1.15 }
-  .solve:has(.live-panel) .phase-list { display:none }
+  .guide .live-status { min-height:52px }
+}
+/* The narrow Live layout shares the top row with the video. Keep the
+   cube's tools and underside in its own column, below the stickers. */
+@media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .guide .split:has(.live-panel) .underside { position:static }
+  .guide .split:has(.live-panel) .stage:has(.try-tricks, .tool) { margin-bottom:48px }
+  .guide .split:has(.live-panel) .stage :is(.try-tricks,.tool) { inset:100% 0 auto; margin:auto }
+  /* Only the example cube shares the row. Its controls need the full width. */
+  .trick-guide .split:has(.live-panel) .trick-example { display:contents }
+  .trick-guide .live-panel { grid-area:1/2 }
+  .trick-guide .split:has(.live-panel) :is(.example-controls,.example-moves,.instructions,.transcript) {
+    grid-column:1/-1; grid-row:auto;
+  }
 }
 @container (max-width:275px) {
   .live-tools b { font-size:0 }
