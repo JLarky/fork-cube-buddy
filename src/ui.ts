@@ -75,6 +75,28 @@ export let german = localStorage.language
   ? localStorage.language === 'de'
   : navigator.language.startsWith('de')
 export const t = (en: string, de: string) => (german ? de : en)
+
+// Format visible instruction text only. Speech and accessible labels use the
+// original phrases. Match whole words so counterclockwise stays one color.
+export function turnWords(text: string) {
+  return (
+    text
+      .replace(
+        /\b(twice|zweimal|halfway|half turn|halb|halbe (?:Runde|Drehung))\b/gi,
+        '<span class="turn-twice">$&</span>',
+      )
+      .replace(
+        /\b(left|link(?:s|e|en)|counterclockwise|gegen den Uhrzeigersinn)\b/gi,
+        '<span class="turn-left">$&</span>',
+      )
+      // “The right way” and “right under” aren't directions.
+      .replace(
+        /\b(right(?! (?:way|spot|order|centers|color|under|after)\b)|recht(?:s|e|en)|clockwise|im Uhrzeigersinn)\b/gi,
+        '<span class="turn-right">$&</span>',
+      )
+  )
+}
+
 export function language(lang: string) {
   localStorage.language = lang
   german = lang === 'de'

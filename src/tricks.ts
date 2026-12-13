@@ -3,7 +3,7 @@ import { type Engine, type Trick } from './engine'
 import { pieceLocation } from './cube'
 import { stageName, trickLesson, inverse, instruction, localMove } from './lessons'
 import { trickTitle, trickInfo } from './trick-copy'
-import { back, btn, colorName, dot, icon, next, t, tool } from './ui'
+import { back, btn, colorName, dot, icon, next, t, tool, turnWords } from './ui'
 
 export function achievement(i: number) {
   const d = colorName('D')
@@ -66,17 +66,17 @@ export function trickGuide(trick: Trick, step: number, example: ReturnType<typeo
         <div class="stage"><div id="model"></div></div>
         <div class="example-controls">
           ${tool(`example-${step - 1}`, t('Previous example turn', 'Voriger Beispielzug'), 'ArrowLeft', !step)}
-          <div aria-live="polite"><small>${t('Just watch', 'Nur zuschauen')}${example.move ? ` · ${step}/${local.length}` : ''}</small>${label}</div>
+          <div aria-live="polite"><small>${t('Just watch', 'Nur zuschauen')}${example.move ? ` · ${step}/${local.length}` : ''}</small>${turnWords(label)}</div>
           ${tool(`example-${end ? 0 : step + 1}`, end ? t('Watch again', 'Nochmal ansehen') : t('Next example turn', 'Nächster Beispielzug'), end ? 'RotateCcw' : 'ArrowRight')}
         </div>
         <div class="example-moves">${buttons}</div>
       </div>
       <div class="instructions">
         ${holdLabel(trick.hold)}
-        <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${why}</p></div>
-        <div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${spot}</p></div>
-        <div><h3>${t('How it goes', 'So geht’s')}</h3><p>${how}</p></div>
-        ${setup ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${setup} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>` : ''}
+        <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${turnWords(why)}</p></div>
+        <div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${turnWords(spot)}</p></div>
+        <div><h3>${t('How it goes', 'So geht’s')}</h3><p>${turnWords(how)}</p></div>
+        ${setup ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${turnWords(setup)} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>` : ''}
         ${btn('close-example', t('Back to my cube', 'Zurück zu meinem Würfel'), 'RotateCcw', 'link')}
       </div>
     </div></section>`
@@ -188,7 +188,7 @@ export class TrickPicker {
       return `<span class="goal">${selected.pieces.map(colors).join('')} ${trickTitle(selected.id)}</span>
         <h2>${this.result ? t('After the trick', 'Nach dem Trick') : t('Hold it like this', 'Halte ihn so')}</h2>
         ${holdLabel(selected.hold)}
-        <p>${this.result ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!') : trickInfo(selected).why}</p>
+        <p>${this.result ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!') : turnWords(trickInfo(selected).why)}</p>
         ${warning ? `<p class="reason">${t('We’ll need to fix this again:', 'Das müssen wir danach wieder richten:')} ${warning}</p>` : ''}
         ${
           this.result

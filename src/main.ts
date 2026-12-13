@@ -9,7 +9,22 @@ import { drills, shortDemo, longDemo, practicePicker, type Drill } from './pract
 import { lines, milestones, stages, type Cue, type Move } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved } from './engine'
-import { $, back, btn, colorName, dot, grid, header, home, icon, language, next, t, tool } from './ui'
+import {
+  $,
+  back,
+  btn,
+  colorName,
+  dot,
+  grid,
+  header,
+  home,
+  icon,
+  language,
+  next,
+  t,
+  tool,
+  turnWords,
+} from './ui'
 import {
   branch,
   canPick,
@@ -338,7 +353,7 @@ function render() {
     const turn = turns[index]
     if (compare) display = timeline[index + turn.total]
     piece = turn.piece
-    const setup = trick.setup ? `${t('First', 'Zuerst')}: ${instruction(turn.local)}` : ''
+    const setup = trick.setup ? `${t('First', 'Zuerst')}: ${turnWords(instruction(turn.local))}` : ''
     content = `<span class="goal">${trickTitle(trick.id)}</span>${holdLabel(hold)}
       <h2>${compare ? t('Does yours match?', 'Sieht deiner auch so aus?') : t('Your turn!', 'Du bist dran!')}</h2>
       <p class="note">${compare ? t('Look at all six sides. Not sure? Check your cube.', 'Vergleiche alle sechs Seiten. Unsicher? Prüfe deinen Würfel.') : `${setup} ${t('Try the trick from memory.', 'Probiere den Trick aus dem Kopf.')}`}</p>
@@ -356,7 +371,7 @@ function render() {
     if (cue === 'hintCorner') piece = 'URF'
     content = `<span class="goal">${icon('Shuffle')}${drill.name()}</span>
       <h2>${hint ? t('A little hint', 'Ein kleiner Tipp') : t('Your turn!', 'Du bist dran!')}</h2>
-      <p class="muted">${t(...lines[cue])}</p>
+      <p class="muted">${turnWords(t(...lines[cue]))}</p>
       <div class="row extras">${exercise ? btn(hint ? 'hide-hint' : 'hint', hint ? t('Hide hint', 'Tipp ausblenden') : t('Hint', 'Tipp'), 'Lightbulb', 'link') : ''}
       ${btn('reveal', t('Show me', 'Zeig’s mir'), 'CirclePlay', 'link')}</div>`
     forward = btn('solved-it', t('I solved it!', 'Geschafft!'), 'Check', 'primary')
@@ -430,7 +445,7 @@ function render() {
   } else {
     const turn = turns[index]
     const stage = stageName(turn.stage, turn.goal)
-    const title = instruction(turn.local)
+    const title = turnWords(instruction(turn.local))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
@@ -457,7 +472,7 @@ function render() {
       display = engine.apply(state, live.observed)
       move = half ? live.observed : (inverse(live.observed) as Move)
       content = `<span class="goal">${icon(half ? 'RotateCcw' : 'Undo2')}${half ? t('Halfway there!', 'Halb geschafft!') : t('Let’s turn it back', 'Zug rückgängig machen')}</span>
-        <h2>${instruction(localMove(move, trick))}</h2><p class="muted">${half ? t('One more turn in the same direction.', 'Noch einmal in dieselbe Richtung.') : t('That looks like a different turn. I’ll wait until your cube matches again.', 'Das sieht nach einem anderen Zug aus. Ich warte, bis dein Würfel wieder passt.')}</p>`
+        <h2>${turnWords(instruction(localMove(move, trick)))}</h2><p class="muted">${half ? t('One more turn in the same direction.', 'Noch einmal in dieselbe Richtung.') : t('That looks like a different turn. I’ll wait until your cube matches again.', 'Das sieht nach einem anderen Zug aus. Ich warte, bis dein Würfel wieder passt.')}</p>`
       words = [half ? 'liveHalf' : 'liveUndo', localMove(move, trick)]
       forward = half
         ? next('advance', t('I did it!', 'Geschafft!'))
@@ -471,7 +486,7 @@ function render() {
       const note =
         preview || after
           ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!')
-          : trickBeat(trick, turn.step)
+          : turnWords(trickBeat(trick, turn.step))
       content = `<div class="goal">${trickTitle(trick.id)} · ${turn.step}/${turn.total}${notation ? `<code>${turn.local}</code>` : ''}</div>
         <div class="progress"><i style="width:${(100 * turn.step) / turn.total}%"></i></div>
         ${holdLabel(hold)}
@@ -492,7 +507,7 @@ function render() {
       const target = `<div class="target-face">${grid(side(display, face))}${face === 'U' ? t('Top', 'Oben') : face === 'D' ? t('Bottom', 'Unten') : colorName(face)}</div>`
       content = `<span class="goal">${icon('BookOpen')}${stage}</span>
         <h2>${t('Our goal', 'Unser Ziel')}</h2>
-        <div class="goal-preview">${target}<p class="note">${cueText(cue)}</p></div>
+        <div class="goal-preview">${target}<p class="note">${turnWords(cueText(cue))}</p></div>
         <strong>${t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!')}</strong>`
       forward = btn('play', t('Back to my turn', 'Zurück zum Zug'), 'RotateCcw', 'primary')
       footer = ''
@@ -505,7 +520,7 @@ function render() {
       const note = after
         ? t('It should look like this after the turn.', 'So soll es nach der Drehung aussehen.')
         : cue
-          ? cueText(cue)
+          ? turnWords(cueText(cue))
           : why?.text
       const trick =
         beat && cue

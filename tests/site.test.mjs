@@ -1311,6 +1311,44 @@ async function pickFrom(start) {
   await click('tricks')
 }
 
+test('turn colors: directions and double turns match across languages, headings and move lists', async () => {
+  await page.evaluate(() => {
+    localStorage.notation = 'true'
+    localStorage.language = 'en'
+  })
+  await page.reload()
+  await click('patterns')
+  await click('pattern-checkerboard')
+  const color = (selector) => page.locator(selector).evaluate((el) => getComputedStyle(el).color)
+  await click('jump-4') // F2
+  const green = await color('h2 .turn-right')
+  const blue = await color('h2 .turn-twice')
+  const red = await color('[data-action=jump-1] .turn-left')
+  assert.equal(new Set([green, blue, red]).size, 3)
+  assert.equal(await page.locator('h2 .turn-right').innerText(), 'clockwise')
+  assert.equal(await page.locator('h2 .turn-twice').innerText(), 'twice')
+  assert.equal(await page.locator('.transcript .turn-twice').count(), 6)
+  await page.locator('#language').selectOption('de')
+  assert.equal(await page.locator('h2 .turn-right').innerText(), 'im Uhrzeigersinn')
+  assert.equal(await page.locator('h2 .turn-twice').innerText(), 'zweimal')
+  assert.equal(await color('.transcript [aria-current] .turn-twice'), blue)
+  assert.equal(await color('[data-action=jump-0] .turn-right'), green)
+  await click('jump-2')
+  assert.equal(await page.locator('h2 .turn-left').innerText(), 'links')
+  assert.equal(await color('h2 .turn-left'), red)
+  await click('home')
+  await click('patterns')
+  await click('patterns-pattern')
+  await click('pattern-spots')
+  await click('jump-3') // F'
+  assert.equal(await page.locator('h2 .turn-left').innerText(), 'gegen den Uhrzeigersinn')
+  assert.equal(await color('h2 .turn-left'), red)
+  await page.locator('#language').selectOption('en')
+  assert.equal(await page.locator('h2 .turn-left').innerText(), 'counterclockwise')
+  assert.equal(await page.locator('h2 .turn-right').count(), 0)
+  await click('home')
+})
+
 test('transcript: jump forward and back in Six spots, stop Live and resume at the chosen turn', async () => {
   await page.setViewportSize({ width: 393, height: 852 })
   await page.evaluate(() => {
@@ -1369,7 +1407,8 @@ test('tricks: explain and scrub the reusable move before choosing or mid-trick w
   const example = page.locator('.example-moves')
   const move = () => example.locator('[aria-current=step]').innerText()
   assert.deepEqual(await example.locator('code').allInnerTexts(), ['R', 'U', "R'"])
-  assert.match(await page.locator('.example-setup').innerText(), /top to the right/)
+  assert.equal(await page.locator('.example-setup .turn-right').innerText(), 'right')
+  assert.equal(await page.locator('.trick-guide .instructions .turn-left').innerText(), 'left')
   await example.locator('button').last().click()
   assert.equal(await move(), "R'")
   await page.keyboard.press('ArrowLeft')
@@ -1389,6 +1428,11 @@ test('tricks: explain and scrub the reusable move before choosing or mid-trick w
   assert.match(await page.locator('.trick-guide').innerText(), /So erkennst du ihn/)
   await page.keyboard.press('ArrowRight')
   assert.equal(await move(), 'R')
+  assert.equal(await page.locator('.example-controls .turn-right').innerText(), 'rechte')
+  assert.equal(
+    await example.locator('button').first().getAttribute('aria-label'),
+    '1. Dreh die rechte Seite nach oben.',
+  )
   await click('close-example')
   assert.equal(await saved(), mid)
   assert.match(await page.locator('h2').innerText(), /obere Reihe nach links/)

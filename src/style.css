@@ -146,6 +146,9 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .progress + small { margin-top:-9px }
 .solve .instructions { width:100%; min-width:0; gap:16px }
 .lesson-copy { width:100%; height:clamp(335px,40svh,380px); display:flex; flex-direction:column; justify-content:center; align-items:center; gap:16px }
+.turn-twice { color:#2257d6 }
+.turn-left { color:#bd263e }
+.turn-right { color:#087451 }
 .lesson-copy h2 { font-size:clamp(32px,3.35vw,47px) }
 .lesson-options { position:absolute; top:0; right:0; z-index:4; display:flex; gap:24px }
 .lesson-options b {display:none}
@@ -324,7 +327,7 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .transcript li button { width:100%; text-align:left; font-weight:inherit; display:grid; grid-template-columns:23px 34px 1fr; gap:9px; align-items:center; border-radius:12px; padding:10px 8px 10px 2px; font-size:15px; line-height:1.28; color:var(--muted) }
 .transcript li button:focus-visible { outline-offset:-3px }
 @media (hover:hover) { .transcript li button:hover { background:#f1f5ff; color:#173e9d } }
-.transcript li span { text-align:right; font-size:12px; font-variant-numeric:tabular-nums }
+.transcript li button > span:first-child { text-align:right; font-size:12px; font-variant-numeric:tabular-nums }
 .transcript code { text-align:center; padding:4px 0; color:#172945; background:#eff2f7 }
 .transcript:has(:checked) [aria-current] button { background:#e9f1ff; color:#173e9d; font-weight:950 }
 .transcript:has(:checked) [aria-current] code {background:var(--blue);color:white}

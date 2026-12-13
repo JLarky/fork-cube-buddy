@@ -1,6 +1,6 @@
 import { instruction, stageName, type Turn } from './lessons'
 import { trickName } from './coach'
-import { colorName, german, t } from './ui'
+import { colorName, german, t, turnWords } from './ui'
 import { trickTitle } from './trick-copy'
 import { achievement } from './tricks'
 
@@ -69,7 +69,7 @@ export class Transcript {
           const marker = beat
             ? `data-trick="${beat.trick}" title="${trickName(beat)} · ${beat.number}/${beat.length}"`
             : ''
-          return `<li ${marker}>${heading}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code>${instruction(move)}</button></li>`
+          return `<li ${marker}>${heading}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code><span>${turnWords(instruction(move))}</span></button></li>`
         })
         .join('')
     }
