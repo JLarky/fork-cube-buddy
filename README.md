@@ -4,14 +4,17 @@
 
 ![Live coaching shows the same bottom-row turn on the 3D model and on a real cube held up to the camera.](screenshots/live.png)
 
-- Scan a 3×3 cube or enter colors by hand
-- Pick a trick, follow animated lessons, or get a fast solve
-- Get live camera coaching (beta)
-- Try 6 practice challenges and 12 cube patterns
-- Play offline with English or German narration
+- [Solve my cube](https://mitsuhiko.github.io/cube-buddy/#solver): scan a 3×3 or enter colors by hand for a short solution.
+- [Learn to solve](https://mitsuhiko.github.io/cube-buddy/#lessons): follow animated lessons, browse 24 tricks, or try 6 practice challenges. Live camera coaching is in beta.
+- [Patterns](https://mitsuhiko.github.io/cube-buddy/#patterns): make or undo 12 designs.
+- [Speedcubing](https://mitsuhiko.github.io/cube-buddy/#speed): learn all 21 PLL cases, quiz yourself on recognition and recall, and time your turns on a real cube.
+
+Works offline in English and German. Solve progress and training stats stay on your device.
 
 <p>
-  <img src="screenshots/home.png" width="32%" alt="Cube Buddy home screen with a scrambled 3×3 cube">
+  <img src="screenshots/home.png" width="32%" alt="Choose Solve, Learn, Patterns or Speedcubing">
   <img src="screenshots/lesson.png" width="32%" alt="Highlighted corners on a 3D cube and four tricks for solving them">
-  <img src="screenshots/practice.png" width="32%" alt="Six practice challenges from a single turn to a big mix">
+  <img src="screenshots/speed.png" width="32%" alt="PLL trainer with Ua and Ub selected for a round">
 </p>
+
+The speedcubing trainer is based on **CubeHead’s PLL Algs v1.1** (PDF). Thanks to CubeHead for the algorithms, recognition cues and finger tricks. See [CubeHead’s PLL guide on Cube Academy](https://www.cube.academy/pll-algs).
