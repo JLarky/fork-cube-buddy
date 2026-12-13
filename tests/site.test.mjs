@@ -1225,3 +1225,142 @@ test('Live stays optional when the camera is unavailable or the page is hidden',
   assert.match(await page.locator('h2').innerText(), /Your turn/)
   await click('home')
 })
+
+const cornerChoice = 'LUDUUURUBLRBLRBRLUDFDDFFFRBDFUDDDUBFBLFDLBLFLRBULBRRRF'
+const lastChoice = 'UUUUUUUUURRRRRRDLRFFFFFFLBRDDFDDDFDDLLLLLLLFBBBBBBBBRD'
+
+async function pickFrom(start) {
+  await page.evaluate((start) => {
+    localStorage.language = 'en'
+    localStorage.notation = 'false'
+    localStorage.progress = JSON.stringify({ start, index: 0, practice: false })
+  }, start)
+  await page.reload()
+  await click('resume')
+  await click('tricks')
+}
+
+test('tricks: tap a cubie, branch, resume in the chosen grip and physically undo', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await pickFrom(cornerChoice)
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+  const canvas = page.locator('#model canvas')
+  const box = await canvas.boundingBox()
+  const x = box.x + box.width * 0.5,
+    y = box.y + box.height * 0.42
+  // Dragging from an eligible corner must not select it. Tap the red
+  // sticker of the upper front right corner after resetting the view.
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 80, y + 10)
+  await page.mouse.up()
+  assert.equal(await page.locator('.trick-card').count(), 4)
+  await click('reset-view')
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  await page.mouse.click(x, y)
+  assert.equal(await page.locator('.trick-card').count(), 2)
+  await click('family-tip_corner')
+  await click('outcome')
+  assert.equal((await saved()).lessons, undefined)
+  await click('outcome')
+  await click('all-tricks')
+  await click('family-burger_triple')
+  assert.equal(await page.locator('.target-list button').count(), 2)
+  await click('piece-UBR')
+  await click('begin-trick')
+  const { lessons } = await saved()
+  assert.equal(lessons[0].piece, 'UBR')
+  assert.equal(lessons[0].trick.id, 'burger_triple')
+  const moves = lessons[0].moves.split(' ')
+  await click('advance')
+  assert.equal(await button('tricks').count(), 0)
+  const grip = await page.locator('.orientation').innerText()
+  await page.reload()
+  await click('resume')
+  assert.equal(await page.locator('.orientation').innerText(), grip)
+  await click('play')
+  await click('notation')
+  const local = [lessons[0].trick.setup, lessons[0].trick.moves].filter(Boolean).join(' ').split(' ')
+  assert.deepEqual((await page.locator('.transcript code').allInnerTexts()).slice(0, moves.length), local)
+  await click('notation')
+  for (let i = 1; i < moves.length; i++) await click('advance')
+  assert.equal((await saved()).choosing, true)
+  await page.reload()
+  await click('resume')
+  await click('undo-trick')
+  await click('begin-trick')
+  for (const _ of moves) await click('advance')
+  await click('guided')
+  const progress = await saved()
+  assert.equal(progress.index, moves.length * 2)
+  assert.deepEqual(progress.lessons[0], lessons[0])
+  assert.equal(progress.lessons[1].trick.id, 'undo')
+  assert.equal(progress.lessons[2].trick, undefined)
+  assert.equal(
+    await page.evaluate(async (progress) => {
+      const { createEngine } = await import('/src/engine.ts')
+      const { plan } = await import('/src/lessons.ts')
+      return plan(await createEngine(), progress).timeline[progress.index]
+    }, progress),
+    cornerChoice,
+  )
+})
+
+test('tricks: choose an achievement, try it independently, compare before continuing', async () => {
+  await pickFrom(lastChoice)
+  assert.ok(await button('family-lrrl').isVisible())
+  await click('aim-6')
+  assert.equal(await button('family-lrrl').count(), 0)
+  await page.locator('#language').selectOption('de')
+  assert.match(await button('family-fish').innerText(), /Fisch/)
+  await click('family-fish')
+  await click('own-trick')
+  assert.equal(await button('advance').count(), 0)
+  await click('compare')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).index), 0)
+  await click('matched')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).index), 7)
+  assert.ok(await button('undo-trick').isVisible())
+  await click('home')
+})
+
+test('tricks: every named option has coaching, a verified local frame and a solved continuation', async () => {
+  const ids = await page.evaluate(async (start) => {
+    const { createEngine, solved } = await import('/src/engine.ts')
+    const { branch, plan, trickLesson } = await import('/src/lessons.ts')
+    const { trickTitle, trickHint, trickBeat } = await import('/src/trick-copy.ts')
+    const engine = await createEngine()
+    const ids = new Set()
+    let state = start
+    for (let trial = 0; trial < 50; trial++) {
+      state = engine.apply(state, "R B' L U2 D F2 R U' L2 B D2")
+      let cube = state
+      for (let n = 0; n < 36 && cube !== solved; n++) {
+        const { options } = engine.tricks(cube)
+        for (const o of options) {
+          const lesson = trickLesson(o)
+          if (!trickTitle(o.id) || !trickHint(o)) throw Error(o.id)
+          const moves = lesson.moves.split(' ')
+          for (let i = 0; i < moves.length; i++) if (!trickBeat(o, i + 1)) throw Error(o.id)
+          if (ids.has(o.id)) continue
+          const original = plan(engine, { start: cube, index: 0, practice: false })
+          const changed = branch(engine, original, o)
+          if (changed.timeline.at(-1) !== solved) throw Error(o.id)
+          const local = changed.turns
+            .slice(0, moves.length)
+            .map((t) => t.local)
+            .join(' ')
+          if (local !== [o.setup, o.moves].filter(Boolean).join(' ')) throw Error(o.id)
+          ids.add(o.id)
+        }
+        cube = engine.apply(cube, trickLesson(options[(trial + n) % options.length]).moves)
+      }
+      if (cube !== solved) throw Error('Trick loop')
+    }
+    return [...ids]
+  }, scramble)
+  for (const id of ['car_right', 'burger_left', 'crane', 'bar', 'fish', 'lrrl', 'telephone', 'twists'])
+    assert.ok(ids.includes(id), id)
+})

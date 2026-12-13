@@ -7,7 +7,18 @@ export const side = (state: string, face: string) => state.slice(startOf(face), 
 export type RGB = [number, number, number]
 export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number }
 export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
-export type Lesson = { stage: number; goal: string; moves: string; piece: string }
+export type Trick = {
+  id: string
+  stage: number
+  goal: string
+  hold: string
+  frame: string // canonical face for each of the child's local URFDLB faces
+  setup: string
+  moves: string
+  pieces: string[]
+  loses: number[]
+}
+export type Lesson = { stage: number; goal: string; moves: string; piece: string; trick?: Trick }
 interface Exports {
   memory: WebAssembly.Memory
   input(): number
@@ -41,6 +52,8 @@ export async function createEngine() {
     optimal: (start: string, goal: string, limit: number): string | null =>
       command('optimal', start, goal, String(limit)),
     solve: (state: string): Lesson[] | null => command('solve', state),
+    tricks: (state: string): { done: boolean[]; options: Trick[] } => command('tricks', state),
+    suggest: (state: string): Trick[] | null => command('suggest', state),
     apply: (state: string, moves: string): string => command('apply', state, moves),
     assemble(samples: RGB[], up: string): Assembly {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')

@@ -52,6 +52,8 @@ pub extern "C" fn command(len: usize) -> *const u8 {
             "fast" => respond(cube::fast(state, args[2], args[3].parse().unwrap_or(21))),
             "optimal" => respond(cube::optimal(state, args[2], args[3].parse().unwrap_or(0))),
             "solve" if cube::valid(state) => respond(cube::solve(state)),
+            "tricks" if cube::valid(state) => respond(cube::tricks::tricks(state)),
+            "suggest" if cube::valid(state) => respond(cube::tricks::suggest(state)),
             "valid" => respond(cube::valid(state)),
             _ => respond(None::<()>),
         }

@@ -2,7 +2,16 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { COLORS } from './palette'
 
-type Options = { move?: string; piece?: string; view?: string; interactive?: boolean }
+type Options = {
+  move?: string
+  piece?: string
+  view?: string
+  orientation?: string
+  interactive?: boolean
+  selectable?: string[]
+  onPick?: (piece: string) => void
+}
+const tapDistance = 6
 const faces = 'URFDLB'
 const normal: Record<string, T.Vector3> = {
   U: new T.Vector3(0, 1, 0),
@@ -176,7 +185,8 @@ export class Cube {
   private last = 0
   private turn?: { axis: T.Vector3; angle: number }
   private interactive = false
-  private drag?: { id: number; x: number; y: number }
+  private picker?: { state: string; ids: (string | undefined)[]; onPick: Options['onPick'] }
+  private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
 
@@ -191,20 +201,31 @@ export class Cube {
     this.observer.observe(container)
     el.addEventListener('pointerdown', this.down)
     el.addEventListener('pointermove', this.move)
+    el.addEventListener('pointerup', this.up)
     el.addEventListener('lostpointercapture', this.up)
     el.addEventListener('webglcontextrestored', this.request)
   }
 
-  show(state: string, { move, piece, view = 'F', interactive = false }: Options = {}) {
-    if (this.drag && this.canvas.hasPointerCapture(this.drag.id))
-      this.canvas.releasePointerCapture(this.drag.id)
-    this.drag = undefined
-    this.pitch = this.yaw = 0
-    this.interactive = interactive
-    this.canvas.style.cursor = interactive ? 'grab' : ''
-    this.canvas.style.touchAction = interactive ? 'none' : ''
+  show(
+    state: string,
+    { move, piece, view = 'F', orientation = 'UF', interactive = false, selectable, onPick }: Options = {},
+  ) {
+    this.cancelDrag()
+    if (!selectable || this.picker?.state !== state) this.pitch = this.yaw = 0
+    this.interactive = interactive || !!selectable
+    this.canvas.style.cursor = this.interactive ? 'grab' : ''
+    this.canvas.style.touchAction = this.interactive ? 'none' : ''
+
+    // Hold the cube first, then look at it from the requested view. Turns
+    // and their arrows stay in the original, canonical cube coordinates.
     const { right, up, out } = basis(Object.hasOwn(normal, view) ? view : 'F')
-    this.orientation.setFromRotationMatrix(new T.Matrix4().makeBasis(right, up, out).transpose())
+    const rotation = new T.Matrix4().makeBasis(right, up, out).transpose()
+    const top = normal[orientation[0]]
+    const front = normal[orientation[1]]
+    if (top && front && top.dot(front) === 0) {
+      rotation.multiply(new T.Matrix4().makeBasis(top.clone().cross(front), top, front).transpose())
+    }
+    this.orientation.setFromRotationMatrix(rotation)
     const paints = ['paintX', 'paintY', 'paintZ'].map((k) => this.blocks.geometry.attributes[k])
     const ids = pieces.map(({ stickers }) =>
       stickers
@@ -212,15 +233,25 @@ export class Cube {
         .sort()
         .join(''),
     )
-    const requested = piece && [...piece].sort().join('')
+    const key = (id: string) => [...id].sort().join('')
+    this.picker = undefined
+    if (selectable) {
+      // Match by sticker colors, but return the caller's spelling of each piece.
+      const choices = new Map(selectable.map((id) => [key(id), id]))
+      this.picker = { state, ids: ids.map((id) => choices.get(id)), onPick }
+    }
+    const requested = piece && key(piece)
     const target = requested && ids.includes(requested) ? requested : undefined
     const borders = this.blocks.geometry.attributes.border
+    const muted = new T.Color(COLORS['?'])
     pieces.forEach(({ stickers }, i) => {
       // Thinner outlines mark the centers where the piece belongs.
       const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
-      borders.setX(i, ids[i] === target ? 0.045 : matchingCenter ? 0.018 : 0)
+      const width = ids[i] === target ? 0.045 : matchingCenter ? 0.018 : this.picker?.ids[i] ? 0.024 : 0
+      borders.setX(i, width)
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
+        if (this.picker && !width) color.lerp(muted, 0.68)
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
@@ -231,7 +262,7 @@ export class Cube {
       const axis = normal[move[0]]
       const sign = move.endsWith("'") ? 1 : -1
       this.turn = { axis, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
-      this.orient()
+      this.orient(0, 0)
       const near = normal.F.clone()
         .applyQuaternion(this.pivot.quaternion.clone().invert())
         .projectOnPlane(axis)
@@ -254,8 +285,8 @@ export class Cube {
     this.request()
   }
 
-  private orient() {
-    this.pivot.rotation.set(0.44 + this.pitch, -0.58 + this.yaw, 0)
+  private orient(pitch: number, yaw: number) {
+    this.pivot.rotation.set(0.44 + pitch, -0.58 + yaw, 0)
     this.pivot.quaternion.multiply(this.orientation)
   }
 
@@ -266,7 +297,7 @@ export class Cube {
 
   private draw = (now: number) => {
     this.frame = 0
-    if (!this.drag && (this.pitch || this.yaw)) {
+    if (!this.picker && !this.drag && (this.pitch || this.yaw)) {
       const decay = Math.exp(-(now - this.last) / 135)
       this.pitch *= decay
       this.yaw *= decay
@@ -274,7 +305,7 @@ export class Cube {
       else this.request()
     }
     this.last = now
-    this.orient()
+    this.orient(this.pitch, this.yaw)
     // Recenter the perspective projection when at rest; leave room for corners
     // to swing out when dragging or showing a move.
     const offset = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
@@ -302,27 +333,59 @@ export class Cube {
     this.renderer.render(this.scene, this.camera)
   }
 
+  resetView() {
+    this.cancelDrag()
+    this.pitch = this.yaw = 0
+    this.request()
+  }
+
+  private cancelDrag() {
+    if (!this.drag) return
+    if (this.canvas.hasPointerCapture(this.drag.id)) this.canvas.releasePointerCapture(this.drag.id)
+    this.drag = undefined
+    this.canvas.style.cursor = 'grab'
+  }
+
   private down = (e: PointerEvent) => {
     if (!this.interactive || this.drag || e.button !== 0) return
     this.canvas.setPointerCapture(e.pointerId)
     this.canvas.style.cursor = 'grabbing'
-    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
   }
   private move = (e: PointerEvent) => {
     if (this.drag?.id !== e.pointerId) return
+    const dx = e.clientX - this.drag.x
+    const dy = e.clientY - this.drag.y
+    if (this.picker && !this.drag.moved && Math.hypot(dx, dy) < tapDistance) return
+    this.drag.moved = true
     const speed = 5 / Math.min(this.canvas.clientHeight, this.canvas.clientWidth)
-    this.pitch = T.MathUtils.clamp(this.pitch + (e.clientY - this.drag.y) * speed, -2.02, 1.14)
-    this.yaw = T.MathUtils.clamp(this.yaw + (e.clientX - this.drag.x) * speed, -Math.PI, Math.PI)
+    this.pitch = T.MathUtils.clamp(this.pitch + dy * speed, -2.02, 1.14)
+    this.yaw += dx * speed
+    if (!this.picker) this.yaw = T.MathUtils.clamp(this.yaw, -Math.PI, Math.PI)
     this.drag.x = e.clientX
     this.drag.y = e.clientY
     this.request()
   }
   private up = (e: PointerEvent) => {
     if (this.drag?.id !== e.pointerId) return
-    this.drag = undefined
-    this.canvas.style.cursor = 'grab'
+    const { moved, x, y } = this.drag
+    this.cancelDrag()
     this.last = performance.now()
     this.request()
+    if (!this.picker?.onPick || e.type !== 'pointerup' || moved) return
+    if (Math.hypot(e.clientX - x, e.clientY - y) >= tapDistance) return
+
+    const rect = this.canvas.getBoundingClientRect()
+    const point = new T.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((e.clientY - rect.top) / rect.height) * 2,
+    )
+    const ray = new T.Raycaster()
+    ray.setFromCamera(point, this.camera)
+    // Only the closest cubie counts. An ineligible piece blocks those behind it.
+    const hit = ray.intersectObject(this.blocks, false)[0]?.instanceId
+    const piece = hit !== undefined && this.picker.ids[hit]
+    if (piece) this.picker.onPick(piece)
   }
 
   dispose() {
@@ -331,6 +394,7 @@ export class Cube {
     this.observer.disconnect()
     this.canvas.removeEventListener('pointerdown', this.down)
     this.canvas.removeEventListener('pointermove', this.move)
+    this.canvas.removeEventListener('pointerup', this.up)
     this.canvas.removeEventListener('lostpointercapture', this.up)
     this.canvas.removeEventListener('webglcontextrestored', this.request)
     this.canvas.remove()

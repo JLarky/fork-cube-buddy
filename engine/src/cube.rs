@@ -6,6 +6,7 @@ mod lessons;
 mod optimal;
 #[cfg(test)]
 mod tests;
+pub mod tricks;
 
 pub use fast::fast;
 pub use lessons::{solve, Lesson};

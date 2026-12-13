@@ -1,0 +1,42 @@
+/* Trick selection uses the same cube and the space normally occupied by the
+   next-turn instructions. Keep the entry point off the rotating stickers. */
+.solve .try-tricks { position:absolute; z-index:3; bottom:0; right:0; min-height:46px; font-size:17px; padding:0 16px; background:#fff3cd; border-color:#ffd56a; color:#72450c; box-shadow:0 3px 0 #f4cd6d }
+.achievements li:before { display:none }
+.picking .guided { position:absolute; top:0; right:0 }
+.picking .stage .tool { position:absolute; z-index:3; bottom:0; right:0; height:46px; width:46px; min-height:0; border-radius:50% }
+.picking .instructions { gap:14px }
+.picking h2 { font-size:clamp(30px,3vw,42px) }
+.picking p { font-size:clamp(17px,1.45vw,20px); line-height:1.35; max-width:32ch }
+.picking .reason { color:#714717 }
+.picking .goal { flex-wrap:wrap; gap:5px }
+.trick-cards { display:grid; gap:10px; width:min(100%,410px) }
+.trick-card { justify-content:space-between; padding:10px 16px; min-height:68px; text-align:left; font-size:19px; gap:8px }
+.trick-card b { color:#cf8200; margin-left:6px }
+.trick-card svg { color:var(--blue) }
+.trick-card small { margin-top:3px; justify-content:start; font-size:14px }
+.piece-colors { display:inline-flex; gap:3px; align-items:center; font-size:22px }
+.piece-colors .dot, .picking .goal .dot:last-child { margin:0 }
+.card-pieces { display:grid; grid-template-columns:repeat(2, auto); gap:5px 10px; margin-left:auto }
+.card-pieces .piece-colors { font-size:16px; gap:2px }
+.target-list,.picker-tools { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 20px }
+.target-list { gap:12px }
+.target-list .btn { padding:0 18px; min-height:56px }
+.picker-tools .btn { gap:6px }
+.lesson-copy .orientation { font-size:16px; gap:12px }
+@media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .solve .try-tricks { bottom:0; right:calc(50% - 44vw); min-height:42px; font-size:15px; padding:0 10px; gap:5px }
+  .solve .try-tricks svg { width:18px }
+  .picking .stage .tool { right:calc(50% - 43vw) }
+  .picking .stage { width:min(68vw,30svh) }
+  .picking .instructions { gap:10px }
+  .trick-card { padding:7px 12px; min-height:56px; font-size:17px }
+  .trick-cards { gap:8px }
+  .picking h2 { font-size:27px }
+  .picker-tools .btn { font-size:15px }
+  .lesson-copy .orientation { font-size:14px }
+}
+.achievements button { display:block; margin:auto; color:#254fbb; width:100%; min-height:44px }
+.achievements button b { background:#e2ebff; box-shadow:0 0 0 2px var(--blue) }
+@media (max-width:760px), (max-height:750px) {
+  .achievements:has(button) li { display:grid; place-items:center }
+}

@@ -1,4 +1,4 @@
-import { type Engine, type RGB, solved } from './engine'
+import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from './engine'
 import { colorName, t } from './ui'
 import { lines, type Move, type Cue } from './lines'
 import type { Drill } from './practice'
@@ -12,7 +12,9 @@ export type Turn = {
   stage: number
   goal: string
   piece: string
-  move: Move
+  move: Move // canonical for simulation, rendering and live matching
+  local: Move // relative to the centers the child is holding up and in front
+  trick?: Trick
   beat?: Beat
 }
 export type Progress = {
@@ -20,13 +22,15 @@ export type Progress = {
   index: number
   practice: false | 'demo' | Drill
   palette?: RGB[]
+  lessons?: Lesson[]
+  choosing?: boolean
   route?: { moves: string; target: string; pattern?: string; optimal?: boolean }
 }
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress
   const drill = practice && practice !== 'demo' ? practice : undefined
   const preparing = !!drill && route?.target !== solved
-  const lessons = route
+  const lessons: Lesson[] | null = route
     ? [
         {
           stage: 7,
@@ -35,23 +39,83 @@ export function plan(engine: Engine, progress: Progress) {
           moves: route.moves,
         },
       ]
-    : engine.solve(progress.start)
+    : (progress.lessons ?? engine.solve(progress.start))
   if (!lessons) throw Error('Invalid cube')
   const timeline = [progress.start],
     turns: Turn[] = []
-  for (const { moves, stage, goal, piece } of lessons) {
+  for (const { moves, stage, goal, piece, trick } of lessons) {
     if (!moves) continue
     const group = moves.split(' ')
     if (group.some((move) => !/^[URFDLB]['2]?$/.test(move))) throw Error('Invalid move')
     const start = timeline.length - 1
     for (const move of group) timeline.push(engine.apply(timeline.at(-1)!, move))
-    const beats = route ? [] : coaching(goal, group, piece, timeline.slice(start))
+    const beats = route || trick ? [] : coaching(goal, group, piece, timeline.slice(start))
     group.forEach((move, i) => {
-      turns.push({ step: i + 1, total: group.length, stage, goal, piece, move: move as Move, beat: beats[i] })
+      const local = localMove(move, trick)
+      turns.push({
+        step: i + 1,
+        total: group.length,
+        stage,
+        goal,
+        piece,
+        move: move as Move,
+        local,
+        trick,
+        beat: beats[i],
+      })
     })
   }
   if (timeline.at(-1) !== (route?.target ?? solved)) throw Error('Incomplete solution')
-  return { timeline, turns, progress, drill, preparing }
+  return { timeline, turns, lessons, progress, drill, preparing }
+}
+
+export function inverse(moves: string) {
+  return moves
+    .split(' ')
+    .reverse()
+    .map((m) => (m.endsWith('2') ? m : m.length === 1 ? m + "'" : m[0]))
+    .join(' ')
+}
+
+export function canPick(turns: Turn[], index: number) {
+  const turn = turns[index]
+  // The guided final twists borrow pieces from the first two layers. Only
+  // the start of the entire routine is a safe place to change strategy.
+  return (
+    turn?.step === 1 && turn.stage < 7 && (!!turn.trick || turn.stage !== 6 || turns[index - 1]?.stage !== 6)
+  )
+}
+
+export function localMove(move: string, trick?: Trick): Move {
+  return (trick ? faces[trick.frame.indexOf(move[0])] + move.slice(1) : move) as Move
+}
+
+export function trickLesson(trick: Trick): Lesson {
+  const { stage, goal, pieces, setup, moves, frame } = trick
+  const sequence = [setup, moves]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/[URFDLB]/g, (f) => frame[faces.indexOf(f)])
+  return { stage, goal, piece: pieces[0] ?? '', moves: sequence, trick }
+}
+
+// Branch only at a lesson boundary. Never reconstruct the child's history
+// from the scramble: several routes can reach exactly the same cube.
+export function branch(engine: Engine, session: ReturnType<typeof plan>, choice?: Trick) {
+  const { timeline, turns, lessons, progress } = session
+  const { index } = progress
+  if (progress.route || !canPick(turns, index)) throw Error('Not a decision point')
+  const prefix = lessons.slice(0, turns.slice(0, index).filter((turn) => turn.step === 1).length)
+  const state = timeline[index]
+  if (choice) {
+    const selected = trickLesson(choice)
+    const rest = engine.suggest(engine.apply(state, selected.moves))
+    if (!rest) return null
+    prefix.push(selected, ...rest.map(trickLesson))
+  } else {
+    prefix.push(...engine.solve(state)!)
+  }
+  return plan(engine, { ...progress, lessons: prefix, choosing: false })
 }
 
 export function stageName(stage: number, goal?: string) {
