@@ -18,6 +18,11 @@
   .btn.destination:hover { border-color:var(--ink) }
   .destination:hover .illustration { transform:rotate(-6deg) translateY(-4px) }
 }
+.source { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:0 8px; color:var(--muted); font-size:15px; font-weight:800 }
+.source a { display:inline-flex; align-items:center; gap:7px; color:inherit; text-decoration:none; min-height:44px }
+.source > span { display:inline-flex; align-items:center; gap:8px }
+.source svg { width:18px; height:18px }
+.source a:hover { color:#305dcf }
 .hero { position:relative; padding-top:50px }
 .hero .back { position:absolute; left:0; top:0; color:var(--muted); gap:4px }
 .study-links { flex-wrap:wrap; gap:4px 20px }
@@ -36,4 +41,7 @@
   .hero .art { width:min(90%,33svh) }
   .study-links { gap:4px 14px }
   .study-links .link { gap:5px }
+  .source { flex-direction:column }
+  .source .sep { display:none }
+  .source a { min-height:36px }
 }
