@@ -2,8 +2,9 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { COLORS } from './palette'
 
-type Options = {
+export type CubeOptions = {
   move?: string
+  duration?: number // a single timed move instead of a repeating lesson preview
   piece?: string
   view?: string
   orientation?: string
@@ -337,9 +338,9 @@ export class Cube {
   private frame = 0
   private wake = 0
   private last = 0
-  private turn?: { axis: T.Vector3; angle: number }
+  private turn?: { axis: T.Vector3; angle: number; layer?: number; duration?: number }
   private interactive = false
-  private picker?: { state: string; ids: (string | undefined)[]; onPick: Options['onPick'] }
+  private picker?: { state: string; ids: (string | undefined)[]; onPick: CubeOptions['onPick'] }
   private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
@@ -364,7 +365,16 @@ export class Cube {
 
   show(
     state: string,
-    { move, piece, view = 'F', orientation = 'UF', interactive = false, selectable, onPick }: Options = {},
+    {
+      move,
+      duration,
+      piece,
+      view = 'F',
+      orientation = 'UF',
+      interactive = false,
+      selectable,
+      onPick,
+    }: CubeOptions = {},
   ) {
     this.cancelDrag()
     if (!selectable || this.picker?.state !== state) this.pitch = this.yaw = 0
@@ -412,10 +422,13 @@ export class Cube {
     borders.needsUpdate = true
     for (const a of paints) a.needsUpdate = true
     this.turn = undefined
-    if (move && /^[URFDLB](['2])?$/.test(move)) {
-      const axis = normal[move[0]]
+    if (move && /^[URFDLBMxy]['2]?$/.test(move)) {
+      // A slice turns like L, and x/y rotate all layers like R/U.
+      const face = move[0]
+      const axis = normal[face === 'M' ? 'L' : face === 'x' ? 'R' : face === 'y' ? 'U' : face]
+      const layer = face === 'M' ? 0 : 'xy'.includes(face) ? undefined : 1
       const sign = move.endsWith("'") ? 1 : -1
-      this.turn = { axis, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
+      this.turn = { axis, layer, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.orient(0, 0)
       const near = normal.F.clone()
         .applyQuaternion(this.pivot.quaternion.clone().invert())
@@ -463,7 +476,7 @@ export class Cube {
     // Recenter the perspective projection when at rest; leave room for corners
     // to swing out when dragging or showing a move.
     const offset = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
-    this.guide.visible = !!this.turn && offset < 0.3
+    this.guide.visible = !!this.turn && !this.turn.duration && offset < 0.3
     const aspect = this.camera.aspect
     const span = (this.turn ? 5.34 : 4.93 + 0.41 * offset) / Math.min(1, aspect)
     this.camera.fov = T.MathUtils.radToDeg(2 * Math.atan(span / (2 * this.camera.position.z)))
@@ -471,16 +484,20 @@ export class Cube {
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
     if (this.turn) {
-      const duration = Math.abs(this.turn.angle) > 2 ? 1900 : 1250
-      const t = Math.max(0, now - this.start) % (duration + 1800)
-      const fraction = T.MathUtils.smoothstep(t, 900, duration + 900)
+      const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
+      const delay = this.turn.duration ? 0 : 900
+      const elapsed = Math.max(0, now - this.start)
+      const t = delay ? elapsed % (duration + 2 * delay) : elapsed
+      const fraction = T.MathUtils.smoothstep(t, delay, duration + delay)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
-      if (t >= 900 && t < duration + 900) this.request()
-      else if (!this.frame) this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
+      if (t >= delay && t < duration + delay) this.request()
+      else if (delay && !this.frame)
+        this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
     pieces.forEach(({ home }, i) => {
       matrix.makeTranslation(home)
-      if (this.turn && home.dot(this.turn.axis) === 1) matrix.premultiply(rotation)
+      if (this.turn && (this.turn.layer === undefined || home.dot(this.turn.axis) === this.turn.layer))
+        matrix.premultiply(rotation)
       this.blocks.setMatrixAt(i, matrix)
     })
     this.blocks.instanceMatrix.needsUpdate = true
