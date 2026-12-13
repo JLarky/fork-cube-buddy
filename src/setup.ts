@@ -30,6 +30,7 @@ const orientation = (f: string) =>
   `<div class="orientation"><div>${dot(f)}${center(f)}</div><div>${dot(above(f))}${top(f)}</div></div>`
 
 type SetupCallbacks = {
+  changed: () => void
   speak: (cues: Cue[]) => void
   cancel: () => void
   begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
@@ -69,6 +70,29 @@ export class Setup {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (check?.palette) this.tracker = new Tracker(check.palette)
   }
+  get page() {
+    if (this.mode !== 'paint') return this.mode
+    if (this.editing) return 'edit'
+    const index = order.indexOf(this.face)
+    return index ? `colors/${index + 1}` : 'colors'
+  }
+  // Copy the draft, never the active camera, worker or DOM. Captured
+  // samples are values, not pictures. A scanner gets a fresh tracker.
+  snapshot() {
+    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check), {
+      mode: this.mode,
+      face: this.face,
+      state: this.state,
+      paint: this.paint,
+      editing: this.editing,
+      history: [...this.history],
+      beforeRandom: this.beforeRandom,
+      samples: { ...this.samples },
+      centers: this.centers,
+      lowConfidence: this.lowConfidence,
+      retaking: this.retaking,
+    })
+  }
   dispose() {
     this.scanner?.dispose()
     this.scanner = undefined
@@ -81,6 +105,7 @@ export class Setup {
         this.observe(views, snapshot),
       )
       this.prompt()
+      this.cb.changed()
     }
     if (this.mode === 'paint') this.editor()
     if (this.mode === 'review') this.review()
@@ -307,6 +332,7 @@ export class Setup {
     this.cb.speak([colorCue('center', f), colorCue('top', above(f)), 'paint'])
   }
   private drawBoard() {
+    this.cb.changed()
     const s = side(this.state, this.face)
     $('.board').innerHTML = [...s]
       .map(
@@ -324,6 +350,7 @@ export class Setup {
     $<HTMLButtonElement>('[data-action=undo]').disabled = !this.history.length
   }
   private review() {
+    this.cb.changed()
     const valid = this.engine.valid(this.state)
     const counts = [...faces]
       .map((c) => [c, [...this.state].filter((v) => v === c).length] as const)

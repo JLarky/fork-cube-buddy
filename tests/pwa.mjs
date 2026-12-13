@@ -47,6 +47,8 @@ try {
       assert.ok((await page.goto(url)).fromServiceWorker())
       const tap = (action) => page.locator(`[data-action="${action}"]`).first().click()
       await tap('practice')
+      assert.equal(page.url(), url + '#practice')
+      assert.ok((await page.reload()).fromServiceWorker())
       await tap('drill-0')
       await page.locator('#language').selectOption('en')
       await page.locator('[data-action="sound"]').click()

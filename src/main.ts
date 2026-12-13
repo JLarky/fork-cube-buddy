@@ -46,6 +46,7 @@ import { Setup } from './setup'
 import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
+import { Navigation } from './navigation'
 
 const main = $('main')
 const holder = document.createElement('div')
@@ -59,7 +60,7 @@ let narration: Cue[] = []
 let live: Live | undefined
 let setup: Setup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
-let searching: { cancel: () => void; failed?: boolean } | undefined
+let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let pickerState: TrickPicker | undefined
@@ -70,6 +71,70 @@ let detail: 'play' | 'result' | 'why' | 'goal' | 'example' = 'play'
 const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
 const engine = await createEngine()
 const scramble = engine.apply(solved, longDemo)
+
+const navigation = new Navigation(openAnchor)
+
+function leavePage() {
+  stopLive()
+  closeSetup()
+  searching?.cancel()
+  searching = undefined
+}
+
+// Only these entry points are meaningful without the originating lesson.
+// Never let an external link start the camera or change saved progress.
+function openAnchor(name: string) {
+  leavePage()
+  choices = session = lastMix = pickerState = undefined
+  view = name === 'practice' ? 'practice' : 'home'
+  detail = 'play'
+  if (name === 'colors') return openSetup('manual')
+  if (name === 'patterns' || name === 'patterns/undo') {
+    choices = {
+      source: name === 'patterns' ? 'solved' : 'pattern',
+      cube: { start: solved, practice: false, index: 0 },
+    }
+  }
+  render()
+}
+
+function pageName() {
+  if (searching) return 'search'
+  if (choices)
+    return choices.source === 'solved'
+      ? 'patterns'
+      : choices.source === 'pattern'
+        ? 'patterns/undo'
+        : 'patterns/cube'
+  if (setup) return setup.page
+  if (detail === 'example') return 'example'
+  if (pickerState) return pickerState.page
+  if (view === 'home') return ''
+  if (view === 'practice') return 'practice'
+  return detail === 'play' ? 'solve' : 'preview'
+}
+
+function rememberPage() {
+  // Share the immutable plan, not the current playhead. Visiting a past
+  // screen doesn't edit the saved solve: only a new decision or turn does.
+  const saved = {
+    view,
+    detail,
+    exampleStep,
+    lastMix,
+    choices: choices && { ...choices },
+    session: session && { ...session, progress: { ...session.progress } },
+    setup: setup?.snapshot(),
+    picker: pickerState?.snapshot(),
+    retry: searching?.retry,
+  }
+  navigation.show(pageName(), () => {
+    leavePage()
+    ;({ view, detail, exampleStep, lastMix, session, choices, setup, picker: pickerState } = saved)
+    if (saved.retry) return saved.retry()
+    render()
+  })
+}
 
 function speak(cues: Cue[]) {
   narration = cues
@@ -112,6 +177,7 @@ function startFast(progress: Progress, target = solved, pattern?: string) {
   // Keep the inverse recipe as a verified fallback, especially for Superflip.
   const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
+    retry: () => startFast(progress, target, pattern),
     cancel: search(
       progress.start,
       target,
@@ -171,6 +237,7 @@ function openSetup(mode: string) {
     engine,
     {
       speak,
+      changed: rememberPage,
       cancel: () => {
         closeSetup()
         if (mode === 'patterns-scan') return showPatterns()
@@ -207,7 +274,7 @@ function openSetup(mode: string) {
         }
       : undefined,
   )
-  setup.render()
+  render()
 }
 function go(to: typeof view) {
   searching?.cancel()
@@ -273,6 +340,7 @@ function render() {
   else live?.prepare(session!)
   speak([])
   header(sound)
+  if (searching || choices || !setup) rememberPage()
   if (searching) {
     const title = searching.failed
       ? t('I couldn’t find a shortcut.', 'Ich habe keine Abkürzung gefunden.')
@@ -568,7 +636,7 @@ function render() {
     </div></section>`
   if (notation && turns.length && view !== 'try' && view !== 'own')
     transcript.show($('.solve .split'), turns, index, previousScroll)
-  if (view === 'turn' && detail === 'play') live?.show($('.solve .split'))
+  live?.show($('.solve .split'), view !== 'turn' || detail !== 'play')
   show(display, move, piece, hold)
   if (!document.hidden) speak(words)
 }
@@ -745,4 +813,4 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) render()
 })
-render()
+openAnchor(location.hash.slice(1))

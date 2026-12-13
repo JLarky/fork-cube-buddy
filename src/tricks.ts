@@ -133,6 +133,19 @@ export class TrickPicker {
     this.rethink = !options.length
   }
 
+  get page() {
+    if (this.result) return 'outcome'
+    if (this.selected) return 'trick'
+    if (this.family) return 'pieces'
+    if (this.target) return 'piece'
+    return this.goal === undefined ? 'tricks' : 'achievement'
+  }
+
+  // Options and tricks never mutate, only the current selection does.
+  snapshot(): TrickPicker {
+    return Object.assign(Object.create(TrickPicker.prototype), this)
+  }
+
   private get matching() {
     return this.options.filter(
       (o) =>

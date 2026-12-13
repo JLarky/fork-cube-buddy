@@ -72,7 +72,17 @@ export class Live {
     )
   }
 
-  show(container: HTMLElement) {
+  show(container: HTMLElement, paused: boolean) {
+    // A preview stops the stream, but removing the panel would also move
+    // the cube and every control to a different column.
+    if (paused) {
+      this.panel.dataset.phase = 'paused'
+      this.panel.innerHTML = `<div class="live-window">${icon('Pause', 48)}</div>
+        <div class="live-tools row"><button data-action="live">${t('Stop live', 'Live aus')}</button></div>
+        <div class="live-status">${t('Live paused', 'Live pausiert')}</div>`
+      container.append(this.panel)
+      return
+    }
     const fresh = !this.failed && !this.camera
     if (fresh) {
       this.camera = new Camera(

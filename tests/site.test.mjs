@@ -1346,7 +1346,12 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     assert.equal(await index(), 0)
     await show('')
     await phase('ready')
+    const liveBounds = () => tab.locator('.stage, .step-buttons, .live-panel').evaluateAll((els) =>
+      els.map((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]),
+    )
+    const playing = await liveBounds()
     await tap('goal')
+    assert.deepEqual(await liveBounds(), playing)
     assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
     await tap('play')
     await phase('ready')
@@ -1793,4 +1798,170 @@ test('tricks: every named option has coaching, a verified local frame and a solv
     'Left Niklas + U′',
     'Niklas links + U′',
   ])
+})
+
+test('browser history keeps the manual board, picker and example without recording taps or turns', async () => {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+  tab.setDefaultTimeout(4000)
+  const control = (a) => tab.locator(`[data-action="${a}"]`).first()
+  const tap = (a) => control(a).click()
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#colors')
+    await tap('paint-R')
+    await tap('square-0')
+    await tap('fill')
+    await tap('paint-next')
+    await tap('randomize')
+    await tab.goBack()
+    await control('fill').waitFor()
+    assert.match(tab.url(), /#colors\/2$/)
+    await tab.goBack()
+    assert.match(await control('square-0').getAttribute('aria-label'), /Red/)
+    await tab.goForward()
+    await tab.goForward()
+    await control('solve').waitFor()
+    await tap('home')
+    await tab.evaluate((start) => {
+      localStorage.progress = JSON.stringify({ start, index: 0, practice: false })
+    }, cornerChoice)
+    await tab.reload()
+    await tap('resume')
+    await tap('tricks')
+    await tap('family-burger_right')
+    await tap('piece-URF')
+    await tap('why')
+    const buttons = tab.locator('.example-controls')
+    const box = await buttons.boundingBox()
+    for (let i = 0; i < 4; i++) {
+      await tab.keyboard.press('ArrowRight')
+      assert.deepEqual(await buttons.boundingBox(), box)
+    }
+    await tab.goBack()
+    await control('begin-trick').waitFor()
+    await tab.goBack()
+    await control('piece-URF').waitFor()
+    await tab.goForward()
+    await tab.goForward()
+    assert.match(await buttons.innerText(), /After the trick/)
+    await tap('close-example')
+    await tap('begin-trick')
+    await tap('advance')
+    await tap('advance')
+    const saved = await tab.evaluate(() => localStorage.progress)
+    await tab.goBack()
+    await control('begin-trick').waitFor()
+    await tab.goForward()
+    await control('advance').waitFor()
+    assert.equal(await tab.evaluate(() => localStorage.progress), saved)
+    assert.equal(JSON.parse(saved).index, 2)
+  } finally {
+    await tab.close()
+  }
+})
+
+test('public anchors reopen the correct list, not the camera or a private lesson', async () => {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'de-DE' })
+  tab.setDefaultTimeout(4000)
+  const target = (a) => tab.locator(`[data-action="${a}"]`).first()
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#practice')
+    await target('drill-1').click()
+    await target('play').click()
+    await target('advance').click()
+    await tab.goBack()
+    await target('drill-1').waitFor()
+    await target('home').click()
+    await target('patterns').click()
+    const box = await target('pattern-stripes').boundingBox()
+    await target('patterns-pattern').click()
+    assert.deepEqual(await target('pattern-stripes').boundingBox(), box)
+    await tab.reload()
+    assert.equal(await target('patterns-pattern').getAttribute('aria-pressed'), 'true')
+    await target('pattern-checkerboard').click()
+    await tab.goBack()
+    assert.equal(await target('patterns-pattern').getAttribute('aria-pressed'), 'true')
+    await tab.goto(server.resolvedUrls.local[0] + '#scan')
+    await target('resume').waitFor()
+    assert.equal(await tab.locator('video').count(), 0)
+  } finally {
+    await tab.close()
+  }
+})
+
+test('all nine paint cells stay square and the board stays put on all six faces', async () => {
+  await click('home')
+  for (const [width, height] of [
+    [320, 650],
+    [390, 844],
+    [1280, 950],
+  ]) {
+    await page.setViewportSize({ width, height })
+    for (const language of ['en', 'de']) {
+      await page.locator('#language').selectOption(language)
+      await click('manual')
+      const boxes = await page.evaluate(() => {
+        const box = (el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return [x, y, width, height]
+        }
+        return Array.from({ length: 6 }, () => {
+          const layout = Array.from(
+            document.querySelectorAll('.board button,.paint-tools,.orientation .dot'),
+            box,
+          )
+          document.querySelector('[data-action=fill]').click()
+          document.querySelector('[data-action=paint-next]').click()
+          return layout
+        })
+      })
+      for (const row of boxes) {
+        assert.deepEqual(row, boxes[0])
+        assert.equal(row.length, 12)
+        for (const [, , w, h] of row.slice(2, 11))
+          assert.ok(Math.abs(w - h) < 0.05, `${width} ${language} ${w}x${h}`)
+      }
+      await click('home')
+    }
+  }
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await page.locator('#language').selectOption('en')
+})
+
+test('lesson goal, progress, explanation controls and teaching notes stay anchored as copy changes', async () => {
+  await click('home')
+  await pickFrom(cornerChoice)
+  await click('guided')
+  await click('play')
+  if ((await button('teaching').getAttribute('aria-pressed')) === 'false') await click('teaching')
+  if ((await button('notation').getAttribute('aria-pressed')) === 'false') await click('notation')
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800],
+  ]) {
+    await page.setViewportSize({ width, height })
+    for (const lang of ['en', 'de']) {
+      await page.locator('#language').selectOption(lang)
+      const positions = await page.evaluate(() => {
+        const selectors = [
+          '.stage',
+          '.goal',
+          '.progress',
+          '.lesson-copy h2',
+          '.reason',
+          '.explain button',
+          '.step-buttons',
+          '.transcript',
+        ]
+        return [0, 1, 2, 3, 7, 9, 24, 35, 48].map((n) => {
+          document.querySelector(`[data-action=jump-${n}]`).click()
+          return selectors.map((s) => {
+            const { x, y } = document.querySelector(s).getBoundingClientRect()
+            return [s, Math.round(x + scrollX), Math.round(y + scrollY)]
+          })
+        })
+      })
+      for (const row of positions) assert.deepEqual(row, positions[0], `${lang} ${width}`)
+    }
+  }
+  await click('home')
 })

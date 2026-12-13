@@ -56,6 +56,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (request.mode === 'navigate') {
     url.search = ''
+    url.hash = ''
     if (url.href === scope) url.pathname += 'index.html'
   }
   if (files.has(url.href)) {

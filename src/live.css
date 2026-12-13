@@ -13,30 +13,28 @@
 .live-strip { display:flex; gap:2px; padding:3px; border-radius:6px; background:#182843; flex-shrink:0 }
 .live-strip.vertical { flex-direction:column }
 .live-window:has(.mirrored) ~ .live-status .live-strip:not(.vertical) { flex-direction:row-reverse }
-.live-strip i { width:clamp(12px,6cqw,18px); aspect-ratio:1; border-radius:2px }
+.live-strip i { width:clamp(11px,6cqw,16px); aspect-ratio:1; border-radius:2px }
 @media (prefers-reduced-motion: reduce) { .live-meter { transition:none } }
 .live-tools { padding:8px 12px; gap:8px }
 .live-tools b { margin-right:auto; font-size:16px; color:#08765c; font-weight:950 }
 .live-tools b:before { content:''; display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px; background:#13bd89 }
 .solve .live-tools .tool { min-height:40px; width:40px; height:40px; border-radius:14px }
-.live-status { padding:6px 12px; min-height:4.7em; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; line-height:1.22; text-wrap:balance; font-weight:900; background:#def8ee; color:#075941 }
+.live-status { padding:6px 12px; min-height:80px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; line-height:1.22; text-wrap:balance; font-weight:900; background:#def8ee; color:#075941 }
 .live-panel:is([data-phase=undo],[data-phase=failed]) .live-status { background:#fff3cd; color:#654112 }
+.live-panel[data-phase=paused] .live-window { display:grid; place-items:center; background:#e9f1ff; color:var(--blue) }
+.live-panel[data-phase=paused] button { height:40px; color:#305dcf }
 .live-panel[data-phase=failed] .live-window { display:none }
 .live-panel[data-phase=failed] b:before { background:#a27418 }
 .solve:has(.live-panel) { width:min(100%,1300px) }
 .solve .split:has(.live-panel) { grid-template-columns:minmax(0,1.08fr) minmax(332px,1fr) minmax(240px,.78fr); gap:18px 2.5%; justify-items:center }
-.split:has(.live-panel) .lesson-copy h2 { font-size:clamp(29px,3vw,42px) }
-.split:has(.live-panel) .lesson-copy:has(.note) h2 { font-size:clamp(24px,2.1vw,30px) }
 .split:has(.live-panel) .transcript { grid-column:1/-1; grid-row:3; height:320px; min-height:0; max-width:650px }
 @media (max-width:999px), (max-aspect-ratio:4/5) and (max-width:1050px) {
   .solve .split:has(.live-panel) { grid-template-columns:1fr 1fr; gap:8px 3%; max-width:735px }
   .split:has(.live-panel) .instructions { grid-column:1/-1; grid-row:2; padding:0; max-width:480px; gap:8px }
   .solve .split:has(.live-panel) .stage { width:min(100%,32svh); margin:0 }
-  .split:has(.live-panel) .lesson-copy { height:clamp(258px,29svh,310px); gap:6px }
   .live-panel { max-width:min(100%,30svh) }
   .live-tools { padding:6px 8px }
-  .live-status { font-size:15px; padding:6px; min-height:4.45em }
-  .split:has(.live-panel) .lesson-copy .progress + small { margin:0 }
+  .live-status { font-size:15px; padding:6px; min-height:70px }
 }
 @media (min-width:761px) and (max-width:999px) and (max-height:900px) {
   .solve .split:has(.live-panel) { grid-template-columns:1fr 1.1fr }
@@ -44,18 +42,13 @@
   .solve .split:has(.live-panel) .stage { width:min(100%,30svh) }
   .live-panel { max-width:max(142px,26svh) }
   .live-tools b { font-size:0 }
-  .split:has(.live-panel) .lesson-copy { height:310px }
 }
 @media (max-width:540px) {
   .live-panel { border-radius:15px; max-width:clamp(128px,23svh,100%) }
   .live-tools { gap:6px; padding:4px 6px 6px }
   .live-tools b { font-size:0 }
   .live-tools b:before { margin-right:0 }
-  .live-status { font-size:14px; min-height:4.45em; line-height:1.15 }
-  .split:has(.live-panel) .lesson-copy h2 { font-size:24px }
-  .split:has(.live-panel) .lesson-copy:has(.note) h2 { font-size:21px }
-  .split:has(.live-panel) .lesson-copy { height:246px }
-  .split:has(.live-panel) .lesson-copy :is(.progress, .progress + small) { display:none }
+  .live-status { font-size:14px; min-height:70px; line-height:1.15 }
   .solve:has(.live-panel) .phase-list { display:none }
 }
 @media (max-width:365px) {
@@ -67,6 +60,7 @@
 }
 @container (max-width:180px) {
   .live-tools b { display:none }
+  .live-status { padding:4px; gap:4px; overflow-wrap:anywhere }
   .live-tools { padding:5px 2px; gap:3px }
   .solve .live-tools .tool { width:min(30cqw,40px) }
 }
