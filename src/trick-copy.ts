@@ -10,9 +10,9 @@ const downLeft: Line = ['Left side down', 'Links runter']
 const slideLeft: Line = ['Top to the left', 'Oben nach links']
 const slideRight: Line = ['Top to the right', 'Oben nach rechts']
 const half: Line = ['Top halfway around', 'Oben halb herum']
-// Keep the same three beats whenever a Burger turns up in a longer trick.
-const right: Line[] = [['Burger: right side up', 'Burger: rechts hoch'], slideLeft, downRight]
-const left: Line[] = [['Burger: left side up', 'Burger: links hoch'], slideRight, downLeft]
+// Keep the same three beats whenever a three-move trigger turns up in a longer trick.
+const right: Line[] = [['Trigger: right side up', 'Burger: rechts hoch'], slideLeft, downRight]
+const left: Line[] = [['Trigger: left side up', 'Burger: links hoch'], slideRight, downLeft]
 const reset: Line = ['Slide the top back', 'Oben zurück']
 const open: Line = ['Open the trunk', 'Kofferraum auf']
 const close: Line = ['Shut the trunk', 'Kofferraum zu']
@@ -36,19 +36,35 @@ const twist: Record<string, Line> = {
 const lift: Line = ['Lift the edge', 'Kante hoch']
 const match: Line = ['Match the centers', 'Farben zu den Mitten']
 
-const tricks: Record<string, { title: Line; beats: Line[] }> = {
+// Titles can be algorithm names, teaching mnemonics or just actions. See
+// TRICKS.md for sources and the exact sequences in the example grip.
+const tricks: Record<string, { title: Line; beats: Line[]; nameNote?: Line }> = {
   line_up: { title: ['Line up the cross', 'Kreuz ausrichten'], beats: [match] },
   free_edge: { title: ['Drop an edge', 'Kante absenken'], beats: [['All the way down', 'Ganz nach unten']] },
   lift: { title: ['Lift an edge', 'Kante anheben'], beats: [lift] },
   crane: {
-    title: ['Crane', 'Kran'],
-    beats: [['Hook the edge', 'Kante einhaken'], lift, ['Crane back', 'Kran zurück']],
+    title: ['Lift a sideways edge', 'Seitliche Kante anheben'],
+    beats: [upRight, lift, downRight],
   },
   make_room: { title: ['Make room', 'Platz machen'], beats: [lift, reset] },
-  burger_right: { title: ['Right Burger', 'Burger rechts'], beats: right },
-  burger_left: { title: ['Left Burger', 'Burger links'], beats: left },
+  burger_right: {
+    title: ['Right Trigger', 'Burger rechts'],
+    beats: right,
+    nameNote: [
+      'The German guide from Moms Blog calls it “Burger”. Hold the cube like one!',
+      'Halte den Würfel wie einen Burger. Auf Englisch heißt dieser Dreierzug „Right Trigger“.',
+    ],
+  },
+  burger_left: {
+    title: ['Left Trigger', 'Burger links'],
+    beats: left,
+    nameNote: [
+      'The German guide from Moms Blog calls it “Burger”. Hold the cube like one!',
+      'Halte den Würfel wie einen Burger. Auf Englisch heißt dieser Dreierzug „Left Trigger“.',
+    ],
+  },
   burger_triple: {
-    title: ['Triple Burger', 'Dreifach-Burger'],
+    title: ['Repeat the trigger', 'Burger wiederholen'],
     beats: [...right, reset, ...right, reset, ...right],
   },
   tip_corner: {
@@ -56,22 +72,59 @@ const tricks: Record<string, { title: Line; beats: Line[] }> = {
     beats: [upLeft, half, ['Tip the corner', 'Ecke kippen'], ['Over its spot', 'Über den Platz'], ...left],
   },
   free_corner: { title: ['Free a corner', 'Ecke befreien'], beats: left },
-  car_right: { title: ['Car to the right', 'Auto nach rechts'], beats: car },
-  car_left: { title: ['Car to the left', 'Auto nach links'], beats: car },
-  free_middle: { title: ['Free an edge', 'Kante befreien'], beats: car },
-  bar: { title: ['Bar', 'Balken'], beats: [open, ...right, reset, close] },
-  bar_inverse: {
-    title: ['Bar backwards', 'Balken rückwärts'],
-    beats: [open, slideLeft, upRight, slideRight, downRight, close],
+  car_right: {
+    title: ['Right insert', 'Auto nach rechts'],
+    beats: car,
+    nameNote: [
+      'Moms Blog calls this “Auto”. Imagine parking a car on the right.',
+      '„Auto“ ist eine Merkhilfe: Du parkst die Kante rechts ein. Auf Englisch: „Right insert“.',
+    ],
   },
-  fish: { title: ['Fish', 'Fisch'], beats: fish },
+  car_left: {
+    title: ['Left insert', 'Auto nach links'],
+    beats: car,
+    nameNote: [
+      'Moms Blog calls this “Auto”. Imagine parking a car on the left.',
+      '„Auto“ ist eine Merkhilfe: Du parkst die Kante links ein. Auf Englisch: „Left insert“.',
+    ],
+  },
+  free_middle: { title: ['Free an edge', 'Kante befreien'], beats: car },
+  bar: {
+    title: ['Line algorithm', 'Balken-Move'],
+    beats: [open, ...right, reset, close],
+    nameNote: [
+      'In the German guide from Moms Blog, “Balken” means the line across the top.',
+      'Der Balken ist die Linie oben auf dem Würfel. Auf Englisch heißt sie „line“.',
+    ],
+  },
+  bar_inverse: {
+    title: ['L algorithm', 'L-Algorithmus'],
+    beats: [open, slideLeft, upRight, slideRight, downRight, close],
+    nameNote: ['This is the line algorithm in reverse.', 'Das ist der Balken-Move rückwärts.'],
+  },
+  fish: {
+    title: ['Sune', 'Sune (Fisch)'],
+    beats: fish,
+    nameNote: [
+      'Sune is the name of the moves. The fish is the shape to look for on top.',
+      'Sune heißt die Zugfolge. Der Fisch ist das Muster, das du oben suchst.',
+    ],
+  },
   fish_mirror: {
-    title: ['Mirror Fish', 'Spiegelfisch'],
+    title: ['Left Sune', 'L-Sune'],
     beats: [...left, slideRight, upLeft, half, downLeft],
+    nameNote: [
+      'This is Sune in a mirror. It solves the fish pattern called Anti-Sune.',
+      'Das ist Sune im Spiegel. Damit löst du das Fischmuster namens Anti-Sune.',
+    ],
   },
   align: { title: ['Line up the edges', 'Kanten ausrichten'], beats: [match] },
   lrrl: {
-    title: ['LRRL', 'LRRL'],
+    title: ['Ub perm', 'Ub-Perm (LRRL)'],
+    nameNote: [
+      'LRRL is a reminder from Moms Blog for the first four top turns: left, right, right, left.',
+      'LRRL ist die Merkhilfe für die ersten vier Drehungen oben: links, rechts, rechts, links.',
+    ],
     beats: [
       downRight,
       slideLeft,
@@ -85,9 +138,13 @@ const tricks: Record<string, { title: Line; beats: Line[] }> = {
       downRight,
     ],
   },
-  edge_swap: { title: ['Swap edges', 'Kanten tauschen'], beats: [...fish, slideLeft] },
+  edge_swap: { title: ['Sune + U', 'Sune + U'], beats: [...fish, slideLeft] },
   telephone: {
-    title: ['Telephone', 'Telefon'],
+    title: ['Ab perm', 'Ab-Perm (Telefon)'],
+    nameNote: [
+      'Moms Blog calls this “Telefon”. Picture a phone keypad on the front, with 3 at the top right.',
+      '„Telefon“ ist die Merkhilfe. Stell dir vorne die Telefontasten vor. Die 3 sitzt oben rechts.',
+    ],
     beats: [
       ['Send the 3 away', 'Die 3 geht weg'],
       ['Away twice', 'Zweimal weg'],
@@ -101,11 +158,19 @@ const tricks: Record<string, { title: Line; beats: Line[] }> = {
     ],
   },
   corner_cycle: {
-    title: ['Corner carousel', 'Eckenkarussell'],
+    title: ['U + Niklas', 'U + Niklas'],
+    nameNote: [
+      'The first turn slides the top left. The next seven moves are called Niklas.',
+      'Der erste Zug schiebt die obere Reihe nach links. Die nächsten sieben Züge heißen Niklas.',
+    ],
     beats: [slideLeft, upRight, slideRight, upLeft, slideLeft, downRight, slideRight, downLeft],
   },
   corner_cycle_inverse: {
-    title: ['Reverse carousel', 'Karussell rückwärts'],
+    title: ['Left Niklas + U′', 'Niklas links + U′'],
+    nameNote: [
+      'Start with the left-handed Niklas. The last slide to the right completes the reverse of U + Niklas.',
+      'Starte mit Niklas für die linke Hand. Mit dem letzten Schub nach rechts machst du „U + Niklas“ rückgängig.',
+    ],
     beats: [upLeft, slideLeft, upRight, slideRight, downLeft, slideLeft, downRight, slideRight],
   },
   twists: { title: ['Twist the corners', 'Ecken drehen'], beats: [] },
@@ -123,7 +188,9 @@ export function trickInfo({ id, finishes }: Trick) {
     d = colorName('D')
   const top = u.toLowerCase(),
     last = d.toLowerCase()
+  const nameNote = tricks[id].nameNote
   const info = (purpose: Line, why: Line, spot: Line, how: Line) => ({
+    nameNote: nameNote ? t(...nameNote) : '',
     purpose: t(...purpose),
     why: t(...why),
     spot: t(...spot),
@@ -182,8 +249,8 @@ export function trickInfo({ id, finishes }: Trick) {
       return info(
         ['Lift a sideways edge into the cross', 'Seitliche Kante ins Kreuz heben'],
         [
-          `A straight lift would leave ${top} facing sideways. The crane turns it upwards on the way.`,
-          `Direkt hochgedreht würde ${u} seitlich bleiben. Der Kran dreht die Farbe unterwegs nach oben.`,
+          `A straight lift would leave ${top} facing sideways. Turning the right side first lets you lift it with the front.`,
+          `Direkt hochgedreht würde ${u} seitlich bleiben. Dreh erst rechts, dann kannst du die Kante vorne anheben.`,
         ],
         [
           `Look for a bottom edge with ${top} facing out, not down.`,
@@ -216,7 +283,7 @@ export function trickInfo({ id, finishes }: Trick) {
       return info(
         ['Fit a corner without breaking the cross', 'Ecke einsetzen, Kreuz behalten'],
         [
-          'The corner belongs between its three centers. A Burger puts it there and brings the cross back.',
+          'The corner belongs between its three centers. This three-move trigger puts it there and brings the cross back.',
           'Die Ecke gehört zwischen ihre drei Mitten. Der Burger setzt sie ein und bringt das Kreuz zurück.',
         ],
         rightHand
@@ -244,15 +311,15 @@ export function trickInfo({ id, finishes }: Trick) {
       const triple = id === 'burger_triple'
       return info(
         triple
-          ? ['Fit a corner with three Burgers', 'Ecke mit drei Burgern einsetzen']
+          ? ['Fit a corner with three triggers', 'Ecke mit drei Burgern einsetzen']
           : ['Fit the same corner in fewer turns', 'Ecke mit weniger Zügen einsetzen'],
         triple
           ? [
-              `One Burger would leave this corner twisted. Three let you use a move you already know.`,
+              `One trigger would leave this corner twisted. Three put it in place with the colors facing the right way.`,
               `Ein Burger lässt die Ecke verdreht. Mit drei Burgern sitzt sie richtig, ganz ohne neuen Trick.`,
             ]
           : [
-              'Tipping the corner makes it ready for a Left Burger. That takes fewer turns than three Burgers.',
+              'Tip the corner so you can use the Left Trigger. That takes fewer turns than repeating the Right Trigger.',
               'Nach dem Kippen passt ein Burger links. Das geht schneller als drei Burger.',
             ],
         [
@@ -261,18 +328,18 @@ export function trickInfo({ id, finishes }: Trick) {
         ],
         triple
           ? [
-              'Do three Right Burgers. Slide the top back to the right between Burgers.',
+              'Do the Right Trigger three times. Slide the top back to the right between repeats.',
               'Mach drei Burger rechts. Schieb dazwischen die obere Reihe nach rechts zurück.',
             ]
           : [
-              'Left side up, top halfway around, left side down. Slide the top left, then do a Left Burger.',
+              'Left side up, top halfway around, left side down. Slide the top left, then do the Left Trigger.',
               'Links hoch, oben halb herum, links runter. Oben nach links, dann ein Burger links.',
             ],
       )
     }
     case 'free_corner':
       return info(
-        ['Get a stuck corner ready for a Burger', 'Ecke für einen Burger befreien'],
+        ['Lift a stuck corner out of its slot', 'Ecke für einen Burger befreien'],
         [
           'This corner can’t turn around in its slot. Bring it upstairs so you can put it back the right way.',
           'In ihrem Platz kann sich die Ecke nicht drehen. Hol sie hoch, dann kannst du sie richtig einsetzen.',
@@ -282,7 +349,7 @@ export function trickInfo({ id, finishes }: Trick) {
           `Eine Ecke mit ${u} steckt unten, aber nicht alle drei Farben passen.`,
         ],
         [
-          `Hold it at the front left. Put a corner without ${top} above it and do a Left Burger.`,
+          `Hold it at the front left. Put a corner without ${top} above it and do the Left Trigger.`,
           `Halte sie vorne links. Dreh eine Ecke ohne ${u} darüber und mach einen Burger links.`,
         ],
       )
@@ -301,7 +368,7 @@ export function trickInfo({ id, finishes }: Trick) {
               'Parke hier eine andere Kante. So kommt die falsche heraus und du kannst sie neu ausrichten.',
             ]
           : [
-              'This edge belongs between the two matching centers. The Car puts it there and repairs the first layer.',
+              'This edge belongs between the two matching centers. The insert puts it there and repairs the first layer.',
               'Diese Kante gehört zwischen die zwei passenden Mitten. Das Auto parkt sie dort und bringt die erste Ebene wieder in Ordnung.',
             ],
         free
@@ -315,7 +382,7 @@ export function trickInfo({ id, finishes }: Trick) {
             ],
         [
           free
-            ? `Start with a ${last} edge above the front center. Drive it into the left slot like a Car.`
+            ? `Start with a ${last} edge above the front center. Use the left insert to park it in the gap.`
             : 'Slide the top away from the gap. Lift that side, slide back, lower it. Now slide toward the gap and tuck the corner back in with the front.',
           free
             ? `Starte mit einer Kante mit ${d} über der vorderen Mitte. Fahr sie wie ein Auto nach links hinein.`
@@ -345,7 +412,7 @@ export function trickInfo({ id, finishes }: Trick) {
             ],
         bar
           ? [
-              'Open the front, do a Right Burger, slide the top right and close the front.',
+              'Open the front, do the Right Trigger, slide the top right and close the front.',
               'Vorne öffnen, Burger rechts, oben nach rechts, vorne schließen.',
             ]
           : [
@@ -371,11 +438,11 @@ export function trickInfo({ id, finishes }: Trick) {
         ],
         rightFish
           ? [
-              'Right Burger, top left, right side up, top halfway around, right side down.',
+              'Right Trigger, top left, right side up, top halfway around, right side down.',
               'Burger rechts, oben nach links, rechts hoch, oben halb herum, rechts runter.',
             ]
           : [
-              'Left Burger, top right, left side up, top halfway around, left side down.',
+              'Left Trigger, top right, left side up, top halfway around, left side down.',
               'Burger links, oben nach rechts, links hoch, oben halb herum, links runter.',
             ],
       )
@@ -402,8 +469,8 @@ export function trickInfo({ id, finishes }: Trick) {
           : ['Get the edges ready to line up', 'Kanten zum Ausrichten vorbereiten'],
         swap
           ? [
-              'Swap two neighbors in fewer turns than LRRL. The cross stays, but some corners will twist.',
-              'Tausche zwei Nachbarn mit weniger Zügen als bei LRRL. Das Kreuz bleibt, aber ein paar Ecken verdrehen sich.',
+              'Swap two neighbors in fewer turns than our Ub perm. The cross stays, but some corners will twist.',
+              'Tausche zwei Nachbarn mit weniger Zügen als bei unserem Ub-Perm. Das Kreuz bleibt, aber ein paar Ecken verdrehen sich.',
             ]
           : [
               'Move three edges around the cross without twisting any corners. The front edge stays put.',
@@ -420,11 +487,11 @@ export function trickInfo({ id, finishes }: Trick) {
             ],
         swap
           ? [
-              'Do a right Fish, then slide the top left once more.',
-              'Mach einen Fisch rechts und schieb die obere Reihe noch einmal nach links.',
+              'Do Sune, then slide the top left once more (U).',
+              'Mach Sune (Fisch) und schieb die obere Reihe noch einmal nach links (U).',
             ]
           : [
-              'Right side down before each top slide: left, right, right, left. Right Burger, then right side down.',
+              'Right side down before each top slide: left, right, right, left. Right Trigger, then right side down.',
               'Vor jedem Schieben rechts runter: links, rechts, rechts, links. Burger rechts, dann rechts runter.',
             ],
       )
@@ -439,8 +506,8 @@ export function trickInfo({ id, finishes }: Trick) {
           : ['Get the corners ready to go home', 'Ecken zum Einsetzen vorbereiten'],
         phone
           ? [
-              'Three corners change places. Pick Telephone to keep a finished face all one color.',
-              'Drei Ecken tauschen Plätze. Mit dem Telefon bleibt eine fertige Fläche einfarbig.',
+              'Three corners change places. An Ab perm keeps a finished face all one color.',
+              'Drei Ecken tauschen Plätze. Beim Ab-Perm bleibt eine fertige Fläche einfarbig.',
             ]
           : [
               'Move three corners between the right centers. They can still be twisted. The edges stay solved.',
@@ -448,8 +515,8 @@ export function trickInfo({ id, finishes }: Trick) {
             ],
         phone
           ? [
-              `Face ${last} toward you. If one corner is home, keep it at the top left. Imagine a phone keypad.`,
-              `Halte ${d} nach vorne. Passt eine Ecke, halte sie oben links. Stell dir ein Telefon vor.`,
+              `Face ${last} toward you. If one corner is home, keep it at the top left.`,
+              `Halte ${d} nach vorne. Passt eine Ecke, halte sie oben links.`,
             ]
           : [
               `Check the three colors, not the twist. If one corner matches, hold it at the front right. The front left corner goes to the back ${id === 'corner_cycle' ? 'right' : 'left'}.`,
@@ -509,7 +576,7 @@ export function trickBeat(trick: Trick, step: number): string {
   const setup = trick.setup ? trick.setup.split(' ').length : 0
   if (step <= setup) {
     if (trick.id === 'make_room') return t('Setup: bring the spot over', 'Vorbereitung: Platz herholen')
-    if (trick.id === 'crane') return t('Setup: under the crane', 'Vorbereitung: unter den Kran')
+    if (trick.id === 'crane') return t('Setup: bottom right', 'Vorbereitung: unten rechts')
     if (trick.goal === 'white_corner') return t('Setup: over its spot', 'Vorbereitung: über den Platz')
     if (trick.goal === 'middle_edge') return t('Setup: match the center', 'Vorbereitung: zur Mitte')
     return t('Setup: line it up', 'Vorbereitung: ausrichten')

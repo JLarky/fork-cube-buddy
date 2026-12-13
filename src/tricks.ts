@@ -27,7 +27,7 @@ function setupLength(trick: Trick) {
 
 export function activeTrick({ guided, step, total }: Turn) {
   if (!guided) return ''
-  // Only count separate setup moves as preparation. The guided Car has
+  // Only count separate setup moves as preparation. The guided insert has
   // already combined its setup with its first slide.
   const skip = guided.goal === 'middle_edge' ? 0 : setupLength(guided)
   const progress = step <= skip ? t('Setup', 'Vorbereitung') : `${step - skip}/${total - skip}`
@@ -57,7 +57,7 @@ export function trickGuide(
   example: ReturnType<typeof trickExample>,
   guided = false,
 ) {
-  const { why, spot, how } = trickInfo(trick)
+  const { why, spot, how, nameNote } = trickInfo(trick)
   const { local, setup } = example
   const repeat = trick.id === 'twists'
   const end = step > local.length
@@ -92,10 +92,11 @@ export function trickGuide(
         ${holdLabel(trick.hold)}
         <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${turnWords(why)}</p></div>
         <div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${turnWords(spot)}</p></div>
+        ${nameNote ? `<p class="name-note">${turnWords(nameNote)}</p>` : ''}
         <div><h3>${t('How it goes', 'So geht’s')}</h3><p>${turnWords(how)}</p></div>
         ${
           guided && trick.goal === 'middle_edge'
-            ? `<p class="example-setup">${t('Here you see the whole Car. In your solve, the setup and the first slide can combine into one turn or cancel out.', 'Hier siehst du das ganze Auto. In der Anleitung können Vorbereitung und erstes Schieben zu einem Zug werden oder sich aufheben.')}</p>`
+            ? `<p class="example-setup">${t('Here you see the whole insert. In your solve, the setup and the first slide can combine into one turn or cancel out.', 'Hier siehst du das ganze Auto. In der Anleitung können Vorbereitung und erstes Schieben zu einem Zug werden oder sich aufheben.')}</p>`
             : setup
               ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${turnWords(setup)} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>`
               : ''

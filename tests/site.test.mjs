@@ -1065,7 +1065,7 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   const card = page.locator('.reason .trick-name')
   const transcript = page.locator('.transcript')
   assert.match(await card.innerText(), /Insert a corner/)
-  assert.match(await button('explain-guided').innerText(), /Left Burger/)
+  assert.match(await button('explain-guided').innerText(), /Left Trigger/)
   assert.match(await page.locator('.reason .note').innerText(), /which side/i)
   assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
   assert.deepEqual(await transcript.locator('[data-trick=insert] code').allInnerTexts(), ["R'", "D'", 'R'])
@@ -1453,6 +1453,8 @@ test('tricks: explain and scrub the reusable move before choosing or mid-trick w
   assert.match(await button('family-tip_corner').innerText(), /fewer turns/)
   await click('family-burger_right')
   await click('why')
+  assert.equal(await page.locator('.trick-guide h2').innerText(), 'Right Trigger')
+  assert.match(await page.locator('.name-note').innerText(), /Burger/)
   assert.match(await page.locator('.trick-guide').innerText(), /right hand/)
   await click('close-example')
   await click('piece-URF')
@@ -1486,6 +1488,8 @@ test('tricks: explain and scrub the reusable move before choosing or mid-trick w
   await click('why')
   await page.locator('#language').selectOption('de')
   assert.match(await page.locator('.trick-guide').innerText(), /So erkennst du ihn/)
+  assert.equal(await page.locator('.trick-guide h2').innerText(), 'Burger rechts')
+  assert.match(await page.locator('.name-note').innerText(), /Right Trigger/)
   await page.keyboard.press('ArrowRight')
   assert.equal(await move(), 'R')
   assert.equal(await page.locator('.example-controls .turn-right').innerText(), 'rechte')
@@ -1588,11 +1592,11 @@ test('tricks: tap a cubie, branch, resume in the chosen grip and physically undo
 
 test('tricks: choose an achievement, try it independently, compare before continuing', async () => {
   await pickFrom(lastChoice)
-  assert.ok(await button('family-lrrl').isVisible())
+  assert.match(await button('family-lrrl').innerText(), /Ub perm/)
   await click('aim-6')
   assert.equal(await button('family-lrrl').count(), 0)
   await page.locator('#language').selectOption('de')
-  assert.match(await button('family-fish').innerText(), /Fisch/)
+  assert.match(await button('family-fish').innerText(), /Sune \(Fisch\)/)
   await click('family-fish')
   await click('own-trick')
   assert.equal(await button('advance').count(), 0)
@@ -1605,25 +1609,28 @@ test('tricks: choose an achievement, try it independently, compare before contin
 })
 
 test('tricks: every named option has coaching, a verified local frame and a solved continuation', async () => {
-  const ids = await page.evaluate(async (start) => {
+  const examples = await page.evaluate(async (start) => {
     const { createEngine, solved } = await import('/src/engine.ts')
     const { branch, plan, trickLesson } = await import('/src/lessons.ts')
     const { trickTitle, trickInfo, trickBeat } = await import('/src/trick-copy.ts')
     const { trickExample } = await import('/src/tricks.ts')
     const { language, german } = await import('/src/ui.ts')
+    const originalLanguage = german ? 'de' : 'en'
+    const examples = {}
     function checkInfo(o) {
       language('en')
       const en = trickInfo(o)
+      const english = trickTitle(o.id)
       language('de')
       const de = trickInfo(o)
-      language(german ? 'de' : 'en')
+      examples[o.id] = [o.moves, english, trickTitle(o.id)]
+      language(originalLanguage)
       for (const key of ['purpose', 'why', 'spot', 'how']) {
         if (!en[key] || !de[key] || en[key] === de[key]) throw Error(`${o.id}: ${key}`)
       }
     }
     checkInfo({ id: 'undo' })
     const engine = await createEngine()
-    const ids = new Set()
     let state = start
     for (let trial = 0; trial < 50; trial++) {
       state = engine.apply(state, "R B' L U2 D F2 R U' L2 B D2")
@@ -1635,7 +1642,7 @@ test('tricks: every named option has coaching, a verified local frame and a solv
           if (!trickTitle(o.id)) throw Error(o.id)
           const moves = lesson.moves.split(' ')
           for (let i = 0; i < moves.length; i++) if (!trickBeat(o, i + 1)) throw Error(o.id)
-          if (ids.has(o.id)) continue
+          if (examples[o.id]) continue
           checkInfo(o)
           const end = engine.apply(cube, lesson.moves)
           if (o.finishes !== engine.tricks(end).done[o.stage]) throw Error(o.id)
@@ -1655,13 +1662,24 @@ test('tricks: every named option has coaching, a verified local frame and a solv
             .map((t) => t.local)
             .join(' ')
           if (local !== [o.setup, o.moves].filter(Boolean).join(' ')) throw Error(o.id)
-          ids.add(o.id)
         }
         cube = engine.apply(cube, trickLesson(options[(trial + n) % options.length]).moves)
       }
       if (cube !== solved) throw Error('Trick loop')
     }
-    return [...ids]
+    return examples
   }, scramble)
-  assert.equal(ids.length, 24)
+  assert.equal(Object.keys(examples).length, 25) // 24 tricks plus undo
+  // Match names to actual moves, including mirrors and extra top turns.
+  assert.deepEqual(examples.fish, ["R U R' U R U2 R'", 'Sune', 'Sune (Fisch)'])
+  assert.deepEqual(examples.fish_mirror, ["L' U' L U' L' U2 L", 'Left Sune', 'L-Sune'])
+  assert.deepEqual(examples.edge_swap, ["R U R' U R U2 R' U", 'Sune + U', 'Sune + U'])
+  assert.deepEqual(examples.lrrl, ["R' U R' U' R' U' R' U R U R' R'", 'Ub perm', 'Ub-Perm (LRRL)'])
+  assert.deepEqual(examples.telephone, ["R U' R D2 R' U R D2 R2", 'Ab perm', 'Ab-Perm (Telefon)'])
+  assert.deepEqual(examples.corner_cycle, ["U R U' L' U R' U' L", 'U + Niklas', 'U + Niklas'])
+  assert.deepEqual(examples.corner_cycle_inverse, [
+    "L' U R U' L U R' U'",
+    'Left Niklas + U′',
+    'Niklas links + U′',
+  ])
 })

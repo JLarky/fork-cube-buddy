@@ -8,9 +8,11 @@ No cube handy? Choose **Enter colors → Randomize** to try a solvable scramble.
 
 During a lesson, press **Space** or **→** to go forward and **←** to go back. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Tap any row to jump to that turn, forward or backward. This updates your saved position and stops Live mode. Uncheck **Highlight current turn** to read ahead without the list following each move.
 
-**Pick a trick** is available at the start of a beginner solve or demo and between complete teaching sequences. Tap a trick to see eligible pieces, tap a marked piece on the cube to see what works on it, or select a highlighted goal. Drag to look behind the cube. The star marks a suggestion, not a required step. Try a Burger, park an edge with the Car, or choose between working on the last face and matching its edges when both are possible.
+**Pick a trick** is available at the start of a beginner solve or demo and between complete teaching sequences. Tap a trick to see eligible pieces, tap a marked piece on the cube to see what works on it, or select a highlighted goal. Drag to look behind the cube. The star marks a suggestion, not a required step. Try the Right Trigger, insert a middle edge, or choose between working on the last face and matching its edges when both are possible.
 
 Each card shows what the trick will do. Choose **Explain trick** before starting or during a turn to see why it helps, how to spot it and how to do it. The example separates the setup from the move to remember. Use the arrows or tap any move to see it animated without changing your solve.
+
+Some names are shared across languages, like **Sune**. Others are memory aids from a German beginner guide, like **Burger** for a three-move trigger. [Trick names in English and German](TRICKS.md) lists the moves and sources.
 
 Match the two centers shown before starting a trick. Changing your grip is not a layer turn. **Step by step** shows the setup and the trick in that grip. On a physical solve, **I know it!** lets you try from memory and compare the result or scan your cube. The next choices depend on what you just did. **Undo trick** teaches the actual reverse turns. **Guided solve** replans from here using the original beginner method. The app saves the chosen turns and grips with your physical solve.
 
