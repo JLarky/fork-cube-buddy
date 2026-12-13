@@ -267,6 +267,26 @@ function body(style: CubeStyle) {
   return new T.InstancedMesh(geometry, material, pieces.length)
 }
 
+// Three intersecting spools approximate the fixed hub and the circular tracks
+// under the six moving layers. The lips straddle the seams at ±0.5 and stay
+// inside the turning radius, even with a layer rotated through 45 degrees.
+function mechanism() {
+  const lip = [
+    new T.Vector2(1.32, 0.39),
+    new T.Vector2(1.43, 0.45),
+    new T.Vector2(1.45, 0.48),
+    new T.Vector2(1.43, 0.5),
+    new T.Vector2(1.45, 0.52),
+    new T.Vector2(1.43, 0.55),
+    new T.Vector2(0, 0.55),
+  ]
+  const profile = [...lip.map(({ x, y }) => new T.Vector2(x, -y)).reverse(), ...lip]
+  const hub = new T.InstancedMesh(new T.LatheGeometry(profile, 64), new T.MeshMatcapMaterial(), 3)
+  hub.setMatrixAt(1, new T.Matrix4().makeRotationX(Math.PI / 2))
+  hub.setMatrixAt(2, new T.Matrix4().makeRotationZ(Math.PI / 2))
+  return hub
+}
+
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
 function arrow() {
@@ -309,6 +329,7 @@ export class Cube {
   private scene = new T.Scene()
   private pivot = new T.Group()
   private blocks: ReturnType<typeof body>
+  private hub = mechanism()
   private guide = arrow()
   private observer: ResizeObserver
   private orientation = new T.Quaternion()
@@ -329,7 +350,8 @@ export class Cube {
     el.style.cssText = 'display:block;width:100%;height:100%'
     container.append(el)
     this.camera.position.z = 13
-    this.pivot.add(this.blocks, this.guide)
+    this.configureHub(style)
+    this.pivot.add(this.blocks, this.hub, this.guide)
     this.scene.add(this.pivot)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -465,7 +487,13 @@ export class Cube {
     this.renderer.render(this.scene, this.camera)
   }
 
+  private configureHub(style: CubeStyle) {
+    this.hub.visible = style !== 'simplified'
+    this.hub.material.color.set(style === 'classic' ? '#18181d' : '#a1977c')
+  }
+
   setStyle(style: CubeStyle) {
+    this.configureHub(style)
     const { geometry, material } = this.blocks
     const next = cubieGeometry(style)
     // Keep the live palette and lesson outlines, even halfway through a turn.
@@ -546,6 +574,7 @@ export class Cube {
     this.canvas.removeEventListener('webglcontextrestored', this.request)
     this.canvas.remove()
     this.blocks.dispose()
+    this.hub.dispose()
     this.scene.traverse((obj) => {
       if (obj instanceof T.Mesh) {
         obj.geometry.dispose()

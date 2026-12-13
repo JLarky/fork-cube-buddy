@@ -96,6 +96,37 @@ test('cube styles switch in place, persist and leave the lesson alone', async ()
   await click('home')
 })
 
+test('detailed cubes block the view through a seam, even mid-turn', async () => {
+  await page.evaluate(async () => {
+    const { Cube } = await import('/src/cube.ts')
+    const { solved } = await import('/src/engine.ts')
+    for (const style of ['classic', 'speed']) {
+      const cube = new Cube(document.createElement('div'), style)
+      const { renderer, camera, pivot } = cube
+      const gl = renderer.getContext()
+      renderer.setSize(128, 128, false)
+      cube.show(solved, { move: 'R' })
+      // Look straight down the gap where four pieces meet, not at a sticker.
+      camera.position.set(0.5, 0.5, 13)
+      for (const elapsed of [0, 1525]) {
+        cube.draw(cube.start + elapsed)
+        cube.guide.visible = false
+        pivot.rotation.set(0, 0, 0)
+        camera.clearViewOffset()
+        camera.fov = 4
+        camera.updateProjectionMatrix()
+        renderer.render(cube.scene, camera)
+        const pixels = new Uint8Array(128 * 128 * 4)
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255) throw Error(`${style} has a transparent gap at ${elapsed}ms`)
+        }
+      }
+      cube.dispose()
+    }
+  })
+})
+
 test('bilingual lesson, explanation, replay, and finish', async () => {
   await page.locator('#language').selectOption('de')
   assert.match(await page.locator('h1').innerText(), /Würfel/)
