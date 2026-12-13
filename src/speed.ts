@@ -1,9 +1,9 @@
 import './speed.css'
 import { cases, diagram, frames, sequence, yellowUp, type PLL } from './pll'
+import { Tutorial, twoLook } from './pll-tutorial'
 import { Training } from './training'
 import { $, back, btn, icon, t, tool } from './ui'
 
-const twoLook = ['T', 'Y', 'Ua', 'Ub', 'H', 'Z']
 const modes = ['recognize', 'recall', 'execute', 'stats'] as const
 const credit = () =>
   `<div class="pll-credit">${t('Based on', 'Nach')} <a href="https://www.cube.academy/pll-algs" target="_blank" rel="noopener noreferrer">CubeHead’s PLL Algs v1.1 ↗</a></div>`
@@ -30,6 +30,8 @@ function trainButtons(n: number, single = false) {
 
 export class Speed {
   private current?: PLL
+  private tutorial?: Tutorial
+  private settingUp = false
   private training?: Training
   private step = 0
   private playing = false
@@ -40,11 +42,14 @@ export class Speed {
     private redraw: () => void,
     id?: string,
   ) {
+    if (id === 'tutorial') this.tutorial = new Tutorial()
     this.current = cases.find((p) => p.id === id)
   }
 
   get page() {
+    if (this.settingUp) return 'speed/setup'
     if (this.training) return 'speed/training'
+    if (this.tutorial) return 'speed/tutorial'
     return this.current ? `speed/${this.current.id}` : 'speed'
   }
 
@@ -52,6 +57,8 @@ export class Speed {
     const copy = new Speed(this.redraw, this.current?.id)
     copy.step = this.step
     copy.rate = this.rate
+    copy.settingUp = this.settingUp
+    copy.tutorial = this.tutorial?.snapshot()
     copy.training = this.training?.snapshot(() => copy.endTraining())
     return copy
   }
@@ -59,6 +66,16 @@ export class Speed {
   dispose() {
     clearTimeout(this.timeout)
     this.training?.dispose()
+  }
+
+  get setupCase() {
+    return this.training?.setupCase ?? this.current
+  }
+
+  finishSetup() {
+    this.settingUp = false
+    this.step = 0
+    this.training?.finishSetup()
   }
 
   private endTraining() {
@@ -72,7 +89,20 @@ export class Speed {
   }
 
   action(action: string) {
+    if (action === 'pll-setup' || action === 'pll-cancel-setup') {
+      this.playing = false
+      this.settingUp = action === 'pll-setup'
+      return this.redraw()
+    }
     if (this.training) return this.training.action(action)
+    if (this.tutorial) {
+      if (action === 'tutorial-exit') this.tutorial = undefined
+      else if (action === 'tutorial-practice') {
+        const pool = cases.filter((p) => twoLook.includes(p.id))
+        this.training = new Training('recognize', pool, () => this.endTraining(), this.redraw)
+      } else this.tutorial.action(action)
+      return this.redraw()
+    }
     const mode = modes.find((m) => `pll-${m}` === action)
     if (mode) {
       this.playing = false
@@ -125,6 +155,7 @@ export class Speed {
   // Keep the cube and playback controls mounted for the whole sequence.
   // The solve engine's playhead, progress, and camera are never involved.
   mount(show: (state: string, move?: string, duration?: number) => void) {
+    if (this.settingUp) return
     if (this.training) return this.training.mount()
     if (!this.current) return
     const moves = sequence(this.current)
@@ -182,6 +213,7 @@ export class Speed {
           <div class="pll-notation">${groups.join('')}</div>
         </div>
         <div class="pll-notes">
+          ${btn('pll-setup', t('Set up my cube', 'Würfel vorbereiten'), 'Box', 'primary')}
           <div class="pll-spot">${diagram(states[0])}<div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${t(...p.spot)}</p></div></div>
           <div class="reason"><h3>${t('Finger tricks', 'Fingertricks')}</h3><p>${t(...p.tip)}</p></div>
           ${p.auf ? `<p><b>AUF:</b> ${t(`Finish this example with ${p.auf} to line up the top layer.`, `Richte hier die obere Ebene zum Schluss mit ${p.auf} aus.`)}</p>` : ''}
@@ -192,8 +224,22 @@ export class Speed {
     </section>`
   }
 
+  private setupPage(p: PLL) {
+    return `<section class="work pll-setup">
+      ${back('pll-cancel-setup')}
+      <h2>${t(`Set up ${p.id}`, `${p.id} aufbauen`)}</h2>
+      ${diagram(frames(p)[0])}
+      <p>${t('I’ll show you how to get to this position. What does your cube look like now?', 'Ich zeige dir den Weg zu dieser Stellung. Wie sieht dein Würfel jetzt aus?')}</p>
+      ${btn('pll-solved', t('My cube is solved', 'Mein Würfel ist gelöst'), 'Box', 'primary')}
+      ${btn('pll-scan', t('Scan my cube', 'Würfel scannen'), 'Camera')}
+      ${btn('pll-manual', t('Enter colors', 'Farben wählen'), 'Palette', 'link')}
+    </section>`
+  }
+
   render(): string {
+    if (this.settingUp) return this.setupPage(this.setupCase!)
     if (this.training) return this.training.render()
+    if (this.tutorial) return this.tutorial.render()
     if (this.current) return this.detail(this.current)
     const selected = this.pool
     const learned = load('pllLearned')
@@ -204,13 +250,11 @@ export class Speed {
     return `<section class="work pll">
       ${back('home')}${btn('pll-stats', t('Stats', 'Statistik'), 'ChartColumn', 'link pll-corner')}
       <h2>Speedcubing · PLL</h2>
-      <p>${t('The top is yellow. Now put the pieces in their places. Tap a case to learn it, or tick cases to train together.', 'Oben ist alles gelb. Jetzt müssen die Steine an ihren Platz. Tippe auf einen Fall zum Lernen oder hake mehrere zum Üben an.')}</p>
-      <details class="pll-intro"><summary>${t('How PLL works', 'So funktioniert PLL')}</summary>
-        <p>${t('PLL means permuting the last layer. The bottom two layers are solved and yellow faces up. Read the strips around each diagram as the side stickers, with the front at the bottom.', 'PLL heißt, die Steine der letzten Ebene zu vertauschen. Die unteren beiden Ebenen sind gelöst, Gelb zeigt nach oben. Die Streifen am Rand zeigen die Seitenfarben. Unten im Bild ist vorne.')}</p>
-        <p>${t('Look for bars (matching neighbors) and headlights (matching corners on one side). Opposite pairs are red and orange, blue and green.', 'Achte auf Balken (gleichfarbige Nachbarn) und Scheinwerfer (gleichfarbige Ecken einer Seite). Gegenfarben sind Rot und Orange sowie Blau und Grün.')}</p>
-        <p>${t('Start with 2-look PLL: place the corners with T or Y, then the edges with Ua, Ub, H or Z. Full PLL does both in one algorithm.', 'Starte mit 2-Look-PLL: Erst kommen die Ecken mit T oder Y an ihren Platz, dann die Kanten mit Ua, Ub, H oder Z. Mit allen 21 Fällen geht beides in einem Algorithmus.')}</p>
-        ${credit()}
-      </details>
+      <button class="pll-start" data-action="speed/tutorial">
+        ${icon('BookOpen', 26)}<span>${t('PLL tutorial', 'PLL lernen')}
+        <small>${t('Learn to read the diagrams and spot your first six cases.', 'Lerne die Bilder zu lesen und die ersten sechs Fälle zu erkennen.')}</small></span>${icon('ArrowRight')}
+      </button>
+      <p>${t('Tap a diagram to study it. Tick cases to practice together.', 'Tippe zum Lernen auf ein Bild. Hake Fälle an, um sie zusammen zu üben.')}</p>
       <div class="pll-presets">
         ${btn('pick-all', t('All', 'Alle'), undefined, 'link')}
         ${btn('pick-two', '2-look PLL', undefined, 'link')}

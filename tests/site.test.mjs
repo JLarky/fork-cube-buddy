@@ -2100,3 +2100,124 @@ test('PLL selection, playback and training live independently of solve progress'
     await tab.close()
   }
 })
+
+test('PLL tutorial teaches pairs before practice; explanations use the question colors without scoring', async () => {
+  const tab = await browser.newPage({ viewport: { width: 360, height: 800 }, locale: 'en-US' })
+  tab.setDefaultTimeout(5000)
+  const control = (a) => tab.locator(`[data-action="${a}"]`).first()
+  const tap = (a) => control(a).click()
+  const picture = () =>
+    tab.locator('.train-picture').evaluate((el) => ({
+      angle: getComputedStyle(el).transform,
+      paint: [...el.querySelectorAll('rect')].map((r) => r.getAttribute('fill')),
+    }))
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
+    await control('tutorial-next').waitFor()
+    assert.ok(await tab.evaluate(() => document.body.scrollWidth <= innerWidth))
+    await tap('tutorial-next')
+    assert.match(await tab.locator('main').innerText(), /Headlights/)
+    await tap('tutorial-next')
+    await tap('tutorial-pick-Z')
+    assert.ok(await control('tutorial-next').isDisabled())
+    await tab.selectOption('#language', 'de')
+    assert.match(await tab.locator('.pll-prompt').innerText(), /Tippe auf H/)
+    for (const id of ['H', 'Ua', 'Y']) {
+      await tap(`tutorial-pick-${id}`)
+      await tap('tutorial-next')
+    }
+    await tap('tutorial-practice')
+    for (let i = 0; i < 6; i++) {
+      const before = await picture()
+      await tap('train-help')
+      assert.deepEqual(await picture(), before)
+      assert.match(await tab.locator('.train-panel').innerText(), /Ohne Wertung/)
+      if (await tab.locator('.pll-strip').count()) {
+        // The helper repeats exactly the row now at the bottom, including rotation.
+        const bottom = await tab.locator('.train-picture g').evaluateAll((groups) =>
+          groups
+            .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0]
+            .getElementsByTagName('rect')[0]
+            .getAttribute('fill'),
+        )
+        assert.equal(
+          await tab
+            .locator('.pll-strip .dot')
+            .first()
+            .evaluate((el) => el.style.getPropertyValue('--c')),
+          bottom,
+        )
+      }
+      if (await control('train-align').count()) await tap('train-align')
+      await tap('train-next')
+    }
+    assert.equal(await tab.locator('.train-totals').count(), 0)
+    assert.equal(await tab.evaluate(() => localStorage.getItem('pllTraining.v1')), null)
+    await tap('train-exit')
+    await tap('tutorial-exit')
+    assert.equal(await tab.locator('.pll-card[data-picked=true]').count(), 2)
+    await tap('pll-recognize')
+    await tap('train-help')
+    if (await control('train-align').count()) await tap('train-align')
+    await tap('train-next')
+    await tap('train-pick-Ua')
+    await tap('train-next')
+    assert.match(await tab.locator('.train-totals').innerText(), /[01] \/ 1/)
+  } finally {
+    await tab.close()
+  }
+})
+
+test('PLL setup routes solved and scanned cubes to the pictured case and resumes the timer', async () => {
+  await click('home')
+  await page.selectOption('#language', 'en')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const saved = await page.evaluate(() => [localStorage.progress, localStorage.notation])
+  await click('speed')
+  await click('case-V')
+  await click('pll-setup')
+  await click('pll-manual')
+  await click('randomize')
+  assert.match(await button('fast').innerText(), /Set up V/)
+  assert.equal(await button('solve').count(), 0)
+  await click('review-back')
+  await click('paint-back')
+  for (const source of ['solved', 'scan']) {
+    if (source === 'scan') {
+      await click('pll-execute')
+      await click('pll-setup')
+      await click('pll-scan')
+      await sendPhotos(scramble)
+      await click('fast')
+    } else await click('pll-solved')
+    const moves = await page.locator('.pll-moves').innerText()
+    const [actual, target] = await page.evaluate(
+      async ({ start, moves }) => {
+        const { createEngine, solved } = await import('/src/engine.ts')
+        const { cases, pllTarget } = await import('/src/pll.ts')
+        return [
+          (await createEngine()).apply(start || solved, moves),
+          pllTarget(cases.find((p) => p.id === 'V')).state,
+        ]
+      },
+      { start: source === 'scan' ? scramble : '', moves },
+    )
+    assert.equal(actual, target)
+    if (source === 'solved') {
+      await click('play')
+      for (const move of moves.split(' ')) {
+        assert.equal(await page.locator('.goal code').innerText(), move)
+        await page.keyboard.press('ArrowRight')
+      }
+    } else await click('pll-ready')
+    assert.match(await page.locator('.orientation').innerText(), /Yellow on top/)
+    await click('pll-practice')
+    assert.deepEqual(await page.evaluate(() => [localStorage.progress, localStorage.notation]), saved)
+  }
+  await button('train-start').waitFor()
+  assert.equal(await page.locator('.train-setup').count(), 0)
+  await page.keyboard.press('Space')
+  await button('train-stop').waitFor()
+  await click('train-exit')
+  await click('home')
+})

@@ -113,7 +113,10 @@ test('diagrams and 3D use the same yellow-up grip', async () => {
   // The four strips clockwise from the front: green, red, blue, orange.
   const { module: palette } = await runnerImport('./src/palette.ts', { configFile: false })
   const [, red, green, yellow, orange, blue] = palette.defaultPalette.map(palette.hex)
-  assert.deepEqual(colors.slice(0, 12), [green, red, blue, orange].flatMap((c) => [c, c, c]))
+  assert.deepEqual(
+    colors.slice(0, 12),
+    [green, red, blue, orange].flatMap((c) => [c, c, c]),
+  )
   assert.deepEqual(colors.slice(12), Array(9).fill(yellow))
 })
 
@@ -121,7 +124,7 @@ test('fixed-center setup targets reproduce each exact illustrated grip and solve
   for (const p of cases) {
     const { state, hold } = pll.pllTarget(p)
     assert.ok(engine.valid(state), p.id)
-    assert.equal([...faces].map(f => side(state, f)[4]).join(''), faces)
+    assert.equal([...faces].map((f) => side(state, f)[4]).join(''), faces)
     let held = apply(apply(state, 'x2'), 'y2')
     for (let i = 0; i < 3 && side(held, 'F')[4] !== hold[1]; i++) held = apply(held, 'y')
     assert.equal(side(held, 'U')[4], hold[0])

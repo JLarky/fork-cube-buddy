@@ -47,6 +47,7 @@ import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
+import { pllTarget } from './pll'
 import { Library } from './library'
 import { home, startPage } from './home'
 import { Navigation } from './navigation'
@@ -57,7 +58,7 @@ holder.className = 'scene'
 let model: Cube | undefined
 let sound = localStorage.sound === 'true'
 let teaching = localStorage.teaching === 'true'
-let notation = localStorage.notation === 'true'
+let preferNotation = localStorage.notation === 'true'
 const transcript = new Transcript()
 let narration: Cue[] = []
 let live: Live | undefined
@@ -67,6 +68,9 @@ let searching: { cancel: () => void; retry: () => void; failed?: boolean } | und
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let section: Library | Speed | undefined
+// Suspend the case picker (including its training round) while the normal
+// scanner, search and lesson screens own rendering and input.
+let pllSetup: { speed: Speed; id: string; state: string; hold: string; notation: boolean } | undefined
 let pickerState: TrickPicker | undefined
 let view:
   | 'home'
@@ -91,7 +95,7 @@ const navigation = new Navigation(openAnchor)
 
 function leavePage() {
   if (section instanceof Speed) section.dispose()
-  section = undefined
+  section = pllSetup = undefined
   stopLive()
   closeSetup()
   searching?.cancel()
@@ -147,13 +151,15 @@ function rememberPage() {
     choices: choices && { ...choices },
     session: session && { ...session, progress: { ...session.progress } },
     section: section?.snapshot(),
+    pllSetup: pllSetup && { ...pllSetup, speed: pllSetup.speed.snapshot() },
     setup: setup?.snapshot(),
     picker: pickerState?.snapshot(),
     retry: searching?.retry,
   }
   navigation.show(pageName(), () => {
     leavePage()
-    ;({ view, detail, exampleStep, lastMix, session, choices, setup, section, picker: pickerState } = saved)
+    ;({ view, detail, exampleStep, lastMix, session, choices, setup, section, pllSetup, picker: pickerState } =
+      saved)
     if (saved.retry) return saved.retry()
     render()
   })
@@ -215,6 +221,25 @@ function startFast(progress: Progress, target = solved, pattern?: string) {
   }
   render()
 }
+function setupPll(speed: Speed, action: string) {
+  const p = speed.setupCase
+  if (!p) return
+  speed.dispose()
+  section = undefined
+  pllSetup = { speed, id: p.id, ...pllTarget(p), notation: true }
+  if (action === 'pll-solved') return startFast({ start: solved, index: 0, practice: 'pll' }, pllSetup.state)
+  openSetup(action === 'pll-scan' ? 'scan' : 'manual')
+}
+function returnToSpeed(ready = false) {
+  const { speed } = pllSetup!
+  leavePage()
+  session = undefined
+  view = 'home'
+  detail = 'play'
+  section = speed
+  if (ready) speed.finishSetup()
+  render()
+}
 function fromHere() {
   const {
     timeline,
@@ -259,11 +284,14 @@ function openSetup(mode: string) {
       speak,
       changed: rememberPage,
       cancel: () => {
+        if (pllSetup && !session) return returnToSpeed()
         closeSetup()
         if (mode === 'patterns-scan') return showPatterns()
         render()
       },
       begin: (state, palette, action) => {
+        if (pllSetup)
+          return startFast({ start: state, practice: 'pll', index: 0, palette }, pllSetup.state)
         const progress: Progress = {
           start: state,
           practice: mode === 'check' ? (session?.drill ?? false) : false,
@@ -294,6 +322,7 @@ function openSetup(mode: string) {
         }
       : undefined,
     view === 'solver',
+    pllSetup?.id,
   )
   render()
 }
@@ -309,6 +338,7 @@ function go(to: typeof view) {
   view = to
   if (view === 'home' || view === 'practice' || view === 'solver' || view === 'lessons') {
     session = undefined
+    pllSetup = undefined
     lastMix = undefined
   }
   if (session) {
@@ -423,12 +453,14 @@ function render() {
   const state = timeline[index]
   let display = state
   const pattern = patterns.find((p) => p.id === route?.pattern)?.id
-  const symbol = drill ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
+  const pllLabel = pllSetup && `${stageName(7, 'pll')} · ${pllSetup.id}`
+  const notation = pllSetup?.notation ?? preferNotation
+  const symbol = drill || pllSetup ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
   const demo = practice === 'demo'
   const more = btn('more-patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
   const trick = turns[index]?.trick
-  const hold = trick?.hold ?? 'UF'
+  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? 'UF')
   const offer =
     !route && canPick(turns, index) && (view === 'hold' || (view === 'turn' && detail === 'play' && !live))
   const explaining = pickerState ? pickerState.example : (trick ?? turns[index]?.guided)
@@ -491,7 +523,7 @@ function render() {
     forward = btn('solved-it', t('I solved it!', 'Geschafft!'), 'Check', 'primary')
     words = [cue]
   } else if (view === 'hold') {
-    const beginning = preparing && state === solved
+    const beginning = preparing && state === solved && !pllSetup
     const title = drill
       ? drill.name()
       : demo
@@ -507,22 +539,29 @@ function render() {
             `Look at the centers. Keep ${up.toLowerCase()} on top and ${front.toLowerCase()} facing you.`,
             `Schau auf die Mittelsteine. Halte ${up} nach oben und ${front} zu dir.`,
           )
-    content = `<h2>${title}</h2><p>${note}</p>${holdLabel(hold)}`
+    const compact = pllSetup && notation
+    content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${holdLabel(hold)}`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
     const changeMode = route
       ? btn('learn', t('Teach me', 'Zeig’s mir'), 'BookOpen', 'link')
       : btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap', 'link')
-    if (beginning)
+    if (compact) {
+      // A cube check can resume the setup partway through the route.
+      const moves = turns.slice(index).map((turn) => turn.local).join(' ')
+      content += `<code class="pll-moves">${moves}</code>`
+      forward = btn('pll-ready', t('I did the moves', 'Züge gemacht'), 'Check', 'primary')
+      footer = `<div class="row extras">${btn('play', t('Step by step', 'Schritt für Schritt'), 'CirclePlay', 'link')}${check}</div>`
+    } else if (beginning)
       footer = btn('check', t('Already mixed? Scan it', 'Schon gemischt? Scannen'), 'ScanLine', 'link')
     else if (pattern) footer = more
     else if (demo) footer = changeMode
-    else if (!drill) footer = `<div class="row extras">${changeMode}${more}</div>`
+    else if (!drill && !pllSetup) footer = `<div class="row extras">${changeMode}${more}</div>`
     if (route) {
       const count = turns.length - index
       const label =
-        route.optimal && !pattern && !drill
+        route.optimal && !pattern && !drill && !pllSetup
           ? t('Shortest solution', 'Kürzeste Lösung')
-          : stageName(7, turns[index].goal)
+          : (pllLabel ?? stageName(7, turns[index].goal))
       content =
         `<span class="goal">${icon(symbol)} ${label} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
@@ -538,6 +577,14 @@ function render() {
       <h2>${title}</h2><p>${note}</p>`
     forward = next('play', stageName(turns[index].stage))
     words = [milestones[turns[index - 1].stage]]
+  } else if (view === 'done' && pllSetup) {
+    const { id } = pllSetup
+    content = `<span class="goal">${icon('Check')}${stageName(7, 'pll')}</span>
+      <h2>${t(`${id} is ready!`, `${id} ist bereit!`)}</h2>
+      <p>${t('Turn the whole cube to practice in this grip.', 'Dreh den ganzen Würfel zum Üben in diese Position.')}</p>
+      ${holdLabel(hold)}`
+    forward = next('pll-practice', t(`Practice ${id}`, `${id} üben`))
+    words = ['mixReady', colorCue('top', hold[0]), colorCue('front', hold[1])]
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
     const note = pattern
@@ -558,7 +605,7 @@ function render() {
     words = [pattern ? 'patternDone' : 'done']
   } else {
     const turn = turns[index]
-    const stage = stageName(turn.stage, turn.goal)
+    const stage = pllLabel ?? stageName(turn.stage, turn.goal)
     const title = turnWords(instruction(turn.local))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
@@ -642,7 +689,7 @@ function render() {
       `
       forward = next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
       words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
-      if (detail === 'play' && newStage && !pattern && !drill)
+      if (detail === 'play' && newStage && !pattern && !drill && !pllSetup)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
   }
@@ -653,9 +700,11 @@ function render() {
         ? 'practice'
         : pattern
           ? 'home'
-          : route && !demo
-            ? 'solver'
-            : 'lessons'
+          : pllSetup
+            ? 'pll-cancel'
+            : route && !demo
+              ? 'solver'
+              : 'lessons'
   const previous =
     (view === 'turn' && detail !== 'goal') || (view === 'try' && lastMix && !index)
       ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
@@ -733,8 +782,13 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
   if (action === 'library' || action === 'speed' || action.startsWith('speed/')) return openAnchor(action)
+  if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
+    return setupPll(section, action)
   if (section) return section.action(action)
+  if (pllSetup && (action === 'pll-practice' || action === 'pll-cancel'))
+    return returnToSpeed(action === 'pll-practice')
   if (action === 'stop-search') {
+    if (pllSetup && !setup) return returnToSpeed()
     searching?.cancel()
     searching = undefined
     return render()
@@ -756,6 +810,10 @@ document.addEventListener('click', (e) => {
   if (action === 'demo') return start({ start: engine.apply(solved, shortDemo), practice: 'demo', index: 0 })
   if (action === 'long-demo') return start({ start: scramble, practice: 'demo', index: 0 })
   if (!session) return
+  if (action === 'pll-ready' && pllSetup && view === 'hold') {
+    session.progress.index = session.turns.length
+    return go('done')
+  }
   if (action.startsWith('jump-')) {
     // Jump to the state *before* this turn. Never carry an observation
     // (especially a half-finished double turn) across a manual seek.
@@ -820,8 +878,11 @@ document.addEventListener('click', (e) => {
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'notation') {
-    notation = !notation
-    localStorage.notation = String(notation)
+    if (pllSetup) pllSetup.notation = !pllSetup.notation
+    else {
+      preferNotation = !preferNotation
+      localStorage.notation = String(preferNotation)
+    }
     render()
     return
   }
@@ -864,6 +925,10 @@ window.addEventListener('pagehide', () => {
   speak([])
 })
 window.addEventListener('pageshow', (e) => {
-  if (e.persisted) render()
+  if (!e.persisted) return
+  // pagehide closed the scanner. Return to the source picker rather than
+  // leaving its suspended case attached to the home screen.
+  if (pllSetup && !session && !searching) return returnToSpeed()
+  render()
 })
 openAnchor(location.hash.slice(1))

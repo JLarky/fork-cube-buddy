@@ -8,11 +8,11 @@
 .train-play { width:100%; display:grid; grid-template-columns:45% minmax(0,1fr); align-items:center; gap:5%; min-height:min(65svh,510px); padding:20px 0 }
 .train-picture { justify-self:center; width:min(90%,40svh,320px); filter:drop-shadow(0 5px 0 #17294518) }
 .train-picture svg { width:100%; aspect-ratio:1 }
-.train-question .train-picture { transform:rotate(var(--angle)) }
+.train-picture:not(.aligned) { transform:rotate(var(--angle)) }
 .train-view { justify-self:stretch; display:grid; gap:9px }
 @keyframes train-align { from { transform:rotate(var(--angle)) } to { transform:rotate(0) } }
 @media (prefers-reduced-motion:no-preference) {
-  .train-answer .train-picture { animation:train-align .35s ease-out }
+  .train-picture.aligned { animation:train-align .35s ease-out }
 }
 .train-panel { display:flex; flex-direction:column; align-items:center; gap:18px }
 .train-panel > .primary { min-width:min(100%,225px) }

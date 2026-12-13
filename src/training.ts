@@ -1,5 +1,6 @@
 import './training.css'
 import { diagram, frames, setup, vary, type PLL } from './pll'
+import { clue } from './pll-tutorial'
 import { back, btn, icon, next, t } from './ui'
 
 const drills = ['recognize', 'recall', 'execute'] as const
@@ -71,7 +72,7 @@ function algorithm(p: PLL) {
 
 export class Training {
   private mode: Drill
-  private phase: 'stats' | 'question' | 'running' | 'answer' | 'summary' = 'question'
+  private phase: 'stats' | 'question' | 'help' | 'running' | 'answer' | 'summary' = 'question'
   private readonly fromStats: boolean
   private round: PLL[] = []
   private index = 0
@@ -80,6 +81,8 @@ export class Training {
   private angle = 0
   private tint = 0
   private guess = ''
+  private aligned = false
+  private prepared = false
   private started?: number
   private elapsed = 0
   private frame = 0
@@ -113,6 +116,14 @@ export class Training {
     })
   }
 
+  get setupCase() {
+    return this.mode === 'execute' && this.phase === 'question' ? this.current : undefined
+  }
+
+  finishSetup() {
+    this.prepared = true
+  }
+
   private get current() {
     return this.round[this.index]
   }
@@ -125,6 +136,8 @@ export class Training {
 
   private ask(index: number) {
     this.index = index
+    this.prepared = false
+    this.aligned = false
     this.started = undefined
     this.phase = this.current ? 'question' : 'summary'
     if (this.current && this.mode === 'recognize') {
@@ -150,7 +163,7 @@ export class Training {
   }
 
   private get missed() {
-    return this.round.filter((_, i) => !this.results[i].hits)
+    return this.round.filter((_, i) => this.results[i].tries && !this.results[i].hits)
   }
 
   private get rows() {
@@ -175,6 +188,15 @@ export class Training {
       if (action === 'train-repeat') this.begin(this.round)
       else if (action === 'train-weak') this.begin(this.missed)
       else return
+    } else if (this.mode === 'recognize' && this.phase === 'question' && action === 'train-help') {
+      this.phase = 'help'
+    } else if (this.phase === 'help') {
+      if (action === 'train-align') this.aligned = true
+      else if (action === 'train-next') {
+        // Keep results indexed by question without recording a guess or time.
+        this.results = [...this.results, empty]
+        this.ask(this.index + 1)
+      } else return
     } else if (this.phase === 'answer') {
       if (this.mode === 'execute' && action === 'train-discard') this.ask(this.index)
       else if (this.mode === 'recognize' && action === 'train-next') this.ask(this.index + 1)
@@ -245,7 +267,8 @@ export class Training {
   private recognize(p: PLL) {
     if (this.phase === 'question')
       return `<h2>${t('Which PLL is this?', 'Welcher PLL ist das?')}</h2>
-      <div class="train-choices">${this.choices.map((c) => btn(`train-pick-${c.id}`, c.id)).join('')}</div>`
+      <div class="train-choices">${this.choices.map((c) => btn(`train-pick-${c.id}`, c.id)).join('')}</div>
+      ${btn('train-help', t('Show me how', 'Erklär’s mir'), 'Lightbulb', 'link')}`
     const ok = this.guess === p.id
     return `<span class="train-verdict ${ok ? 'train-right' : 'train-miss'}">${ok ? icon('Check', 19) + t('Correct!', 'Richtig!') : t(`You chose ${this.guess}`, `Du hast ${this.guess} gewählt`)} · ${time(this.elapsed)}</span>
       <h2>${t(`It’s ${p.id}`, `Das ist ${p.id}`)}</h2><p>${t(...p.spot)}</p>
@@ -267,8 +290,14 @@ export class Training {
   private execute(p: PLL) {
     if (this.phase === 'question')
       return `<h2>${t(`Set up ${p.id}`, `${p.id} aufbauen`)}</h2>
+      ${
+        this.prepared
+          ? `<span class="train-verdict train-right">${icon('Check')}${t('Ready to practice', 'Bereit zum Üben')}</span>`
+          : `
       <p>${t('Start with a solved cube. Yellow on top, green in front.', 'Nimm einen gelösten Würfel. Gelb oben, Grün vorne.')}</p>
-      <code class="train-setup">${setup(p)}</code>
+      <code class="train-setup">${setup(p)}</code>`
+      }
+      ${btn('pll-setup', t('Set up my cube', 'Würfel vorbereiten'), 'Box', 'link')}
       ${btn('train-start', t('Start timer', 'Timer starten'), 'CirclePlay', 'primary train-clock')}
       <small>${t('Tap or press Space to start and stop.', 'Zum Starten und Stoppen tippen oder Leertaste drücken.')}</small>`
     return `<small>${p.id}</small><h2>${time(this.elapsed)}</h2>
@@ -279,10 +308,24 @@ export class Training {
 
   private play() {
     const p = this.current
-    const state = frames(p)[0]
     const quiz = this.mode === 'recognize'
-    // Rotate back for the spotting cue: its left/right references use the library angle.
+    const state = vary(frames(p)[0], quiz ? this.tint : 0)
     const angle = quiz ? this.angle : 0
+    const help = this.phase === 'help' ? clue(p, state, angle) : undefined
+    const align = angle && p.id !== 'H' && p.id !== 'Z' && !this.aligned
+    const aligned = quiz && (this.phase === 'answer' || this.aligned)
+    const explanation =
+      help &&
+      `<small>${t('Walkthrough · Not scored', 'Erklärung · Ohne Wertung')}</small>
+      <h2>${t(`It’s ${p.id}`, `Das ist ${p.id}`)}</h2>
+      ${this.aligned ? '' : help.text}
+      ${
+        align
+          ? btn('train-align', t('Line it up', 'Bild ausrichten'), 'RotateCcw', 'primary')
+          : `
+        ${p.id === 'H' || p.id === 'Z' ? '' : `<p>${t(...p.spot)}</p>`}
+        ${next('train-next', this.index + 1 === this.round.length ? t('Finish round', 'Runde beenden') : undefined)}`
+      }`
     const body =
       this.phase === 'running'
         ? `<button class="btn primary train-clock train-running" data-action="train-stop">
@@ -290,10 +333,10 @@ export class Training {
         : `
       <div class="train-play">
         <div class="train-view">
-          <div class="train-picture" style="--angle:${angle === 270 ? -90 : angle}deg">${diagram(quiz && this.phase === 'question' ? vary(state, this.tint) : state)}</div>
-          ${quiz && this.phase === 'answer' ? `<small>${t('Library view', 'Ansicht wie in der Übersicht')}</small>` : ''}
+          <div class="train-picture${aligned ? ' aligned' : ''}" style="--angle:${angle === 270 ? -90 : angle}deg">${diagram(state, this.aligned ? undefined : help?.focus)}</div>
+          ${aligned ? `<small>${t('Lined up like the case sheet', 'Wie in der Übersicht ausgerichtet')}</small>` : ''}
         </div>
-        <div class="train-panel">${this[this.mode](p)}</div>
+        <div class="train-panel">${explanation ?? this[this.mode](p)}</div>
       </div>`
     return `<div class="train-heading">${title(this.mode)}<span>${this.index + 1} / ${this.round.length}</span></div>
       <div class="progress"><i style="width:${(100 * (this.index + 1)) / this.round.length}%"></i></div>${body}`
@@ -301,8 +344,11 @@ export class Training {
 
   private summary() {
     const missed = this.missed
+    const score = this.results.reduce(combine, empty)
+    const shown = this.round.length - score.tries
     return `<span class="trophy">${icon('Trophy', 54)}</span><h2>${t('Round complete!', 'Runde geschafft!')}</h2>
-      <p>${title(this.mode)}</p>${totals(this.results.reduce(combine, empty))}
+      <p>${title(this.mode)}</p>${score.tries ? totals(score) : ''}
+      ${shown ? `<small>${t(`Not scored: ${shown} with help`, `Ohne Wertung: ${shown} mit Hilfe`)}</small>` : ''}
       ${
         missed.length
           ? `<p>${t('Review', 'Zum Wiederholen')}: ${missed.map((p) => p.id).join(', ')}</p>

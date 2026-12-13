@@ -47,7 +47,14 @@ try {
       assert.ok((await page.goto(url)).fromServiceWorker())
       const tap = (action) => page.locator(`[data-action="${action}"]`).first().click()
       await tap('speed')
+      await tap('speed/tutorial')
+      await tap('tutorial-next')
+      await tap('tutorial-exit')
       await tap('case-Ua')
+      await tap('pll-setup')
+      await tap('pll-solved')
+      await tap('pll-ready')
+      await tap('pll-practice')
       await tap('pll-recall')
       await tap('train-reveal')
       await tap('train-yes')
@@ -86,7 +93,7 @@ try {
         worker,
       )
       assert.deepEqual(detections.full, [])
-      console.log(`Manifest, offline narration, practice, fast solve, patterns and scanner passed at ${base}`)
+      console.log(`Manifest, offline narration, practice, fast solve, PLL setup, patterns and scanner passed at ${base}`)
     } finally {
       await context.close()
       await server.close()

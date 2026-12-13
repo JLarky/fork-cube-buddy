@@ -67,6 +67,7 @@ export class Setup {
       palette?: RGB[]
     },
     private preferFast = false,
+    private pll?: string,
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (check?.palette) this.tracker = new Tracker(check.palette)
@@ -80,7 +81,7 @@ export class Setup {
   // Copy the draft, never the active camera, worker or DOM. Captured
   // samples are values, not pictures. A scanner gets a fresh tracker.
   snapshot() {
-    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast), {
+    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast, this.pll), {
       mode: this.mode,
       face: this.face,
       state: this.state,
@@ -365,7 +366,9 @@ export class Setup {
       title = t('Is this your cube?', 'Ist das dein Würfel?')
       if (this.beforeRandom) {
         title = t('A random cube', 'Ein Zufallswürfel')
-        hint = t('Try solving this one or shuffle again.', 'Löse diesen Würfel oder mische noch mal.')
+        hint = this.pll
+          ? t('Start from here or shuffle again.', 'Starte hier oder mische noch mal.')
+          : t('Try solving this one or shuffle again.', 'Löse diesen Würfel oder mische noch mal.')
         cues = []
       } else if (this.lowConfidence) {
         cues = ['unsure']
@@ -399,8 +402,11 @@ export class Setup {
       )
     }
     const picking = this.source === 'patterns-scan'
-    const fast = this.preferFast && !this.check
-    const quick = t('Fast solve', 'Schnell lösen')
+    const alternatives = valid && !this.check && !picking && !this.pll
+    const fast = (this.preferFast || this.pll) && !this.check
+    const quick = this.pll
+      ? t(`Set up ${this.pll}`, `${this.pll} aufbauen`)
+      : t('Fast solve', 'Schnell lösen')
     const teach = t('Teach me', 'Zeig’s mir')
     const primary = picking
       ? next('patterns', t('Pick a pattern', 'Muster wählen'), !valid)
@@ -411,8 +417,8 @@ export class Setup {
       `<section class="work review">${back('review-back')}${this.beforeRandom ? randomize() : ''}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${valid && !this.check && !picking ? (fast ? btn('solve', teach, 'BookOpen') : btn('fast', quick, 'Zap')) : ''}${primary}</div>
-      <div class="row extras">${valid && !this.check && !picking ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
+      <div class="row">${alternatives ? (fast ? btn('solve', teach, 'BookOpen') : btn('fast', quick, 'Zap')) : ''}${primary}</div>
+      <div class="row extras">${alternatives ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
     this.cb.speak(cues)
   }
   action(a: string) {

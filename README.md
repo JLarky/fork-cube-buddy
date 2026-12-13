@@ -17,4 +17,6 @@ Works offline in English and German. Solve progress and training stats stay on y
   <img src="screenshots/speed.png" width="32%" alt="PLL trainer with Ua and Ub selected for a round">
 </p>
 
+New to PLL? The [visual tutorial](https://mitsuhiko.github.io/cube-buddy/#speed/tutorial) shows how to read the diagrams and distinguish the six 2-look cases. During recognition, **Show me how** explains the current picture without scoring it. To practice a case on a real cube, choose **Set up my cube**. Start from solved, scan a scramble or enter colors to get the moves to that exact position.
+
 The speedcubing trainer is based on **CubeHead’s PLL Algs v1.1** (PDF). Thanks to CubeHead for the algorithms, recognition cues and finger tricks. See [CubeHead’s PLL guide on Cube Academy](https://www.cube.academy/pll-algs).

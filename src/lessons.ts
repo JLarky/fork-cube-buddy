@@ -21,7 +21,7 @@ export type Turn = {
 export type Progress = {
   start: string
   index: number
-  practice: false | 'demo' | Drill
+  practice: false | 'demo' | 'pll' | Drill
   palette?: RGB[]
   lessons?: Lesson[]
   choosing?: boolean
@@ -29,13 +29,13 @@ export type Progress = {
 }
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress
-  const drill = practice && practice !== 'demo' ? practice : undefined
-  const preparing = !!drill && route?.target !== solved
+  const drill = typeof practice === 'object' ? practice : undefined
+  const preparing = practice === 'pll' || (!!drill && route?.target !== solved)
   const lessons: Lesson[] | null = route
     ? [
         {
           stage: 7,
-          goal: preparing ? 'mix' : drill ? 'answer' : (route.pattern ?? 'fast'),
+          goal: practice === 'pll' ? 'pll' : preparing ? 'mix' : drill ? 'answer' : (route.pattern ?? 'fast'),
           piece: '',
           moves: route.moves,
         },
@@ -124,6 +124,7 @@ export function branch(engine: Engine, session: ReturnType<typeof plan>, choice?
 }
 
 export function stageName(stage: number, goal?: string) {
+  if (goal === 'pll') return t('PLL setup', 'PLL vorbereiten')
   if (goal === 'mix') return t('Mix your cube', 'Würfel mischen')
   if (goal === 'answer') return t('Solve it', 'Würfel lösen')
   if (stage === 7) return patterns.find((p) => p.id === goal)?.name() ?? t('Fast solve', 'Schnell lösen')

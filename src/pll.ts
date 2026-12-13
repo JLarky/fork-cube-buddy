@@ -353,13 +353,16 @@ export function pllTarget(p: PLL) {
 
 const colors = Object.fromEntries([...faces].map((face, i) => [face, hex(defaultPalette[i])]))
 
-export function diagram(state: string): string {
+// Side strip positions are numbered left to right as seen facing that side.
+// A lesson can keep just the named stickers in color, e.g. L0 L2 for headlights.
+export function diagram(state: string, focus?: string): string {
   const painted = yellowUp(state)
-  const tile = (color: string, x: number, y: number, h: number) =>
-    `<rect x="${x}" y="${y}" width="30" height="${h}" rx="4" fill="${colors[color]}"/>`
+  const marks = focus?.split(' ')
+  const tile = (color: string, x: number, y: number, h: number, id = '') =>
+    `<rect x="${x}" y="${y}" width="30" height="${h}" rx="4" fill="${colors[color]}"${marks && !marks.includes(id) ? ' opacity=".23"' : ''}/>`
   const top = [...painted.slice(0, 9)].map((c, i) => tile(c, 15 + (i % 3) * 30, 15 + Math.floor(i / 3) * 30, 30))
   const sides = [...'FLBR'].map((face, i) => {
-    const row = [0, 1, 2].map((j) => tile(painted[startOf(face) + j], 15 + j * 30, 105, 13))
+    const row = [0, 1, 2].map((j) => tile(painted[startOf(face) + j], 15 + j * 30, 105, 13, face + j))
     return `<g transform="rotate(${90 * i} 60 60)">${row.join('')}</g>`
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" aria-hidden="true" stroke="#1b2c47" stroke-width="2.5">${sides.join('')}${top.join('')}</svg>`
