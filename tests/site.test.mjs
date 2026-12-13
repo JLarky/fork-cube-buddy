@@ -18,6 +18,14 @@ before(async () => {
     channel: process.env.CHROME_CHANNEL || 'chrome',
     args: ['--enable-unsafe-swiftshader', '--mute-audio'],
   })
+  // These tests cover the plain trick screens. The lessons that explain a
+  // trick step by step have their own file (teach.test.mjs).
+  const newPage = browser.newPage.bind(browser)
+  browser.newPage = async (options) => {
+    const tab = await newPage(options)
+    await tab.addInitScript(() => (localStorage.explain ??= 'false'))
+    return tab
+  }
   page = await browser.newPage({ viewport: { width: 820, height: 1180 }, locale: 'en-US' })
   page.setDefaultTimeout(5000)
   page.on('pageerror', (e) => errors.push(e))

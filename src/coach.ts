@@ -27,6 +27,10 @@ export type Beat = {
   cue: Cue
 }
 
+// What a trick does, in plain words. Lessons lead with this and keep the
+// nickname (Burger, Auto, …) as a memory aid.
+export const plainName = (trick: keyof typeof tricks) => t(tricks[trick][0], tricks[trick][1])
+
 export function trickName({ trick, round }: Beat) {
   const [en, de] = tricks[trick]
   return t(en, de) + (round ? ` · ${round}` : '')

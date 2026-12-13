@@ -2,6 +2,10 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { COLORS } from './palette'
 
+// A teacher points at more than one thing at a time. Pieces are named by
+// their colors and keep their outline through a turn; the spot is a place
+// on the cube, drawn on top, and only rides along with a layer when asked.
+export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
   duration?: number // a single timed move instead of a repeating lesson preview
@@ -11,6 +15,11 @@ export type CubeOptions = {
   interactive?: boolean
   selectable?: string[]
   onPick?: (piece: string) => void
+  marks?: Mark[]
+  spot?: { at: string; ride?: boolean }
+  look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
+  glide?: boolean // swing over from the previous look or grip instead of jumping
+  onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
 }
 const tapDistance = 6
 const faces = 'URFDLB'
@@ -43,6 +52,18 @@ const pieces = [] as { home: T.Vector3; stickers: ReturnType<typeof facelets> }[
 for (let i = 0; i < 27; i++) {
   const home = new T.Vector3((i % 3) - 1, (Math.floor(i / 3) % 3) - 1, Math.floor(i / 9) - 1)
   if (home.lengthSq()) pieces.push({ home, stickers: facelets(home) })
+}
+
+// Colors of the piece at a position, one for each of the given faces.
+export function pieceAt(state: string, position: string) {
+  const slot = pieces.find(
+    ({ stickers }) =>
+      stickers.length === position.length &&
+      stickers.every(({ index }) => position.includes(faces[Math.floor(index / 9)])),
+  )!
+  return [...position]
+    .map((f) => state[slot.stickers.find(({ index }) => faces[Math.floor(index / 9)] === f)!.index])
+    .join('')
 }
 
 // Face occupied by each color of the requested edge or corner. This lets
@@ -149,6 +170,7 @@ function body(style: CubeStyle) {
     new T.InstancedBufferAttribute(new Float32Array(pieces.flatMap((p) => p.home.toArray())), 3),
   )
   geometry.setAttribute('border', new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
+  geometry.setAttribute('tone', new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
   for (const name of ['paintX', 'paintY', 'paintZ']) {
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length * 3), 3))
   }
@@ -157,16 +179,18 @@ function body(style: CubeStyle) {
   // into a seam, but the exposed outside corners still catch the lights.
   const material = new T.ShaderMaterial({
     defines: { [style.toUpperCase()]: 1 },
+    uniforms: { shine: { value: 1 } },
     vertexShader: `
       #ifndef SIMPLIFIED
         attribute vec4 cap;
         varying float tile, depth;
       #endif
       attribute vec3 side, home, paintX, paintY, paintZ;
-      attribute float border;
+      attribute float border, tone;
       varying vec3 paint, N, eye, sticker;
-      varying float ao;
+      varying float ao, ink;
       void main() {
+        ink = tone;
         paint = abs(side.x) * paintX + abs(side.y) * paintY + abs(side.z) * paintZ;
         float exposure = dot(home, normal);
         vec3 p = position;
@@ -208,14 +232,17 @@ function body(style: CubeStyle) {
         varying float tile, depth;
       #endif
       varying vec3 paint, N, eye, sticker;
-      varying float ao;
+      varying float ao, ink;
+      uniform float shine;
       void main() {
         vec3 n = normalize(N), v = normalize(eye);
         vec3 r = reflect(-v, n);
         float key = dot(n, normalize(vec3(-.53, .78, .45)));
         vec3 light = vec3(.70, .72, .79) + .28 * key + .046 * (eye.x - eye.y) + .13 * max(0., n.z - .4);
-        float panel = pow(max(0., dot(r, normalize(vec3(-.75, .7, .28)))), 14.);
-        float rim = pow(max(0., dot(r, normalize(vec3(.8, .59, -.3)))), 22.);
+        // Seen from below, the sides tip back into the softbox above. Dim
+        // it there, or the glare washes out the colors we came to look at.
+        float panel = shine * pow(max(0., dot(r, normalize(vec3(-.75, .7, .28)))), 14.);
+        float rim = shine * pow(max(0., dot(r, normalize(vec3(.8, .59, -.3)))), 22.);
         float fresnel = pow(1. - clamp(dot(n, v), 0., 1.), 4.);
         // Diffuse bounce keeps the shadow side readable. White caps reflect
         // more of the environment, but the seams still get full occlusion.
@@ -258,8 +285,12 @@ function body(style: CubeStyle) {
             float d = length(max(abs(sticker.xy) - .27, 0.)) - .11;
           #endif
           float aa = clamp(.5 * fwidth(d), .001, .05);
-          vec3 ink = mix(vec3(1.), vec3(.009, .015, .045), smoothstep(-aa, aa, d));
-          color = mix(ink, color, smoothstep(width - aa, width + aa, abs(d)));
+          // The piece keeps its white and navy ring. A second piece is pink,
+          // and the centers that name a place share the spot's blue.
+          vec3 inner = ink > 1.5 ? vec3(.03, .12, .78) : ink > .5 ? vec3(.76, .02, .33) : vec3(1.);
+          vec3 outer = ink > 1.5 ? vec3(1.) : vec3(.009, .015, .045);
+          vec3 line = mix(inner, outer, smoothstep(-aa, aa, d));
+          color = mix(line, color, smoothstep(width - aa, width + aa, abs(d)));
         }
         gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>
@@ -323,6 +354,42 @@ function arrow() {
   return group
 }
 
+// A dashed frame over one place on the cube: up to three tiles, one for
+// each outward face. It marks where a piece belongs, whatever sits there.
+function placeMarker() {
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { opacity: { value: 1 } },
+    vertexShader: `
+      varying vec2 at;
+      void main() {
+        at = uv - .5;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 at;
+      uniform float opacity;
+      void main() {
+        float d = length(max(abs(at) - .3, 0.)) - .13;
+        float aa = clamp(fwidth(d), .001, .05);
+        float ring = 1. - smoothstep(.052 - aa, .052 + aa, abs(d));
+        float dash = smoothstep(.42, .5, abs(fract((at.x - at.y) * 4.) - .5) * 2.);
+        gl_FragColor = vec4(mix(vec3(1.), vec3(.03, .12, .78), dash), ring * opacity);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const group = new T.Group()
+  const tile = new T.PlaneGeometry(1, 1)
+  for (let i = 0; i < 3; i++) {
+    const mesh = new T.Mesh(tile, material)
+    mesh.renderOrder = 1
+    group.add(mesh)
+  }
+  group.visible = false
+  return group
+}
+
 export class Cube {
   private renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   private canvas = this.renderer.domElement
@@ -332,6 +399,10 @@ export class Cube {
   private blocks: ReturnType<typeof body>
   private hub = mechanism()
   private guide = arrow()
+  private place = placeMarker()
+  private placeHome?: T.Vector3
+  private placeRides = false // the spot travels with its layer instead of waiting for a piece
+  private look: [number, number] = [0, 0]
   private observer: ResizeObserver
   private orientation = new T.Quaternion()
   private start = 0
@@ -340,7 +411,12 @@ export class Cube {
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layer?: number; duration?: number }
   private interactive = false
-  private picker?: { state: string; ids: (string | undefined)[]; onPick: CubeOptions['onPick'] }
+  private picker?: {
+    state: string
+    ids: (string | undefined)[]
+    onPick: CubeOptions['onPick']
+    outlined: boolean
+  }
   private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
@@ -352,7 +428,7 @@ export class Cube {
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.guide)
+    this.pivot.add(this.blocks, this.hub, this.guide, this.place)
     this.scene.add(this.pivot)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -374,11 +450,25 @@ export class Cube {
       interactive = false,
       selectable,
       onPick,
+      marks = [],
+      spot,
+      look = [0, 0],
+      glide = false,
+      onTap,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
-    if (!selectable || this.picker?.state !== state) this.pitch = this.yaw = 0
-    this.interactive = interactive || !!selectable
+    const picking = !!selectable || !!onTap
+    const from = glide ? this.orientation.clone() : undefined
+    if (from) {
+      // Keep looking from where we were. The usual decay then swings the
+      // camera over to its new resting place.
+      this.pitch += this.look[0] - look[0]
+      this.yaw += this.look[1] - look[1]
+    } else if (!picking || this.picker?.state !== state) this.pitch = this.yaw = 0
+    this.look = look
+    this.blocks.material.uniforms.shine.value = 1 + 0.87 * Math.min(0, look[0])
+    this.interactive = interactive || picking
     this.canvas.style.cursor = this.interactive ? 'grab' : ''
     this.canvas.style.touchAction = this.interactive ? 'none' : ''
 
@@ -392,6 +482,13 @@ export class Cube {
       rotation.multiply(new T.Matrix4().makeBasis(top.clone().cross(front), top, front).transpose())
     }
     this.orientation.setFromRotationMatrix(rotation)
+    if (from) {
+      // A regrip with the same color on top is a turn around the vertical axis.
+      const turned = from.multiply(this.orientation.clone().invert())
+      if (Math.abs(turned.x) + Math.abs(turned.z) < 0.001) this.yaw += 2 * Math.atan2(turned.y, turned.w)
+      else this.pitch = this.yaw = 0
+      this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))
+    }
     const paints = ['paintX', 'paintY', 'paintZ'].map((k) => this.blocks.geometry.attributes[k])
     const ids = pieces.map(({ stickers }) =>
       stickers
@@ -404,23 +501,43 @@ export class Cube {
     if (selectable) {
       // Match by sticker colors, but return the caller's spelling of each piece.
       const choices = new Map(selectable.map((id) => [key(id), id]))
-      this.picker = { state, ids: ids.map((id) => choices.get(id)), onPick }
-    }
+      this.picker = { state, ids: ids.map((id) => choices.get(id)), onPick, outlined: true }
+    } else if (onTap) this.picker = { state, ids, onPick: onTap, outlined: false }
     const requested = piece && key(piece)
     const target = requested && ids.includes(requested) ? requested : undefined
+    const tones = new Map(
+      marks.map(({ piece, tone }) => [key(piece), tone === 'arm' ? 1 : tone === 'place' ? 2 : 0]),
+    )
     const borders = this.blocks.geometry.attributes.border
+    const inks = this.blocks.geometry.attributes.tone
     pieces.forEach(({ stickers }, i) => {
       // Mark pieces with outlines only. Every sticker must still match the physical cube.
-      const marked = ids[i] === target || this.picker?.ids[i]
+      const tone = tones.get(ids[i])
+      const marked = ids[i] === target || tone !== undefined || (this.picker?.outlined && this.picker.ids[i])
       const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
       borders.setX(i, marked ? 0.05 : matchingCenter ? 0.018 : 0)
+      inks.setX(i, tone ?? 0)
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
     borders.needsUpdate = true
+    inks.needsUpdate = true
     for (const a of paints) a.needsUpdate = true
+    const outward = [...(spot?.at ?? '')].map((f) => normal[f]).filter(Boolean)
+    const home = outward.reduce((sum, n) => sum.add(n), new T.Vector3())
+    this.place.visible = outward.length > 0
+    this.place.rotation.set(0, 0, 0)
+    this.placeHome = outward.length ? home : undefined
+    this.placeRides = !!spot?.ride
+    this.place.children.forEach((tile, i) => {
+      const out = outward[i]
+      tile.visible = !!out
+      if (!out) return
+      tile.position.copy(home).addScaledVector(out, 0.525)
+      tile.quaternion.setFromUnitVectors(normal.F, out)
+    })
     this.turn = undefined
     if (move && /^[URFDLBMxy]['2]?$/.test(move)) {
       // A slice turns like L, and x/y rotate all layers like R/U.
@@ -453,7 +570,7 @@ export class Cube {
   }
 
   private orient(pitch: number, yaw: number) {
-    this.pivot.rotation.set(0.44 + pitch, -0.58 + yaw, 0)
+    this.pivot.rotation.set(0.44 + this.look[0] + pitch, -0.58 + this.look[1] + yaw, 0)
     this.pivot.quaternion.multiply(this.orientation)
   }
 
@@ -484,6 +601,7 @@ export class Cube {
     this.camera.setViewOffset(aspect, 1, 0, (0.195 * (1 - offset)) / span, aspect, 1)
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
+    let progress = 0
     if (this.turn) {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
@@ -491,6 +609,7 @@ export class Cube {
       const t = delay ? elapsed % (duration + 2 * delay) : elapsed
       const fraction = T.MathUtils.smoothstep(t, delay, duration + delay)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
+      progress = fraction
       if (t >= delay && t < duration + delay) this.request()
       else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
@@ -502,6 +621,15 @@ export class Cube {
       this.blocks.setMatrixAt(i, matrix)
     })
     this.blocks.instanceMatrix.needsUpdate = true
+    // A place either travels with its layer, or waits while pieces pass
+    // through it. A frame left hanging over a turning layer looks broken:
+    // show it at rest, before the turn and again once a piece has arrived.
+    const within = this.turn && this.placeHome && this.placeHome.dot(this.turn.axis) === this.turn.layer
+    if (within && this.placeRides) this.place.setRotationFromMatrix(rotation)
+    else this.place.rotation.set(0, 0, 0)
+    const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
+    const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
+    tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
     this.renderer.render(this.scene, this.camera)
   }
 

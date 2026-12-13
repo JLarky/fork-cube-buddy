@@ -41,6 +41,20 @@ import {
 } from './lessons'
 import { TrickPicker, achievement, activeTrick, holdLabel, trickExample, trickGuide } from './tricks'
 import { trickTitle, trickBeat } from './trick-copy'
+import {
+  hunt,
+  huntView,
+  judge,
+  lessonKey,
+  lessonView,
+  looks,
+  phaseBar,
+  teach,
+  underside,
+  type Found,
+  type Lesson,
+} from './teach'
+import type { Trick } from './engine'
 import { patterns, picker } from './patterns'
 import { Setup } from './setup'
 import { search } from './search'
@@ -59,6 +73,26 @@ let model: Cube | undefined
 let sound = localStorage.sound === 'true'
 let teaching = localStorage.teaching === 'true'
 let preferNotation = localStorage.notation === 'true'
+// Teach each trick like a lesson: find the piece, see where it goes and
+// why, then turn. Without it the trick screens only list the turns.
+let explaining = localStorage.explain !== 'false'
+// Where the learner is in the lesson of one trick. Only its turn frames
+// move the playhead; everything else is talk about the cube as it is.
+let lesson:
+  | {
+      start: number // the playhead at the lesson's first turn
+      frame: number
+      found?: Found
+      from?: string // the grip of the search that led here
+      long?: boolean
+      answer?: number
+      wrong?: number[]
+      mistake?: boolean
+      tried?: boolean
+    }
+  | undefined
+let hunting: { note?: string; list?: boolean; ready?: boolean } = {}
+let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: Cue[] = []
 let live: Live | undefined
@@ -82,6 +116,7 @@ let view:
   | 'turn'
   | 'milestone'
   | 'tricks'
+  | 'teach'
   | 'own'
   | 'done' = 'home'
 let exampleStep = 0
@@ -155,11 +190,25 @@ function rememberPage() {
     setup: setup?.snapshot(),
     picker: pickerState?.snapshot(),
     retry: searching?.retry,
+    lesson: lesson && { ...lesson },
+    hunting: { ...hunting },
   }
   navigation.show(pageName(), () => {
     leavePage()
-    ;({ view, detail, exampleStep, lastMix, session, choices, setup, section, pllSetup, picker: pickerState } =
-      saved)
+    ;({
+      view,
+      detail,
+      exampleStep,
+      lastMix,
+      session,
+      choices,
+      setup,
+      section,
+      pllSetup,
+      picker: pickerState,
+    } = saved)
+    lesson = saved.lesson && { ...saved.lesson }
+    hunting = { ...saved.hunting }
     if (saved.retry) return saved.retry()
     render()
   })
@@ -264,9 +313,109 @@ function stopLive() {
   live?.stop()
   live = undefined
 }
+const learned = () => {
+  try {
+    return new Set<string>(JSON.parse(localStorage.learned || '[]'))
+  } catch {
+    return new Set<string>()
+  }
+}
+function lessonNow() {
+  if (!lesson || !session) return
+  const trick = session.turns[lesson.start]?.trick
+  if (!trick) return
+  const start = session.timeline[lesson.start]
+  const short = !lesson.long && learned().has(lessonKey(engine, start, trick))
+  return teach(engine, start, trick, { short, found: lesson.found, from: lesson.from })
+}
+// Decide whether this screen belongs to a lesson, and to which sentence.
+// A turn reached without one (resume, a jump in the move list, going back)
+// opens its lesson at that turn; a trick's first turn starts with the grip.
+function syncLesson() {
+  if (view !== 'turn' && view !== 'teach') return
+  const { turns, progress } = session!
+  if (!explaining || progress.route) {
+    lesson = undefined
+    if (view === 'teach') leaveLesson()
+    return
+  }
+  if (view === 'turn') {
+    const turn = turns[progress.index]
+    if (!turn?.trick) return void (lesson = undefined)
+    const start = progress.index - turn.step + 1
+    const fresh = lesson?.start !== start
+    if (fresh) lesson = { start, frame: 0 }
+    const built = lessonNow()!
+    const here = built.frames.findIndex((f) => f.turn === turn.step - 1)
+    if (!fresh || turn.step > 1) lesson!.frame = here
+    if (built.frames[lesson!.frame].kind !== 'turn') view = 'teach'
+    return built
+  }
+  const built = lessonNow()
+  if (built?.frames[lesson!.frame]) return built
+  lesson = undefined
+  leaveLesson()
+}
+// Without a lesson there is no “teach” screen: continue where the playhead is.
+function leaveLesson() {
+  const { turns, progress } = session!
+  const turn = turns[progress.index]
+  view = !turn ? 'done' : turn.trick && turn.step > 1 ? 'turn' : turn.trick ? 'tricks' : 'hold'
+  if (view === 'tricks') {
+    pickerState = new TrickPicker(engine, session!.timeline[progress.index], turns[progress.index - 1]?.trick)
+    hunting = {}
+  }
+}
+function beginLesson(trick: Trick, found?: Found) {
+  const from = pickerState?.orientation
+  const planned = branch(engine, session!, trick)
+  if (!planned) {
+    if (pickerState) pickerState.rethink = true
+    return render()
+  }
+  session = planned
+  lesson = { start: session.progress.index, frame: 0, found, from }
+  go('teach')
+}
+function stepLesson(built: Lesson, by: 1 | -1) {
+  const { turns, progress } = session!
+  const to = lesson!.frame + by
+  if (to >= built.frames.length) {
+    // Whoever recognized the case gets the short version next time.
+    const known = learned()
+    if (lesson!.mistake) known.delete(built.key)
+    else known.add(built.key)
+    localStorage.learned = JSON.stringify([...known])
+    return go(progress.index < turns.length ? 'tricks' : 'done')
+  }
+  if (to < 0) {
+    progress.index = lesson!.start
+    // Back to the search itself. The last layer has none, only the list of tricks.
+    huntNext = turns[lesson!.start].trick!.stage > 2 ? { list: true } : { ready: true }
+    return go('tricks')
+  }
+  lesson = { ...lesson!, frame: to, answer: undefined, wrong: undefined, tried: false }
+  progress.index = lesson.start + built.frames.slice(0, to).filter((f) => f.kind === 'turn').length
+  go(built.frames[to].kind === 'turn' ? 'turn' : 'teach')
+}
+function huntTap(piece: string) {
+  if (!pickerState || !session) return
+  const result = judge(session.timeline[session.progress.index], pickerState.options, piece)
+  if ('trick' in result) return beginLesson(result.trick, 'tap')
+  hunting.note = result.note
+  render()
+}
 function advance() {
   const { turns, progress } = session!
   const now = ++progress.index
+  const built = explaining && turns[now - 1].trick ? lessonNow() : undefined
+  if (built) {
+    lesson = { ...lesson!, frame: lesson!.frame + 1, answer: undefined, wrong: undefined, tried: false }
+    const frame = built.frames[lesson.frame]
+    if (frame) return go(frame.kind === 'turn' ? 'turn' : 'teach')
+    lesson.frame--
+    return stepLesson(built, 1)
+  }
   if (turns[now - 1].trick && turns[now]?.step === 1) return go('tricks')
   go(turns[now] && turns[now].stage !== turns[now - 1].stage ? 'milestone' : 'turn')
 }
@@ -336,6 +485,7 @@ function go(to: typeof view) {
   detail = 'play'
   pickerState = undefined
   view = to
+  if (view !== 'turn' && view !== 'teach') lesson = undefined
   if (view === 'home' || view === 'practice' || view === 'solver' || view === 'lessons') {
     session = undefined
     pllSetup = undefined
@@ -356,7 +506,7 @@ function go(to: typeof view) {
           route: { target: solved, moves: inverse(drill.moves) },
         })
         view = 'try'
-      } else view = 'done'
+      } else if (view !== 'teach' || !lesson) view = 'done' // a lesson may still check its last turn
     }
     if (view === 'tricks') {
       const {
@@ -366,6 +516,12 @@ function go(to: typeof view) {
       } = session
       pickerState = new TrickPicker(engine, timeline[index], turns[index - 1]?.trick)
       session.progress.choosing = true
+      hunting = huntNext
+      huntNext = {}
+      // There is nothing to hunt for in the last layer: read the pattern.
+      const first = pickerState.options[0]
+      if (explaining && !hunting.list && !session.progress.route && first?.stage > 2)
+        return beginLesson(first)
     } else delete session.progress.choosing
     if (!session.progress.practice) {
       if (view === 'done') localStorage.removeItem('progress')
@@ -393,7 +549,9 @@ function lessonToggle(action: string, on: boolean, symbol: Icon, label: string, 
 
 function render() {
   if (section instanceof Speed) section.dispose()
-  const canLive = (view === 'turn' || view === 'milestone') && session?.progress.practice !== 'demo'
+  const taught = session && !setup && !searching && !choices && !section ? syncLesson() : undefined
+  const canLive =
+    (view === 'turn' || view === 'milestone' || view === 'teach') && session?.progress.practice !== 'demo'
   if (!canLive) stopLive()
   // Previewing a result or reading a milestone must never advance a turn.
   if (view !== 'turn' || detail !== 'play') live?.stop()
@@ -460,16 +618,83 @@ function render() {
   const more = btn('more-patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')
   const check = btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
   const trick = turns[index]?.trick
-  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? 'UF')
+  const learning = !route && !demo && !drill && !pllSetup
+  // A lesson starts with a search. Hold the cube for that, not for the guide.
+  const entry = view === 'hold' && learning && canPick(turns, index)
+  const quest = entry && explaining ? engine.tricks(state).options[0] : undefined
+  const hold = view === 'done' && pllSetup ? pllSetup.hold : (quest?.hold ?? trick?.hold ?? 'UF')
   const offer =
     !route && canPick(turns, index) && (view === 'hold' || (view === 'turn' && detail === 'play' && !live))
-  const explaining = pickerState ? pickerState.example : (trick ?? turns[index]?.guided)
-  if (detail === 'example' && explaining) {
+  const shown = pickerState ? pickerState.example : (trick ?? turns[index]?.guided)
+  if (detail === 'example' && shown) {
     const start = pickerState ? state : timeline[index - turns[index].step + 1]
-    const example = trickExample(engine, start, explaining, exampleStep)
-    main.innerHTML = trickGuide(explaining, exampleStep, example, !pickerState && !trick)
-    show(example.state, { move: example.move, piece: explaining.pieces[0], orientation: explaining.hold })
+    const example = trickExample(engine, start, shown, exampleStep)
+    main.innerHTML = trickGuide(shown, exampleStep, example, !pickerState && !trick)
+    show(example.state, { move: example.move, piece: shown.pieces[0], orientation: shown.hold })
     if (!document.hidden && example.move) speak([example.local[exampleStep - 1]])
+    return
+  }
+  const explainToggle = lessonToggle(
+    'explain',
+    explaining,
+    'Lightbulb',
+    t('Teacher explains', 'Lehrer erklärt'),
+    t('Teacher', 'Lehrer'),
+  )
+  const search = pickerState?.root && explaining && !hunting.list ? hunt(pickerState.options) : undefined
+  if (pickerState && search) {
+    const extras = btn('hunt-list', t('All tricks', 'Alle Tricks'), 'Puzzle', 'link') + (demo ? '' : check)
+    // The first piece of a step is introduced by the step itself.
+    const intro = !hunting.ready && pickerState.previous?.stage !== search.stage
+    main.innerHTML = `<section class="work solve teach hunt">
+      ${back('hold')}<div class="lesson-options">${explainToggle}</div>
+      ${phaseBar(search.stage, 0)}
+      <div class="split"><div class="teach-stage"><div class="stage"><div id="model"></div></div>
+        ${intro ? '' : tool('reset-view', t('Reset view', 'Ansicht zurücksetzen'), 'RotateCcw')}</div>
+      <div class="instructions">${huntView(search, hunting.note ?? '', intro, extras)}</div></div></section>`
+    show(state, { orientation: search.hold, onTap: intro ? undefined : huntTap })
+    return
+  }
+  if (taught && lesson && !live?.observed && detail === 'play') {
+    const frame = taught.frames[lesson.frame]
+    const lessonTrick = turns[lesson.start].trick!
+    const turning = frame.kind === 'turn'
+    const tried = frame.kind === 'demo' && lesson.tried
+    const outcome = tried ? engine.apply(frame.state, frame.move!) : frame.state
+    const links =
+      (tried ? btn('teach-again', t('Watch again', 'Nochmal ansehen'), 'RotateCcw', 'link') : '') +
+      (taught.short && index === lesson.start && !turning
+        ? btn('teach-long', t('Explain again', 'Nochmal erklären'), 'Lightbulb', 'link')
+        : '') +
+      (turning && !demo ? check : '')
+    const { copy, nav } = lessonView(
+      taught,
+      lesson.frame,
+      lesson,
+      links,
+      turning && notation ? turns[index].local : '',
+    )
+    const previousScroll = transcript.scrollTop
+    main.innerHTML = `<section class="work solve teach" data-kind="${frame.kind}">
+      ${back('lessons')}<div class="lesson-options">${explainToggle}
+        ${lessonToggle('notation', notation, 'ListOrdered', t('Notation and transcript', 'Notation und Zugfolge'), 'Notation')}
+        ${canLive ? lessonToggle('live', !!live, 'Camera', t('Live mode', 'Live-Modus'), 'Live') : ''}</div>
+      ${phaseBar(lessonTrick.stage, frame.phase)}
+      <div class="split"><div class="teach-stage"><div class="stage"><div id="model"></div></div>
+        ${frame.under ? underside(outcome, lessonTrick, turning) : ''}</div>
+      <div class="instructions">${copy}${nav}</div></div></section>`
+    if (notation) transcript.show($('.solve .split'), turns, index, previousScroll)
+    live?.show($('.solve .split'), !turning)
+    show(frame.state, {
+      move: turning || tried ? frame.move : undefined,
+      duration: tried ? 1100 : undefined,
+      marks: frame.marks,
+      spot: frame.spot,
+      look: looks[frame.look],
+      orientation: frame.hold ?? lessonTrick.hold,
+      glide: true,
+    })
+    if (!document.hidden) speak(turning ? [turns[index].local] : [])
     return
   }
   if (pickerState) {
@@ -556,6 +781,11 @@ function render() {
     else if (pattern) footer = more
     else if (demo) footer = changeMode
     else if (!drill && !pllSetup) footer = `<div class="row extras">${changeMode}${more}</div>`
+    if (quest) {
+      // The lesson is the way in. Following the turns stays one tap away.
+      forward = next('tricks', t('Let’s go!', 'Los geht’s!'))
+      footer = `<div class="teach-entry">${btn('explain', t('Just show the turns', 'Nur die Züge zeigen'), 'CirclePlay', 'link')}${footer}</div>`
+    }
     if (route) {
       const count = turns.length - index
       const label =
@@ -711,15 +941,16 @@ function render() {
       : ''
   const canShowTranscript = turns.length && view !== 'try' && view !== 'own'
   const settings = `<div class="lesson-options">
-    ${route || trick ? '' : lessonToggle('teaching', teaching, 'BookOpen', t('Explain turns', 'Züge erklären'), t('Coach', 'Erklären'))}
+    ${(trick && view === 'turn') || entry ? explainToggle : ''}
+    ${route || trick || quest ? '' : lessonToggle('teaching', teaching, 'BookOpen', t('Explain turns', 'Züge erklären'), t('Coach', 'Erklären'))}
     ${canShowTranscript ? lessonToggle('notation', notation, 'ListOrdered', t('Notation and transcript', 'Notation und Zugfolge'), 'Notation') : ''}
     ${canLive ? lessonToggle('live', !!live, 'Camera', t('Live mode', 'Live-Modus'), 'Live') : ''}
   </div>`
   const previousScroll = transcript.scrollTop
-  main.innerHTML = `<section class="work solve">${back(action)}${settings}
+  main.innerHTML = `<section class="work solve${quest ? ' entry' : ''}">${back(action)}${settings}
     ${route ? '' : phaseTimeline(turns[index]?.stage ?? 7, trick ? engine.tricks(timeline[index - turns[index].step + 1]).done : undefined)}
     <div class="split"><div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>
+      ${offer && !quest ? btn('tricks', t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
         <div class="step-buttons">${previous}${forward}</div>
@@ -749,11 +980,26 @@ document.addEventListener('keydown', (e) => {
   }
 
   const action =
-    detail === 'goal' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
+    detail === 'goal'
+      ? 'play'
+      : e.key === 'ArrowLeft'
+        ? 'prev'
+        : view === 'turn'
+          ? 'advance'
+          : view === 'tricks'
+            ? 'hunt-go'
+            : view !== 'teach'
+              ? 'play'
+              : main.querySelector('[data-action="teach-try"]')
+                ? 'teach-try'
+                : 'teach-next'
   const button =
     main.querySelector<HTMLButtonElement>(
       `.example-controls button:${e.key === 'ArrowLeft' ? 'first' : 'last'}-child`,
-    ) ?? main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    ) ??
+    main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`) ??
+    // The grip screen before a lesson has its own way forward.
+    (action === 'play' ? main.querySelector<HTMLButtonElement>('.entry .step-buttons .primary') : null)
   if (!button) return
   e.preventDefault()
   if (!e.repeat) button.click()
@@ -821,7 +1067,47 @@ document.addEventListener('click', (e) => {
     session.progress.index = Number(action.slice(5))
     return go('turn')
   }
+  if (action === 'explain') {
+    explaining = !explaining
+    localStorage.explain = String(explaining)
+    if (pickerState) return go('tricks')
+    // Stay with the cube as it is: the same turn, with or without its lesson.
+    if (view === 'teach' && lesson && session.progress.index === lesson.start) return go('turn')
+    return render()
+  }
   if (action === 'tricks') return go('tricks')
+  if ((action === 'hunt-list' || action === 'hunt-go') && pickerState) {
+    if (action === 'hunt-list') hunting.list = true
+    else hunting.ready = true
+    return render()
+  }
+  if (lesson && explaining && (view === 'teach' || view === 'turn') && detail === 'play' && !live?.observed) {
+    const built = lessonNow()
+    const frame = built?.frames[lesson.frame]
+    if (built && frame) {
+      if (action === 'prev') return stepLesson(built, -1)
+      if (action === 'teach-next') {
+        if (frame.kind === 'ask' && lesson.answer !== frame.correct) return
+        return stepLesson(built, 1)
+      }
+      if (action.startsWith('teach-answer-')) {
+        lesson.answer = Number(action.slice(13))
+        if (lesson.answer !== frame.correct) {
+          lesson.mistake = true
+          lesson.wrong = [...(lesson.wrong ?? []), lesson.answer]
+        }
+        return render()
+      }
+      if (action === 'teach-try' || action === 'teach-again') {
+        lesson.tried = true
+        return render()
+      }
+      if (action === 'teach-long') {
+        lesson = { ...lesson, long: true, frame: Number(!!lesson.found), answer: undefined, wrong: undefined }
+        return go('teach')
+      }
+    }
+  }
   if (action === 'close-example' || action.startsWith('example-')) {
     if (action === 'close-example') detail = 'play'
     else exampleStep = Number(action.slice(8))
@@ -838,6 +1124,14 @@ document.addEventListener('click', (e) => {
   if (pickerState) {
     if (action === 'reset-view') return model?.resetView()
     if (action === 'hold') return go('hold')
+    if (
+      action === 'recommend' &&
+      explaining &&
+      pickerState.root &&
+      !hunting.list &&
+      hunt(pickerState.options)
+    )
+      return beginLesson(pickerState.options[0], 'shown')
     if (action === 'guided' || action === 'begin-trick' || action === 'own-trick') {
       const planned = branch(engine, session, action === 'guided' ? undefined : pickerState.selected)
       if (planned) {
