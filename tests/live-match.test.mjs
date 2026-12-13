@@ -120,7 +120,7 @@ test('reject missing centers, weak grids, impossible geometry and confident wron
   assert.equal(matcher.read(corner).move, null)
 })
 
-test('one face can guide the row but never confirm a turn by itself', async () => {
+test('a single glimpse before the turn can guide the row but cannot confirm it', async () => {
   const {
     module: { movingRow },
   } = await runnerImport('./src/live-ink.ts', { configFile: false })
@@ -143,6 +143,50 @@ test('one face can guide the row but never confirm a turn by itself', async () =
       assert.ok(single.partial)
     }
   }
+})
+
+test('a complete strip changing in place can confirm an anchored intermediate turn', async () => {
+  const {
+    module: { LiveGate },
+  } = await runnerImport('./src/live-gate.ts', { configFile: false })
+  const start = engine.apply(solved, "F' D' R2 L' B D2 U' F2 R'")
+  const result = engine.apply(start, 'U')
+  function observe({
+    final = false,
+    before = true,
+    gap = 200,
+    moved = false,
+    covered = false,
+    after = result,
+  } = {}) {
+    const matcher = new LiveMatcher(engine, start, palette)
+    const gate = new LiveGate('U', final, 0, true)
+    if (before) {
+      for (const at of [100, 200, 300]) gate.read(matcher.track(frame(start, 'F'), 'U', at), at)
+    }
+    for (let i = 0; i < 8; i++) {
+      const at = 400 + gap + i * 100
+      // Detector rolls don't move the physical stickers in the image.
+      const grid = frame(after, 'F', i % 4)
+      if (moved) grid[0].points = grid[0].points.map(([x, y]) => [x + 65, y])
+      if (covered) grid[0].colors[0] = [0, 0, 0]
+      gate.read(matcher.track(grid, 'U', at), at)
+      if (i < 4) assert.notEqual(gate.phase, 'advance')
+    }
+    return gate.phase
+  }
+  assert.equal(observe(), 'advance')
+  for (const trial of [
+    { final: true },
+    { before: false },
+    { gap: 1200 },
+    { moved: true },
+    { covered: true },
+    { after: start },
+    { after: engine.apply(start, "U'") },
+    { after: engine.apply(start, 'U2') },
+  ])
+    assert.equal(observe(trial), 'ready')
 })
 
 test('track a changing cube across pauses, regrips, occlusions and independently rolled faces', () => {

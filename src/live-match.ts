@@ -66,24 +66,25 @@ function errors(state: string, offset: number, grid: string[]) {
   return count
 }
 
+// Compare corresponding corners in camera space after undoing any change
+// in the detector's choice of grid axes.
+function samePose(points: View['points'], reference: View['points']) {
+  const [cx, cy] = reference[4]
+  return [0, 2, 6, 8].every((i) => {
+    const [x, y] = points[i],
+      [u, v] = reference[i]
+    return Math.hypot(x - u, y - v) < Math.hypot(u - cx, v - cy) * 0.4
+  })
+}
+
 // A uniform face loses its orientation as soon as its neighbor goes out
-// of sight. For the arrow alone, follow its corners while it stays in
-// view. Never use inferred continuity to rule out a competing turn.
+// of sight. For the arrow alone, follow its corners while it stays in view.
 function displayRoll(view: View, state: string, last?: View) {
   const rolls = [0, 1, 2, 3].map((k) => errors(state, startOf(view.face), rotate(view.colors, k)))
   if (rolls.filter((n) => n < 2).length === 1) return rolls.indexOf(0)
   if (last?.turns === undefined) return
   const canonical = rotate(last.points, last.turns)
-  const [cx, cy] = canonical[4]
-  const roll = rolls.findIndex((n, k) => {
-    if (n) return false
-    const points = rotate(view.points, k)
-    return [0, 2, 6, 8].every((i) => {
-      const [x, y] = points[i],
-        [u, v] = canonical[i]
-      return Math.hypot(x - u, y - v) < Math.hypot(u - cx, v - cy) * 0.4
-    })
-  })
+  const roll = rolls.findIndex((n, k) => !n && samePose(rotate(view.points, k), canonical))
   if (roll >= 0) return roll
 }
 
@@ -91,6 +92,8 @@ function displayRoll(view: View, state: string, last?: View) {
 // can hide on the far side: use those states as vetoes, never to skip ahead.
 export class LiveMatcher {
   private states: string[]
+  private rivals = new Map<string, [string, string]>()
+  private before?: { face: string; points: View['points']; at: number }
   private history = new Map<string, Sighting[]>()
   private lastFrame = -Infinity
   private lastPlausible = -Infinity
@@ -101,13 +104,12 @@ export class LiveMatcher {
     private palette?: RGB[],
   ) {
     this.states = moves.map((move) => (move ? engine.apply(state, move) : state))
-    const rivals = new Set<string>()
     for (let i = 1; i < moves.length; i++) {
       for (const move of moves.slice(1)) {
-        if (moves[i][0] !== move[0]) rivals.add(engine.apply(this.states[i], move))
+        if (moves[i][0] !== move[0]) this.rivals.set(engine.apply(this.states[i], move), [moves[i], move])
       }
     }
-    this.states.push(...rivals)
+    this.states.push(...this.rivals.keys())
   }
 
   // Shading and glare change saturation considerably between sides. Once a
@@ -261,6 +263,28 @@ export class LiveMatcher {
     return { move: moves[winner], faces: evidence.length, strong }
   }
 
+  // One still face cannot verify a turn. A continuous view can, if all
+  // three stickers of exactly one strip changed and the other six stayed
+  // put. Lock the roll from the BEFORE image, never from the desired move.
+  private changedStrip(view: View, s: Sighting, target: number) {
+    const before = this.before
+    if (!before || before.face !== view.face || s.at - before.at > 1000 || s.cells !== 8) return false
+    const move = moves[target]
+    if (!ring[view.face].includes(move[0]) || this.states[target] === solved) return false
+    if (s.misses[0] !== 3 || moves.some((_, i) => i !== target && s.misses[i] < 2)) return false
+    const roll = [0, 1, 2, 3].find((k) => samePose(rotate(view.points, k), before.points))
+    if (roll === undefined) return false
+    const grid = rotate(view.colors, roll)
+    const offset = startOf(view.face)
+    if (errors(this.states[target], offset, grid)) return false
+    // A turn hidden entirely on the back is invisible, but no pair of
+    // other moves may explain the observed change in this same grip.
+    for (const [state, pair] of this.rivals) {
+      if (!pair.includes(move) && !errors(state, offset, grid)) return false
+    }
+    return true
+  }
+
   track(detections: Detection[], expected: string, at: number, detail?: Detection[]): LiveMatch {
     if (at <= this.lastFrame) return { move: null, strong: false, faces: 0 }
     const previous = at - this.lastFrame < 300 ? this.views : []
@@ -288,6 +312,7 @@ export class LiveMatcher {
     const both = close?.cells && full.cells ? [...full.sightings, ...close.sightings] : undefined
     if (both && !this.plausible(both)) {
       this.views = []
+      this.before = undefined
       this.history.clear()
       return { move: null, strong: false, faces: best.views.length }
     }
@@ -302,6 +327,21 @@ export class LiveMatcher {
     this.lastPlausible = at
     const match = this.decide(current, target, false)
     const evidence = this.remember(current, at, match.move === '')
+    if (match.move === '') {
+      const view = this.views[0]
+      const roll = displayRoll(view, this.states[0])
+      const recent = this.history.get(view.face) ?? []
+      const stable =
+        recent.length >= 2 &&
+        recent.slice(0, 2).every((s) => s.cells === 8 && !s.misses[0] && at - s.at <= 250)
+      this.before =
+        stable && roll !== undefined ? { face: view.face, points: rotate(view.points, roll), at } : undefined
+    } else if (
+      !match.partial ||
+      this.history.size > 1 ||
+      both?.some((s) => s.face !== this.before?.face || s.misses[target])
+    )
+      this.before = undefined
     if (match.strong || !evidence.some((s) => s.at === at)) return match
     const combined = this.decide(evidence, target, true)
     // The other scale may veto a match built from older sightings, even
@@ -331,6 +371,10 @@ export class LiveMatcher {
     }
     if (evidence.some((s) => s.misses[0]) && evidence.every((s) => !s.misses[target]) && fits(target))
       match.tracking = true
+    // Still subject to the gate's consecutive frames, established starting
+    // position and stronger multi-face requirement on the final turn.
+    if (match.partial && match.tracking && this.changedStrip(this.views[0], current[0], target))
+      return { move: expected, strong: false, faces: 1 }
     return match
   }
 
