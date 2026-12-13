@@ -18,7 +18,6 @@ import {
   dot,
   grid,
   header,
-  home,
   icon,
   type Icon,
   language,
@@ -47,6 +46,7 @@ import { Setup } from './setup'
 import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
+import { home, startPage } from './home'
 import { Navigation } from './navigation'
 
 const main = $('main')
@@ -65,7 +65,18 @@ let searching: { cancel: () => void; retry: () => void; failed?: boolean } | und
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let pickerState: TrickPicker | undefined
-let view: 'home' | 'practice' | 'try' | 'hold' | 'turn' | 'milestone' | 'tricks' | 'own' | 'done' = 'home'
+let view:
+  | 'home'
+  | 'solver'
+  | 'lessons'
+  | 'practice'
+  | 'try'
+  | 'hold'
+  | 'turn'
+  | 'milestone'
+  | 'tricks'
+  | 'own'
+  | 'done' = 'home'
 let exampleStep = 0
 let detail: 'play' | 'result' | 'why' | 'goal' | 'example' = 'play'
 
@@ -87,7 +98,7 @@ function leavePage() {
 function openAnchor(name: string) {
   leavePage()
   choices = session = lastMix = pickerState = undefined
-  view = name === 'practice' ? 'practice' : 'home'
+  view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
   if (name === 'colors') return openSetup('manual')
   if (name === 'patterns' || name === 'patterns/undo') {
@@ -111,7 +122,7 @@ function pageName() {
   if (detail === 'example') return 'example'
   if (pickerState) return pickerState.page
   if (view === 'home') return ''
-  if (view === 'practice') return 'practice'
+  if (view === 'practice' || view === 'solver' || view === 'lessons') return view
   return detail === 'play' ? 'solve' : 'preview'
 }
 
@@ -274,6 +285,7 @@ function openSetup(mode: string) {
           palette: session.progress.palette,
         }
       : undefined,
+    view === 'solver',
   )
   render()
 }
@@ -285,7 +297,7 @@ function go(to: typeof view) {
   detail = 'play'
   pickerState = undefined
   view = to
-  if (view === 'home' || view === 'practice') {
+  if (view === 'home' || view === 'practice' || view === 'solver' || view === 'lessons') {
     session = undefined
     lastMix = undefined
   }
@@ -370,7 +382,11 @@ function render() {
   }
   if (view === 'home') {
     reloadIfUpdated()
-    main.innerHTML = home(Boolean(localStorage.progress))
+    main.innerHTML = home(engine, Boolean(localStorage.progress))
+    return
+  }
+  if (view === 'solver' || view === 'lessons') {
+    main.innerHTML = startPage(view === 'lessons')
     show(scramble)
     narration = ['home']
     return
@@ -608,7 +624,16 @@ function render() {
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
   }
-  const action = (view === 'done' || view === 'milestone') && index ? 'prev' : practice ? 'practice' : 'home'
+  const action =
+    (view === 'done' || view === 'milestone') && index
+      ? 'prev'
+      : drill
+        ? 'practice'
+        : pattern
+          ? 'home'
+          : route && !demo
+            ? 'solver'
+            : 'lessons'
   const previous =
     (view === 'turn' && detail !== 'goal') || (view === 'try' && lastMix && !index)
       ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
@@ -676,7 +701,7 @@ document.addEventListener('click', (e) => {
     speak(narration)
     return
   }
-  if (action === 'home') return go('home')
+  if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
   if (action === 'stop-search') {
     searching?.cancel()
     searching = undefined

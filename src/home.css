@@ -1,0 +1,37 @@
+.welcome { display:grid; justify-items:center; gap:clamp(24px,4svh,48px); text-align:center; width:min(100%,1140px) }
+.welcome h1 { font-size:clamp(42px,5.2vw,72px); text-wrap:balance; margin-bottom:.2em }
+.welcome em { white-space:nowrap }
+.destinations { width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(204px,1fr)); gap:clamp(14px,1.8vw,22px) }
+.btn.destination { flex-direction:column; padding:24px 6px; border-radius:28px; gap:7px; --ink:#487bef; --wash:#e6f0ff; box-shadow:0 5px 0 #e4e8ee }
+.destination strong { font-weight:1000; letter-spacing:-.04em; font-size:clamp(22px,2.1vw,30px) }
+.destination small { font-size:clamp(15px,1.35vw,18px); font-weight:750 }
+.destination[data-action=lessons] { --ink:#098962; --wash:#d5f9ec }
+.destination[data-action=patterns] { --ink:#efa200; --wash:#fff2ca }
+.illustration { position:relative; isolation:isolate; display:grid; place-items:center; width:min(98%,220px); aspect-ratio:180/140; margin:4% 0 8%; color:var(--ink) }
+.illustration:before { content:''; position:absolute; inset:-4% 6%; z-index:-1; background:var(--wash); border-radius:51% 49% 46% 54% / 57% 47% 53% 43%; transform:rotate(-9deg) }
+.illustration svg:first-child { position:absolute; height:90%; filter:drop-shadow(0 5px 2px #17294524) }
+.illustration svg:last-child { position:absolute; width:100% }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .illustration { transition:transform .2s }
+  .btn.destination:hover { border-color:var(--ink) }
+  .destination:hover .illustration { transform:rotate(-6deg) translateY(-4px) }
+}
+.hero { position:relative; padding-top:50px }
+.hero .back { position:absolute; left:0; top:0; color:var(--muted); gap:4px }
+.study-links { flex-wrap:wrap; gap:4px 20px }
+@media (max-width:980px) {
+  .welcome { width:min(100%,580px) }
+  .destinations { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .illustration { width:min(95%,23svh) }
+}
+@media (max-width:540px) {
+  .welcome { gap:clamp(16px,3.8svh,32px) }
+  .welcome h1 { font-size:clamp(36px,10.7vw,50px); max-width:9em }
+  .destinations { gap:16px 10px }
+  .btn.destination { padding:clamp(10px,2.4svh,20px) 2px; gap:4px; border-radius:20px }
+  .destination strong { font-size:clamp(17px,5.1vw,23px) }
+  .destination small { font-size:clamp(13px,3.55vw,16px); letter-spacing:-.02em }
+  .hero .art { width:min(90%,33svh) }
+  .study-links { gap:4px 14px }
+  .study-links .link { gap:5px }
+}

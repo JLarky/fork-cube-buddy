@@ -145,30 +145,3 @@ export function header(sound: boolean) {
       </label>
     </div>`
 }
-
-export const home = (resume: boolean) => `<section class="hero">
-  <div class="title">
-    <h1>${t('Let’s solve<br>your ', 'Löse deinen<br>')}<em>${t('cube!', 'Würfel!')}
-      <svg viewBox="0 0 212 21" preserveAspectRatio="none" aria-hidden="true"><path fill="#ffcd38" d="M3 13Q85 -6 201 5Q215 7 208 13Q206 15 196 14C130 10 76 10 6 21Q-4 18 3 13"/></svg></em></h1>
-    <p>${t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.')}</p>
-  </div>
-  <div class="art">
-    <svg class="doodles" viewBox="0 0 540 500" aria-hidden="true">
-      <path d="M59 301C24 178 107 51 258 36C380 23 482 112 495 230C513 390 389 467 263 460C170 455 88 404 59 301Z" fill="#e6f0ff"/>
-      <g fill="none" stroke-linecap="round" stroke-width="7" stroke="#598afa" transform="translate(-18 -16)"><path d="M94 111 66 92M113 88 100 59M80 137 51 132"/></g>
-      <g transform="translate(22 -18)"><path d="M457 55Q463 84 483 89Q490 92 483 95Q462 100 458 127Q455 134 452 127Q447 101 425 97Q417 94 425 90Q447 84 451 55Q454 47 457 55Z" fill="#ffbf23"/>
-      <path d="M494 119Q497 135 508 138Q512 140 508 142Q497 145 495 159Q493 164 491 159Q489 145 477 143Q473 141 477 139Q489 134 490 119Q492 115 494 119Z" fill="#ffcb39"/></g>
-      <path d="M63 335 Q67 357 84 360Q90 363 84 366Q67 370 65 391Q62 397 59 391Q54 371 39 367Q32 364 39 361Q56 355 57 335Q60 329 63 335" fill="#35c797"/>
-      <circle cx="420" cy="43" r="5" fill="#ffbe27"/><circle cx="90" cy="398" r="6" fill="#38c99e"/>
-    </svg>
-    <div id="model"></div>
-    <div class="spin">${t('Drag to spin!', 'Dreh mich!')}<svg viewBox="0 0 89 60" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M3 51C63 59 90 2 44 14C27 20 57 59 81 6M66 12 82 4 84 20"/></svg></div>
-  </div>
-  <div class="actions">
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
-    <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', resume ? 'secondary' : 'primary')}
-      ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette')}</div>
-    <div class="row extras">${btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')}
-      ${btn('practice', t('Practice', 'Üben'), 'Shuffle', 'link')}</div>
-  </div>
-</section>`

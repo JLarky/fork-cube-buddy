@@ -74,6 +74,7 @@ after(async () => {
 test('cube styles switch in place, persist and leave the lesson alone', async () => {
   const style = page.locator('#cube-style')
   const canvas = page.locator('#model canvas')
+  await click('solver')
   assert.equal(await style.inputValue(), 'simplified')
   const simplified = await canvas.screenshot()
   await style.selectOption('classic')
@@ -83,7 +84,8 @@ test('cube styles switch in place, persist and leave the lesson alone', async ()
   assert.ok(!simplified.equals(classic) && !classic.equals(speed) && !speed.equals(simplified))
   await page.reload()
   assert.equal(await style.inputValue(), 'speed')
-  await click('practice')
+  await click('home')
+  await click('lessons')
   await click('demo')
   await click('play')
   const move = await page.locator('.goal').elementHandle()
@@ -129,8 +131,8 @@ test('detailed cubes block the view through a seam, even mid-turn', async () => 
 
 test('bilingual lesson, explanation, replay, and finish', async () => {
   await page.locator('#language').selectOption('de')
-  assert.match(await page.locator('h1').innerText(), /Würfel/)
-  await click('practice')
+  assert.match(await page.locator('h1').innerText(), /heute/)
+  await click('lessons')
   await click('demo')
   await click('play')
   await click('why')
@@ -153,7 +155,7 @@ test('lesson controls stay put across turns, explanations, and milestones', asyn
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height })
-    await click('practice')
+    await click('lessons')
     await click('demo')
     const ready = await bounds()
     await click('play')
@@ -172,7 +174,7 @@ test('lesson controls stay put across turns, explanations, and milestones', asyn
 
 test('teaching mode keeps explanations beside the cube as the lesson advances', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await click('practice')
+  await click('lessons')
   await click('demo')
   await click('teaching')
   await click('play')
@@ -185,7 +187,7 @@ test('teaching mode keeps explanations beside the cube as the lesson advances', 
   assert.deepEqual(await button('advance').boundingBox(), pos)
   await click('home')
   await page.reload()
-  await click('practice')
+  await click('lessons')
   await click('demo')
   await click('play')
   assert.ok(await note.isVisible())
@@ -197,7 +199,7 @@ test('teaching mode keeps explanations beside the cube as the lesson advances', 
 
 test('optional transcript follows moves, respects highlighting and remembers settings', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await click('practice')
+  await click('lessons')
   await click('demo')
   const pane = page.locator('.transcript')
   assert.equal(await pane.count(), 0)
@@ -225,7 +227,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
   await highlight.uncheck()
   assert.notEqual(await bg(), blue)
   await page.reload()
-  await click('practice')
+  await click('lessons')
   await click('demo')
   assert.ok(await pane.isVisible())
   assert.ok(!(await highlight.isChecked()))
@@ -261,7 +263,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
 })
 
 test('lesson keys step once, go back, and respect focused controls', async () => {
-  await click('practice')
+  await click('lessons')
   await click('demo')
   await page.keyboard.press('Space')
   const heading = () => page.locator('h2').innerText()
@@ -296,6 +298,7 @@ test('lesson keys step once, go back, and respect focused controls', async () =>
 
 test('manual colors: randomize all six sides, keep the draft and teach the displayed cube', async () => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await click('solver')
   await click('manual')
   await click('paint-R')
   await click('square-0')
@@ -332,6 +335,7 @@ test('manual colors: randomize all six sides, keep the draft and teach the displ
 })
 
 test('manual colors, invalid cube, correction and validation', async () => {
+  await click('lessons')
   await click('manual')
   for (const f of 'FRBLUD') {
     await click('fill')
@@ -364,6 +368,7 @@ async function checkMirror(tab, mirrored) {
 }
 
 test('worker and live camera: choose device, auto-scan, persist, replan after several wrong turns', async () => {
+  await click('solver')
   await click('scan')
   await page.locator('#cameras').waitFor()
   await checkMirror(page, false)
@@ -437,6 +442,7 @@ async function sendPhotos(state) {
 
 test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', async () => {
   await click('home')
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await click('solve')
@@ -445,7 +451,7 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
 
 test('fast solve skips lessons, saves the verified moves and resumes the same route', async () => {
   await click('home')
-  await click('practice')
+  await click('lessons')
   await click('demo')
   await click('fast')
   await button('play').waitFor()
@@ -455,6 +461,7 @@ test('fast solve skips lessons, saves the verified moves and resumes the same ro
   assert.match(await page.locator('.progress + small').innerText(), /1 of 5/)
   assert.equal(await page.locator('.phase-list').count(), 0)
   await click('home')
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await click('fast')
@@ -485,6 +492,7 @@ test('Fast solve replaces a six-turn shortcut with a proven five-turn route and 
     const engine = await createEngine()
     return engine.apply(solved, "F' U F2 U2 D2")
   })
+  await click('solver')
   await click('scan')
   await sendPhotos(start)
   await click('fast')
@@ -564,6 +572,7 @@ test('all home patterns work in both directions and finish with the right goal',
 
 test('patterns from a scan retain the cube, palette and goal across mistakes', async () => {
   await click('home')
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await click('patterns')
@@ -619,6 +628,7 @@ test('dim sticker colors brighten for display but the original measurements surv
       B: '#237aac',
     }),
   )
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await button('solve').waitFor()
@@ -652,6 +662,7 @@ test('a pink cube keeps its measured palette through review, resume, language an
   await page.evaluate(() => {
     window.palette.U = '#fc9fb3'
   })
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await button('solve').waitFor()
@@ -689,7 +700,7 @@ test('a pink cube keeps its measured palette through review, resume, language an
   await click('accept')
   assert.equal(await color('.orientation .dot'), pink)
   await click('home')
-  await click('practice')
+  await click('lessons')
   await click('demo')
   assert.match(await page.locator('.orientation').innerText(), /White on top/)
   await click('home')
@@ -701,6 +712,7 @@ test('nonstandard opposite pairs can be recovered from a scrambled cube', async 
   await page.evaluate(() =>
     Object.assign(window.palette, { F: '#8824d7', B: '#de2135', R: '#07bd73', L: '#ef54aa' }),
   )
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await button('solve').waitFor()
@@ -728,6 +740,7 @@ test('nonstandard opposite pairs can be recovered from a scrambled cube', async 
 
 test('check: resume a distant step without replacing the original lesson', async () => {
   await click('home')
+  await click('solver')
   await click('scan')
   await sendPhotos(scramble)
   await click('solve')
@@ -791,6 +804,7 @@ test('moving 3D cube: recover six faces through perspective, drift and roll', as
 
 test('two photos from opposite corners capture all six sides', async () => {
   await click('home')
+  await click('solver')
   await click('scan')
   const moves = "R U2 L F' D2 R' B2 U F L2 D B' R2 U' L D2 F2"
   await page.evaluate(setupRotation, { scramble: moves })
@@ -920,7 +934,7 @@ test('recordings play without system voices and cancel on new moves, mute or lan
     const tap = (action) => tab.locator(`[data-action=${action}]`).first().click()
     const played = (n) => tab.waitForFunction((count) => window.played.length === count, n)
     await tab.goto(server.resolvedUrls.local[0])
-    await tap('practice')
+    await tap('lessons')
     await tap('demo')
     assert.deepEqual(files, [])
     await tap('sound')
@@ -970,7 +984,7 @@ test('fallback speech waits for German, uses regional voices and drops stale req
     const tap = (action) => tab.locator(`[data-action=${action}]`).click()
     await select('de')
     await tap('sound')
-    await tap('practice')
+    await tap('lessons')
     await tap('demo')
     assert.deepEqual(await tab.evaluate(() => window.spoken), [])
     await tab.evaluate(() => window.loadVoices('de_AT'))
@@ -1005,6 +1019,7 @@ test('hands-on practice sets up each challenge, hides the answer and returns to 
     localStorage.progress = JSON.stringify({ start, index: 3, practice: false })
   }, scramble)
   const saved = await page.evaluate(() => localStorage.progress)
+  await click('lessons')
   await click('practice')
   const mixes = ['R', 'R U', "R' D R", "R U R' U'", "R' D R U F", "R B' L U2 D F2 R U' L2 B D2"]
   for (const [i, mix] of mixes.entries()) {
@@ -1074,6 +1089,7 @@ test('practice uses a scan to reach the selected position and can verify the chi
   await click('home')
   await page.reload()
   const saved = await page.evaluate(() => localStorage.progress)
+  await click('lessons')
   await click('practice')
   await click('drill-4')
   await click('check')
@@ -1154,7 +1170,7 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   await click('teaching')
   assert.equal(await button('goal').count(), 0)
   await click('home')
-  await click('practice')
+  await click('lessons')
   await click('demo')
   await click('fast')
   await button('play').waitFor()
@@ -1408,6 +1424,7 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
 
 test('Live stays optional when the camera is unavailable or the page is hidden', async () => {
   await click('home')
+  await click('lessons')
   await click('practice')
   await click('drill-0')
   await click('play')
@@ -1906,6 +1923,7 @@ test('all nine paint cells stay square and the board stays put on all six faces'
     await page.setViewportSize({ width, height })
     for (const language of ['en', 'de']) {
       await page.locator('#language').selectOption(language)
+      await click('solver')
       await click('manual')
       const boxes = await page.evaluate(() => {
         const box = (el) => {

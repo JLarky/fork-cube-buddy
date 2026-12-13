@@ -26,7 +26,7 @@ export function practicePicker(engine: Engine) {
       <small>${n} ${n === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</small></button>`
   })
   return `<section class="work patterns">
-    ${back('home')}${btn('demo', t('Watch a demo', 'Demo ansehen'), 'CirclePlay', 'link pattern-scan')}
+    ${back('lessons')}${btn('demo', t('Watch a demo', 'Demo ansehen'), 'CirclePlay', 'link pattern-scan')}
     <h2>${t('Practice', 'Üben')}</h2>
     <p>${t(...lines.chooseDrill)}</p>
     <div class="pattern-grid">${cards.join('')}</div>

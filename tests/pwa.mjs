@@ -46,6 +46,7 @@ try {
       })
       assert.ok((await page.goto(url)).fromServiceWorker())
       const tap = (action) => page.locator(`[data-action="${action}"]`).first().click()
+      await tap('lessons')
       await tap('practice')
       assert.equal(page.url(), url + '#practice')
       assert.ok((await page.reload()).fromServiceWorker())
@@ -114,7 +115,7 @@ async function testUpgrade() {
     await home.waitForFunction(() => !!navigator.serviceWorker.controller)
     const lesson = await context.newPage()
     await lesson.goto(url)
-    for (const action of ['practice', 'drill-2', 'play', 'advance']) {
+    for (const action of ['lessons', 'practice', 'drill-2', 'play', 'advance']) {
       await lesson.locator(`[data-action=${action}]`).click()
     }
     const turn = lesson.locator('.progress + small')
