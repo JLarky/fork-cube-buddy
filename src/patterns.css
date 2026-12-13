@@ -11,11 +11,11 @@
 .pattern-grid .pattern-card { flex-direction:column; padding:clamp(10px,1.7svh,20px) 6px; gap:4px; font-size:clamp(18px,2.4vw,23px); border-radius:24px; box-shadow:0 4px 0 #e4e8ee }
 .pattern-card span { position:relative; isolation:isolate; height:clamp(84px,14svh,148px); margin-bottom:6px }
 .pattern-card span:before { content:''; position:absolute; inset:6% -25%; z-index:-1; background:#e6f0ff; border-radius:55% 45% 51% 49% / 58% 56% 44% 42%; transform:rotate(-12deg) }
-.pattern-card:nth-child(2) span:before { background:#fff3cf }
-.pattern-card:nth-child(3) span:before { background:#dcf7ee }
-.pattern-card:nth-child(4) span:before { background:#f0e9ff }
-.pattern-card:nth-child(5) span:before { background:#ffebdf }
-.pattern-card:nth-child(6) span:before { background:#ffe7f1 }
+.pattern-card:nth-child(6n+2) span:before { background:#fff3cf }
+.pattern-card:nth-child(6n+3) span:before { background:#dcf7ee }
+.pattern-card:nth-child(6n+4) span:before { background:#f0e9ff }
+.pattern-card:nth-child(6n+5) span:before { background:#ffebdf }
+.pattern-card:nth-child(6n) span:before { background:#ffe7f1 }
 .pattern-card svg { height:100%; filter:drop-shadow(0 3px 1px #17294524) }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
   .pattern-card svg { transition:transform .2s }

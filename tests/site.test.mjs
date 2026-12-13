@@ -460,12 +460,17 @@ test('hard scrambles fall back to verified moves without claiming optimality', a
   assert.deepEqual(result, { callbacks: 0, optimal: false, valid: true })
 })
 
-test('all six home patterns work in both directions and finish with the right goal', async () => {
+test('all home patterns work in both directions and finish with the right goal', async () => {
   await click('home')
   const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
   const solved = [...colorOrder].map((c) => c.repeat(9)).join('')
   const goals = new Set()
-  const ids = ['stripes', 'spots', 'cube', 'crosses', 'superflip', 'checkerboard']
+  const ids = [
+    'stripes', 'checkerboard', 'plusMinus',
+    'spots', 'hi', 'tetris',
+    'anaconda', 'cube', 'crosses',
+    'tripleCube', 'giftBox', 'superflip',
+  ]
   for (const id of ids) {
     await click('patterns')
     const card = button('pattern-' + id)

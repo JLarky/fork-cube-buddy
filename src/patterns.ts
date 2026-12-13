@@ -8,7 +8,15 @@ import { back, btn, t } from './ui'
 export const patterns = [
   { id: 'stripes', name: () => t('Stripes', 'Streifen'), moves: 'L2 R2' },
   { id: 'checkerboard', name: () => t('Checkerboard', 'Schachbrett'), moves: 'R2 L2 U2 D2 F2 B2' },
+  { id: 'plusMinus', name: () => 'Plus / Minus', moves: 'U2 R2 L2 U2 R2 L2' },
   { id: 'spots', name: () => t('Six spots', 'Sechs Punkte'), moves: "U D' R L' F B' U D'" },
+  { id: 'hi', name: () => t('Hi all around', 'Hi rundherum'), moves: 'U2 R2 F2 U2 D2 F2 L2 U2' },
+  { id: 'tetris', name: () => 'Tetris', moves: "L R F B U' D' L' R'" },
+  {
+    id: 'anaconda',
+    name: () => t('Anaconda', 'Anakonda'),
+    moves: "L U B' U' R L' B R' F B' D R D' F'",
+  },
   {
     id: 'cube',
     name: () => t('Cube in a cube', 'Würfel im Würfel'),
@@ -18,6 +26,16 @@ export const patterns = [
     id: 'crosses',
     name: () => t('Crosses', 'Kreuze'),
     moves: "R2 L' D F2 R' D' R' L U' D R D B2 R' U D2",
+  },
+  {
+    id: 'tripleCube',
+    name: () => t('Triple cube', 'Dreifachwürfel'),
+    moves: "U' L' U' F' R2 B' R F U B2 U B' L U' F U R F'",
+  },
+  {
+    id: 'giftBox',
+    name: () => t('Gift box', 'Geschenkpaket'),
+    moves: "U B2 R2 B2 L2 F2 R2 D' F2 L2 B F' L F2 D U' R2 F' L' R'",
   },
   {
     id: 'superflip',
