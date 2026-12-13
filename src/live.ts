@@ -78,7 +78,7 @@ export class Live {
     if (paused) {
       this.panel.dataset.phase = 'paused'
       this.panel.innerHTML = `<div class="live-window">${icon('Pause', 48)}</div>
-        <div class="live-tools row"><button data-action="live">${t('Stop live', 'Live aus')}</button></div>
+        <div class="live-tools row" aria-hidden="true"></div>
         <div class="live-status">${t('Live paused', 'Live pausiert')}</div>`
       container.append(this.panel)
       return

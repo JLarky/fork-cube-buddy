@@ -1,6 +1,3 @@
-.live-actions { gap:clamp(12px,2.1vw,30px) }
-.live-actions .btn { gap:6px; white-space:nowrap }
-.live-actions [data-action=live] { color:#08765c }
 .live-panel { container-type:inline-size; width:100%; min-width:0; border-radius:22px; overflow:hidden; background:#fff; border:2px solid var(--border); display:flex; flex-direction:column }
 .live-window { position:relative; aspect-ratio:1; width:100%; overflow:hidden; background:#171a20 }
 .live-feed { position:absolute; inset:0 }
@@ -22,7 +19,7 @@
 .live-status { padding:6px 12px; min-height:80px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; line-height:1.22; text-wrap:balance; font-weight:900; background:#def8ee; color:#075941 }
 .live-panel:is([data-phase=undo],[data-phase=failed]) .live-status { background:#fff3cd; color:#654112 }
 .live-panel[data-phase=paused] .live-window { display:grid; place-items:center; background:#e9f1ff; color:var(--blue) }
-.live-panel[data-phase=paused] button { height:40px; color:#305dcf }
+.live-panel[data-phase=paused] .live-tools:before { content:""; height:40px }
 .live-panel[data-phase=failed] .live-window { display:none }
 .live-panel[data-phase=failed] b:before { background:#a27418 }
 .solve:has(.live-panel) { width:min(100%,1300px) }
@@ -50,10 +47,6 @@
   .live-tools b:before { margin-right:0 }
   .live-status { font-size:14px; min-height:70px; line-height:1.15 }
   .solve:has(.live-panel) .phase-list { display:none }
-}
-@media (max-width:365px) {
-  .live-actions .btn { font-size:14px; gap:4px }
-  .live-actions svg { width:17px }
 }
 @container (max-width:275px) {
   .live-tools b { font-size:0 }

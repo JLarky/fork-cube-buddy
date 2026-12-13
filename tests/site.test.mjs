@@ -1287,7 +1287,11 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     // The camera missed the start, but the result is unambiguous. Catch up
     // once without requiring a manual confirmation or a repeated turn.
     await show("R'")
+    const toggle = tab.locator('.lesson-options [data-action=live]')
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    assert.equal(await toggle.getAttribute('aria-label'), 'Live mode')
     await tap('live')
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
     assert.ok(await tab.locator('[data-action=advance]').isVisible())
     assert.match(await tab.locator('h2').innerText(), /right side down/i)
     await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
@@ -1352,6 +1356,8 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     )
     const playing = await liveBounds()
     await tap('goal')
+    assert.equal(await tab.locator('[data-action=live]').count(), 1)
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
     assert.deepEqual(await liveBounds(), playing)
     assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
     await tap('play')
@@ -1393,6 +1399,7 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
     assert.match(await tab.locator('h2').innerText(), /right side up, twice/)
     await tap('live')
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
     assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
   } finally {
     await tab.close()

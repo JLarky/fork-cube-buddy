@@ -396,11 +396,16 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 }
 @media (max-width:760px) {
   .transcript {max-width:490px;height:360px; margin-top:12px}
+}
+@media (max-width:850px) {
   .lesson-options {gap:14px}
   .lesson-options span {display:none}
   .lesson-options b {display:block;font-weight:900}
   .lesson-options button {font-size:14px;gap:6px}
   .lesson-options svg {display:none}
+}
+@media (max-width:440px) {
+  .lesson-options:has(> :nth-child(3)) button {flex-direction:column; gap:1px; min-width:44px}
 }
 @media (max-width:365px) {
   .lesson-options {gap:9px}

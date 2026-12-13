@@ -20,6 +20,7 @@ import {
   header,
   home,
   icon,
+  type Icon,
   language,
   next,
   t,
@@ -333,8 +334,14 @@ function phaseTimeline(current: number, done?: boolean[]) {
   })
   return `<ol class="phase-list${done ? ' achievements' : ''}" aria-label="${t('Solving stages', 'Lösungsschritte')}">${phases.join('')}</ol>`
 }
+function lessonToggle(action: string, on: boolean, symbol: Icon, label: string, short: string) {
+  return `<button data-action="${action}" aria-pressed="${on}" aria-label="${label}">
+    ${icon(symbol, 19)}<span>${label}</span><b>${short}</b><i></i></button>`
+}
+
 function render() {
-  if (view !== 'turn' && view !== 'milestone') stopLive()
+  const canLive = (view === 'turn' || view === 'milestone') && session?.progress.practice !== 'demo'
+  if (!canLive) stopLive()
   // Previewing a result or reading a milestone must never advance a turn.
   if (view !== 'turn' || detail !== 'play') live?.stop()
   else live?.prepare(session!)
@@ -525,9 +532,6 @@ function render() {
     const beat = teaching ? turn.beat : undefined
     const after = detail === 'result',
       thinking = detail === 'why'
-    if (!demo && detail === 'play') {
-      footer = `<div class="row live-actions">${btn('live', live ? t('Stop live', 'Live aus') : t('Live mode', 'Live-Modus'), live ? 'Pause' : 'Camera', 'link')}${check}</div>`
-    }
     if (live?.observed) {
       const half = live.phase === 'half'
       display = engine.apply(state, live.observed)
@@ -538,7 +542,7 @@ function render() {
       forward = half
         ? next('advance', t('I did it!', 'Geschafft!'))
         : btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'primary')
-      if (!half) footer = btn('live', t('Stop live', 'Live aus'), 'Pause', 'link')
+      if (!half) footer = ''
     } else if (trick) {
       const preview = detail === 'goal'
       piece = turn.piece
@@ -609,19 +613,11 @@ function render() {
     (view === 'turn' && detail !== 'goal') || (view === 'try' && lastMix && !index)
       ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
       : ''
+  const canShowTranscript = turns.length && view !== 'try' && view !== 'own'
   const settings = `<div class="lesson-options">
-    ${
-      route || trick
-        ? ''
-        : `<button data-action="teaching" aria-pressed="${teaching}" aria-label="${t('Explain turns', 'Züge erklären')}">
-      ${icon('BookOpen', 19)}<span>${t('Explain turns', 'Züge erklären')}</span><b>${t('Coach', 'Erklären')}</b><i></i></button>`
-    }
-    ${
-      turns.length && view !== 'try' && view !== 'own'
-        ? `<button data-action="notation" aria-pressed="${notation}" aria-label="${t('Notation and transcript', 'Notation und Zugfolge')}">
-      ${icon('ListOrdered', 19)}<span>${t('Notation and transcript', 'Notation und Zugfolge')}</span><b>Notation</b><i></i></button>`
-        : ''
-    }
+    ${route || trick ? '' : lessonToggle('teaching', teaching, 'BookOpen', t('Explain turns', 'Züge erklären'), t('Coach', 'Erklären'))}
+    ${canShowTranscript ? lessonToggle('notation', notation, 'ListOrdered', t('Notation and transcript', 'Notation und Zugfolge'), 'Notation') : ''}
+    ${canLive ? lessonToggle('live', !!live, 'Camera', t('Live mode', 'Live-Modus'), 'Live') : ''}
   </div>`
   const previousScroll = transcript.scrollTop
   main.innerHTML = `<section class="work solve">${back(action)}${settings}
@@ -634,8 +630,7 @@ function render() {
         <div class="lesson-footer">${footer}</div>
       </div>
     </div></section>`
-  if (notation && turns.length && view !== 'try' && view !== 'own')
-    transcript.show($('.solve .split'), turns, index, previousScroll)
+  if (notation && canShowTranscript) transcript.show($('.solve .split'), turns, index, previousScroll)
   live?.show($('.solve .split'), view !== 'turn' || detail !== 'play')
   show(display, move, piece, hold)
   if (!document.hidden) speak(words)
