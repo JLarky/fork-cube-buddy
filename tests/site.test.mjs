@@ -1065,6 +1065,7 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   const card = page.locator('.reason .trick-name')
   const transcript = page.locator('.transcript')
   assert.match(await card.innerText(), /Insert a corner/)
+  assert.match(await button('explain-guided').innerText(), /Left Burger/)
   assert.match(await page.locator('.reason .note').innerText(), /which side/i)
   assert.equal(await transcript.locator('.trick-name').innerText(), await card.innerText())
   assert.deepEqual(await transcript.locator('[data-trick=insert] code').allInnerTexts(), ["R'", "D'", 'R'])
@@ -1097,7 +1098,9 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
   await click('fast')
   await button('play').waitFor()
   assert.equal(await button('teaching').count(), 0)
-  assert.equal(await transcript.locator('.trick-name').count(), 0)
+  assert.equal(await transcript.locator('.trick-name, .guided-name').count(), 0)
+  await click('play')
+  assert.equal(await button('explain-guided').count(), 0)
   await click('notation')
   await page.locator('#language').selectOption('en')
   await click('home')
@@ -1106,7 +1109,7 @@ test('coach ties the trick to the correct turns, previews the goal and never adv
 test('named groups cover solver lessons, including mirrored insertions, setups and repeated twists', async () => {
   const { names, insertions, flips, rounds } = await page.evaluate(async () => {
     const { createEngine, solved } = await import('/src/engine.ts')
-    const { plan } = await import('/src/lessons.ts')
+    const { plan, trickLesson } = await import('/src/lessons.ts')
     const { coachCue, cueText } = await import('/src/coach.ts')
     const { pieceLocation } = await import('/src/cube.ts')
     const engine = await createEngine()
@@ -1128,6 +1131,19 @@ test('named groups cover solver lessons, including mirrored insertions, setups a
           throw Error('Missing coach text')
         if (beat.number > step || beat.length - beat.number > total - step)
           throw Error('Group crosses lesson')
+        if (step === 1) {
+          const { guided } = turn
+          if (!guided && goal !== 'white_edge') throw Error(`Missing trick for ${goal}`)
+          if (guided) {
+            const example = trickLesson(guided).moves
+            const group = turns.slice(index, index + total)
+            if (group.some((t) => t.guided !== guided || t.move !== t.local || t.trick))
+              throw Error('Changed grip')
+            if (engine.apply(timeline[index], example) !== timeline[index + total]) throw Error(guided.id)
+            if (goal !== 'middle_edge' && group.map((t) => t.move).join(' ') !== example)
+              throw Error(guided.id)
+          }
+        }
         if (beat.number !== 1) continue
         names.add(beat.trick)
         const moves = turns.slice(index, index + beat.length).map((t) => t.move)
@@ -1385,6 +1401,50 @@ test('transcript: jump forward and back in Six spots, stop Live and resume at th
   await rows.first().click()
   await click('advance')
   assert.equal((await saved()).index, 1)
+  await click('home')
+})
+
+test('guided solve names the trick even without coaching, and its example never moves the playhead', async () => {
+  await page.evaluate(() => {
+    localStorage.teaching = 'false'
+  })
+  await pickFrom(cornerChoice)
+  await click('guided')
+  await click('play')
+  const active = button('explain-guided')
+  assert.match(await active.innerText(), /Tip the corner/)
+  assert.equal(await active.locator('b').innerText(), 'Setup')
+  await click('advance')
+  assert.equal(await active.locator('b').innerText(), '1/7')
+  await click('notation')
+  const shown = () => page.locator('.goal code').innerText()
+  assert.equal(await shown(), "B'")
+  await click('why')
+  assert.ok(await page.locator('.reason .note').isVisible())
+  await click('play')
+  const saved = await page.evaluate(() => localStorage.progress)
+  await active.click()
+  assert.match(await page.locator('.example-grip').innerText(), /Keep yours still/)
+  assert.deepEqual(await page.locator('.example-moves code').allInnerTexts(), [
+    "L'",
+    'U2',
+    'L',
+    'U',
+    "L'",
+    "U'",
+    'L',
+  ])
+  await click('example-3')
+  await page.locator('#language').selectOption('de')
+  await click('close-example')
+  assert.equal(await page.evaluate(() => localStorage.progress), saved)
+  assert.match(await active.innerText(), /Ecke kippen/)
+  assert.equal(await shown(), "B'")
+  await click('jump-24')
+  assert.match(await active.innerText(), /Ecke befreien/)
+  assert.equal(await page.locator('.transcript [aria-current] .guided-name').innerText(), 'Ecke befreien')
+  await click('prev')
+  assert.equal(await active.locator('b').innerText(), '7/7')
   await click('home')
 })
 

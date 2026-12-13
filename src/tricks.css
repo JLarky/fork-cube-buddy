@@ -73,3 +73,19 @@
   .example-controls { font-size:16px; min-height:60px }
   .example-moves code { font-size:15px; min-width:32px; padding:7px }
 }
+
+/* The guide keeps its normal grip. The named trick opens a separate example. */
+.lesson-copy:has(.active-trick) { gap:6px }
+.lesson-copy:has(.active-trick) .progress + small { margin-top:0 }
+.active-trick { min-height:40px; padding:4px 12px; border-radius:14px; background:#fff3cd; color:#714717; gap:8px; font-size:17px }
+.active-trick b { font-size:14px; font-variant-numeric:tabular-nums }
+.active-trick:hover { background:#ffe59b }
+.transcript .guided-name { display:block; font-size:15px; color:#714717; padding:10px 9px 0; font-weight:950 }
+.trick-guide .example-grip { text-align:center; font-size:16px; color:#254fbb }
+@media (max-width:540px) {
+  .active-trick { font-size:15px; min-height:36px }
+  .lesson-copy:has(.active-trick) .reason { padding-block:5px }
+}
+@media (max-width:365px) {
+  .lesson-copy:has(.active-trick) .note { line-height:1.2 }
+}

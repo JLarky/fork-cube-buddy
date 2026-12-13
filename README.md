@@ -18,6 +18,8 @@ Match the two centers shown before starting a trick. Changing your grip is not a
 
 **Practice** has six hands-on challenges. Start with a solved cube (white up, green in front) and copy the animated turns. If yours is already mixed, scan it instead and follow the moves to the same starting position. Now try to solve it on your own. Choose **Hint** for a clue, **Check my cube** to scan your progress or **Show me** for the solution. No cube handy? Pick **Watch a demo** instead.
 
+**Guided solve** shows the name and progress of the active trick above the turn, even with coaching off. Tap its name to explore the trick without moving your place. The example may show a different grip; keep holding your own cube as before. The move list also names each trick. A short cross solution that doesn’t match a known trick stays unlabeled.
+
 **Explain turns** adds a coach to beginner solves and demos. It highlights the piece and its matching centers, asks what to look for, and explains each turn. Turn on sound to hear the hints. **Goal** previews the end of the current sequence without advancing; **Result** shows just the next turn. The transcript groups the same sequences (like **Insert a corner**) and counts repeated four-turn sequences separately. Shortcuts and patterns don’t pretend to follow the teaching method.
 
 Choose **Fast solve** after scanning or entering colors, or on the demo intro, for a short route instead of the seven lessons. **Shortest solution** means the app proved there’s no shorter route. A quarter-turn or a half-turn each counts as one move. For harder mixes, the app may simply say **Fast solve**: the moves work, but there could be a shorter solution. The app saves the route with your progress so it won’t change when you resume.

@@ -55,11 +55,12 @@ export class Transcript {
       label.append(this.highlight, t('Highlight current turn', 'Aktuellen Zug markieren'))
       this.panel.replaceChildren(title, this.list, label)
       this.list.innerHTML = turns
-        .map(({ local: move, stage, goal, beat, trick, step }, i) => {
+        .map(({ local: move, stage, goal, beat, trick, guided, step }, i) => {
           const heading =
             turns[i - 1]?.stage === stage
               ? ''
               : `<strong>${trick ? achievement(stage) : stageName(stage, goal)}</strong>`
+          const active = guided && step === 1 ? `<b class="guided-name">${trickTitle(guided.id)}</b>` : ''
           const group =
             trick && step === 1
               ? `<b class="trick-name">${trickTitle(trick.id)} · ↑ ${colorName(trick.hold[0])}, ${t('front', 'vorne')} ${colorName(trick.hold[1])}</b>`
@@ -69,7 +70,7 @@ export class Transcript {
           const marker = beat
             ? `data-trick="${beat.trick}" title="${trickName(beat)} · ${beat.number}/${beat.length}"`
             : ''
-          return `<li ${marker}>${heading}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code><span>${turnWords(instruction(move))}</span></button></li>`
+          return `<li ${marker}>${heading}${active}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code><span>${turnWords(instruction(move))}</span></button></li>`
         })
         .join('')
     }

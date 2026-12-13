@@ -12,6 +12,7 @@ const FISH: [(&str, &str); 2] = [
     ("fish", "R U R' U R U2 R'"),
     ("fish_mirror", "L' U' L U' L' U2 L"),
 ];
+const TWIST: &str = "R' D' R D R' D' R D";
 const LRRL: (&str, &str) = ("lrrl", "R' U R' U' R' U' R' U R U R' R'");
 const SWAP: (&str, &str) = ("edge_swap", "R U R' U R U2 R' U");
 const TELEPHONE: (&str, &str) = ("telephone", "R U' R D2 R' U R D2 R2");
@@ -19,6 +20,37 @@ const CYCLES: [(&str, &str); 2] = [
     ("corner_cycle", "U R U' L' U R' U' L"),
     ("corner_cycle_inverse", "L' U R U' L U R' U'"),
 ];
+
+// The guide can use a move the picker would hide (e.g. swapping edges
+// after finishing the face). Match the algorithms before recommendation
+// filtering. With D on top each of these regrips is its own inverse.
+pub(super) fn guided(goal: &str, moves: &str) -> Option<Trick> {
+    for hold in UP {
+        let local = translate(hold, moves);
+        let (setup, body) =
+            if matches!(goal, "yellow_edges" | "yellow_twist") && local.starts_with('U') {
+                local.split_once(' ').unwrap_or(("", local.as_str()))
+            } else {
+                ("", local.as_str())
+            };
+        let (stage, id) = match goal {
+            "yellow_cross" => (3, BAR.iter().find(|(_, seq)| *seq == body).map(|a| a.0)),
+            "yellow_edges" if body == SWAP.1 => (4, Some(SWAP.0)),
+            "yellow_positions" => (5, CYCLES.iter().find(|(_, seq)| *seq == body).map(|a| a.0)),
+            "yellow_edges" | "finish" if SETUPS[1..].contains(&body) => {
+                (if goal == "finish" { 6 } else { 4 }, Some("align"))
+            }
+            "yellow_twist" if body == TWIST || body == format!("{TWIST} {TWIST}") => {
+                (6, Some("twists"))
+            }
+            _ => continue,
+        };
+        if let Some(id) = id {
+            return Some(Trick::new(id, stage, goal, hold, setup, body, vec![]));
+        }
+    }
+    None
+}
 
 fn yellow(c: Cube, slot: &[usize]) -> bool {
     c.0[slot[0]] == b'D'
@@ -190,7 +222,6 @@ fn targets<const N: usize>(
 // Keep this entire sequence together: only the last twist restores the
 // first two layers. Work at DLF (upper front right in this hold).
 fn twists(mut cube: Cube) -> Trick {
-    const TWIST: &str = "R' D' R D R' D' R D";
     let twist = translate("DF", TWIST);
     let mut moves = Vec::new();
     for _ in 0..4 {

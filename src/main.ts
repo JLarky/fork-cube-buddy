@@ -38,7 +38,7 @@ import {
   trickLesson,
   type Progress,
 } from './lessons'
-import { TrickPicker, achievement, holdLabel, trickExample, trickGuide } from './tricks'
+import { TrickPicker, achievement, activeTrick, holdLabel, trickExample, trickGuide } from './tricks'
 import { trickTitle, trickBeat } from './trick-copy'
 import { patterns, picker } from './patterns'
 import { Setup } from './setup'
@@ -64,7 +64,7 @@ let lastMix: Progress | undefined
 let pickerState: TrickPicker | undefined
 let view: 'home' | 'practice' | 'try' | 'hold' | 'turn' | 'milestone' | 'tricks' | 'own' | 'done' = 'home'
 let exampleStep = 0
-let detail: 'play' | 'result' | 'why' | 'goal' = 'play'
+let detail: 'play' | 'result' | 'why' | 'goal' | 'example' = 'play'
 
 const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
 const engine = await createEngine()
@@ -317,11 +317,11 @@ function render() {
   const hold = trick?.hold ?? 'UF'
   const offer =
     !route && canPick(turns, index) && (view === 'hold' || (view === 'turn' && detail === 'play' && !live))
-  const explaining = pickerState ? pickerState.example : view === 'turn' ? trick : undefined
-  if (detail === 'why' && explaining) {
+  const explaining = pickerState ? pickerState.example : (trick ?? turns[index]?.guided)
+  if (detail === 'example' && explaining) {
     const start = pickerState ? state : timeline[index - turns[index].step + 1]
     const example = trickExample(engine, start, explaining, exampleStep)
-    main.innerHTML = trickGuide(explaining, exampleStep, example)
+    main.innerHTML = trickGuide(explaining, exampleStep, example, !pickerState && !trick)
     show(example.state, example.move, explaining.pieces[0], explaining.hold)
     if (!document.hidden && example.move) speak([example.local[exampleStep - 1]])
     return
@@ -531,7 +531,7 @@ function render() {
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        <h2>${title}</h2>
+        ${activeTrick(turn)}<h2>${title}</h2>
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">${route ? '' : btn(thinking ? 'play' : 'why', thinking ? t('Got it', 'Verstanden') : t('Why?', 'Warum?'), thinking ? 'CirclePlay' : 'Lightbulb', 'link')}
         ${beat ? btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link') : ''}
@@ -651,9 +651,12 @@ document.addEventListener('click', (e) => {
     else exampleStep = Number(action.slice(8))
     return render()
   }
-  if (action === 'why') {
+  if (action === 'why' || action === 'explain-guided') {
     exampleStep = 0
-    detail = 'why'
+    detail =
+      action === 'explain-guided' || pickerState || session.turns[session.progress.index]?.trick
+        ? 'example'
+        : 'why'
     return render()
   }
   if (pickerState) {

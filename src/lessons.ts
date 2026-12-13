@@ -15,6 +15,7 @@ export type Turn = {
   move: Move // canonical for simulation, rendering and live matching
   local: Move // relative to the centers the child is holding up and in front
   trick?: Trick
+  guided?: Trick // explanation only; never change the guide’s grip or route
   beat?: Beat
 }
 export type Progress = {
@@ -50,6 +51,9 @@ export function plan(engine: Engine, progress: Progress) {
     const start = timeline.length - 1
     for (const move of group) timeline.push(engine.apply(timeline.at(-1)!, move))
     const beats = route || trick ? [] : coaching(goal, group, piece, timeline.slice(start))
+    const guided = beats.length
+      ? (engine.guided(timeline[start], goal, piece, moves) ?? undefined)
+      : undefined
     group.forEach((move, i) => {
       const local = localMove(move, trick)
       turns.push({
@@ -61,6 +65,7 @@ export function plan(engine: Engine, progress: Progress) {
         move: move as Move,
         local,
         trick,
+        guided,
         beat: beats[i],
       })
     })

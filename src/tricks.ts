@@ -1,7 +1,7 @@
 import './tricks.css'
 import { type Engine, type Trick } from './engine'
 import { pieceLocation } from './cube'
-import { stageName, trickLesson, inverse, instruction, localMove } from './lessons'
+import { stageName, trickLesson, inverse, instruction, localMove, type Turn } from './lessons'
 import { trickTitle, trickInfo } from './trick-copy'
 import { back, btn, colorName, dot, icon, next, t, tool, turnWords } from './ui'
 
@@ -18,17 +18,28 @@ export function holdLabel(hold: string) {
     <div>${dot(front)}${t(`${colorName(front)} in front`, `${colorName(front)} vorne`)}</div></div>`
 }
 
+function setupLength(trick: Trick) {
+  // In Make room, moving the gap and putting it back belong together.
+  if (trick.id === 'make_room') return 0
+  if (trick.id === 'twists') return Number(trick.moves.startsWith('U') || !!trick.setup)
+  return Number(!!trick.setup)
+}
+
+export function activeTrick({ guided, step, total }: Turn) {
+  if (!guided) return ''
+  // Only count separate setup moves as preparation. The guided Car has
+  // already combined its setup with its first slide.
+  const skip = guided.goal === 'middle_edge' ? 0 : setupLength(guided)
+  const progress = step <= skip ? t('Setup', 'Vorbereitung') : `${step - skip}/${total - skip}`
+  return `<button class="active-trick" data-action="explain-guided" title="${t('Explain trick', 'Trick erklären')}">
+    ${icon('BookOpen', 18)}${trickTitle(guided.id)}<b>${progress}</b></button>`
+}
+
 // Build the example from the start of the lesson, not the current turn.
 // A setup brings the piece into view but isn't part of the memorized move.
 export function trickExample(engine: Engine, start: string, trick: Trick, step: number) {
   const sequence = trickLesson(trick).moves.split(' ')
-  // In Make room, moving the gap and putting it back belong together.
-  const skip =
-    trick.id === 'make_room'
-      ? 0
-      : trick.id === 'twists'
-        ? Number(trick.moves.startsWith('U'))
-        : Number(!!trick.setup)
+  const skip = setupLength(trick)
   // Show one complete four-turn repeat, not a scramble-specific list of
   // every twist and every intervening top turn.
   const moves = sequence.slice(skip, trick.id === 'twists' ? skip + 4 : undefined)
@@ -40,7 +51,12 @@ export function trickExample(engine: Engine, start: string, trick: Trick, step: 
   return { state, move, local, setup }
 }
 
-export function trickGuide(trick: Trick, step: number, example: ReturnType<typeof trickExample>) {
+export function trickGuide(
+  trick: Trick,
+  step: number,
+  example: ReturnType<typeof trickExample>,
+  guided = false,
+) {
   const { why, spot, how } = trickInfo(trick)
   const { local, setup } = example
   const repeat = trick.id === 'twists'
@@ -72,11 +88,18 @@ export function trickGuide(trick: Trick, step: number, example: ReturnType<typeo
         <div class="example-moves">${buttons}</div>
       </div>
       <div class="instructions">
+        ${guided && trick.hold !== 'UF' ? `<p class="example-grip">${t('I turned the cube to show the trick. Keep yours still!', 'Für den Trick habe ich den Würfel anders gehalten. Lass deinen so, wie er ist!')}</p>` : ''}
         ${holdLabel(trick.hold)}
         <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${turnWords(why)}</p></div>
         <div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${turnWords(spot)}</p></div>
         <div><h3>${t('How it goes', 'So geht’s')}</h3><p>${turnWords(how)}</p></div>
-        ${setup ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${turnWords(setup)} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>` : ''}
+        ${
+          guided && trick.goal === 'middle_edge'
+            ? `<p class="example-setup">${t('Here you see the whole Car. In your solve, the setup and the first slide can combine into one turn or cancel out.', 'Hier siehst du das ganze Auto. In der Anleitung können Vorbereitung und erstes Schieben zu einem Zug werden oder sich aufheben.')}</p>`
+            : setup
+              ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${turnWords(setup)} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>`
+              : ''
+        }
         ${btn('close-example', t('Back to my cube', 'Zurück zu meinem Würfel'), 'RotateCcw', 'link')}
       </div>
     </div></section>`

@@ -54,6 +54,8 @@ export async function createEngine() {
       command('optimal', start, goal, String(limit)),
     solve: (state: string): Lesson[] | null => command('solve', state),
     tricks: (state: string): { done: boolean[]; options: Trick[] } => command('tricks', state),
+    guided: (state: string, goal: string, piece: string, moves: string): Trick | null =>
+      command('guided', state, goal, piece, moves),
     suggest: (state: string): Trick[] | null => command('suggest', state),
     apply: (state: string, moves: string): string => command('apply', state, moves),
     assemble(samples: RGB[], up: string): Assembly {

@@ -119,6 +119,39 @@ pub fn tricks(state: &str) -> Choices {
     choices(Cube::parse(state).unwrap())
 }
 
+// Identify a complete guided lesson, not a subsequence of an unrelated solve.
+// This also works for lessons saved before the trick library was available.
+pub fn guided(state: &str, goal: &str, piece: &str, moves: &str) -> Option<Trick> {
+    let cube = Cube::parse(state)?;
+    let after = cube.after(moves);
+    let mut trick = match goal {
+        "white_edge" | "white_corner" | "free_corner" | "middle_edge" | "free_middle" => {
+            first::options(cube).into_iter().find(|t| {
+                if t.goal != goal || t.pieces[0] != piece {
+                    return false;
+                }
+                // The guide folds the Car's first slide into its setup. A
+                // searched cross shortcut, however, must match turn for turn.
+                let seq = t.sequence();
+                seq == moves
+                    || (goal == "middle_edge"
+                        && seq
+                            .split_ascii_whitespace()
+                            .rev()
+                            .take(7)
+                            .eq(moves.split_ascii_whitespace().rev().take(7))
+                        && cube.after(&seq).0 == after.0)
+            })?
+        }
+        _ => last::guided(goal, moves)?,
+    };
+    if !piece.is_empty() && trick.pieces.is_empty() {
+        trick.pieces.push(piece.into());
+    }
+    trick.finishes = achievements(after)[trick.stage as usize];
+    Some(trick)
+}
+
 // Replay the recommendations before offering them as a complete route. A
 // missing rule or a cycle is a reason to rethink, not an impossible cube.
 fn continuation(mut c: Cube) -> Option<Vec<Trick>> {
