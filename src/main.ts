@@ -1104,6 +1104,9 @@ document.addEventListener('click', (e) => {
     session.progress.index = session.turns.length
     return go('done')
   }
+  // Back from a milestone or a teacher's check can reopen the very same
+  // turn Live last saw. Don't count its still-visible result a second time.
+  if (action === 'prev' && view !== 'turn' && !session.progress.route) live?.reset()
   if (action.startsWith('jump-')) {
     // Jump to the state *before* this turn. Never carry an observation
     // (especially a half-finished double turn) across a manual seek.
