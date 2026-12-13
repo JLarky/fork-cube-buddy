@@ -119,6 +119,35 @@ export function missingColor(samples: Record<string, RGB[]>) {
   )
 }
 
+// Paint saved thumbnails with at most six consistent swatches. Start with
+// actual centers; while some are missing, prefer clusters over isolated
+// samples (a fingertip or glare). Never send these guesses to assembly.
+export function scanPreview(samples: Record<string, RGB[]>, centers: RGB[]) {
+  const pixels = Object.values(samples).flat()
+  const correct = displayCorrection(pixels)
+  const swatches = [...centers]
+  let remaining = pixels.filter((c) => swatches.every((s) => difference(c, s) > 15))
+  while (swatches.length < 6 && remaining.length) {
+    const groups = remaining.map((c) => remaining.filter((s) => difference(c, s) < 10))
+    const group = groups.reduce((a, b) => (a.length >= b.length ? a : b))
+    const swatch = median(group)
+    swatches.push(swatch)
+    remaining = remaining.filter((c) => !group.includes(c) && difference(c, swatch) > 15)
+  }
+  return (rgb: RGB) => {
+    let best = 24,
+      match: RGB | undefined
+    for (const swatch of swatches) {
+      const cost = difference(rgb, swatch)
+      if (cost < best) {
+        best = cost
+        match = swatch
+      }
+    }
+    return match && correct(match)
+  }
+}
+
 // Use all nine stickers in their final, solver-verified orientation. A logo,
 // reflection or shadow on one center shouldn't tint the whole virtual cube.
 export function measuredPalette(state: string, samples: Record<string, RGB[]>) {

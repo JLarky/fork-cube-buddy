@@ -1,6 +1,6 @@
 import type { Cue } from './lines'
 import { Camera, photo, size } from './camera'
-import { displayCorrection, hex } from './palette'
+import { displayCorrection, hex, scanPreview } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
 import { outline } from './tracker'
 import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
@@ -12,7 +12,7 @@ export type Prompt = {
   hint: string
   cues: Cue[]
   target?: string
-  showCenters: boolean
+  centers: RGB[]
   uncertain?: string
   retaking?: boolean
 }
@@ -150,11 +150,11 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, cues, target, showCenters, uncertain = '', retaking }: Prompt) {
+  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking }: Prompt) {
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace || 'F'
-    if (added.length && !retaking) {
+    if (added.length && !retaking && !uncertain) {
       this.notice(`✓ ${added.map(colorName).join(' + ')}!`, 1000)
       this.lastFound = performance.now()
     }
@@ -165,9 +165,9 @@ export class Scanner {
       this.speak(cues)
     }
     $('#prompt').dataset.face = target ?? ''
-    const correct = displayCorrection(Object.values(samples).flat())
+    const preview = scanPreview(samples, centers)
     const tiles = [...order].map((f) => {
-      const s = samples[f]?.map(correct) ?? (showCenters ? `????${f}????` : '?????????')
+      const s = samples[f]?.map(preview) ?? (centers.length === 6 ? `????${f}????` : '?????????')
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])
@@ -183,7 +183,10 @@ export class Scanner {
     }
     const collection = $('.collection')
     collection.dataset.count = String(found.length)
-    collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${t(`${found.length} of 6 sides`, `${found.length} von 6 Seiten`)}</small>`
+    const count = uncertain
+      ? t('Still scanning…', 'Ich scanne weiter…')
+      : t(`${found.length} of 6 sides`, `${found.length} von 6 Seiten`)
+    collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${count}</small>`
     $('#scan-help').innerHTML = retaking
       ? ''
       : uncertain

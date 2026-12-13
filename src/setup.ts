@@ -114,8 +114,8 @@ export class Setup {
     const missing = [...order].filter((f) => !this.samples[f])
     const retaking = this.retaking
     const lastColor = !retaking && missing.length === 1 ? missingColor(this.samples) : undefined
-    if (!retaking)
-      usePalette([...faces].map((f, i) => this.samples[f]?.[4] ?? this.check?.palette?.[i] ?? lastColor))
+    const centers = [...faces].map((f, i) => this.samples[f]?.[4] ?? this.check?.palette?.[i] ?? lastColor)
+    if (!retaking) usePalette(centers)
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
       'Start on any side. Turn slowly and I’ll take the pictures.',
@@ -139,8 +139,8 @@ export class Setup {
               `Kipp den Würfel so, dass ich die Mitte in ${colorName(target)} und eine Seite daneben sehe.`,
             )
           : t(
-              'Turn slowly past the marked sides again. You can also tap one to retake it.',
-              'Zeig die markierten Seiten nochmal langsam. Zum Wiederholen kannst du sie auch antippen.',
+              'Turn slowly and keep the stickers uncovered. I’ll update the marked sides.',
+              'Dreh langsam und lass die Farben frei. Ich prüfe die markierten Seiten noch mal.',
             )
     } else if (missing.length <= 2) {
       target = missing[0]
@@ -172,7 +172,7 @@ export class Setup {
     }
     this.scanner?.update({
       samples: display,
-      showCenters: !!(lastColor || this.check?.palette || retaking),
+      centers: centers.filter((c): c is RGB => !!c),
       title,
       hint,
       cues,
@@ -182,7 +182,7 @@ export class Setup {
     })
   }
   private observe(views: Detection[], snapshot: boolean) {
-    this.tracker.update(views, snapshot)
+    this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
     const tracked = this.tracker.samples
     if (this.retaking) {
       if (!tracked[this.face]) return

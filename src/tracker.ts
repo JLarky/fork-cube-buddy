@@ -53,20 +53,25 @@ function align(reference: RGB[], colors: RGB[]) {
 
 class Track {
   samples: RGB[] = []
-  private views: { colors: RGB[]; score: number }[] = []
+  private views: { colors: RGB[]; score: number; frame: number }[] = []
   links = new Map<Track, number[]>()
   ready = false
   last = 0
   get strength() {
     return this.views[0].score + Math.min(this.views.length, 5) * 0.035
   }
-  add(d: Detection, turns: number, snapshot: boolean, frame: number) {
+  add(d: Detection, turns: number, snapshot: boolean, frame: number, retry: boolean) {
     this.last = frame
     const score = quality(d)
-    this.views.push({ colors: rotate(d.colors, turns), score })
-    this.views.sort((a, b) => b.score - a.score)
-    // Keep an odd number of the best views. Channel medians suppress transient glare.
+    // A crisp image of a finger can outrank every clear view that follows.
+    // Once assembly fails, let repeated readings retire even the sharpest
+    // old ones. An explicit recapture replaces this side immediately.
+    if (retry && snapshot) this.views = []
+    this.views.push({ colors: rotate(d.colors, turns), score, frame })
+    this.views.sort(retry ? (a, b) => b.frame - a.frame : (a, b) => b.score - a.score)
     if (this.views.length > 7) this.views.pop()
+    if (retry) this.views.sort((a, b) => b.score - a.score)
+    // Keep an odd number of the best views. Channel medians suppress transient glare.
     const count = this.views.length % 2 ? this.views.length : this.views.length - 1
     const group = this.views.slice(0, count)
     this.samples = group[0].colors.map(
@@ -111,19 +116,30 @@ function duplicate(a: RGB[], b: RGB[]) {
   const x = hue(a[4]),
     y = hue(b[4])
   if (Math.max(x.s, y.s) < 0.26 || difference(a[4], b[4]) < 7) return true
-  // Compare whole patterns when glare washes a face out. A pale pink and
-  // a vivid red can have identical hue but be distinct centers.
-  const alike = (u: RGB, v: RGB) => {
+  // Lighting can shift an entire group of stickers together. Compare
+  // where the center pigment repeats as well as the surrounding colors,
+  // in all four rolls. Similar hue alone can't merge e.g. pink and red.
+  const gap = (u: RGB, v: RGB) => {
     const x = hue(u),
       y = hue(v)
-    if (Math.min(x.s, y.s) < 0.26) return Math.max(x.s, y.s) < 0.26
+    if (Math.min(x.s, y.s) < 0.26) return Math.max(x.s, y.s) < 0.26 ? 0 : Infinity
     const d = Math.abs(x.h - y.h)
-    return Math.min(d, 360 - d) < 14
+    return Math.min(d, 360 - d)
   }
-  if (!alike(a[4], b[4])) return false
+  const centerGap = gap(a[4], b[4])
+  // In mixed light the same green can swing from lime to turquoise.
+  // Do not allow this wide a shift between reds, oranges and yellows.
+  const green = (h: number) => h >= 78 && h < 165
+  if (centerGap >= 14 && !(green(x.h) && green(y.h))) return false
   for (let turn = 0; turn < 4; turn++) {
     const candidate = rotate(b, turn)
-    if (a.filter((c, i) => alike(c, candidate[i])).length >= 8 && a.some((c) => !alike(c, a[4]))) return true
+    let repeated = 0,
+      others = 0
+    for (let i = 0; i < 9; i++) {
+      if (gap(a[i], a[4]) < 14 && gap(candidate[i], b[4]) < 14) repeated++
+      else if (gap(a[i], candidate[i]) < 25) others++
+    }
+    if (repeated + others >= 8 && others && (centerGap < 14 || (repeated >= 3 && others >= 3))) return true
   }
   return false
 }
@@ -140,6 +156,48 @@ function preferences(rgb: RGB, centers?: RGB[]) {
   })
 }
 
+// A sharp image can still contain a finger, straddle two sides, or be a
+// second exposure of a face. Prefer six views whose colors fit together:
+// nine stickers per center, close to the observed pigments. This only
+// ranks real views. Assembly still has to verify a unique, legal cube.
+function preferConsistent(chosen: Track[], tracks: Track[]) {
+  function score(group: Track[]) {
+    const counts = Array(6).fill(0)
+    let cost = 0
+    for (const track of group) {
+      cost += 20 * (1 - track.strength)
+      for (const rgb of track.samples) {
+        let best = Infinity,
+          nearest = 0
+        for (let i = 0; i < 6; i++) {
+          const d = difference(rgb, group[i].samples[4])
+          if (d < best) {
+            best = d
+            nearest = i
+          }
+        }
+        counts[nearest]++
+        cost += Math.min(best, 40)
+      }
+    }
+    return cost + counts.reduce((sum, n) => sum + 12 * Math.abs(n - 9), 0)
+  }
+  let best = score(chosen)
+  for (const track of tracks) {
+    if (chosen.includes(track)) continue
+    let replace = -1
+    for (let i = 0; i < 6; i++) {
+      if (chosen.some((other, j) => i !== j && duplicate(other.samples, track.samples))) continue
+      const cost = score(chosen.map((other, j) => (i === j ? track : other)))
+      if (cost < best) {
+        best = cost
+        replace = i
+      }
+    }
+    if (replace >= 0) chosen[replace] = track
+  }
+}
+
 // Find a one-to-one assignment, not six independent color names. A familiar
 // scheme is a useful preference, but an unfamiliar pigment can fill any slot.
 // A check or retake instead uses the original cube's own measured references.
@@ -150,6 +208,7 @@ function identify(tracks: Track[], centers?: RGB[]) {
     unique.push(track)
     if (unique.length === 6) break
   }
+  if (unique.length === 6 && tracks.length > 6) preferConsistent(unique, tracks)
   const costs = unique.map((track) => preferences(track.samples[4], centers))
   let best = Infinity,
     chosen = ''
@@ -179,11 +238,11 @@ export class Tracker {
 
   forget(face: string) {
     const old = this.labeled.get(face)
-    this.tracks = this.tracks.filter((t) => t !== old)
-    for (const t of this.tracks) if (old) t.links.delete(old)
+    // A lower-ranked view of the same side must not instantly refill it.
+    if (old) this.tracks = this.tracks.filter((t) => !duplicate(old.samples, t.samples))
     this.update([])
   }
-  update(detections: Detection[], snapshot = false) {
+  update(detections: Detection[], snapshot = false, retry = false) {
     this.frame++
     const views: View[] = []
     for (const d of detections) {
@@ -204,7 +263,7 @@ export class Tracker {
         match = new Track()
         this.tracks.push(match)
       }
-      match.add(d, turns, snapshot, this.frame)
+      match.add(d, turns, snapshot, this.frame, retry)
       const view = { d, track: match, turns }
       for (const other of views) connect(view, other, snapshot)
       views.push(view)
