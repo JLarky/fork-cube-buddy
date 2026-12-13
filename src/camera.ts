@@ -25,8 +25,18 @@ export async function photo(file: File) {
   }
 }
 
+// Facing mode is optional, especially for built-in laptop cameras and when
+// selecting a device by ID. Don't inherit the previous camera's facing.
+function cameraFacing(label: string, fallback: string) {
+  if (/\b(front|selfie|facetime|macbook|integrated camera)/i.test(label)) return 'user'
+  if (/\b(back|rear|environment|rückkamera)/i.test(label)) return 'environment'
+  return fallback
+}
+
 export class Camera {
-  readonly video = document.createElement('video')
+  private video = document.createElement('video')
+  private mirrorButton?: HTMLButtonElement
+  private mirrorKey?: string
   private stream?: MediaStream
   private worker?: Worker
   private cancelFrames?: () => void
@@ -44,6 +54,28 @@ export class Camera {
   ) {
     this.video.playsInline = true
     this.video.muted = true
+  }
+  // Live mode replaces its controls between turns but keeps the same stream.
+  // Mirror the display only: the detector must see the cube's real handedness.
+  attach(feed: Element, button: HTMLButtonElement) {
+    feed.prepend(this.video)
+    this.mirrorButton = button
+    button.onclick = () => {
+      if (!this.mirrorKey) return
+      const mirrored = !feed.classList.contains('mirrored')
+      localStorage.setItem(this.mirrorKey, String(mirrored))
+      this.updateMirror()
+    }
+    this.updateMirror()
+  }
+  private updateMirror() {
+    const button = this.mirrorButton
+    if (!button) return
+    button.disabled = !this.mirrorKey
+    const preference = this.mirrorKey && localStorage.getItem(this.mirrorKey)
+    const mirrored = preference == null ? this.facing === 'user' : preference === 'true'
+    this.video.parentElement?.classList.toggle('mirrored', mirrored)
+    button.setAttribute('aria-pressed', String(mirrored))
   }
   take() {
     this.preview(this.latest, true, this.latestAt)
@@ -78,8 +110,11 @@ export class Camera {
       await this.video.play()
       if (id !== this.request) return
       const settings = track.getSettings()
-      this.facing = localStorage.facing = settings.facingMode || facing
-      this.device = localStorage.device = settings.deviceId || ''
+      const fallback = device && device !== this.device ? 'environment' : facing
+      this.facing = localStorage.facing = settings.facingMode || cameraFacing(track.label, fallback)
+      this.device = localStorage.device = settings.deviceId || device
+      this.mirrorKey = `mirror:${this.device || this.facing}`
+      this.updateMirror()
       this.capture(id, fail)
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       if (id === this.request)
@@ -152,6 +187,8 @@ export class Camera {
     this.stream?.getTracks().forEach((t) => t.stop())
     this.stream = undefined
     this.video.srcObject = null
+    this.mirrorKey = undefined
+    this.updateMirror()
   }
   dispose() {
     this.stopVideo()

@@ -16,6 +16,7 @@ import {
   Palette,
   ScanLine,
   SwitchCamera,
+  FlipHorizontal,
   CirclePlay,
   ImagePlus,
   Undo2,
@@ -35,6 +36,7 @@ import type { RGB } from './engine'
 
 const icons = {
   Camera,
+  FlipHorizontal,
   ChevronDown,
   ChevronLeft,
   ArrowRight,
@@ -81,8 +83,10 @@ export const colorName = (c: string) => paintName(c, german)
 export const dot = (c: string) => `<i class="dot" style="--c:${COLORS[c]}"></i>`
 export const btn = (action: string, text: string, symbol?: Icon, style = 'secondary', disabled = false) =>
   `<button data-action="${action}" class="btn ${style}" ${disabled ? 'disabled' : ''}>${symbol ? icon(symbol) : ''}${text}</button>`
-export const tool = (action: string, label: string, symbol: Icon) =>
-  `<button class="tool" data-action="${action}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`
+export const tool = (action: string, label: string, symbol: Icon, disabled = false) =>
+  `<button class="tool" data-action="${action}" aria-label="${label}" title="${label}" ${disabled ? 'disabled' : ''}>${icon(symbol)}</button>`
+export const mirrorTool = () =>
+  tool('mirror', t('Mirror camera preview', 'Kamerabild spiegeln'), 'FlipHorizontal')
 export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'ChevronLeft', 'link back')
 export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
   btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)

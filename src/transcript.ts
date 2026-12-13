@@ -48,7 +48,9 @@ export class Transcript {
       const title = document.createElement('h3')
       title.textContent = t('Move list', 'Zugfolge')
       this.list.setAttribute('aria-label', title.textContent)
-      title.append(this.count)
+      const hint = document.createElement('small')
+      hint.textContent = t('Tap a turn to jump to it', 'Tippe auf einen Zug, um dorthin zu springen')
+      title.append(this.count, hint)
       const label = document.createElement('label')
       label.append(this.highlight, t('Highlight current turn', 'Aktuellen Zug markieren'))
       this.panel.replaceChildren(title, this.list, label)
@@ -67,7 +69,7 @@ export class Transcript {
           const marker = beat
             ? `data-trick="${beat.trick}" title="${trickName(beat)} · ${beat.number}/${beat.length}"`
             : ''
-          return `<li ${marker}>${heading}${group}<div><span>${i + 1}</span><code>${move}</code>${instruction(move)}</div></li>`
+          return `<li ${marker}>${heading}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code>${instruction(move)}</button></li>`
         })
         .join('')
     }

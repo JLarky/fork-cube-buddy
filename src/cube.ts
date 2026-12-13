@@ -243,15 +243,13 @@ export class Cube {
     const requested = piece && key(piece)
     const target = requested && ids.includes(requested) ? requested : undefined
     const borders = this.blocks.geometry.attributes.border
-    const muted = new T.Color(COLORS['?'])
     pieces.forEach(({ stickers }, i) => {
-      // Thinner outlines mark the centers where the piece belongs.
+      // Mark pieces with outlines only. Every sticker must still match the physical cube.
+      const marked = ids[i] === target || this.picker?.ids[i]
       const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
-      const width = ids[i] === target ? 0.045 : matchingCenter ? 0.018 : this.picker?.ids[i] ? 0.024 : 0
-      borders.setX(i, width)
+      borders.setX(i, marked ? 0.05 : matchingCenter ? 0.018 : 0)
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
-        if (this.picker && !width) color.lerp(muted, 0.68)
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })

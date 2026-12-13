@@ -1,9 +1,9 @@
 import './tricks.css'
 import { type Engine, type Trick } from './engine'
 import { pieceLocation } from './cube'
-import { stageName, trickLesson, inverse } from './lessons'
-import { clue, trickTitle, trickHint } from './trick-copy'
-import { btn, colorName, dot, icon, next, t } from './ui'
+import { stageName, trickLesson, inverse, instruction, localMove } from './lessons'
+import { trickTitle, trickInfo } from './trick-copy'
+import { back, btn, colorName, dot, icon, next, t, tool } from './ui'
 
 export function achievement(i: number) {
   const d = colorName('D')
@@ -16,6 +16,70 @@ export function holdLabel(hold: string) {
   const [up, front] = hold
   return `<div class="orientation"><div>${dot(up)}${t(`${colorName(up)} on top`, `${colorName(up)} oben`)}</div>
     <div>${dot(front)}${t(`${colorName(front)} in front`, `${colorName(front)} vorne`)}</div></div>`
+}
+
+// Build the example from the start of the lesson, not the current turn.
+// A setup brings the piece into view but isn't part of the memorized move.
+export function trickExample(engine: Engine, start: string, trick: Trick, step: number) {
+  const sequence = trickLesson(trick).moves.split(' ')
+  // In Make room, moving the gap and putting it back belong together.
+  const skip =
+    trick.id === 'make_room'
+      ? 0
+      : trick.id === 'twists'
+        ? Number(trick.moves.startsWith('U'))
+        : Number(!!trick.setup)
+  // Show one complete four-turn repeat, not a scramble-specific list of
+  // every twist and every intervening top turn.
+  const moves = sequence.slice(skip, trick.id === 'twists' ? skip + 4 : undefined)
+  const before = sequence.slice(0, skip + Math.max(0, step - 1))
+  const state = before.length ? engine.apply(start, before.join(' ')) : start
+  const move = moves[step - 1]
+  const local = moves.map((m) => localMove(m, trick))
+  const setup = skip ? instruction(localMove(sequence[0], trick)) : ''
+  return { state, move, local, setup }
+}
+
+export function trickGuide(trick: Trick, step: number, example: ReturnType<typeof trickExample>) {
+  const { why, spot, how } = trickInfo(trick)
+  const { local, setup } = example
+  const repeat = trick.id === 'twists'
+  const end = step > local.length
+  const label = !step
+    ? t('Starting position', 'Startposition')
+    : end
+      ? repeat
+        ? t('One repeat. Keep going!', 'Eine Runde. Mach weiter!')
+        : t('After the trick', 'Nach dem Trick')
+      : instruction(local[step - 1])
+  const buttons = local
+    .map(
+      (m, i) =>
+        `<button data-action="example-${i + 1}" aria-label="${i + 1}. ${instruction(m)}" aria-current="${step === i + 1 ? 'step' : 'false'}"><code>${m}</code></button>`,
+    )
+    .join('')
+  return `<section class="work solve trick-guide">
+    ${back('close-example')}
+    <h2>${trickTitle(trick.id)}</h2>
+    <div class="split">
+      <div class="trick-example">
+        <div class="stage"><div id="model"></div></div>
+        <div class="example-controls">
+          ${tool(`example-${step - 1}`, t('Previous example turn', 'Voriger Beispielzug'), 'ArrowLeft', !step)}
+          <div aria-live="polite"><small>${t('Just watch', 'Nur zuschauen')}${example.move ? ` · ${step}/${local.length}` : ''}</small>${label}</div>
+          ${tool(`example-${end ? 0 : step + 1}`, end ? t('Watch again', 'Nochmal ansehen') : t('Next example turn', 'Nächster Beispielzug'), end ? 'RotateCcw' : 'ArrowRight')}
+        </div>
+        <div class="example-moves">${buttons}</div>
+      </div>
+      <div class="instructions">
+        ${holdLabel(trick.hold)}
+        <div class="reason"><h3>${t('Why this trick?', 'Warum dieser Trick?')}</h3><p>${why}</p></div>
+        <div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${spot}</p></div>
+        <div><h3>${t('How it goes', 'So geht’s')}</h3><p>${how}</p></div>
+        ${setup ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${setup} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>` : ''}
+        ${btn('close-example', t('Back to my cube', 'Zurück zu meinem Würfel'), 'RotateCcw', 'link')}
+      </div>
+    </div></section>`
 }
 
 const colors = (piece: string) =>
@@ -52,6 +116,11 @@ export class TrickPicker {
         (!this.family || o.id === this.family) &&
         (!this.target || o.pieces.includes(this.target)),
     )
+  }
+
+  // A child can inspect the move before deciding which piece to use.
+  get example() {
+    return this.selected ?? (this.family ? this.matching[0] : undefined)
   }
 
   get selectable() {
@@ -97,7 +166,7 @@ export class TrickPicker {
     else if (action === 'outcome') this.result = !this.result
     else if (action === 'undo-trick' && this.previous) {
       const moves = inverse([this.previous.setup, this.previous.moves].filter(Boolean).join(' '))
-      this.selected = { ...this.previous, id: 'undo', moves, setup: '', loses: [] }
+      this.selected = { ...this.previous, id: 'undo', moves, setup: '', finishes: false, loses: [] }
     } else if (action === 'all-tricks') {
       this.goal = this.target = this.family = this.selected = undefined
       this.rethink = !this.options.length
@@ -108,6 +177,7 @@ export class TrickPicker {
 
   render(check: string) {
     const selected = this.selected
+    const explain = btn('why', t('Explain trick', 'Trick erklären'), 'BookOpen', 'link')
     if (this.rethink)
       return `<h2>${t('Let’s rethink!', 'Neuer Plan!')}</h2>
       <p>${t('I don’t know how to finish with these tricks. Let’s find another way from here.', 'Mit diesen Tricks komme ich nicht weiter. Suchen wir einen anderen Weg!')}</p>
@@ -118,13 +188,14 @@ export class TrickPicker {
       return `<span class="goal">${selected.pieces.map(colors).join('')} ${trickTitle(selected.id)}</span>
         <h2>${this.result ? t('After the trick', 'Nach dem Trick') : t('Hold it like this', 'Halte ihn so')}</h2>
         ${holdLabel(selected.hold)}
-        <p>${this.result ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!') : trickHint(selected)}</p>
+        <p>${this.result ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!') : trickInfo(selected).why}</p>
         ${warning ? `<p class="reason">${t('We’ll need to fix this again:', 'Das müssen wir danach wieder richten:')} ${warning}</p>` : ''}
         ${
           this.result
             ? next('outcome', t('Back to my cube', 'Zurück zu meinem Würfel'))
             : `<div class="picker-tools">${next('begin-trick', t('Step by step', 'Schritt für Schritt'))}${!check || selected.id === 'undo' ? '' : btn('own-trick', t('I know it!', 'Kann ich schon!'), 'Lightbulb', 'link')}</div>
-        ${btn('outcome', t(`See the result · ${n} ${n === 1 ? 'turn' : 'turns'}`, `Ergebnis ansehen · ${n} ${n === 1 ? 'Zug' : 'Züge'}`), 'CirclePlay', 'link')}`
+        <div class="picker-tools">${explain}
+        ${btn('outcome', t(`See the result · ${n} ${n === 1 ? 'turn' : 'turns'}`, `Ergebnis ansehen · ${n} ${n === 1 ? 'Zug' : 'Züge'}`), 'CirclePlay', 'link')}</div>`
         }`
     }
     const matches = this.matching
@@ -132,7 +203,7 @@ export class TrickPicker {
       return `<span class="goal">${trickTitle(this.family)}</span>
         <h2>${t('Pick a piece', 'Wähle einen Stein')}</h2>
         <p>${t('Drag to look around. Tap a marked piece or pick its colors here.', 'Dreh den Würfel zum Anschauen. Tippe auf einen markierten Stein oder wähle hier seine Farben.')}</p>
-        <div class="target-list">${this.selectable!.map((p) => `<button class="btn" data-action="piece-${p}" aria-label="${[...p].map(colorName).join(' + ')}">${colors(p)}</button>`).join('')}</div>`
+        <div class="target-list">${this.selectable!.map((p) => `<button class="btn" data-action="piece-${p}" aria-label="${[...p].map(colorName).join(' + ')}">${colors(p)}</button>`).join('')}</div>${explain}`
     }
     const groups = unique(matches.map((o) => o.id))
     const cards = groups
@@ -142,7 +213,7 @@ export class TrickPicker {
         const recommended = matches[0] === variants[0]
         return `<button class="btn trick-card" data-action="family-${id}">
         <span>${trickTitle(id)}${recommended ? `<b title="${t('My pick', 'Mein Tipp')}">★</b>` : ''}
-        <small>${clue(id) ?? achievement(variants[0].stage)}</small></span>
+        <small>${trickInfo(variants[0]).purpose}</small></span>
         ${parts.length ? `<span class="card-pieces">${parts.slice(0, 4).map(colors).join('')}</span>` : ''}${icon('ArrowRight', 18)}</button>`
       })
       .join('')

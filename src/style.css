@@ -92,6 +92,8 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .panel .grid i:nth-child(5) {z-index:1; transform:scale(1.09)}
 .feed { position:relative; overflow:hidden; width:min(100%,55vh); aspect-ratio:1; background:#182843; border-radius:32px; color:white }
 .feed video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+.mirrored > :is(video,svg) { transform:scaleX(-1) }
+.tool[data-action=mirror][aria-pressed=true] { color:#fff; background:var(--blue); border-color:var(--blue); box-shadow:0 2px 0 #1f47ba }
 .samples { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 1px 2px #142340aa) }
 .samples polygon {stroke:#66ffc8; fill:none; stroke-width:2.5;stroke-linejoin:round}
 .samples circle {stroke:white;stroke-width:1.75}
@@ -256,7 +258,12 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .collection .row {gap:10px}
   .scan .example {margin-top:0}
   .scan .split {padding-top:0}
+  .scan .camera-tools {gap:8px}
   .scan .camera-tools .btn {padding:0 14px}
+}
+@media (max-width:380px) {
+  .camera-tools [data-action=take] svg {display:none}
+  .scan .camera-tools .btn {padding:0 8px; font-size:17px}
 }
 
 /* Each step owns half of the connecting line on either side. */
@@ -306,15 +313,18 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
 .solve code { font: bold 16px/1.3 ui-monospace, monospace; color:#274b9a; border-radius:8px; background:#e9f1ff; padding:2px 6px }
 .goal code { margin-left:9px; background:white }
 .transcript { width:100%; min-width:0; height:clamp(390px,56svh,510px); display:flex; flex-direction:column; text-align:left; background:#fff; border:2px solid var(--border); border-radius:22px; overflow:hidden }
-.transcript h3 { margin:0; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; font-size:21px; border-bottom:1px solid var(--border) }
+.transcript h3 { margin:0; padding:10px 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; font-size:21px; border-bottom:1px solid var(--border) }
+.transcript h3 small { width:100%; justify-content:start; color:var(--muted); font-size:13px; font-weight:750; margin:2px 0 0 }
 .transcript h3 span { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums }
 .transcript ol { position:relative; flex:1; list-style:none; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; margin:0; padding:0 8px 8px }
 .transcript ol:focus-visible { outline:3px solid #87b2ff; outline-offset:-3px }
 .transcript strong { display:block; padding:14px 10px 6px; color:#305dcf; font-size:15px; font-weight:950 }
-.transcript li div { display:grid; grid-template-columns:23px 34px 1fr; gap:9px; align-items:center; border-radius:12px; padding:10px 8px 10px 2px; font-size:15px; line-height:1.28; color:var(--muted) }
+.transcript li button { width:100%; text-align:left; font-weight:inherit; display:grid; grid-template-columns:23px 34px 1fr; gap:9px; align-items:center; border-radius:12px; padding:10px 8px 10px 2px; font-size:15px; line-height:1.28; color:var(--muted) }
+.transcript li button:focus-visible { outline-offset:-3px }
+@media (hover:hover) { .transcript li button:hover { background:#f1f5ff; color:#173e9d } }
 .transcript li span { text-align:right; font-size:12px; font-variant-numeric:tabular-nums }
 .transcript code { text-align:center; padding:4px 0; color:#172945; background:#eff2f7 }
-.transcript:has(:checked) [aria-current] div { background:#e9f1ff; color:#173e9d; font-weight:950 }
+.transcript:has(:checked) [aria-current] button { background:#e9f1ff; color:#173e9d; font-weight:950 }
 .transcript:has(:checked) [aria-current] code {background:var(--blue);color:white}
 .transcript label { display:flex; align-items:center; gap:9px; border-top:1px solid var(--border); padding:14px 16px; font-size:15px; font-weight:850; cursor:pointer }
 .transcript input {width:19px;height:19px; margin:0; accent-color:var(--blue)}
@@ -368,9 +378,9 @@ body {
 .explain:has([data-action=goal]) { grid-template-columns:repeat(3,auto); justify-content:space-between }
 .explain:has([data-action=goal]) .btn { font-size:16px; gap:5px }
 .transcript .trick-name { font-size:14px; padding:6px 9px; border-radius:9px 9px 0 0; margin-top:5px; background:#fff3cd }
-.transcript li[data-trick] div { border-left:3px solid #f6d478; border-radius:0 10px 10px 0 }
+.transcript li[data-trick] button { border-left:3px solid #f6d478; border-radius:0 10px 10px 0 }
 .transcript li[data-trick=setup] .trick-name { color:#46607b; background:#edf2f8 }
-.transcript li[data-trick=setup] div { border-color:#c5d2e1 }
+.transcript li[data-trick=setup] button { border-color:#c5d2e1 }
 @media (max-width:540px) {
   .reason .trick-name { font-size:15px; margin-bottom:3px }
   .trick-name i { width:6px; height:6px }

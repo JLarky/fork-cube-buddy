@@ -7,7 +7,7 @@ import { LiveGate } from './live-gate'
 import { LiveMatcher } from './live-match'
 import { defaultPalette } from './palette'
 import { outline } from './tracker'
-import { colorName, t, tool } from './ui'
+import { colorName, mirrorTool, t, tool } from './ui'
 
 // Own the stream outside the lesson DOM: changing instructions must not
 // reopen the camera or combine evidence from two different turns.
@@ -74,14 +74,15 @@ export class Live {
     this.panel.innerHTML = `<div class="live-feed"></div><div class="live-tools row">
       <b>Live · Beta</b>
       ${this.failed ? tool('live-retry', t('Retry', 'Erneut versuchen'), 'RotateCcw') : tool('live-flip', t('Flip camera', 'Kamera wechseln'), 'SwitchCamera')}
+      ${this.failed ? '' : mirrorTool()}
       ${tool('live', t('Stop camera', 'Kamera ausschalten'), 'Pause')}
     </div>`
     const feed = this.panel.querySelector('.live-feed')!
     this.panel.append(this.status)
     container.append(this.panel)
     if (this.camera) {
-      const video = this.camera.video
-      feed.append(video, this.overlay)
+      feed.append(this.overlay)
+      this.camera.attach(feed, this.panel.querySelector<HTMLButtonElement>('[data-action=mirror]')!)
       if (fresh) void this.camera.start()
     }
     this.message()

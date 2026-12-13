@@ -3,7 +3,7 @@ import { Camera, photo, size } from './camera'
 import { displayCorrection, hex } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
 import { outline } from './tracker'
-import { $, back, btn, colorName, grid, icon, t, tool } from './ui'
+import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
 
 const order = 'FRBLUD'
 export type Prompt = {
@@ -40,6 +40,7 @@ export class Scanner {
       ${back('cancel')}<div class="split"><div class="camera-area">
         <div class="feed"><svg class="samples" viewBox="0 0 ${size} ${size}"></svg><div class="status"></div></div>
         <div class="row camera-tools">${tool('flip', t('Switch camera', 'Kamera wechseln'), 'SwitchCamera')}
+          ${mirrorTool()}
           ${btn('take', t('Capture', 'Aufnehmen'), 'Camera')}
           <label class="tool" title="${photos}">${icon('ImagePlus')}<input id="photo" type="file" multiple accept="image/*" aria-label="${photos}"></label>
         </div><select hidden id="cameras" aria-label="${t('Choose camera', 'Kamera wählen')}"></select>
@@ -86,7 +87,7 @@ export class Scanner {
           )
       },
     )
-    $('.feed').prepend(this.camera.video)
+    this.camera.attach($('.feed'), $('[data-action=mirror]'))
     void this.camera.start()
     $<HTMLInputElement>('#photo').onchange = async (e) => {
       const input = e.target as HTMLInputElement

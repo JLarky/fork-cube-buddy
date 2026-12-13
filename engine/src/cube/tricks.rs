@@ -16,6 +16,7 @@ pub struct Trick {
     moves: String,
     pieces: Vec<String>,
     frame: String,
+    finishes: bool,
     loses: Vec<usize>,
 }
 
@@ -38,6 +39,7 @@ impl Trick {
             moves: moves.into(),
             pieces,
             frame: translate(hold, "URFDLB"),
+            finishes: false,
             loses: vec![],
         }
     }
@@ -103,6 +105,8 @@ fn choices(c: Cube) -> Choices {
     };
     for t in &mut options {
         let after = achievements(c.after(&t.sequence()));
+        // The same trick can prepare a pattern or finish the entire goal.
+        t.finishes = after[t.stage as usize];
         t.loses = (0..7).filter(|&i| done[i] && !after[i]).collect();
     }
     // Keep alternative methods visible, but recommend a path that doesn't

@@ -16,6 +16,7 @@ export type Trick = {
   setup: string
   moves: string
   pieces: string[]
+  finishes: boolean // reaches this stage's goal, rather than setting it up
   loses: number[]
 }
 export type Lesson = { stage: number; goal: string; moves: string; piece: string; trick?: Trick }

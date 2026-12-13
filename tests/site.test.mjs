@@ -151,7 +151,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
   const list = pane.locator('ol')
   const highlight = pane.locator('input')
   const code = () => active.locator('code').innerText()
-  const bg = () => active.locator('div').evaluate((el) => getComputedStyle(el).backgroundColor)
+  const bg = () => active.locator('button').evaluate((el) => getComputedStyle(el).backgroundColor)
   const first = await code()
   const step = await button('advance').boundingBox()
   assert.ok((await pane.boundingBox()).x > step.x + step.width)
@@ -262,13 +262,38 @@ const present = (state, f) => {
   return page.evaluate((face) => (window.face = face), state.slice(offset, offset + 9))
 }
 
+async function checkMirror(tab, mirrored) {
+  await tab.locator(`[data-action=mirror][aria-pressed=${mirrored}]:enabled`).waitFor()
+  const transforms = await tab
+    .locator('.feed > :is(video,svg), .live-feed > :is(video,svg)')
+    .evaluateAll((els) => els.map((el) => new DOMMatrix(getComputedStyle(el).transform).a))
+  assert.deepEqual(transforms, mirrored ? [-1, -1] : [1, 1])
+}
+
 test('worker and live camera: choose device, auto-scan, persist, replan after several wrong turns', async () => {
   await click('scan')
   await page.locator('#cameras').waitFor()
+  await checkMirror(page, false)
   await click('flip')
-  await page.waitForFunction(() => window.cameras.at(-1) === 'user')
+  await checkMirror(page, true)
+  await click('mirror')
+  await checkMirror(page, false)
   await page.locator('#cameras').selectOption('environment')
-  assert.deepEqual(await page.evaluate(() => window.cameras), ['environment', 'user', 'environment'])
+  await checkMirror(page, false)
+  await click('mirror')
+  await checkMirror(page, true)
+  await click('flip')
+  await checkMirror(page, false)
+  await click('flip')
+  await checkMirror(page, true)
+  assert.deepEqual(await page.evaluate(() => window.cameras), [
+    'environment',
+    'user',
+    'environment',
+    'user',
+    'environment',
+  ])
+  // Even with a mirrored preview the scanner must recover the original cube.
   for (const f of 'BLUFDR') {
     await present(scramble, f)
     if (f !== 'R') await page.locator(`[data-side=${f}].saved`).waitFor()
@@ -1144,12 +1169,21 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     await show('', -63, 25, 40, 11)
     await tab.waitForTimeout(650)
     assert.equal(await index(), 0)
+    await checkMirror(tab, false)
     await tap('live-flip')
     await show('')
+    await phase('ready')
+    // Synthetic tracks omit facingMode: fall back to the requested facing.
+    await checkMirror(tab, true)
+    await tap('mirror')
+    await checkMirror(tab, false)
     await phase('ready')
     assert.deepEqual(await tab.evaluate(() => window.tracks.map((t) => t.readyState)), ['ended', 'live'])
     await show('U')
     await phase('undo')
+    await checkMirror(tab, false)
+    await tap('mirror')
+    await checkMirror(tab, true)
     assert.match(await tab.locator('h2').innerText(), /top to the right/)
     assert.equal(await index(), 0)
     await show('')
@@ -1239,6 +1273,109 @@ async function pickFrom(start) {
   await click('resume')
   await click('tricks')
 }
+
+test('transcript: jump forward and back in Six spots, stop Live and resume at the chosen turn', async () => {
+  await page.setViewportSize({ width: 393, height: 852 })
+  await page.evaluate(() => {
+    localStorage.language = 'de'
+    localStorage.notation = 'true'
+  })
+  await page.reload()
+  await click('patterns')
+  await click('pattern-spots')
+  const list = page.locator('.transcript')
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+  const rows = list.locator('li button')
+  assert.equal(await rows.count(), 8)
+  await rows.nth(5).locator('code').click()
+  assert.equal((await saved()).index, 5)
+  assert.equal(await page.locator('.goal code').innerText(), "B'")
+  assert.match(await list.locator('h3').innerText(), /6 \/ 8/)
+  await click('result')
+  await rows.nth(1).click()
+  assert.equal((await saved()).index, 1)
+  assert.equal(await list.locator('[aria-current] code').innerText(), "D'")
+  assert.match(await page.locator('h2').innerText(), /untere Reihe nach links/)
+  await click('live')
+  await page.waitForFunction(() => document.querySelector('.live-panel video')?.srcObject?.active)
+  const track = await page.evaluateHandle(
+    () => document.querySelector('.live-panel video').srcObject.getVideoTracks()[0],
+  )
+  await rows.last().click()
+  assert.equal(await track.evaluate((t) => t.readyState), 'ended')
+  assert.equal((await saved()).index, 7)
+  await page.reload()
+  await click('resume')
+  assert.match(await list.locator('h3').innerText(), /8 \/ 8/)
+  await rows.first().click()
+  await click('advance')
+  assert.equal((await saved()).index, 1)
+  await click('home')
+})
+
+test('tricks: explain and scrub the reusable move before choosing or mid-trick without advancing', async () => {
+  await pickFrom(cornerChoice)
+  assert.match(await button('family-tip_corner').innerText(), /fewer turns/)
+  await click('family-burger_right')
+  await click('why')
+  assert.match(await page.locator('.trick-guide').innerText(), /right hand/)
+  await click('close-example')
+  await click('piece-URF')
+  const saved = () => page.evaluate(() => localStorage.progress)
+  const start = await saved()
+  await click('why')
+  assert.deepEqual(await page.locator('.trick-guide h3').allInnerTexts(), [
+    'Why this trick?',
+    'How to spot it',
+    'How it goes',
+  ])
+  const example = page.locator('.example-moves')
+  const move = () => example.locator('[aria-current=step]').innerText()
+  assert.deepEqual(await example.locator('code').allInnerTexts(), ['R', 'U', "R'"])
+  assert.match(await page.locator('.example-setup').innerText(), /top to the right/)
+  await example.locator('button').last().click()
+  assert.equal(await move(), "R'")
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await move(), 'U')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  assert.match(await page.locator('.example-controls').innerText(), /After the trick/)
+  await click('close-example')
+  assert.equal(await saved(), start)
+  await click('begin-trick')
+  await click('advance')
+  await click('advance')
+  const mid = await saved()
+  assert.equal(JSON.parse(mid).index, 2)
+  await click('why')
+  await page.locator('#language').selectOption('de')
+  assert.match(await page.locator('.trick-guide').innerText(), /So erkennst du ihn/)
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await move(), 'R')
+  await click('close-example')
+  assert.equal(await saved(), mid)
+  assert.match(await page.locator('h2').innerText(), /obere Reihe nach links/)
+  await click('home')
+})
+
+test('tricks: selection only changes outlines, never the sticker colors', async () => {
+  const counts = await page.evaluate(async (state) => {
+    const { Cube } = await import('/src/cube.ts')
+    const cube = new Cube(document.createElement('div'))
+    const attrs = cube.blocks.geometry.attributes
+    const paints = () => ['paintX', 'paintY', 'paintZ'].flatMap((key) => [...attrs[key].array])
+    cube.show(state)
+    const normal = paints()
+    const counts = [{ selectable: ['URF', 'UBR'] }, { piece: 'URF' }, {}].map((options) => {
+      cube.show(state, options)
+      if (paints().some((c, i) => c !== normal[i])) throw Error('Sticker paint changed')
+      return attrs.border.array.filter((w) => w > 0).length
+    })
+    cube.dispose()
+    return counts
+  }, cornerChoice)
+  assert.deepEqual(counts, [2, 4, 0]) // two choices, one corner + three centers, no marks
+})
 
 test('tricks: tap a cubie, branch, resume in the chosen grip and physically undo', async () => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -1330,7 +1467,20 @@ test('tricks: every named option has coaching, a verified local frame and a solv
   const ids = await page.evaluate(async (start) => {
     const { createEngine, solved } = await import('/src/engine.ts')
     const { branch, plan, trickLesson } = await import('/src/lessons.ts')
-    const { trickTitle, trickHint, trickBeat } = await import('/src/trick-copy.ts')
+    const { trickTitle, trickInfo, trickBeat } = await import('/src/trick-copy.ts')
+    const { trickExample } = await import('/src/tricks.ts')
+    const { language, german } = await import('/src/ui.ts')
+    function checkInfo(o) {
+      language('en')
+      const en = trickInfo(o)
+      language('de')
+      const de = trickInfo(o)
+      language(german ? 'de' : 'en')
+      for (const key of ['purpose', 'why', 'spot', 'how']) {
+        if (!en[key] || !de[key] || en[key] === de[key]) throw Error(`${o.id}: ${key}`)
+      }
+    }
+    checkInfo({ id: 'undo' })
     const engine = await createEngine()
     const ids = new Set()
     let state = start
@@ -1341,10 +1491,21 @@ test('tricks: every named option has coaching, a verified local frame and a solv
         const { options } = engine.tricks(cube)
         for (const o of options) {
           const lesson = trickLesson(o)
-          if (!trickTitle(o.id) || !trickHint(o)) throw Error(o.id)
+          if (!trickTitle(o.id)) throw Error(o.id)
           const moves = lesson.moves.split(' ')
           for (let i = 0; i < moves.length; i++) if (!trickBeat(o, i + 1)) throw Error(o.id)
           if (ids.has(o.id)) continue
+          checkInfo(o)
+          const end = engine.apply(cube, lesson.moves)
+          if (o.finishes !== engine.tricks(end).done[o.stage]) throw Error(o.id)
+          const { local: sequence, state: aligned } = trickExample(engine, cube, o, 0)
+          if (o.id === 'twists') {
+            if (sequence.join(' ') !== "R' D' R D") throw Error(o.id)
+          } else {
+            const first = moves.length - sequence.length
+            if (first && aligned !== engine.apply(cube, moves[0])) throw Error(o.id)
+            if (trickExample(engine, cube, o, sequence.length + 1).state !== end) throw Error(o.id)
+          }
           const original = plan(engine, { start: cube, index: 0, practice: false })
           const changed = branch(engine, original, o)
           if (changed.timeline.at(-1) !== solved) throw Error(o.id)
@@ -1361,6 +1522,5 @@ test('tricks: every named option has coaching, a verified local frame and a solv
     }
     return [...ids]
   }, scramble)
-  for (const id of ['car_right', 'burger_left', 'crane', 'bar', 'fish', 'lrrl', 'telephone', 'twists'])
-    assert.ok(ids.includes(id), id)
+  assert.equal(ids.length, 24)
 })

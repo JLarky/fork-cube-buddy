@@ -116,162 +116,392 @@ export function trickTitle(id: string): string {
   return t(...tricks[id].title)
 }
 
-// Recognition clues on the cards describe the stickers, not instructions
-// for a grip the child has not yet been asked to adopt.
-export function clue(id: string) {
-  const u = colorName('U')
+// The card says what this option buys us on this cube. The longer explanation
+// teaches the general case, independent of the child's particular setup turn.
+export function trickInfo({ id, finishes }: Trick) {
+  const u = colorName('U'),
+    d = colorName('D')
+  const top = u.toLowerCase(),
+    last = d.toLowerCase()
+  const info = (purpose: Line, why: Line, spot: Line, how: Line) => ({
+    purpose: t(...purpose),
+    why: t(...why),
+    spot: t(...spot),
+    how: t(...how),
+  })
   switch (id) {
     case 'line_up':
-      return t('Right color, wrong side', 'Richtige Farbe, falsche Seite')
-    case 'free_edge':
-      return t('Stuck at the top', 'Oben fest')
-    case 'lift':
-      return t('Lift into the cross', 'Hoch ins Kreuz')
-    case 'crane':
-      return t(`${u} faces out`, `${u} zeigt nach außen`)
-    case 'make_room':
-      return t('Move a gap over', 'Die Lücke herholen')
-    case 'burger_right':
-      return t('Tuck it in on the right', 'Rechts einsetzen')
-    case 'burger_left':
-      return t('Tuck it in on the left', 'Links einsetzen')
-    case 'burger_triple':
-      return t(`${u} on top`, `${u} oben`)
-    case 'tip_corner':
-      return t('Turn it sideways first', 'Erst zur Seite kippen')
-    case 'free_corner':
-      return t('Stuck in the first layer', 'In der ersten Ebene fest')
-    case 'free_middle':
-      return t('Stuck in the middle', 'In der Mitte fest')
-    case 'car_left':
-    case 'car_right':
-      return t('Park in the middle', 'In der Mitte parken')
-    case 'lrrl':
-      return t('Move three edges', 'Drei Kanten bewegen')
-    case 'telephone':
-      return t('Keep the top left corner', 'Oben links bleibt')
-  }
-}
-
-export function trickHint(trick: Trick): string {
-  const u = colorName('U')
-  const d = colorName('D')
-  switch (trick.id) {
-    case 'line_up':
-      return t(
-        `${u} already points up. Turn the top until the edge’s other color matches its center.`,
-        `${u} zeigt schon nach oben. Dreh oben, bis die zweite Farbe der Kante zur Mitte passt.`,
+      return info(
+        ['Match the cross to the sides', 'Kreuz an den Seiten ausrichten'],
+        [
+          'A cross needs matching side colors too. Turn the top only if no other arm matches yet.',
+          'Beim Kreuz müssen auch die Seitenfarben passen. Dreh oben nur, wenn noch kein Arm passt.',
+        ],
+        [
+          `${u} faces up, but the side color is over the wrong center.`,
+          `${u} zeigt nach oben, aber die zweite Farbe sitzt über der falschen Mitte.`,
+        ],
+        [
+          'Turn just the top until the two colors on the side match.',
+          'Dreh nur die obere Reihe, bis die beiden Farben an der Seite gleich sind.',
+        ],
       )
     case 'free_edge':
-      return t(
-        'A top edge doesn’t match both centers. Drop it to the bottom for a fresh start.',
-        'Eine Kante oben passt nicht zu beiden Mitten. Hol sie für einen neuen Versuch nach unten.',
+      return info(
+        ['Free a stuck arm of the cross', 'Eine falsche Kreuzkante befreien'],
+        [
+          'At the bottom you can move this edge under its own center without breaking the other arms.',
+          'Unten kannst du die Kante unter ihre Mitte schieben. Die anderen Arme bleiben stehen.',
+        ],
+        [
+          `A ${top} edge is flipped or in the wrong spot on top.`,
+          `Oben sitzt eine Kante mit ${u} verkehrt herum oder am falschen Platz.`,
+        ],
+        [
+          `Put a bottom edge without ${top} below it. Turn that side halfway around.`,
+          `Schieb eine Kante ohne ${u} darunter. Dreh diese Seite eine halbe Runde.`,
+        ],
       )
     case 'lift':
-      return t(
-        `Find an edge with ${u.toLowerCase()} on the side or underneath. Match its other color to the center and lift it into the cross.`,
-        `Such eine Kante mit ${u} seitlich oder unten. Richte die andere Farbe an der Mitte aus und heb die Kante ins Kreuz.`,
+      return info(
+        ['Add an arm to the cross', 'Einen Arm ans Kreuz setzen'],
+        [
+          'Once the side color lines up, this edge can go straight home. The other arms stay put.',
+          'Passt die Seitenfarbe zur Mitte, kann die Kante direkt ins Kreuz. Die anderen Arme bleiben stehen.',
+        ],
+        [
+          `Find ${top} underneath or in the middle row. Its other color belongs on the front.`,
+          `Such ${u} unten oder in der mittleren Reihe. Die andere Farbe gehört nach vorne.`,
+        ],
+        [
+          'Line up the other color. Turn the front halfway from below, or a quarter turn from the side.',
+          'Richte die zweite Farbe aus. Von unten geht es eine halbe Drehung hoch, von der Seite eine Vierteldrehung.',
+        ],
       )
     case 'crane':
-      return t(
-        `Bottom edge with ${u.toLowerCase()} facing out? Hook it on the right and lift it into the cross.`,
-        `Unten zeigt ${u} nach außen? Hak die Kante rechts ein und heb sie ins Kreuz.`,
+      return info(
+        ['Lift a sideways edge into the cross', 'Seitliche Kante ins Kreuz heben'],
+        [
+          `A straight lift would leave ${top} facing sideways. The crane turns it upwards on the way.`,
+          `Direkt hochgedreht würde ${u} seitlich bleiben. Der Kran dreht die Farbe unterwegs nach oben.`,
+        ],
+        [
+          `Look for a bottom edge with ${top} facing out, not down.`,
+          `Such unten eine Kante, bei der ${u} nach außen statt nach unten zeigt.`,
+        ],
+        [
+          'Park it on the right. Hook it with the right side, lift with the front, then put the right side back.',
+          'Parke die Kante rechts. Rechts einhaken, vorne anheben, rechts zurückdrehen.',
+        ],
       )
     case 'make_room':
-      return t(
-        `An edge with ${u.toLowerCase()} is in the middle row, away from its center. Bring its spot over, lift it and turn back.`,
-        `Die Kante mit ${u} steckt in der Mitte, weit weg von ihrem Platz. Hol den Platz her, heb die Kante an und dreh zurück.`,
+      return info(
+        ['Add an arm without losing another', 'Eine Kante ins Kreuz schieben'],
+        [
+          'Lifting here would put the edge in the wrong spot. Bring its own gap to it first.',
+          'Direkt hoch wäre der falsche Platz. Hol erst die passende Lücke zur Kante.',
+        ],
+        [
+          `A ${top} edge is in the middle row, away from its matching center.`,
+          `Eine Kante mit ${u} steckt in der mittleren Reihe, weit weg von ihrer Mitte.`,
+        ],
+        [
+          'Turn the top to bring the gap over. Lift the edge, then undo the top turn.',
+          'Dreh die Lücke oben her. Heb die Kante hinein und dreh oben wieder zurück.',
+        ],
       )
     case 'burger_right':
     case 'burger_left': {
-      const side = trick.id === 'burger_right' ? t('right', 'rechten') : t('left', 'linken')
-      return t(
-        `Line the corner up over its spot. ${u} faces your ${side} hand. That hand tucks the corner in!`,
-        `Dreh die Ecke über ihren Platz. ${u} zeigt zu deiner ${side} Hand. Die setzt die Ecke ein!`,
+      const rightHand = id === 'burger_right'
+      return info(
+        ['Fit a corner without breaking the cross', 'Ecke einsetzen, Kreuz behalten'],
+        [
+          'The corner belongs between its three centers. A Burger puts it there and brings the cross back.',
+          'Die Ecke gehört zwischen ihre drei Mitten. Der Burger setzt sie ein und bringt das Kreuz zurück.',
+        ],
+        rightHand
+          ? [
+              `Put the corner above its home. ${u} faces your right hand.`,
+              `Dreh die Ecke über ihren Platz. ${u} zeigt zur rechten Hand.`,
+            ]
+          : [
+              `Put the corner above its home. ${u} faces your left hand.`,
+              `Dreh die Ecke über ihren Platz. ${u} zeigt zur linken Hand.`,
+            ],
+        rightHand
+          ? [
+              'Right side up, top to the left, right side back down.',
+              'Rechts hoch, oben nach links, rechts wieder runter.',
+            ]
+          : [
+              'Left side up, top to the right, left side back down.',
+              'Links hoch, oben nach rechts, links wieder runter.',
+            ],
       )
     }
     case 'burger_triple':
-      return t(
-        `${u} points up? Three right Burgers tuck the corner in. Slide the top back between Burgers.`,
-        `${u} zeigt nach oben? Drei Burger rechts setzen die Ecke ein. Dazwischen oben zurückdrehen!`,
+    case 'tip_corner': {
+      const triple = id === 'burger_triple'
+      return info(
+        triple
+          ? ['Fit a corner with three Burgers', 'Ecke mit drei Burgern einsetzen']
+          : ['Fit the same corner in fewer turns', 'Ecke mit weniger Zügen einsetzen'],
+        triple
+          ? [
+              `One Burger would leave this corner twisted. Three let you use a move you already know.`,
+              `Ein Burger lässt die Ecke verdreht. Mit drei Burgern sitzt sie richtig, ganz ohne neuen Trick.`,
+            ]
+          : [
+              'Tipping the corner makes it ready for a Left Burger. That takes fewer turns than three Burgers.',
+              'Nach dem Kippen passt ein Burger links. Das geht schneller als drei Burger.',
+            ],
+        [
+          `The corner sits above its home, but ${top} points up instead of sideways.`,
+          `Die Ecke sitzt über ihrem Platz, aber ${u} zeigt nach oben statt zur Seite.`,
+        ],
+        triple
+          ? [
+              'Do three Right Burgers. Slide the top back to the right between Burgers.',
+              'Mach drei Burger rechts. Schieb dazwischen die obere Reihe nach rechts zurück.',
+            ]
+          : [
+              'Left side up, top halfway around, left side down. Slide the top left, then do a Left Burger.',
+              'Links hoch, oben halb herum, links runter. Oben nach links, dann ein Burger links.',
+            ],
       )
-    case 'tip_corner':
-      return t(
-        `${u} points up? Tip it to the side, then tuck the corner in with a left Burger.`,
-        `${u} zeigt nach oben? Kipp die Ecke zur Seite und setz sie mit einem Burger links ein.`,
-      )
+    }
     case 'free_corner':
-      return t(
-        'A corner is stuck the wrong way in the bottom row. A left Burger pops it out for another try.',
-        'Eine Ecke steckt unten falsch drin. Ein Burger links holt sie für den nächsten Versuch heraus.',
+      return info(
+        ['Get a stuck corner ready for a Burger', 'Ecke für einen Burger befreien'],
+        [
+          'This corner can’t turn around in its slot. Bring it upstairs so you can put it back the right way.',
+          'In ihrem Platz kann sich die Ecke nicht drehen. Hol sie hoch, dann kannst du sie richtig einsetzen.',
+        ],
+        [
+          `A ${top} corner is in the bottom layer, but its three colors don’t all match.`,
+          `Eine Ecke mit ${u} steckt unten, aber nicht alle drei Farben passen.`,
+        ],
+        [
+          `Hold it at the front left. Put a corner without ${top} above it and do a Left Burger.`,
+          `Halte sie vorne links. Dreh eine Ecke ohne ${u} darüber und mach einen Burger links.`,
+        ],
       )
     case 'car_left':
     case 'car_right':
-      return t(
-        `Find a top edge without ${d.toLowerCase()}. Match the front color to its center. The top color shows where to park in the middle.`,
-        `Such oben eine Kante ohne ${d}. Vorne muss die Farbe zur Mitte passen. Die Farbe oben zeigt dir den Parkplatz in der Mitte.`,
+    case 'free_middle': {
+      const free = id === 'free_middle'
+      const rightSide = id === 'car_right'
+      return info(
+        free
+          ? ['Free a misplaced middle edge', 'Falsche Kante aus der Mitte holen']
+          : ['Fill a gap in the middle row', 'Eine Lücke in der Mitte füllen'],
+        free
+          ? [
+              'Park another edge here to push the stuck one out. Now you can line it up again.',
+              'Parke hier eine andere Kante. So kommt die falsche heraus und du kannst sie neu ausrichten.',
+            ]
+          : [
+              'This edge belongs between the two matching centers. The Car puts it there and repairs the first layer.',
+              'Diese Kante gehört zwischen die zwei passenden Mitten. Das Auto parkt sie dort und bringt die erste Ebene wieder in Ordnung.',
+            ],
+        free
+          ? [
+              'A middle edge is flipped or between the wrong centers. Put it at the front left.',
+              'Eine Kante in der Mitte sitzt verkehrt oder am falschen Platz. Halte sie vorne links.',
+            ]
+          : [
+              `Find a top edge without ${last}. Match the front color. The top color belongs on the ${rightSide ? 'right' : 'left'}.`,
+              `Such oben eine Kante ohne ${d}. Richte die Vorderfarbe aus. Die obere Farbe gehört nach ${rightSide ? 'rechts' : 'links'}.`,
+            ],
+        [
+          free
+            ? `Start with a ${last} edge above the front center. Drive it into the left slot like a Car.`
+            : 'Slide the top away from the gap. Lift that side, slide back, lower it. Now slide toward the gap and tuck the corner back in with the front.',
+          free
+            ? `Starte mit einer Kante mit ${d} über der vorderen Mitte. Fahr sie wie ein Auto nach links hinein.`
+            : 'Oben weg vom Ziel. Ziel hoch, zurück zum Ziel, Ziel runter. Schieb weiter zum Ziel und setz die Ecke mit der Vorderseite wieder ein.',
+        ],
       )
-    case 'free_middle':
-      return t(
-        'An edge is parked wrong in the middle. Drive another edge in to pop it out!',
-        'Eine Kante parkt falsch in der Mitte. Fahr eine andere hinein, dann kommt sie raus!',
-      )
+    }
     case 'bar':
-      return t(
-        `Ignore the corners. See a ${d.toLowerCase()} dot or a bar from left to right? Flip two edges to build the cross.`,
-        `Ignorier die Ecken. Siehst du in ${d} einen Punkt oder einen Balken quer? Dreh zwei Kanten fürs Kreuz um.`,
+    case 'bar_inverse': {
+      const bar = id === 'bar'
+      return info(
+        finishes
+          ? [`Finish the ${last} cross`, `Kreuz in ${d} fertig machen`]
+          : ['Start the cross with two arms', 'Die ersten zwei Arme bauen'],
+        [
+          'Two more edges will face up. The two finished layers stay together.',
+          'Zwei weitere Kanten zeigen danach nach oben. Die beiden fertigen Ebenen bleiben erhalten.',
+        ],
+        bar
+          ? [
+              `Ignore the corners. Look for a ${last} dot or a line from left to right.`,
+              `Schau nur auf die Kanten. Such in ${d} einen Punkt oder einen Balken quer.`,
+            ]
+          : [
+              `Ignore the corners. Look for a ${last} dot or an L pointing left and back.`,
+              `Schau nur auf die Kanten. Such in ${d} einen Punkt oder ein L nach links und hinten.`,
+            ],
+        bar
+          ? [
+              'Open the front, do a Right Burger, slide the top right and close the front.',
+              'Vorne öffnen, Burger rechts, oben nach rechts, vorne schließen.',
+            ]
+          : [
+              'Open the front. Top left, right side up, top right, right side down. Close the front.',
+              'Vorne öffnen. Oben nach links, rechts hoch, oben nach rechts, rechts runter. Vorne schließen.',
+            ],
       )
-    case 'bar_inverse':
-      return t(
-        `Ignore the corners. Look for a ${d.toLowerCase()} dot or an L pointing left and back. Flip two edges for the cross.`,
-        `Schau nur auf die Kanten. Ein Punkt oder ein L in ${d} nach links und hinten? Dreh zwei Kanten fürs Kreuz um.`,
-      )
+    }
     case 'fish':
     case 'fish_mirror': {
-      const eye = trick.id === 'fish' ? t('right', 'rechts') : t('left', 'links')
-      return t(
-        `A cross plus one corner makes a fish. With a ${d.toLowerCase()} eye on the front ${eye}, it fills the top. No fish yet? Make one!`,
-        `Kreuz plus eine Ecke ergibt einen Fisch. Mit dem Auge in ${d} vorne ${eye} füllt er die Fläche. Noch kein Fisch? Bau einen!`,
+      const rightFish = id === 'fish'
+      return info(
+        finishes
+          ? [`Finish the ${last} face`, `Fläche in ${d} fertig machen`]
+          : ['Make a fish to finish the face next', 'Einen Fisch vorbereiten'],
+        [
+          `The cross is ready. Turning the corners ${last} side up fills the face without breaking the cross.`,
+          `Das Kreuz steht schon. Wenn die Ecken mit ${d} nach oben zeigen, ist die Fläche voll. Das Kreuz bleibt erhalten.`,
+        ],
+        [
+          `Look for a cross with one ${last} corner. Hold that corner at the front ${rightFish ? 'left' : 'right'}. The ${last} eye faces you on the ${rightFish ? 'right' : 'left'}. No fish yet? Make one first.`,
+          `Kreuz plus eine Ecke in ${d} ergibt einen Fisch. Halte die Ecke vorne ${rightFish ? 'links' : 'rechts'}. Das Auge in ${d} schaut dich ${rightFish ? 'rechts' : 'links'} an. Noch kein Fisch? Bau erst einen.`,
+        ],
+        rightFish
+          ? [
+              'Right Burger, top left, right side up, top halfway around, right side down.',
+              'Burger rechts, oben nach links, rechts hoch, oben halb herum, rechts runter.',
+            ]
+          : [
+              'Left Burger, top right, left side up, top halfway around, left side down.',
+              'Burger links, oben nach rechts, links hoch, oben halb herum, links runter.',
+            ],
       )
     }
     case 'align':
-      return t(
-        'The edges are in the right order. One turn matches all four to their centers!',
-        'Die Reihenfolge der Kanten stimmt. Mit einem Zug passen alle vier zu ihren Mitten!',
+      return info(
+        ['Match all four edges in one turn', 'Alle vier Kanten mit einem Zug ausrichten'],
+        [
+          'The edges already go around in the right order. No swapping needed!',
+          'Die Kanten sind schon in der richtigen Reihenfolge. Du musst nichts tauschen!',
+        ],
+        [
+          'All four side colors need the same turn to reach their centers.',
+          'Alle vier Seitenfarben brauchen dieselbe Drehung bis zu ihrer Mitte.',
+        ],
+        ['Turn only the top until all four match.', 'Dreh nur die obere Reihe, bis alle vier passen.'],
       )
     case 'lrrl':
-      return t(
-        'Edges don’t match? After setup, the front edge stays. Left, right, right, left moves the other three.',
-        'Kanten falsch? Nach dem Ausrichten bleibt die vordere stehen. Links, rechts, rechts, links bewegt die anderen drei.',
+    case 'edge_swap': {
+      const swap = id === 'edge_swap'
+      return info(
+        finishes
+          ? ['Match all four side colors', 'Alle vier Seitenfarben ausrichten']
+          : ['Get the edges ready to line up', 'Kanten zum Ausrichten vorbereiten'],
+        swap
+          ? [
+              'Swap two neighbors in fewer turns than LRRL. The cross stays, but some corners will twist.',
+              'Tausche zwei Nachbarn mit weniger Zügen als bei LRRL. Das Kreuz bleibt, aber ein paar Ecken verdrehen sich.',
+            ]
+          : [
+              'Move three edges around the cross without twisting any corners. The front edge stays put.',
+              'Drei Kanten wandern ums Kreuz, ohne die Ecken zu verdrehen. Die vordere Kante bleibt stehen.',
+            ],
+        swap
+          ? [
+              'Look for neighboring edges that are in the wrong order. Hold them at the front and left.',
+              'Such zwei Nachbarkanten in der falschen Reihenfolge. Halte sie vorne und links.',
+            ]
+          : [
+              'Look just above the side centers. If only one edge matches, keep it in front. The right edge will move to the left.',
+              'Schau direkt über die Mitten. Passt nur eine Kante, halte sie vorne. Die rechte wandert nach links.',
+            ],
+        swap
+          ? [
+              'Do a right Fish, then slide the top left once more.',
+              'Mach einen Fisch rechts und schieb die obere Reihe noch einmal nach links.',
+            ]
+          : [
+              'Right side down before each top slide: left, right, right, left. Right Burger, then right side down.',
+              'Vor jedem Schieben rechts runter: links, rechts, rechts, links. Burger rechts, dann rechts runter.',
+            ],
       )
-    case 'edge_swap':
-      return t(
-        'Edges don’t match their centers? A Fish and one extra turn swap the front and left edges.',
-        'Kanten passen nicht zu den Mitten? Ein Fisch und ein Zug mehr tauschen die Kanten vorne und links.',
-      )
+    }
     case 'telephone':
-      return t(
-        `Picture a phone keypad on ${d.toLowerCase()}. The 3 is at the top right. The top left corner stays while the other three move.`,
-        `Stell dir auf ${d} ein Telefon vor. Die 3 ist oben rechts. Die Ecke oben links bleibt, die drei anderen wechseln die Plätze.`,
-      )
     case 'corner_cycle':
-    case 'corner_cycle_inverse':
-      return t(
-        'Do the corners sit between their three colors? Keep the front right corner and move the other three.',
-        'Sitzen die Ecken zwischen ihren drei Farben? Die Ecke vorne rechts bleibt, die anderen drei fahren Karussell.',
+    case 'corner_cycle_inverse': {
+      const phone = id === 'telephone'
+      return info(
+        finishes
+          ? ['Put all corners in their homes', 'Alle Ecken an ihren Platz bringen']
+          : ['Get the corners ready to go home', 'Ecken zum Einsetzen vorbereiten'],
+        phone
+          ? [
+              'Three corners change places. Pick Telephone to keep a finished face all one color.',
+              'Drei Ecken tauschen Plätze. Mit dem Telefon bleibt eine fertige Fläche einfarbig.',
+            ]
+          : [
+              'Move three corners between the right centers. They can still be twisted. The edges stay solved.',
+              'Drei Ecken wandern zu den passenden Mitten. Sie dürfen noch verdreht sein. Die Kanten bleiben richtig.',
+            ],
+        phone
+          ? [
+              `Face ${last} toward you. If one corner is home, keep it at the top left. Imagine a phone keypad.`,
+              `Halte ${d} nach vorne. Passt eine Ecke, halte sie oben links. Stell dir ein Telefon vor.`,
+            ]
+          : [
+              `Check the three colors, not the twist. If one corner matches, hold it at the front right. The front left corner goes to the back ${id === 'corner_cycle' ? 'right' : 'left'}.`,
+              `Prüfe die drei Farben, egal wie die Ecke gedreht ist. Passt eine Ecke, halte sie vorne rechts. Die Ecke vorne links wandert nach hinten ${id === 'corner_cycle' ? 'rechts' : 'links'}.`,
+            ],
+        phone
+          ? [
+              'Send the 3 away three times. Turn the I into an L, tip it into a square, then bring the L and I back.',
+              'Die 3 geht dreimal weg. Aus I wird L. Kipp das L zum Quadrat, dann kommen L und I zurück.',
+            ]
+          : id === 'corner_cycle'
+            ? [
+                'Slide left, raise right. Slide right, raise left. Repeat the slides, lowering each side instead.',
+                'Oben nach links, rechts hoch. Oben nach rechts, links hoch. Wiederhole das Schieben und dreh die Seiten dabei runter.',
+              ]
+            : [
+                'Raise left, slide left. Raise right, slide right. Repeat with each side going down instead.',
+                'Links hoch, oben nach links. Rechts hoch, oben nach rechts. Wiederhole das mit den Seiten nach unten.',
+              ],
       )
+    }
     case 'twists':
-      return t(
-        `Right spots but ${d.toLowerCase()} faces sideways? Twist each corner at the front right. Keep going even if things look messy!`,
-        `Die Plätze stimmen, aber ${d} zeigt zur Seite? Dreh jede Ecke vorne rechts. Mach weiter, auch wenn alles durcheinander aussieht!`,
+      return info(
+        ['Finish the last twisted corners', 'Die letzten Ecken fertig drehen'],
+        [
+          'Every piece is home. Only the corners need turning. Finish the whole routine to restore the other layers.',
+          'Jeder Stein ist am Platz. Nur die Ecken sind verdreht. Erst am Ende sind die anderen Ebenen wieder richtig.',
+        ],
+        [
+          `The corners match their three centers, but ${last} still faces sideways. Work at the front right.`,
+          `Die Ecken passen zu ihren drei Mitten, aber ${d} zeigt noch zur Seite. Arbeite vorne rechts.`,
+        ],
+        [
+          `Do all four turns two or four times until ${last} points up. Turn ONLY the top to the next corner. Line up the top at the end.`,
+          `Mach alle vier Züge zwei- oder viermal, bis ${d} oben ist. Dreh NUR oben zur nächsten Ecke. Richte am Ende die obere Reihe aus.`,
+        ],
       )
     case 'undo':
-      return t(
-        'Want to try another trick? Retrace the last one to get back to your choice.',
-        'Lieber einen anderen Trick? Mach den letzten rückwärts, dann kannst du neu wählen.',
+      return info(
+        ['Go back to your last choice', 'Zur letzten Wahl zurück'],
+        ['Try another trick from the same spot.', 'Probiere vom gleichen Stand aus einen anderen Trick.'],
+        [
+          'Use this right after the trick you want to undo.',
+          'Direkt nach dem Trick, den du zurücknehmen willst.',
+        ],
+        [
+          'Reverse the turn order and turn each face the other way.',
+          'Kehre die Reihenfolge um und dreh jede Seite andersherum.',
+        ],
       )
     default:
-      return ''
+      throw Error(`Unknown trick: ${id}`)
   }
 }
 

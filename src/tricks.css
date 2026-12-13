@@ -40,3 +40,36 @@
 @media (max-width:760px), (max-height:750px) {
   .achievements:has(button) li { display:grid; place-items:center }
 }
+
+/* The example has its own controls, separate from the child's real turns. */
+.trick-guide { padding-top:0; gap:10px }
+.trick-guide h2 { font-size:clamp(28px,3vw,40px); line-height:1.15; padding:0 90px }
+.trick-guide h3 { font-size:19px; margin-bottom:3px; color:#254fbb }
+.trick-guide .instructions { text-align:left; align-items:stretch; gap:18px }
+.trick-guide p { font-size:clamp(16px,1.35vw,19px); line-height:1.4 }
+.trick-guide .reason { padding:12px 16px }
+.trick-guide .reason :is(h3,p) { color:#624318 }
+.trick-guide .orientation { font-size:17px }
+.trick-guide .example-setup { font-size:15px; border-top:2px solid var(--border); padding-top:12px }
+.trick-example { display:grid; justify-items:center; gap:10px; min-width:0; width:100% }
+.trick-example .stage { width:min(100%,46svh) }
+.example-controls { display:grid; width:min(100%,400px); grid-template-columns:48px 1fr 48px; align-items:center; gap:10px; font-size:18px; font-weight:900; line-height:1.2; min-height:68px }
+.example-controls small { color:var(--muted); font-size:15px; margin:0 0 4px }
+.example-controls .tool { width:48px; height:48px; border-radius:15px; color:var(--blue) }
+.example-controls .tool:last-child { background:var(--blue); color:white; border-color:var(--blue); box-shadow:0 3px 0 #1f47ba }
+.example-controls .tool:disabled { opacity:.45 }
+.example-moves { display:flex; flex-wrap:wrap; justify-content:center; gap:4px }
+.example-moves button { min-height:42px }
+.example-moves code { padding:8px; min-width:35px }
+.example-moves button:is([aria-current=step],:hover) code { background:var(--blue); color:white }
+@media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .solve.trick-guide { padding-top:0; gap:4px }
+  .trick-guide h2 { font-size:23px; padding:8px 65px; min-height:44px }
+  .trick-guide .instructions { gap:12px; margin-top:10px }
+  .trick-guide .stage { width:min(62vw,28svh) }
+  .trick-guide h3 { font-size:17px }
+  .trick-guide .orientation { font-size:15px; gap:12px }
+  .trick-example { gap:4px; max-width:490px }
+  .example-controls { font-size:16px; min-height:60px }
+  .example-moves code { font-size:15px; min-width:32px; padding:7px }
+}

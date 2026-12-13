@@ -23,8 +23,8 @@ import {
   trickLesson,
   type Progress,
 } from './lessons'
-import { TrickPicker, achievement, holdLabel } from './tricks'
-import { trickTitle, trickHint, trickBeat } from './trick-copy'
+import { TrickPicker, achievement, holdLabel, trickExample, trickGuide } from './tricks'
+import { trickTitle, trickBeat } from './trick-copy'
 import { patterns, picker } from './patterns'
 import { Setup } from './setup'
 import { search } from './search'
@@ -48,6 +48,7 @@ let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let pickerState: TrickPicker | undefined
 let view: 'home' | 'practice' | 'try' | 'hold' | 'turn' | 'milestone' | 'tricks' | 'own' | 'done' = 'home'
+let exampleStep = 0
 let detail: 'play' | 'result' | 'why' | 'goal' = 'play'
 
 const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
@@ -301,6 +302,15 @@ function render() {
   const hold = trick?.hold ?? 'UF'
   const offer =
     !route && canPick(turns, index) && (view === 'hold' || (view === 'turn' && detail === 'play' && !live))
+  const explaining = pickerState ? pickerState.example : view === 'turn' ? trick : undefined
+  if (detail === 'why' && explaining) {
+    const start = pickerState ? state : timeline[index - turns[index].step + 1]
+    const example = trickExample(engine, start, explaining, exampleStep)
+    main.innerHTML = trickGuide(explaining, exampleStep, example)
+    show(example.state, example.move, explaining.pieces[0], explaining.hold)
+    if (!document.hidden && example.move) speak([example.local[exampleStep - 1]])
+    return
+  }
   if (pickerState) {
     const { selected, selectable, result, root, done } = pickerState
     const look = pickerState.orientation
@@ -461,15 +471,13 @@ function render() {
       const note =
         preview || after
           ? t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!')
-          : thinking
-            ? trickHint(trick)
-            : trickBeat(trick, turn.step)
+          : trickBeat(trick, turn.step)
       content = `<div class="goal">${trickTitle(trick.id)} · ${turn.step}/${turn.total}${notation ? `<code>${turn.local}</code>` : ''}</div>
         <div class="progress"><i style="width:${(100 * turn.step) / turn.total}%"></i></div>
         ${holdLabel(hold)}
         <h2>${preview ? t('After the trick', 'Nach dem Trick') : after ? t('After this turn', 'Nach diesem Zug') : title}</h2>
         <aside class="reason"><p class="note">${note}</p></aside>
-        ${detail === 'play' ? `<div class="row explain">${btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link')}${btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link')}${btn('result', t('Result', 'Ergebnis'), 'Pause', 'link')}</div>` : ''}`
+        ${detail === 'play' ? `<div class="row explain">${btn('why', t('Explain trick', 'Trick erklären'), 'Lightbulb', 'link')}${btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link')}${btn('result', t('Result', 'Ergebnis'), 'Pause', 'link')}</div>` : ''}`
       forward =
         detail === 'play'
           ? next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
@@ -567,7 +575,10 @@ document.addEventListener('keydown', (e) => {
 
   const action =
     detail === 'goal' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
-  const button = main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+  const button =
+    main.querySelector<HTMLButtonElement>(
+      `.example-controls button:${e.key === 'ArrowLeft' ? 'first' : 'last'}-child`,
+    ) ?? main.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   if (!button) return
   e.preventDefault()
   if (!e.repeat) button.click()
@@ -612,7 +623,24 @@ document.addEventListener('click', (e) => {
   if (action === 'demo') return start({ start: engine.apply(solved, shortDemo), practice: 'demo', index: 0 })
   if (action === 'long-demo') return start({ start: scramble, practice: 'demo', index: 0 })
   if (!session) return
+  if (action.startsWith('jump-')) {
+    // Jump to the state *before* this turn. Never carry an observation
+    // (especially a half-finished double turn) across a manual seek.
+    stopLive()
+    session.progress.index = Number(action.slice(5))
+    return go('turn')
+  }
   if (action === 'tricks') return go('tricks')
+  if (action === 'close-example' || action.startsWith('example-')) {
+    if (action === 'close-example') detail = 'play'
+    else exampleStep = Number(action.slice(8))
+    return render()
+  }
+  if (action === 'why') {
+    exampleStep = 0
+    detail = 'why'
+    return render()
+  }
   if (pickerState) {
     if (action === 'reset-view') return model?.resetView()
     if (action === 'hold') return go('hold')
@@ -680,7 +708,7 @@ document.addEventListener('click', (e) => {
     session.progress.index--
     go('turn')
   }
-  if (action === 'play' || action === 'why' || action === 'result' || action === 'goal') {
+  if (action === 'play' || action === 'result' || action === 'goal') {
     if (view === 'hold' || view === 'milestone') return go('turn')
     detail = action
     render()
