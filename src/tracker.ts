@@ -1,5 +1,5 @@
 import { faces, type Detection, type RGB, type Engine } from './engine'
-import { difference, hue } from './palette'
+import { difference, hue, pigment } from './palette'
 
 // The four centers around each face, starting above it in solver coordinates.
 export const ring: Record<string, string> = {
@@ -53,6 +53,7 @@ function align(reference: RGB[], colors: RGB[]) {
 
 class Track {
   samples: RGB[] = []
+  solid?: number
   private views: { colors: RGB[]; score: number; frame: number }[] = []
   links = new Map<Track, number[]>()
   ready = false
@@ -77,6 +78,8 @@ class Track {
     this.samples = group[0].colors.map(
       (c, i) => c.map((_, j) => group.map((v) => v.colors[i][j]).sort((a, b) => a - b)[count >> 1]) as RGB,
     )
+    const paint = pigment(this.samples[4])
+    this.solid = this.samples.filter((c) => pigment(c) === paint).length >= 8 ? paint : undefined
     if (snapshot || this.views.length >= (this.views[0].score >= 0.73 ? 2 : 3)) this.ready = true
   }
   link(other: Track, edge: number, weight: number) {
@@ -112,7 +115,18 @@ function connect(a: View, b: View, snapshot: boolean) {
   b.track.link(a.track, (second + b.turns) % 4, weight)
 }
 
-function duplicate(a: RGB[], b: RGB[]) {
+function duplicate(first: Track, second: Track) {
+  const a = first.samples,
+    b = second.samples
+  // On solved sides there are no other stickers to compare. Nine copies
+  // of a new exposure also pass both the color count and cube legality!
+  // Count one solid side per pigment unless we saw two sharing a seam.
+  if (
+    first.solid !== undefined &&
+    first.solid === second.solid &&
+    !first.links.get(second)?.some((n) => n >= 2)
+  )
+    return true
   const x = hue(a[4]),
     y = hue(b[4])
   if (Math.max(x.s, y.s) < 0.26 || difference(a[4], b[4]) < 7) return true
@@ -146,9 +160,9 @@ function duplicate(a: RGB[], b: RGB[]) {
 
 function preferences(rgb: RGB, centers?: RGB[]) {
   if (centers) return centers.map((c) => difference(rgb, c))
+  if (pigment(rgb) === 0) return [0, 90, 90, 90, 90, 90]
   const { h, s } = hue(rgb)
   return [0, 0, 144, 57, 26, 214].map((target, i) => {
-    if (s < 0.26) return i === 0 ? 0 : 90
     if (i === 0) return 65
     const d = Math.abs(h - target)
     // One unfamiliar color shouldn't displace the other five.
@@ -187,7 +201,7 @@ function preferConsistent(chosen: Track[], tracks: Track[]) {
     if (chosen.includes(track)) continue
     let replace = -1
     for (let i = 0; i < 6; i++) {
-      if (chosen.some((other, j) => i !== j && duplicate(other.samples, track.samples))) continue
+      if (chosen.some((other, j) => i !== j && duplicate(other, track))) continue
       const cost = score(chosen.map((other, j) => (i === j ? track : other)))
       if (cost < best) {
         best = cost
@@ -204,7 +218,7 @@ function preferConsistent(chosen: Track[], tracks: Track[]) {
 function identify(tracks: Track[], centers?: RGB[]) {
   const unique: Track[] = []
   for (const track of tracks) {
-    if (unique.some((other) => duplicate(track.samples, other.samples))) continue
+    if (unique.some((other) => duplicate(track, other))) continue
     unique.push(track)
     if (unique.length === 6) break
   }
@@ -239,7 +253,7 @@ export class Tracker {
   forget(face: string) {
     const old = this.labeled.get(face)
     // A lower-ranked view of the same side must not instantly refill it.
-    if (old) this.tracks = this.tracks.filter((t) => !duplicate(old.samples, t.samples))
+    if (old) this.tracks = this.tracks.filter((t) => !duplicate(old, t))
     this.update([])
   }
   update(detections: Detection[], snapshot = false, retry = false) {

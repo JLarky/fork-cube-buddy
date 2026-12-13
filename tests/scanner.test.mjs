@@ -74,3 +74,50 @@ test('thumbnail swatches group shades, flag outliers and never overwrite the sca
   assert.equal(new Set(colors).size, 6)
   assert.deepEqual(samples, raw)
 })
+
+test('solid sides in changing light cannot stand in for white and blue', () => {
+  const t = new Tracker()
+  for (const f of 'FRDL') t.update([view(f.repeat(9))], true)
+  for (const [face, shade] of [
+    ['F', [110, 229, 118]],
+    ['D', [221, 216, 92]],
+    ['F', [154, 245, 55]],
+  ]) {
+    t.update([view(face.repeat(9), 0.91, { ...paints, [face]: shade })], true)
+    assert.deepEqual(Object.keys(t.samples).sort(), [...'DFLR'])
+  }
+  t.update([view('BBBBBBBBB', 0.82)], true)
+  assert.equal(Object.keys(t.samples).length, 5)
+  t.update([view('UUUUUUUUU', 0.81)], true)
+  assert.deepEqual(t.samples.U[4], paints.U)
+  assert.deepEqual(t.samples.B[4], paints.B)
+  assert.equal(Object.keys(t.samples).length, 6)
+  t.forget('D')
+  assert.equal(Object.keys(t.samples).length, 5)
+})
+
+test('two solid shades sharing a physical edge are distinct', () => {
+  const t = new Tracker()
+  const lime = view('FFFFFFFFF', 1, { ...paints, F: [130, 212, 24] })
+  lime.points = points.map(([x, y]) => [x + 270, y])
+  t.update([view('FFFFFFFFF'), lime], true)
+  assert.equal(Object.keys(t.samples).length, 2)
+})
+
+test('cast white and cyan blue are resolved by the full palette, not the solver position', () => {
+  const warm = [230, 219, 160]
+  const cyan = [50, 222, 243]
+  const raw = [cyan, paints.R, paints.F, paints.D, paints.L, warm]
+  const saved = structuredClone(raw)
+  palette.usePalette(raw)
+  assert.deepEqual(
+    [...'URFDLB'].map((f) => palette.paintName(f, false)),
+    ['Blue', 'Red', 'Green', 'Yellow', 'Orange', 'White'],
+  )
+  assert.equal(palette.paintName('U', true), 'Blau')
+  assert.equal(palette.paintName('B', true), 'Weiß')
+  const preview = scanPreview({ U: Array(9).fill(cyan), B: Array(9).fill(warm) }, raw)
+  assert.ok(preview(cyan)[2] - preview(cyan)[1] > 45)
+  assert.ok(Math.min(...preview(warm)) > 245)
+  assert.deepEqual(raw, saved)
+})

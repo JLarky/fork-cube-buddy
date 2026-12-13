@@ -81,7 +81,7 @@ export function displayCorrection(samples: RGB[]) {
   }
 }
 
-// Descriptive names are only for speech and labels, never for classification.
+// Descriptive names for individual samples, including nonstandard paints.
 function nameIndex(rgb: RGB) {
   const { h, s } = hue(rgb)
   if (s < 0.26) return 0
@@ -95,13 +95,43 @@ function nameIndex(rgb: RGB) {
   return h < 258 ? 5 : 7
 }
 
+// A single pigment can span several named shades under a webcam's auto
+// exposure. These are color families, not positions on the physical cube.
+export function pigment(rgb: RGB) {
+  const { h, s } = hue(rgb)
+  if (s < 0.34 && h >= 15 && h < 250) return 0 // warm or cool white
+  if ((h >= 345 || h < 10) && s >= 0.46) return 1
+  const name = nameIndex(rgb)
+  if (name === 9) return 2 // lime green
+  if (name === 8) return h < 180 ? 2 : 5 // blue can look cyan
+  return name
+}
+
+// Only resolve borderline shades when all six *different* conventional
+// paints are present. Never infer a missing white/blue from a solver letter.
+function paletteCorrection(centers: RGB[], samples = centers) {
+  const pigments = new Set(centers.map(pigment))
+  const standard = pigments.size === 6 && [...pigments].every((i) => i < 6)
+  const correct = displayCorrection(samples)
+  return (rgb: RGB) => {
+    const color = correct(rgb)
+    if (!standard) return color
+    const i = pigment(rgb)
+    if (i === 0) return [255, 254, 252] as RGB
+    if (nameIndex(color) === i) return color
+    // Pull a cast toward the measured paint's family, retaining its shade.
+    return color.map((v, j) => Math.round((v + defaultPalette[i][j]) / 2)) as RGB
+  }
+}
+
 const labels: Record<string, (typeof names)[number]> = {}
 export function usePalette(palette?: (RGB | undefined)[]) {
-  const correct = displayCorrection(palette?.filter((c): c is RGB => !!c) ?? [])
+  const correct = paletteCorrection(palette?.filter((c): c is RGB => !!c) ?? [])
   for (const [i, f] of [...faces].entries()) {
     const rgb = palette?.[i]
-    COLORS[f] = hex(rgb ? correct(rgb) : defaultPalette[i])
-    labels[f] = names[rgb ? nameIndex(rgb) : i]
+    const color = rgb ? correct(rgb) : defaultPalette[i]
+    COLORS[f] = hex(color)
+    labels[f] = names[nameIndex(color)]
   }
 }
 usePalette()
@@ -124,7 +154,7 @@ export function missingColor(samples: Record<string, RGB[]>) {
 // samples (a fingertip or glare). Never send these guesses to assembly.
 export function scanPreview(samples: Record<string, RGB[]>, centers: RGB[]) {
   const pixels = Object.values(samples).flat()
-  const correct = displayCorrection(pixels)
+  const correct = paletteCorrection(centers, pixels)
   const swatches = [...centers]
   let remaining = pixels.filter((c) => swatches.every((s) => difference(c, s) > 15))
   while (swatches.length < 6 && remaining.length) {
