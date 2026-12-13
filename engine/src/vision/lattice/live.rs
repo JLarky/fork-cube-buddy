@@ -2,7 +2,8 @@
 //! the edge of a detected face to look for the rest of the cube. Never
 //! send these partial observations to the six-face scanner.
 use super::{
-    assign, cell, evidence, overlap, propose, select, Detection, Frame, Grid, Image, Patch, V,
+    adjacent, assign, cell, compatible, difference, evidence, overlap, propose, select, Detection,
+    Frame, Grid, Image, Patch, V,
 };
 
 pub(in crate::vision) fn find(frame: &Frame<'_>) -> Vec<Detection> {
@@ -10,6 +11,24 @@ pub(in crate::vision) fn find(frame: &Frame<'_>) -> Vec<Detection> {
     let patches = image.patches();
     let proposals = propose(&patches, image.n as f32);
     let mut faces = select(&image, &patches, &proposals);
+    if faces.len() < 2 {
+        // Never accept a large solid patch in isolation. Require a second
+        // face sharing an edge, with the same geometry checks as the scanner.
+        let panels = compatible(
+            patches
+                .iter()
+                .filter_map(|&p| whole(&image, p))
+                .filter(|(g, _)| {
+                    faces
+                        .iter()
+                        .all(|(h, _)| adjacent(*g, *h) && !overlap(g.corners(), h.corners()))
+                })
+                .collect(),
+        );
+        if faces.len() + panels.len() >= 2 {
+            faces.extend(panels.into_iter().take(3 - faces.len()));
+        }
+    }
     // The scanner requires all nine caps. Here a covered corner or an
     // unstable sample can be left unknown instead of losing the whole grid.
     if faces.is_empty() {
@@ -158,4 +177,64 @@ fn partial(image: &Image, g: Grid, confidence: f32, minimum: usize) -> Option<De
         points,
         confidence,
     })
+}
+
+// On stickerless cubes the seams between like colors can all but vanish.
+// A single patch may be a whole face. Its moments give the projected axes
+// up to rotation; choose the rotation that puts the perimeter on real edges.
+fn whole(image: &Image, patch: Patch) -> Option<(Grid, Detection)> {
+    let (a, b) = patch.axes();
+    // A face spans three pitches. Restore a few pixels of rim lost to
+    // the contrast mask. Skip ordinary sticker-sized patches early.
+    let span = (a.sq() + b.sq()).sqrt();
+    if (span + 5.) / 3. < 0.044 * image.n as f32 {
+        return None;
+    }
+    let pitch = (1. + 5. / span) / 3.;
+    let mut best = 0.68;
+    let mut result = None;
+    for i in -12..12 {
+        let (s, c) = (i as f32 * std::f32::consts::PI / 48.).sin_cos();
+        let g = Grid {
+            c: patch.c,
+            a: (a * c + b * s) * pitch,
+            b: (b * c - a * s) * pitch,
+            p: 0.,
+            q: 0.,
+        };
+        if !g.valid(image.n as f32) {
+            continue;
+        }
+        let Some(score) = evidence::seams(image, g, true) else {
+            continue;
+        };
+        if score > best {
+            best = score;
+            result = Some(g);
+        }
+    }
+    let g = result?.upright();
+    let d = partial(image, g, 0.6 + 0.25 * best, 9)?;
+    let reference = d.colors[0];
+    if d.colors.iter().any(|&rgb| difference(rgb, reference) > 40) {
+        return None;
+    }
+    // Real caps have dark recesses at the four interior intersections.
+    // A flat colored rectangle has only the outer edges, not these gaps.
+    let brightness = |rgb: super::Rgb| rgb.into_iter().map(i32::from).sum::<i32>();
+    let mut gaps = 0;
+    for corner in [0, 2, 6, 8] {
+        let uv = cell(corner) * 0.5;
+        let threshold = brightness(d.colors[corner]) - 3 * 14;
+        'search: for i in -5..=5 {
+            for j in -5..=5 {
+                let rgb = image.at(g.at(uv + V(i as f32, j as f32) * 0.04));
+                if brightness(rgb) <= threshold {
+                    gaps += 1;
+                    break 'search;
+                }
+            }
+        }
+    }
+    (gaps >= 3).then_some((g, d))
 }

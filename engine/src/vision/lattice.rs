@@ -325,14 +325,20 @@ pub(super) fn find(frame: &Frame<'_>) -> Vec<Detection> {
 }
 
 fn select(image: &Image, patches: &[Patch], proposals: &[Proposal]) -> Vec<(Grid, Detection)> {
-    let mut faces: Vec<_> = proposals
+    let faces = proposals
         .iter()
         .copied()
         .filter_map(|p| evidence::check(image, patches, p).map(|d| (p.grid, d)))
         .collect();
+    compatible(faces)
+}
+
+fn compatible(mut faces: Vec<(Grid, Detection)>) -> Vec<(Grid, Detection)> {
     faces.sort_by(|a, b| b.1.confidence.total_cmp(&a.1.confidence));
     // Select jointly, not greedily: a perfect but shifted grid across a
-    // ridge should never beat the two faces on either side of it.
+    // ridge should never beat the two faces on either side of it. Keep
+    // one bit per candidate in the clash masks below.
+    faces.truncate(64);
     let n = faces.len();
     let mut clashes = vec![0u64; n];
     for i in 0..n {

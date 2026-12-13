@@ -21,6 +21,12 @@ pub(super) struct Patch {
 }
 
 impl Patch {
+    // Cholesky factor of the moment matrix aaᵀ+bbᵀ.
+    pub fn axes(self) -> (V, V) {
+        let w = self.xx.sqrt();
+        (V(w, self.xy / w), V(0., self.det.sqrt() / w))
+    }
+
     pub fn distance2(self, V(x, y): V) -> f32 {
         (self.yy * x * x + self.xx * y * y - 2. * self.xy * x * y) / self.det
     }

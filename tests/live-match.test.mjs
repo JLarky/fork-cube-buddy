@@ -228,3 +228,27 @@ test('follow a uniform face when its neighbor slips out of view, but forget its 
   matcher.track(frame(solved, 'F', 1), 'U', 1000)
   assert.equal(matcher.views[0].turns, undefined)
 })
+
+test('last L: solved adjacent sides can confirm across a regrip, not one solid side or an old glimpse', async () => {
+  const {
+    module: { LiveGate },
+  } = await runnerImport('./src/live-gate.ts', { configFile: false })
+  const start = engine.apply(solved, "L'")
+  const matcher = new LiveMatcher(engine, start, palette)
+  const gate = new LiveGate('L', true, 0)
+  let at = 0
+  const look = (state, face, count) => {
+    for (let i = 0; i < count; i++) {
+      at += 100
+      gate.read(matcher.track(frame(state, face, i % 4), 'L', at), at)
+    }
+    return gate.phase
+  }
+  // The right side was already solved even before the last move.
+  assert.equal(look(start, 'R', 8), 'start')
+  assert.equal(look(start, 'U', 6), 'ready')
+  assert.equal(look(solved, 'U', 10), 'ready')
+  at += 1800
+  assert.equal(look(solved, 'R', 9), 'ready')
+  assert.equal(look(solved, 'U', 9), 'advance')
+})

@@ -1,4 +1,4 @@
-import { faces, startOf, type Detection, type Engine, type RGB } from './engine'
+import { faces, solved, startOf, type Detection, type Engine, type RGB } from './engine'
 import { difference, hue } from './palette'
 import { outline, ring, rotate } from './tracker'
 
@@ -283,7 +283,16 @@ export class LiveMatcher {
           const misses = last.misses.map((n, i) => Math.min(n, prev.misses[i]))
           fresh.push({ ...last, cells: Math.min(last.cells, prev.cells), misses })
         }
-        if (this.decide(fresh, target, true).move === expected) combined.corroborated = true
+        if (this.decide(fresh, target, true).move === expected) {
+          combined.corroborated = true
+          // A solved side looks identical in all four rolls. Two complete
+          // adjacent sides distinguish the finish just as well across a
+          // regrip, after the same rival checks as a simultaneous view.
+          if (this.states[target] === solved) {
+            const full = fresh.filter((s) => s.cells === 8)
+            combined.strong = full.some((a) => full.some((b) => ring[a.face].includes(b.face)))
+          }
+        }
       }
       return combined
     }

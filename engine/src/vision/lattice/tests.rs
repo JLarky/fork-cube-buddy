@@ -309,3 +309,53 @@ fn live_recovers_the_visible_rows_beside_a_finger() {
         );
     }
 }
+
+#[test]
+fn live_sees_flush_same_color_caps_but_not_solid_rectangles() {
+    // Two stickerless sides. The only contrast inside each face comes
+    // from the four dimples between caps and the printed center logo.
+    let render = |dimples: bool, mixed: bool| {
+        let mut pixels = Vec::new();
+        for y in 0..N {
+            for x in 0..N {
+                let u = (x as f32 - 180.) / 31.;
+                let v = (y as f32 - 135. + 12. * u.abs()) / 44.;
+                let rgb = if u.abs() >= 3. || !(0.0..3.0).contains(&v) {
+                    [80, 61, 57]
+                } else if dimples
+                    && (1..=2).any(|i| {
+                        (1..=2)
+                            .any(|j| (u.abs() - i as f32).powi(2) + (v - j as f32).powi(2) < 0.009)
+                    })
+                {
+                    [68, 51, 40]
+                } else if (u - 1.5).abs() + (v - 1.5).abs() < 0.3 {
+                    [57, 83, 115]
+                } else if u < 0. {
+                    PALETTE[1]
+                } else if mixed && u > 2. {
+                    PALETTE[2]
+                } else {
+                    PALETTE[0]
+                };
+                pixels.extend(rgb);
+                pixels.push(255);
+            }
+        }
+        crate::vision::detect(&pixels, N, N, true)
+    };
+    let found = render(true, false);
+    assert_eq!(found.len(), 2, "{found:?}");
+    for color in &PALETTE[..2] {
+        assert!(
+            found
+                .iter()
+                .any(|d| d.colors.iter().all(|rgb| rgb == color)),
+            "{found:?}"
+        );
+    }
+    assert!(render(false, false).is_empty());
+    assert!(!render(true, true)
+        .iter()
+        .any(|d| d.colors == [PALETTE[0]; 9]));
+}
