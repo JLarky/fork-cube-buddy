@@ -190,3 +190,28 @@ main:has(.pll) { justify-content:start; padding-bottom:max(18px,env(safe-area-in
 .solve code.pll-moves { max-width:100%; padding:12px 16px; border-radius:14px; background:#e9f1ff; color:#274b9a; font:700 clamp(17px,5cqw,20px)/1.6 ui-monospace,monospace; word-spacing:3px; text-align:left }
 .instructions:has(.pll-moves, [data-action=pll-practice]) .step-buttons { grid-template-columns:1fr }
 .instructions:has(.pll-moves, [data-action=pll-practice]) .step-buttons .primary { grid-column:1 }
+/* The overview: four steps in solve order, and what to learn next. */
+.cfop-steps { width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.btn.cfop-step { flex-direction:column; gap:3px; min-height:0; padding:14px 8px 12px; border:2px solid var(--border); border-radius:20px; background:white; box-shadow:0 3px 0 #e4e8ee; line-height:1.2 }
+.cfop-step > svg { width:min(56%,104px); margin-bottom:4px }
+.cfop-step strong { display:flex; align-items:center; gap:8px; font-size:clamp(20px,2.3vw,24px); font-weight:1000 }
+.cfop-step strong b { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; background:#dbe6fb; color:#254fbb; font-size:15px }
+.cfop-step span { font-size:clamp(14px,1.5vw,16px); font-weight:700; text-wrap:balance }
+.cfop-step small { display:flex; align-items:center; gap:3px; margin-top:2px; font-size:14px; color:var(--muted) }
+.cfop-step small svg { color:#047356; stroke-width:4 }
+@media (hover:hover) { .btn.cfop-step:hover { border-color:#5683ef; background:#edf4ff } }
+@media (max-width:760px) {
+  .cfop-steps { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  .btn.cfop-step { padding:12px 6px 10px }
+  .cfop-step > svg { width:min(46%,90px) }
+}
+/* Sheets with words for names: the name gets the whole row, the tick moves up. */
+.pll:not([data-set=pll]) .pll-card { grid-template-rows:44px auto }
+.pll:not([data-set=pll]) .pll-card > button:first-child { padding-top:10% }
+.pll:not([data-set=pll]) .pll-card > button:last-child { grid-area:1/2 }
+.pll:not([data-set=pll]) .pll-card b { justify-content:center; height:auto; min-height:38px; padding:2px 4px 6px; font-size:clamp(13px,1.5vw,15px); line-height:1.1; text-align:center; text-wrap:balance }
+[data-set=f2l] .pll-card > button:first-child > svg { width:70%; aspect-ratio:auto }
+[data-set=f2l] .pll-spot svg,[data-set=f2l].pll-setup > svg { width:24% }
+.pll-course .pll-six[data-count='10'] { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px 10px; width:min(100%,440px,58svh) }
+.pll-course .pll-six[data-count='10'] figure { font-size:clamp(13px,1.5vw,16px); gap:1px }
+.pll-course .pll-six[data-count='3'] figure,.pll-course .pll-six[data-count='4'] figure { max-width:150px; font-size:clamp(13px,1.6vw,17px) }

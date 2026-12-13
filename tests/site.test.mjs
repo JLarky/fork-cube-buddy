@@ -2066,6 +2066,8 @@ test('PLL selection, playback and training live independently of solve progress'
       return localStorage.progress
     }, scramble)
     await tap('speed')
+    assert.equal(await tab.locator('.cfop-step').count(), 4)
+    await tap('speed/pll')
     assert.equal(await tab.locator('.pll-card').count(), 21)
     assert.equal(await tab.locator('.pll-card[data-picked=true]').count(), 2)
     await tap('pick-two')
@@ -2119,6 +2121,7 @@ test('PLL selection, playback and training live independently of solve progress'
     await control('case-Aa').waitFor()
     await tab.goForward()
     await tap('pll-back')
+    await tap('speed')
     await tap('home')
     assert.equal(await tab.evaluate(() => localStorage.progress), progress)
     assert.deepEqual(failures, [])
@@ -2170,7 +2173,139 @@ test('PLL video loads only on request, pauses the cube and links to the same cha
   }
 })
 
-test('PLL tutorial: every step and every answer fits a phone, in both languages', async () => {
+test('CFOP overview names the next stop, and the OLL and F2L sheets play, link and train like PLL', async () => {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+  tab.setDefaultTimeout(5000)
+  const control = (a) => tab.locator(`[data-action="${a}"]`).first()
+  const tap = (a) => control(a).click()
+  const failures = []
+  tab.on('pageerror', (e) => failures.push(e))
+  const requests = []
+  await tab.route(/youtube/, (route) => {
+    requests.push(new URL(route.request().url()))
+    return route.fulfill({ contentType: 'text/html', body: 'Video' })
+  })
+  const wide = () => tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#speed')
+    assert.deepEqual(await tab.locator('.cfop-step strong').allInnerTexts(), ['1\nCross', '2\nF2L', '3\nOLL', '4\nPLL'])
+    assert.match(await tab.locator('.cfop-next .primary').innerText(), /Start with the tutorial/)
+    assert.equal(await control('speed/tutorial').count(), 1)
+    // The next stop follows what has been read and learned: PLL, OLL, cross, F2L.
+    await tab.evaluate(() => {
+      localStorage.pllTutorial = '0 111111'
+      localStorage.pllLearned = 'Ub Ua H Z T Y'
+    })
+    await tab.reload()
+    assert.match(await tab.locator('.cfop-next .primary').innerText(), /OLL: the tutorial/)
+    assert.match(await control('speed/pll').innerText(), /6 \/ 21 learned/)
+    await tab.evaluate(() => {
+      localStorage.ollTutorial = '0 1111'
+      localStorage.ollLearned = 'Line Hook Dot Sune AntiSune DoubleSune Pi Chameleon Kite Headlights'
+    })
+    await tab.reload()
+    assert.match(await tab.locator('.cfop-next .primary').innerText(), /The cross underneath/)
+    assert.ok(await wide())
+
+    await tap('speed/oll')
+    assert.equal(await tab.locator('.pll-card').count(), 60)
+    assert.deepEqual(await tab.locator('.pll-first .pll-card b').allInnerTexts(), [
+      'Line',
+      'Hook',
+      'Dot',
+      'Sune',
+      'Anti-Sune',
+      'Double Sune',
+      'Pi',
+      'Chameleon',
+      'Kite',
+      'Headlights',
+    ])
+    assert.equal(await tab.locator('.pll-start').count(), 0)
+    assert.ok(await wide())
+    // OLL pictures know yellow, gray, and corners left open while only edges count.
+    const paints = await tab.locator('.pll-card svg rect').evaluateAll((all) => [
+      ...new Set(all.map((r) => r.getAttribute('fill'))),
+    ])
+    assert.equal(paints.length, 2)
+    assert.equal(await tab.locator('.pll-card').first().locator('rect[opacity]').count(), 12)
+    await tap('case-Chameleon')
+    assert.equal(await tab.locator('h2').innerText(), 'Chameleon')
+    assert.match(tab.url(), /#speed\/oll\/Chameleon$/)
+    assert.match(await control('pll-video').innerText(), /CubeHead on YouTube · 4:26/)
+    await tap('pll-video')
+    await tab.frameLocator('iframe').getByText('Video').waitFor()
+    assert.equal(requests[0].pathname, '/embed/6PSBaxlBqRg')
+    assert.equal(requests[0].searchParams.get('start'), '266')
+    await tab.keyboard.press('Escape')
+    // Two layers turn together for the small letters, all the way to the end.
+    assert.deepEqual(await tab.locator('.pll-notation button').allInnerTexts(), ['r', 'U', "R'", "U'", "r'", 'F', 'R', "F'"])
+    await tap('pll-rate')
+    await tap('pll-play')
+    await tab.locator('.pll-notation button[aria-current=step][data-action=step-8]').waitFor()
+    await tab.getByRole('button', { name: 'Play', exact: true }).waitFor()
+    await tap('pll-setup')
+    assert.equal(await tab.locator('h2').innerText(), 'Set up Chameleon')
+    await tap('pll-solved')
+    // The solver only turns outer layers. Its way there must end at the pictured case.
+    const moves = await tab.locator('.pll-moves').innerText()
+    const [actual, goal] = await tab.evaluate(async (moves) => {
+      const { createEngine, solved } = await import('/src/engine.ts')
+      const { ollCases, ollStart } = await import('/src/oll.ts')
+      const { target } = await import('/src/pll.ts')
+      const start = ollStart(ollCases.find((c) => c.id === 'Chameleon'))
+      return [(await createEngine()).apply(solved, moves), target(start).state]
+    }, moves)
+    assert.equal(actual, goal)
+    await tap('pll-ready')
+    assert.match(await tab.locator('main').innerText(), /OLL setup[\s\S]*Chameleon is ready!/)
+    await tap('pll-practice')
+    await tap('pll-back')
+    await tap('pick-two')
+    assert.equal(await tab.locator('.pll-card[data-picked=true]').count(), 10)
+    await tap('pll-recognize')
+    assert.equal(await tab.locator('.train-panel h2').innerText(), 'Which OLL is this?')
+    assert.equal(await control('train-help').count() + (await tab.locator('.train-choices .btn').count()), 5)
+    await tab.locator('.train-choices .btn').first().click()
+    assert.match(await tab.locator('.train-panel h2').innerText(), /^It’s /)
+    // PLL results keep their names. Other sheets file theirs under the sheet.
+    assert.match(await tab.evaluate(() => localStorage.getItem('pllTraining.v1')), /^\{"recognize:oll\/\w+"/)
+    await tap('train-exit')
+
+    await tab.goto(server.resolvedUrls.local[0] + '#speed/f2l')
+    assert.equal(await tab.locator('.pll-card').count(), 41)
+    assert.equal(await tab.locator('.pll-first .pll-card').count(), 4)
+    assert.equal(await tab.locator('.pll-start ol button').count(), 5)
+    assert.equal(await control('pll-recognize').count(), 0)
+    assert.ok(await wide())
+    await tap('case-Easy4')
+    assert.equal(await tab.locator('h2').innerText(), 'Easy 4')
+    assert.match(await tab.locator('.pll-spot').innerText(), /white facing left/)
+    assert.match(await tab.locator('.reason').innerText(), /Left Trigger[\s\S]*4:08/)
+    await tab.reload()
+    assert.deepEqual(await tab.locator('.pll-notation button').allInnerTexts(), ["L'", "U'", 'L'])
+    await tab.selectOption('#language', 'de')
+    assert.equal(await tab.locator('h2').innerText(), 'Einfach 4')
+    assert.match(await tab.locator('.pll-spot').innerText(), /Weiß zeigt nach links/)
+    await tap('pll-recall')
+    await tap('train-reveal')
+    assert.match(await tab.locator('.train-moves').innerText(), /L' U' L/)
+    assert.ok(await wide())
+    assert.deepEqual(failures, [])
+  } finally {
+    await tab.close()
+  }
+})
+
+// [address, chapters, steps, where the last step leads]
+const courses = [
+  ['speed/tutorial', 6, 38, 'speed/Ub'],
+  ['speed/oll/tutorial', 4, 21, 'speed/oll/Line'],
+  ['speed/f2l/tutorial', 5, 21, 'speed/f2l/Easy3'],
+  ['speed/cross', 3, 10, 'speed/f2l'],
+]
+for (const [address, chapterCount, stepCount, exit] of courses)
+test(`CFOP tutorial at ${address}: every step and every answer fits a phone, in both languages`, async () => {
   for (const lang of ['en', 'de']) {
     const tab = await browser.newPage({ viewport: { width: 390, height: 664 }, locale: 'en-US' })
     tab.setDefaultTimeout(5000)
@@ -2192,7 +2327,7 @@ test('PLL tutorial: every step and every answer fits a phone, in both languages'
         .then((result) => assert.deepEqual(result, { page: true, wide: true, clear: true }, `${lang} ${step}`))
     try {
       await tab.addInitScript((lang) => (localStorage.language = lang), lang)
-      await tab.goto(server.resolvedUrls.local[0] + '#speed/tutorial')
+      await tab.goto(server.resolvedUrls.local[0] + '#' + address)
       await tab.locator('.pll-course').waitFor()
       await tab.evaluate(() => document.fonts.ready)
       const chapters = new Set()
@@ -2227,9 +2362,9 @@ test('PLL tutorial: every step and every answer fits a phone, in both languages'
         if (!(await control('tutorial-next').count())) break
         await tap('tutorial-next')
       }
-      assert.equal(chapters.size, 6)
-      assert.ok(steps > 30)
-      assert.equal(await control('speed/Ub').count(), 1)
+      assert.equal(chapters.size, chapterCount)
+      assert.equal(steps, stepCount)
+      assert.equal(await control(exit).count(), 1)
       assert.deepEqual(failures, [])
     } finally {
       await tab.close()
@@ -2254,7 +2389,7 @@ test('PLL tutorial starts with the idea, lets the learner find, read and answer,
     for (let i = 0; i < n; i++) await tap('tutorial-next')
   }
   try {
-    await tab.goto(server.resolvedUrls.local[0] + '#speed')
+    await tab.goto(server.resolvedUrls.local[0] + '#speed/pll')
     assert.equal(await tab.locator('.pll-start ol button').count(), 6)
     assert.match(await tab.locator('.pll-start').innerText(), /New here\? Start with the tutorial/)
     assert.equal(await tab.locator('.pll-first .pll-card').count(), 6)
@@ -2386,6 +2521,7 @@ test('PLL setup routes solved and scanned cubes to the pictured case and resumes
   await page.setViewportSize({ width: 390, height: 844 })
   const saved = await page.evaluate(() => [localStorage.progress, localStorage.notation])
   await click('speed')
+  await click('speed/pll')
   await click('case-V')
   await click('pll-setup')
   await click('pll-manual')

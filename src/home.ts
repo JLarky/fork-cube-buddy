@@ -43,7 +43,7 @@ export function home(engine: Engine, resume: boolean) {
       ${destination(
         'speed',
         'Speedcubing',
-        t('The fast finish', 'Das schnelle Finale'),
+        t('Fast in four steps', 'Schnell in vier Schritten'),
         yellowUp(frames(cases.find((p) => p.id === 'Ub')!)[0]),
         '<path d="M4 57h22M12 72h14M2 87h24M154 31h12M158 44h20"/>',
       )}

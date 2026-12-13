@@ -61,7 +61,6 @@ import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
-import { pllTarget } from './pll'
 import { Library } from './library'
 import { home, startPage } from './home'
 import { Navigation } from './navigation'
@@ -110,7 +109,7 @@ let lastMix: Progress | undefined
 let section: Library | Speed | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
-let pllSetup: { speed: Speed; id: string; state: string; hold: string; notation: boolean } | undefined
+let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
 let pickerState: TrickPicker | undefined
 let view:
   | 'home'
@@ -151,8 +150,8 @@ function openAnchor(name: string) {
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
-  const [place, id, chapter] = name.split('/')
-  if (place === 'speed') section = new Speed(render, id, chapter)
+  const [place, ...path] = name.split('/')
+  if (place === 'speed') section = new Speed(render, path)
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -286,11 +285,11 @@ function startFast(progress: Progress, target = solved, pattern?: string) {
   render()
 }
 function setupPll(speed: Speed, action: string) {
-  const p = speed.setupCase
-  if (!p) return
+  const goal = speed.setupGoal
+  if (!goal) return
   speed.dispose()
   section = undefined
-  pllSetup = { speed, id: p.id, ...pllTarget(p), notation: true }
+  pllSetup = { speed, ...goal, notation: true }
   if (action === 'pll-solved') return startFast({ start: solved, index: 0, practice: 'pll' }, pllSetup.state)
   openSetup(action === 'pll-scan' ? 'scan' : 'manual')
 }
@@ -634,7 +633,7 @@ function render() {
   const state = timeline[index]
   let display = state
   const pattern = patterns.find((p) => p.id === route?.pattern)?.id
-  const pllLabel = pllSetup && `${stageName(7, 'pll')} · ${pllSetup.id}`
+  const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
   const notation = pllSetup?.notation ?? preferNotation
   const symbol = drill || pllSetup ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
   const demo = practice === 'demo'
@@ -865,8 +864,8 @@ function render() {
     forward = next('play', stageName(turns[index].stage))
     words = [milestones[turns[index - 1].stage]]
   } else if (view === 'done' && pllSetup) {
-    const { id } = pllSetup
-    content = `<span class="goal">${icon('Check')}${stageName(7, 'pll')}</span>
+    const { id, title } = pllSetup
+    content = `<span class="goal">${icon('Check')}${title}</span>
       <h2>${t(`${id} is ready!`, `${id} ist bereit!`)}</h2>
       <p>${t('Turn the whole cube to practice in this grip.', 'Dreh den ganzen Würfel zum Üben in diese Position.')}</p>
       ${holdLabel(hold)}`

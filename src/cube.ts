@@ -410,7 +410,7 @@ export class Cube {
   private frame = 0
   private wake = 0
   private last = 0
-  private turn?: { axis: T.Vector3; angle: number; layer?: number; duration?: number }
+  private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
   private interactive = false
   private picker?: {
     state: string
@@ -536,13 +536,16 @@ export class Cube {
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
     this.turn = undefined
-    if (move && /^[URFDLBMxy]['2]?$/.test(move)) {
-      // A slice turns like L, and x/y rotate all layers like R/U.
+    if (move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
+      // Slices turn like L, D and F. A small letter takes the slice next to
+      // its face along, and x/y/z rotate all layers like R/U/F.
       const face = move[0]
-      const axis = normal[face === 'M' ? 'L' : face === 'x' ? 'R' : face === 'y' ? 'U' : face]
-      const layer = face === 'M' ? 0 : 'xy'.includes(face) ? undefined : 1
+      const whole = 'xyz'.indexOf(face)
+      const slice = 'MES'.indexOf(face)
+      const axis = normal[whole >= 0 ? 'RUF'[whole] : slice >= 0 ? 'LDF'[slice] : face.toUpperCase()]
+      const layers = whole >= 0 ? undefined : slice >= 0 ? [0] : face === face.toUpperCase() ? [1] : [1, 0]
       const sign = move.endsWith("'") ? 1 : -1
-      this.turn = { axis, layer, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
+      this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.orient(0, 0)
       const near = normal.F.clone()
         .applyQuaternion(this.pivot.quaternion.clone().invert())
@@ -620,7 +623,7 @@ export class Cube {
     }
     pieces.forEach(({ home }, i) => {
       matrix.makeTranslation(home)
-      if (this.turn && (this.turn.layer === undefined || home.dot(this.turn.axis) === this.turn.layer))
+      if (this.turn && (!this.turn.layers || this.turn.layers.includes(Math.round(home.dot(this.turn.axis)))))
         matrix.premultiply(rotation)
       this.blocks.setMatrixAt(i, matrix)
     })
@@ -628,7 +631,8 @@ export class Cube {
     // A place either travels with its layer, or waits while pieces pass
     // through it. A frame left hanging over a turning layer looks broken:
     // show it at rest, before the turn and again once a piece has arrived.
-    const within = this.turn && this.placeHome && this.placeHome.dot(this.turn.axis) === this.turn.layer
+    const within =
+      this.turn && this.placeHome && this.turn.layers?.includes(Math.round(this.placeHome.dot(this.turn.axis)))
     if (within && this.placeRides) this.place.setRotationFromMatrix(rotation)
     else this.place.rotation.set(0, 0, 0)
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)

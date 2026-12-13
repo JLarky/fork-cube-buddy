@@ -1,11 +1,12 @@
 import './training.css'
-import { diagram, frames, setup, vary, type PLL } from './pll'
-import { clue } from './pll-tutorial'
+import { type Case, sequence, undo } from './moves'
+import { vary } from './pll'
+import type { CaseSet } from './sets'
 import { back, btn, icon, next, t } from './ui'
 
 const drills = ['recognize', 'recall', 'execute'] as const
 type Drill = (typeof drills)[number]
-const title = (mode: Drill) =>
+const drillName = (mode: Drill) =>
   ({
     recognize: t('Recognize', 'Erkennen'),
     recall: t('Recall', 'Abrufen'),
@@ -65,7 +66,7 @@ function totals(s: Score) {
   </div>`
 }
 
-function algorithm(p: PLL) {
+function algorithm(p: Case) {
   return `<div class="train-moves">${p.groups.map((group) => `<code>${group}</code>`).join(' ')}
     ${p.auf ? `<code class="train-auf">AUF: ${p.auf}</code>` : ''}</div>`
 }
@@ -74,10 +75,10 @@ export class Training {
   private mode: Drill
   private phase: 'stats' | 'question' | 'help' | 'running' | 'answer' | 'summary' = 'question'
   private readonly fromStats: boolean
-  private round: PLL[] = []
+  private round: Case[] = []
   private index = 0
   private results: Score[] = []
-  private choices: PLL[] = []
+  private choices: Case[] = []
   private angle = 0
   private tint = 0
   private guess = ''
@@ -89,8 +90,9 @@ export class Training {
   private keys?: AbortController
 
   constructor(
+    private set: CaseSet,
     mode: Drill | 'stats',
-    private pool: PLL[],
+    private pool: Case[],
     private exit: () => void,
     private redraw: () => void,
   ) {
@@ -98,7 +100,7 @@ export class Training {
     if (mode === 'stats') {
       this.phase = 'stats'
       const saved = scores()
-      this.mode = drills.find((d) => pool.some((p) => saved[`${d}:${p.id}`])) ?? 'recognize'
+      this.mode = set.drills.find((d) => pool.some((p) => saved[this.key(d, p)])) ?? set.drills[0]
     } else {
       this.mode = mode
       this.begin(pool)
@@ -124,11 +126,16 @@ export class Training {
     this.prepared = true
   }
 
+  // PLL was the first sheet, so its cases go by their bare names.
+  private key(mode: Drill, p: Case) {
+    return `${mode}:${this.set.id === 'pll' ? '' : this.set.id + '/'}${p.id}`
+  }
+
   private get current() {
     return this.round[this.index]
   }
 
-  private begin(cases: PLL[]) {
+  private begin(cases: Case[]) {
     this.round = shuffled(cases)
     this.results = []
     this.ask(0)
@@ -151,7 +158,7 @@ export class Training {
 
   private record(ok: boolean) {
     const score = { tries: 1, hits: Number(ok), total: ok ? this.elapsed : 0, best: ok ? this.elapsed : 0 }
-    const key = `${this.mode}:${this.current.id}`
+    const key = this.key(this.mode, this.current)
     const saved = scores()
     saved[key] = combine(saved[key] ?? empty, score)
     try {
@@ -169,7 +176,7 @@ export class Training {
   private get rows() {
     const saved = scores()
     return this.pool
-      .map((p) => ({ p, score: saved[`${this.mode}:${p.id}`] }))
+      .map((p) => ({ p, score: saved[this.key(this.mode, p)] }))
       .filter((row) => row.score)
       .sort((a, b) => accuracy(a.score) - accuracy(b.score))
   }
@@ -179,7 +186,7 @@ export class Training {
       if (!this.fromStats || this.phase === 'stats') return this.exit()
       this.phase = 'stats'
     } else if (this.phase === 'stats') {
-      const mode = drills.find((d) => action === 'train-tab-' + d)
+      const mode = this.set.drills.find((d) => action === 'train-tab-' + d)
       if (mode) this.mode = mode
       else if (action === 'train-weak')
         this.begin(this.rows.filter((r) => accuracy(r.score) < 0.8).map((r) => r.p))
@@ -264,19 +271,21 @@ export class Training {
     cancelAnimationFrame(this.frame)
   }
 
-  private recognize(p: PLL) {
+  private recognize(p: Case) {
     if (this.phase === 'question')
-      return `<h2>${t('Which PLL is this?', 'Welcher PLL ist das?')}</h2>
-      <div class="train-choices">${this.choices.map((c) => btn(`train-pick-${c.id}`, c.id)).join('')}</div>
+      return `<h2>${this.set.words().question}</h2>
+      <div class="train-choices">${this.choices.map((c) => btn(`train-pick-${c.id}`, this.set.name(c))).join('')}</div>
       ${btn('train-help', t('Show me how', 'Erklär’s mir'), 'Lightbulb', 'link')}`
     const ok = this.guess === p.id
-    return `<span class="train-verdict ${ok ? 'train-right' : 'train-miss'}">${ok ? icon('Check', 19) + t('Correct!', 'Richtig!') : t(`You chose ${this.guess}`, `Du hast ${this.guess} gewählt`)} · ${time(this.elapsed)}</span>
-      <h2>${t(`It’s ${p.id}`, `Das ist ${p.id}`)}</h2><p>${t(...p.spot)}</p>
+    const name = this.set.name(p)
+    const guess = this.set.name(this.choices.find((c) => c.id === this.guess)!)
+    return `<span class="train-verdict ${ok ? 'train-right' : 'train-miss'}">${ok ? icon('Check', 19) + t('Correct!', 'Richtig!') : t(`You chose ${guess}`, `Du hast ${guess} gewählt`)} · ${time(this.elapsed)}</span>
+      <h2>${t(`It’s ${name}`, `Das ist ${name}`)}</h2><p>${t(...p.spot)}</p>
       ${next('train-next', this.index + 1 === this.round.length ? t('See results', 'Zum Ergebnis') : undefined)}`
   }
 
-  private recall(p: PLL) {
-    return `<h2>${p.id}</h2>${
+  private recall(p: Case) {
+    return `<h2>${this.set.name(p)}</h2>${
       this.phase === 'question'
         ? `
       <p>${t('Can you remember the moves? Say them or trace them with your fingers.', 'Kennst du die Züge noch? Sag sie auf oder mach sie mit den Fingern nach.')}</p>
@@ -287,20 +296,21 @@ export class Training {
     }`
   }
 
-  private execute(p: PLL) {
+  private execute(p: Case) {
+    const name = this.set.name(p)
     if (this.phase === 'question')
-      return `<h2>${t(`Set up ${p.id}`, `${p.id} aufbauen`)}</h2>
+      return `<h2>${t(`Set up ${name}`, `${name} aufbauen`)}</h2>
       ${
         this.prepared
           ? `<span class="train-verdict train-right">${icon('Check')}${t('Ready to practice', 'Bereit zum Üben')}</span>`
           : `
       <p>${t('Start with a solved cube. Yellow on top, green in front.', 'Nimm einen gelösten Würfel. Gelb oben, Grün vorne.')}</p>
-      <code class="train-setup">${setup(p)}</code>`
+      <code class="train-setup">${undo(sequence(p)).join(' ')}</code>`
       }
       ${btn('pll-setup', t('Set up my cube', 'Würfel vorbereiten'), 'Box', 'link')}
       ${btn('train-start', t('Start timer', 'Timer starten'), 'CirclePlay', 'primary train-clock')}
       <small>${t('Tap or press Space to start and stop.', 'Zum Starten und Stoppen tippen oder Leertaste drücken.')}</small>`
-    return `<small>${p.id}</small><h2>${time(this.elapsed)}</h2>
+    return `<small>${name}</small><h2>${time(this.elapsed)}</h2>
       ${algorithm(p)}<p>${t('Did you solve the cube?', 'Hast du den Würfel gelöst?')}</p>
       <div class="train-grade">${btn('train-no', t('Missed', 'Nicht gelöst'))}${btn('train-yes', t('Solved!', 'Gelöst!'), 'Check', 'primary')}</div>
       ${btn('train-discard', t('Discard time and retry', 'Zeit verwerfen und neu starten'), 'RotateCcw', 'link')}`
@@ -309,21 +319,25 @@ export class Training {
   private play() {
     const p = this.current
     const quiz = this.mode === 'recognize'
-    const state = vary(frames(p)[0], quiz ? this.tint : 0)
+    const { set } = this
+    const name = set.name(p)
+    const tint = quiz ? this.tint : 0
     const angle = quiz ? this.angle : 0
-    const help = this.phase === 'help' ? clue(p, state, angle) : undefined
-    const align = angle && p.id !== 'H' && p.id !== 'Z' && !this.aligned
+    const help = this.phase === 'help' ? set.clue?.(p, vary(set.start(p), tint), angle) : undefined
+    // H and Z look the same from every side: there is nothing to line up.
+    const symmetric = set.id === 'pll' && (p.id === 'H' || p.id === 'Z')
+    const align = angle && !symmetric && !this.aligned
     const aligned = quiz && (this.phase === 'answer' || this.aligned)
     const explanation =
-      help &&
+      this.phase === 'help' &&
       `<small>${t('Walkthrough · Not scored', 'Erklärung · Ohne Wertung')}</small>
-      <h2>${t(`It’s ${p.id}`, `Das ist ${p.id}`)}</h2>
-      ${this.aligned ? '' : help.text}
+      <h2>${t(`It’s ${name}`, `Das ist ${name}`)}</h2>
+      ${this.aligned ? '' : (help?.text ?? '')}
       ${
         align
           ? btn('train-align', t('Line it up', 'Bild ausrichten'), 'RotateCcw', 'primary')
           : `
-        ${p.id === 'H' || p.id === 'Z' ? '' : `<p>${t(...p.spot)}</p>`}
+        ${symmetric ? '' : `<p>${t(...p.spot)}</p>`}
         ${next('train-next', this.index + 1 === this.round.length ? t('Finish round', 'Runde beenden') : undefined)}`
       }`
     const body =
@@ -333,12 +347,12 @@ export class Training {
         : `
       <div class="train-play">
         <div class="train-view">
-          <div class="train-picture${aligned ? ' aligned' : ''}" style="--angle:${angle === 270 ? -90 : angle}deg">${diagram(state, this.aligned ? undefined : help?.focus)}</div>
+          <div class="train-picture${aligned ? ' aligned' : ''}" style="--angle:${angle === 270 ? -90 : angle}deg">${set.picture(p, tint, this.aligned ? undefined : help?.focus)}</div>
           ${aligned ? `<small>${t('Lined up like the case sheet', 'Wie in der Übersicht ausgerichtet')}</small>` : ''}
         </div>
-        <div class="train-panel">${explanation ?? this[this.mode](p)}</div>
+        <div class="train-panel">${explanation || this[this.mode](p)}</div>
       </div>`
-    return `<div class="train-heading">${title(this.mode)}<span>${this.index + 1} / ${this.round.length}</span></div>
+    return `<div class="train-heading">${drillName(this.mode)}<span>${this.index + 1} / ${this.round.length}</span></div>
       <div class="progress"><i style="width:${(100 * (this.index + 1)) / this.round.length}%"></i></div>${body}`
   }
 
@@ -347,11 +361,11 @@ export class Training {
     const score = this.results.reduce(combine, empty)
     const shown = this.round.length - score.tries
     return `<span class="trophy">${icon('Trophy', 54)}</span><h2>${t('Round complete!', 'Runde geschafft!')}</h2>
-      <p>${title(this.mode)}</p>${score.tries ? totals(score) : ''}
+      <p>${drillName(this.mode)}</p>${score.tries ? totals(score) : ''}
       ${shown ? `<small>${t(`Not scored: ${shown} with help`, `Ohne Wertung: ${shown} mit Hilfe`)}</small>` : ''}
       ${
         missed.length
-          ? `<p>${t('Review', 'Zum Wiederholen')}: ${missed.map((p) => p.id).join(', ')}</p>
+          ? `<p>${t('Review', 'Zum Wiederholen')}: ${missed.map((p) => this.set.name(p)).join(', ')}</p>
         ${btn('train-weak', t('Retry misses', 'Fehler wiederholen'), 'RotateCcw', 'primary')}`
           : ''
       }
@@ -361,8 +375,9 @@ export class Training {
 
   private stats() {
     const rows = this.rows
-    return `<h2>${t('Your PLL stats', 'Deine PLL-Statistik')}</h2>
-      <div class="train-tabs">${drills.map((d) => `<button aria-pressed="${this.mode === d}" data-action="train-tab-${d}">${title(d)}</button>`).join('')}</div>
+    const { title } = this.set
+    return `<h2>${t(`Your ${title} stats`, `Deine ${title}-Statistik`)}</h2>
+      <div class="train-tabs">${this.set.drills.map((d) => `<button aria-pressed="${this.mode === d}" data-action="train-tab-${d}">${drillName(d)}</button>`).join('')}</div>
       ${
         !rows.length
           ? `<p>${t('No attempts on this device yet. Try a round to see your results here.', 'Noch keine Versuche auf diesem Gerät. Hier siehst du nach dem Üben deine Ergebnisse.')}</p>`
@@ -370,8 +385,8 @@ export class Training {
         ${totals(rows.map((r) => r.score).reduce(combine, empty))}
         <small>${t('On this device · Times for correct attempts only', 'Auf diesem Gerät · Zeiten nur für richtige Versuche')}</small>
         ${rows.some((r) => accuracy(r.score) < 0.8) ? btn('train-weak', t('Practice cases below 80%', 'Fälle unter 80 % üben'), 'RotateCcw', 'primary') : ''}
-        <table><thead><tr><th>PLL</th><th>${t('Correct', 'Richtig')}</th><th>Ø</th><th>${t('Best', 'Bestzeit')}</th></tr></thead>
-          <tbody>${rows.map(({ p, score }) => `<tr><th scope="row">${p.id}</th><td>${score.hits}/${score.tries}</td><td>${avg(score)}</td><td>${best(score)}</td></tr>`).join('')}</tbody>
+        <table><thead><tr><th>${title}</th><th>${t('Correct', 'Richtig')}</th><th>Ø</th><th>${t('Best', 'Bestzeit')}</th></tr></thead>
+          <tbody>${rows.map(({ p, score }) => `<tr><th scope="row">${this.set.name(p)}</th><td>${score.hits}/${score.tries}</td><td>${avg(score)}</td><td>${best(score)}</td></tr>`).join('')}</tbody>
         </table>`
       }`
   }
