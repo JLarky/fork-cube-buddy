@@ -19,20 +19,20 @@ svg { display:block; flex-shrink:0 }
 header { display:flex; align-items:center; justify-content:space-between; width:min(90%,1250px); margin:0 auto; padding:clamp(20px,4vh,44px) 0 16px }
 .brand { font-size:clamp(24px,2.1vw,32px); font-weight:1000; letter-spacing:-1.3px; white-space:nowrap }
 .brand img { width:1.55em }
-.row, .tool, .btn, .language, small, .goal, .orientation, .orientation div { display:flex; justify-content:center; align-items:center; gap:12px }
-.tool, .btn, .language { position:relative; border:2px solid var(--border); background:white; border-radius:17px; font-weight:900; transition:transform .15s, border-color .2s, box-shadow .15s; cursor:pointer; box-shadow:0 3px 0 #e4e8ee }
-.tool, .language { border-radius:100px; min-height:48px; box-shadow:0 2px 0 #eaedf1 }
+.row, .tool, .btn, .preference, small, .goal, .orientation, .orientation div { display:flex; justify-content:center; align-items:center; gap:12px }
+.tool, .btn, .preference { position:relative; border:2px solid var(--border); background:white; border-radius:17px; font-weight:900; transition:transform .15s, border-color .2s, box-shadow .15s; cursor:pointer; box-shadow:0 3px 0 #e4e8ee }
+.tool, .preference { border-radius:100px; min-height:48px; box-shadow:0 2px 0 #eaedf1 }
 .tool { width:48px; flex-shrink:0 }
-.language { padding:0 15px; gap:9px; font-size:16px }
-.language b { display:none }
-.language select, .tool input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.preference { padding:0 15px; gap:9px; font-size:16px }
+.preference b { display:none }
+.preference select, .tool input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 .btn { min-height:62px; font-size:19px; padding:0 24px; gap:10px; line-height:1.15 }
 .btn.primary { background:var(--blue); border-color:var(--blue); color:white; box-shadow:0 5px 0 #1f47ba }
 .btn.link { color:#305dcf; font-size:17px; border:none; background:none; box-shadow:none; padding:0; min-height:44px }
 .btn.link svg { width:21px }
 .btn:disabled, .tool:disabled { opacity:.48; cursor:default; box-shadow:none }
 @media (hover:hover) {
-  .tool:not(:disabled):hover,.btn:not(:disabled):hover,.language:hover { transform:translateY(-2px); border-color:#afc5ef }
+  .tool:not(:disabled):hover,.btn:not(:disabled):hover,.preference:hover { transform:translateY(-2px); border-color:#afc5ef }
   .btn.primary:not(:disabled):hover { background:#2359e8; border-color:#2359e8; box-shadow:0 6px 0 #1f47ba }
   .btn.link:hover { color:#183e9c }
   .faces button:hover { transform:scale(1.05) }
@@ -211,13 +211,19 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .scan {padding-top:8px}
   .camera-tools .btn {min-height:48px}
 }
+@media (max-width:680px) {
+  .preference { padding:0 10px; font-size:15px; gap:5px }
+  .preference span,.language svg:first-child {display:none}
+  .preference b {display:block}
+}
+@media (max-width:410px) {
+  .preference {padding:0 7px;min-width:44px}
+  .preference svg:last-of-type {display:none}
+}
 @media (max-width:540px) {
   .brand {font-size:21px;gap:6px;letter-spacing:-.8px}
   .brand img {width:34px}
-  .language { padding:0 10px; font-size:15px; gap:5px }
-  .language span,.language svg:first-child {display:none}
-  .language b {display:block}
-  .language, .tool {min-height:44px}
+  .preference, .tool {min-height:44px}
   .tool {width:44px}
   .controls {gap:8px}
   .hero { gap:14px; margin:8px 0 0 }
@@ -255,6 +261,11 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:800 }
   .goal {font-size:17px}
   .faces {gap:16px 12px}
   .faces span {font-size:14px}
+}
+@media (max-width:355px) {
+  .brand {font-size:17px;gap:4px}
+  .brand img {width:27px}
+  .controls {gap:5px}
 }
 
 @media (max-width:540px) {

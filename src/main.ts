@@ -14,6 +14,7 @@ import {
   back,
   btn,
   colorName,
+  cubeStyle,
   dot,
   grid,
   header,
@@ -77,7 +78,7 @@ function speak(cues: Cue[]) {
 function show(state: string, move?: string, piece?: string, orientation?: string, selectable?: string[]) {
   $('#model').append(holder)
   try {
-    model ??= new Cube(holder)
+    model ??= new Cube(holder, cubeStyle())
     model.show(state, {
       interactive: true,
       move,
@@ -592,6 +593,11 @@ document.addEventListener('keydown', (e) => {
 })
 document.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement
+  if (target.id === 'cube-style') {
+    localStorage.cubeStyle = target.value
+    $('#cube-style-name').textContent = target.selectedOptions[0].text
+    model?.setStyle(cubeStyle())
+  }
   if (target.id === 'language') {
     language(target.value)
     render()

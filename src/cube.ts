@@ -59,16 +59,90 @@ export function pieceLocation(state: string, colors: string) {
     .join('')
 }
 
-// One draw call. Each piece carries a paint colour per axis; split the colour
-// exactly at the middle of the bevel, as on a moulded stickerless cube.
-function body() {
-  const geometry = new RoundedBoxGeometry(0.989, 0.989, 0.989, 5, 0.108)
+export type CubeStyle = 'simplified' | 'classic' | 'speed'
+
+// One instanced mesh for all 26 pieces. The detailed models add a rounded
+// tile to each face of the body; only the outward tiles are drawn.
+function cubieGeometry(style: CubeStyle) {
+  const { size, radius } = {
+    simplified: { size: 0.989, radius: 0.108 },
+    classic: { size: 0.984, radius: 0.066 },
+    speed: { size: 0.964, radius: 0.177 },
+  }[style]
+  const geometry = new RoundedBoxGeometry(size, size, size, 5, radius)
   const side = new T.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3)
   for (const { start, count, materialIndex } of geometry.groups) {
     const n = normal['RLUDFB'[materialIndex!]]
     for (let i = start; i < start + count; i++) side.setXYZ(i, n.x, n.y, n.z)
   }
   geometry.setAttribute('side', side)
+  if (style === 'simplified') return geometry
+
+  const positions = [...geometry.attributes.position.array]
+  const normals = [...geometry.attributes.normal.array]
+  const sides = [...side.array]
+  const indices = Array.from({ length: side.count }, (_, i) => i)
+  const caps = new Array<number>(side.count * 4).fill(0)
+  const { half, corner, bevel, top, base } = {
+    classic: { half: 0.416, corner: 0.08, bevel: 0.014, top: 0.503, base: 0.48 },
+    speed: { half: 0.494, corner: 0.056, bevel: 0.045, top: 0.497, base: 0.35 },
+  }[style]
+  for (const f of faces) {
+    const { out, right, up } = basis(f)
+    const center = positions.length / 3
+    positions.push(...out.clone().multiplyScalar(top).toArray())
+    normals.push(...out.toArray())
+    sides.push(...out.toArray())
+    caps.push(0, 0, 0, 1)
+    // Sweep a quarter-circle bevel around a rounded square, then extend
+    // its walls into the cubie. Each ring has four 90-degree corner arcs.
+    const steps = 8
+    const ring = 4 * (steps + 1)
+    for (let row = 0; row <= 6; row++) {
+      const angle = (Math.min(row, 4) * Math.PI) / 8
+      const width = corner - bevel + bevel * Math.sin(angle)
+      const z = row >= 5 ? base : top - bevel + bevel * Math.cos(angle)
+      const start = positions.length / 3
+      for (let i = 0; i < ring; i++) {
+        const quadrant = Math.floor(i / (steps + 1))
+        const a = ((quadrant + (i % (steps + 1)) / steps) * Math.PI) / 2
+        const radial = right.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a))
+        const diagonal = right
+          .clone()
+          .multiplyScalar(quadrant === 0 || quadrant === 3 ? 1 : -1)
+          .addScaledVector(up, quadrant < 2 ? 1 : -1)
+        const p = out
+          .clone()
+          .multiplyScalar(z)
+          .addScaledVector(diagonal, half - corner)
+          .addScaledVector(radial, width)
+        // Return the lip underneath the cap so the gap stays closed mid-turn.
+        if (row === 6) p.multiplyScalar(0.82)
+        const n = out.clone().multiplyScalar(Math.cos(angle)).addScaledVector(radial, Math.sin(angle))
+        positions.push(...p.toArray())
+        normals.push(...n.toArray())
+        sides.push(...out.toArray())
+        // Change in position per unit of extra corner radius.
+        caps.push(...radial.sub(diagonal).toArray(), 1)
+        const j = start + i
+        const k = start + ((i + 1) % ring)
+        if (row === 0) indices.push(center, j, k)
+        else indices.push(j - ring, j, k, j - ring, k, k - ring)
+      }
+    }
+  }
+  geometry.clearGroups()
+  geometry.setIndex(indices)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  geometry.setAttribute('side', new T.Float32BufferAttribute(sides, 3))
+  geometry.setAttribute('cap', new T.Float32BufferAttribute(caps, 4))
+  geometry.deleteAttribute('uv')
+  return geometry
+}
+
+function body(style: CubeStyle) {
+  const geometry = cubieGeometry(style)
   geometry.setAttribute(
     'home',
     new T.InstancedBufferAttribute(new Float32Array(pieces.flatMap((p) => p.home.toArray())), 3),
@@ -81,7 +155,12 @@ function body() {
   // Analytic softboxes in camera space. Occlusion increases as normals turn
   // into a seam, but the exposed outside corners still catch the lights.
   const material = new T.ShaderMaterial({
+    defines: { [style.toUpperCase()]: 1 },
     vertexShader: `
+      #ifndef SIMPLIFIED
+        attribute vec4 cap;
+        varying float tile, depth;
+      #endif
       attribute vec3 side, home, paintX, paintY, paintZ;
       attribute float border;
       varying vec3 paint, N, eye, sticker;
@@ -89,18 +168,44 @@ function body() {
       void main() {
         paint = abs(side.x) * paintX + abs(side.y) * paintY + abs(side.z) * paintZ;
         float exposure = dot(home, normal);
-        sticker = vec3(uv - .5, border);
-        if (dot(home, side) < .5) {
-          sticker.z = 0.;
-          paint = vec3(.018, .024, .053) + .36 * (paintX + paintY + paintZ) * smoothstep(.27, .7, exposure);
-        }
-        ao = smoothstep(.48, 1., exposure);
-        N = normalMatrix * mat3(instanceMatrix) * (normal + .145 * position);
-        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.);
+        vec3 p = position;
+        #ifdef SIMPLIFIED
+          sticker = vec3(uv - .5, border);
+          if (dot(home, side) < .5) {
+            sticker.z = 0.;
+            paint = vec3(.018, .024, .053) + .36 * (paintX + paintY + paintZ) * smoothstep(.27, .7, exposure);
+          }
+          ao = smoothstep(.48, 1., exposure);
+        #else
+          tile = cap.w;
+          depth = dot(p, side);
+          #ifdef SPEED
+            // Only corners at a four-way junction are deeply rounded. Keep
+            // the outer silhouette square, even on the same piece.
+            float faceCount = dot(home, home);
+            if (dot(sign(p), home) <= 2. - faceCount) {
+              float extra = .24 - .086 * (faceCount - 1.);
+              p += cap.xyz * extra;
+            }
+          #endif
+          if (tile > .5 && dot(home, side) < .5) p = vec3(0.);
+          vec2 face = abs(side.x) > .5 ? p.zy : abs(side.y) > .5 ? p.xz : p.xy;
+          sticker = vec3(face, border * tile);
+          ao = smoothstep(.1, 1., exposure);
+          #ifdef SPEED
+            // Light bounces off the pale plastic inside a speed cube.
+            ao = mix(.455, 1., ao);
+          #endif
+        #endif
+        N = normalMatrix * mat3(instanceMatrix) * (normal + .145 * p);
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.);
         eye = -mv.xyz;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
+      #ifndef SIMPLIFIED
+        varying float tile, depth;
+      #endif
       varying vec3 paint, N, eye, sticker;
       varying float ao;
       void main() {
@@ -116,13 +221,41 @@ function body() {
         float white = smoothstep(.70, .93, min(paint.r, min(paint.g, paint.b)));
         vec3 color = paint * mix(light, vec3(1.), .20 + .56 * white);
         color -= (.68 - .5 * white) * max(color - vec3(.77, .8, .86), 0.);
-        color += .43 * panel + .34 * rim + (.065 - .21 * paint) * fresnel;
+        #ifdef SIMPLIFIED
+          color += .43 * panel + .34 * rim + (.065 - .21 * paint) * fresnel;
+        #else
+          // The softboxes behind the cube skim the top and the glossy rims.
+          float sky = pow(max(0., dot(r, normalize(vec3(.29, .72, -.63)))), 10.);
+          float strip = pow(max(0., dot(r, normalize(vec3(-.92, .16, -.33)))), 16.);
+          float sheen = panel + .75 * rim + .62 * sky + .52 * strip;
+          vec3 gloss = .32 + .68 * paint;
+          color = pow(max(color, vec3(0.)), vec3(1.26)) * (1.10 - .08 * white);
+          #ifdef CLASSIC
+            if (tile < .5) {
+              color = vec3(.007, .007, .009) * light + .52 * sheen * sheen + .10 * fresnel;
+            } else {
+              color += gloss * (.15 - .09 * white) * sheen + .045 * fresnel;
+              color *= mix(.52, 1., smoothstep(.49, .503, depth));
+            }
+          #else
+            color += gloss * (.19 - .13 * white) * sheen + (.035 - .17 * white) * fresnel;
+            if (tile < .5) color = vec3(.39, .34, .24);
+            else {
+              color = mix(vec3(.17, .15, .10), color, smoothstep(.32, .47, depth));
+              color *= mix(.86, 1., smoothstep(.48, .497, depth));
+            }
+          #endif
+        #endif
         color *= mix(.21, 1., ao);
         // Each sticker has its own UV square. Trace a rounded rectangle in
         // that space so the ink stays on the plastic throughout a turn.
         float width = sticker.z;
         if (width > 0.) {
-          float d = length(max(abs(sticker.xy) - .27, 0.)) - .11;
+          #ifdef CLASSIC
+            float d = length(max(abs(sticker.xy) - .27, 0.)) - .07;
+          #else
+            float d = length(max(abs(sticker.xy) - .27, 0.)) - .11;
+          #endif
           float aa = clamp(.5 * fwidth(d), .001, .05);
           vec3 ink = mix(vec3(1.), vec3(.009, .015, .045), smoothstep(-aa, aa, d));
           color = mix(ink, color, smoothstep(width - aa, width + aa, abs(d)));
@@ -175,7 +308,7 @@ export class Cube {
   private camera = new T.PerspectiveCamera(20, 1, 1, 30)
   private scene = new T.Scene()
   private pivot = new T.Group()
-  private blocks = body()
+  private blocks: ReturnType<typeof body>
   private guide = arrow()
   private observer: ResizeObserver
   private orientation = new T.Quaternion()
@@ -190,7 +323,8 @@ export class Cube {
   private pitch = 0
   private yaw = 0
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, style: CubeStyle = 'simplified') {
+    this.blocks = body(style)
     const el = this.canvas
     el.style.cssText = 'display:block;width:100%;height:100%'
     container.append(el)
@@ -329,6 +463,21 @@ export class Cube {
     })
     this.blocks.instanceMatrix.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
+  }
+
+  setStyle(style: CubeStyle) {
+    const { geometry, material } = this.blocks
+    const next = cubieGeometry(style)
+    // Keep the live palette and lesson outlines, even halfway through a turn.
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      if (attribute instanceof T.InstancedBufferAttribute) next.setAttribute(name, attribute)
+    }
+    this.blocks.geometry = next
+    this.blocks.boundingSphere = null
+    geometry.dispose()
+    material.defines = { [style.toUpperCase()]: 1 }
+    material.needsUpdate = true
+    this.request()
   }
 
   resetView() {

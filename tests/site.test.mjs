@@ -71,6 +71,31 @@ after(async () => {
   assert.deepEqual(errors, [])
 })
 
+test('cube styles switch in place, persist and leave the lesson alone', async () => {
+  const style = page.locator('#cube-style')
+  const canvas = page.locator('#model canvas')
+  assert.equal(await style.inputValue(), 'simplified')
+  const simplified = await canvas.screenshot()
+  await style.selectOption('classic')
+  const classic = await canvas.screenshot()
+  await style.selectOption('speed')
+  const speed = await canvas.screenshot()
+  assert.ok(!simplified.equals(classic) && !classic.equals(speed) && !speed.equals(simplified))
+  await page.reload()
+  assert.equal(await style.inputValue(), 'speed')
+  await click('practice')
+  await click('demo')
+  await click('play')
+  const move = await page.locator('.goal').elementHandle()
+  const original = await canvas.elementHandle()
+  for (const id of ['classic', 'speed', 'simplified']) {
+    await style.selectOption(id)
+    assert.ok(await move.evaluate((el) => el.isConnected))
+    assert.ok(await original.evaluate((el) => el.isConnected))
+  }
+  await click('home')
+})
+
 test('bilingual lesson, explanation, replay, and finish', async () => {
   await page.locator('#language').selectOption('de')
   assert.match(await page.locator('h1').innerText(), /Würfel/)

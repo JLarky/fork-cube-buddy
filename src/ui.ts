@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  Box,
   Globe,
   Volume2,
   VolumeX,
@@ -32,6 +33,7 @@ import {
   Pause,
 } from 'lucide'
 import { COLORS, hex, paintName } from './palette'
+import type { CubeStyle } from './cube'
 import type { RGB } from './engine'
 
 const icons = {
@@ -43,6 +45,7 @@ const icons = {
   ArrowLeft,
   ArrowUp,
   Check,
+  Box,
   Globe,
   Volume2,
   VolumeX,
@@ -115,13 +118,29 @@ export const next = (action: string, label = t('Next', 'Weiter'), disabled = fal
 export const grid = (colors: string | RGB[]) =>
   `<div class="grid">${[...colors].map((c) => `<i style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`).join('')}</div>`
 
+export function cubeStyle(): CubeStyle {
+  const style = localStorage.cubeStyle
+  return style === 'classic' || style === 'speed' ? style : 'simplified'
+}
+
 export function header(sound: boolean) {
+  const styles: Record<CubeStyle, string> = {
+    simplified: t('Simplified', 'Vereinfacht'),
+    classic: t('Classic', 'Klassisch'),
+    speed: t('Speed Cube', 'Speedcube'),
+  }
+  const style = cubeStyle()
   document.documentElement.lang = t('en', 'de')
   $('header').innerHTML = `
     <button class="brand" data-action="home"><img alt="" src="./cube.svg">Cube Buddy</button>
     <div class="row controls">
       ${'speechSynthesis' in window || 'AudioContext' in window ? tool('sound', sound ? t('Mute', 'Ton aus') : t('Read aloud', 'Vorlesen'), sound ? 'Volume2' : 'VolumeX') : ''}
-      <label class="language">${icon('Globe', 20)}<span>${t('English', 'Deutsch')}</span><b>${t('EN', 'DE')}</b>${icon('ChevronDown', 17)}
+      <label class="preference">${icon('Box', 20)}<span id="cube-style-name">${styles[style]}</span>${icon('ChevronDown', 17)}
+        <select aria-label="${t('Cube style', 'Würfelstil')}" id="cube-style">${Object.entries(styles)
+          .map(([id, name]) => `<option value="${id}" ${id === style ? 'selected' : ''}>${name}</option>`)
+          .join('')}</select>
+      </label>
+      <label class="preference language">${icon('Globe', 20)}<span>${t('English', 'Deutsch')}</span><b>${t('EN', 'DE')}</b>${icon('ChevronDown', 17)}
         <select aria-label="${t('Language', 'Sprache')}" id="language"><option value="en">English</option><option value="de" ${german ? 'selected' : ''}>Deutsch</option></select>
       </label>
     </div>`
