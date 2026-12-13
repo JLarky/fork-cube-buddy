@@ -69,6 +69,7 @@ export const startPage = (learn: boolean) => `<section class="hero">
       learn
         ? `<div class="row study-links">
       ${btn('demo', t('Demo', 'Demo'), 'CirclePlay', 'link')}
+      ${btn('library', t('Tricks', 'Tricks'), 'BookOpen', 'link')}
       ${btn('practice', t('Practice', 'Üben'), 'Shuffle', 'link')}
     </div>`
         : ''

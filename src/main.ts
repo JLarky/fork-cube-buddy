@@ -46,6 +46,7 @@ import { Setup } from './setup'
 import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
+import { Library } from './library'
 import { home, startPage } from './home'
 import { Navigation } from './navigation'
 
@@ -64,6 +65,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
+let section: Library | undefined
 let pickerState: TrickPicker | undefined
 let view:
   | 'home'
@@ -80,13 +82,14 @@ let view:
 let exampleStep = 0
 let detail: 'play' | 'result' | 'why' | 'goal' | 'example' = 'play'
 
-const reloadIfUpdated = watchUpdates(() => view === 'home' && !setup && !choices && !searching)
+const reloadIfUpdated = watchUpdates(() => view === 'home' && !section && !setup && !choices && !searching)
 const engine = await createEngine()
 const scramble = engine.apply(solved, longDemo)
 
 const navigation = new Navigation(openAnchor)
 
 function leavePage() {
+  section = undefined
   stopLive()
   closeSetup()
   searching?.cancel()
@@ -100,6 +103,9 @@ function openAnchor(name: string) {
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
+  if (name === 'library' || name.startsWith('library/')) {
+    section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
+  }
   if (name === 'colors') return openSetup('manual')
   if (name === 'patterns' || name === 'patterns/undo') {
     choices = {
@@ -111,6 +117,7 @@ function openAnchor(name: string) {
 }
 
 function pageName() {
+  if (section) return section.page
   if (searching) return 'search'
   if (choices)
     return choices.source === 'solved'
@@ -136,13 +143,14 @@ function rememberPage() {
     lastMix,
     choices: choices && { ...choices },
     session: session && { ...session, progress: { ...session.progress } },
+    section: section?.snapshot(),
     setup: setup?.snapshot(),
     picker: pickerState?.snapshot(),
     retry: searching?.retry,
   }
   navigation.show(pageName(), () => {
     leavePage()
-    ;({ view, detail, exampleStep, lastMix, session, choices, setup, picker: pickerState } = saved)
+    ;({ view, detail, exampleStep, lastMix, session, choices, setup, section, picker: pickerState } = saved)
     if (saved.retry) return saved.retry()
     render()
   })
@@ -290,6 +298,7 @@ function openSetup(mode: string) {
   render()
 }
 function go(to: typeof view) {
+  section = undefined
   searching?.cancel()
   searching = undefined
   choices = undefined
@@ -375,6 +384,15 @@ function render() {
   }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
+  if (section) {
+    main.innerHTML = section.render()
+    const example = section.example
+    if (example) {
+      show(example.state, example.move, example.piece, example.hold)
+      if (!document.hidden && example.local) speak([example.local])
+    }
+    return
+  }
   if (view === 'practice') {
     main.innerHTML = practicePicker(engine)
     speak(['chooseDrill'])
@@ -662,7 +680,7 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (setup || view === 'home' || e.defaultPrevented || e.isComposing) return
+  if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
@@ -702,6 +720,8 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
+  if (action === 'library') return openAnchor(action)
+  if (section) return section.action(action)
   if (action === 'stop-search') {
     searching?.cancel()
     searching = undefined

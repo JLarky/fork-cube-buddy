@@ -1991,3 +1991,32 @@ test('lesson goal, progress, explanation controls and teaching notes stay anchor
   }
   await click('home')
 })
+
+test('standalone trick examples work in every layer without changing the saved cube', async () => {
+  const tab = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+  tab.setDefaultTimeout(4000)
+  const tap = (a) => tab.locator(`[data-action="${a}"]`).first().click()
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#lessons')
+    await tap('library')
+    let count = 0
+    for (let layer = 0; layer < 3; layer++) {
+      await tap(`layer-${layer}`)
+      const cards = tab.locator('.library-card')
+      for (const card of await cards.all()) {
+        await card.click()
+        await tap('example-1')
+        assert.ok(await tab.locator('.example-moves [aria-current="step"]').innerText())
+        await tap('close-example')
+        count++
+      }
+    }
+    assert.equal(count, 24)
+    await tap('library-lrrl')
+    await tab.reload()
+    assert.match(await tab.locator('h2').innerText(), /Ub/)
+    assert.equal(await tab.evaluate(() => localStorage.progress), undefined)
+  } finally {
+    await tab.close()
+  }
+})

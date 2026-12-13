@@ -56,6 +56,7 @@ export function trickGuide(
   step: number,
   example: ReturnType<typeof trickExample>,
   guided = false,
+  close = btn('close-example', t('Back to my cube', 'Zurück zu meinem Würfel'), 'RotateCcw', 'link'),
 ) {
   const { why, spot, how, nameNote } = trickInfo(trick)
   const { local, setup } = example
@@ -101,7 +102,7 @@ export function trickGuide(
               ? `<p class="example-setup"><b>${t('Setup for this cube', 'Vorbereitung für diesen Würfel')}:</b> ${turnWords(setup)} ${t('The example starts after this turn.', 'Das Beispiel startet nach diesem Zug.')}</p>`
               : ''
         }
-        ${btn('close-example', t('Back to my cube', 'Zurück zu meinem Würfel'), 'RotateCcw', 'link')}
+        ${close}
       </div>
     </div></section>`
 }
