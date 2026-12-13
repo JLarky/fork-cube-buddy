@@ -96,8 +96,10 @@ export class Speed {
       } else if (action === 'pll-rate') {
         this.rate = this.rate === 2 ? 0.5 : this.rate * 2
       } else if (action === 'pll-play') {
-        if (this.step === n) this.step = 0
+        if (!this.playing && this.step === n) this.step = 0
         this.playing = !this.playing
+      } else if (action === 'pll-prev' || action === 'pll-next') {
+        this.step += action === 'pll-prev' ? -1 : 1
       } else if (action.startsWith('step-')) {
         this.playing = false
         this.step = Number(action.slice(5))
@@ -171,9 +173,9 @@ export class Speed {
           <div class="stage"><div id="model"></div></div>
           <div class="row pll-controls">
             ${tool('step-0', t('Reset', 'Zurücksetzen'), 'RotateCcw')}
-            ${tool(`step-${this.step - 1}`, t('Previous', 'Zurück'), 'ArrowLeft', this.playing || !this.step)}
+            ${tool('pll-prev', t('Previous', 'Zurück'), 'ArrowLeft', this.playing || !this.step)}
             ${btn('pll-play', this.playing ? t('Pause', 'Pause') : t('Play', 'Start'), this.playing ? 'Pause' : 'CirclePlay', 'primary')}
-            ${tool(`step-${this.step + 1}`, t('Next', 'Weiter'), 'ArrowRight', this.playing || this.step === last)}
+            ${tool('pll-next', t('Next', 'Weiter'), 'ArrowRight', this.playing || this.step === last)}
             <button class="tool" data-action="pll-rate" aria-label="${t('Playback speed', 'Tempo')}">${this.rate}×</button>
           </div>
           <small class="pll-position">${this.step} / ${last}</small>

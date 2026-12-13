@@ -459,7 +459,8 @@ export class Cube {
 
   private request = () => {
     clearTimeout(this.wake)
-    if (!this.frame) this.frame = requestAnimationFrame(this.draw)
+    // Home and the libraries can leave a repeating lesson preview detached.
+    if (this.canvas.isConnected && !this.frame) this.frame = requestAnimationFrame(this.draw)
   }
 
   private draw = (now: number) => {

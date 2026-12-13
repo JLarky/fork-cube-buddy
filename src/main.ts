@@ -689,7 +689,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('input:not([type=checkbox]), textarea, select')) return
-  if (e.key === ' ' && target.closest('button, input')) return // Keep native keyboard activation.
+  if (e.key === ' ' && target.closest('button, input, summary')) return // Keep native keyboard activation.
+  if (section instanceof Speed) {
+    const control = e.key === ' ' ? 'pll-play' : e.key === 'ArrowLeft' ? 'pll-prev' : 'pll-next'
+    const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"]`)
+    if (!button) return // The timer handles Space during execution drills.
+    e.preventDefault()
+    if (!e.repeat) button.click()
+    return
+  }
 
   const action =
     detail === 'goal' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : view === 'turn' ? 'advance' : 'play'
@@ -724,7 +732,7 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
-  if (action === 'library' || action === 'speed') return openAnchor(action)
+  if (action === 'library' || action === 'speed' || action.startsWith('speed/')) return openAnchor(action)
   if (section) return section.action(action)
   if (action === 'stop-search') {
     searching?.cancel()

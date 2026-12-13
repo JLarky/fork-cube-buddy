@@ -2015,6 +2015,11 @@ test('standalone trick examples work in every layer without changing the saved c
     await tap('library-lrrl')
     await tab.reload()
     assert.match(await tab.locator('h2').innerText(), /Ub/)
+    await tap('speed/Ub')
+    await tab.keyboard.press('ArrowRight')
+    assert.match(await tab.locator('.pll-position').innerText(), /^1 \/ 11/)
+    await tab.goBack()
+    await tab.locator('[data-action="speed/Ub"]').waitFor()
     assert.equal(await tab.evaluate(() => localStorage.progress), undefined)
   } finally {
     await tab.close()

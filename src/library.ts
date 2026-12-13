@@ -155,7 +155,11 @@ export class Library {
         'BookOpen',
         'link library-index',
       )
-      return trickGuide(trick, this.step, example, false, close)
+      const pll = trick.id === 'lrrl' ? 'Ub' : trick.id === 'telephone' ? 'Ab' : undefined
+      const train = pll
+        ? btn(`speed/${pll}`, t(`Train ${pll} in Speedcubing`, `${pll} beim Speedcubing üben`), 'Timer')
+        : ''
+      return trickGuide(trick, this.step, example, false, train + close)
     }
     const layers = [t('First layer', 'Erste Ebene'), t('Middle', 'Mitte'), t('Last layer', 'Letzte Ebene')]
     const entries = this.entries.filter((entry) => entry.layer === this.layer)
