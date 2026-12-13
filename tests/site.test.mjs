@@ -238,6 +238,43 @@ test('lesson keys step once, go back, and respect focused controls', async () =>
   await click('home')
 })
 
+test('manual colors: randomize all six sides, keep the draft and teach the displayed cube', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click('manual')
+  await click('paint-R')
+  await click('square-0')
+  await click('randomize')
+  const colors = () =>
+    page.locator('.faces .grid i').evaluateAll((cells) => cells.map((c) => c.style.getPropertyValue('--c')))
+  const first = await colors()
+  assert.equal(first.length, 54)
+  assert.ok(await button('solve').isEnabled())
+  await page.locator('#language').selectOption('de')
+  assert.match(await button('randomize').innerText(), /Zufallswürfel/)
+  await click('randomize')
+  assert.notDeepEqual(await colors(), first)
+  await click('review-back')
+  assert.match(await button('square-0').getAttribute('aria-label'), /Rot/)
+  await click('undo')
+  assert.match(await button('square-0').getAttribute('aria-label'), /Leer/)
+  await page.locator('#language').selectOption('en')
+  await click('randomize')
+  const shown = await colors()
+  await click('solve')
+  const expected = await page.evaluate(async () => {
+    const { solved, side } = await import('/src/engine.ts')
+    const { COLORS } = await import('/src/palette.ts')
+    const { start } = JSON.parse(localStorage.progress)
+    if (start === solved) throw Error('Expected a scramble')
+    return [...'FRBLUD'].flatMap((f) => [...side(start, f)].map((c) => COLORS[c]))
+  })
+  assert.deepEqual(shown, expected)
+  await click('tricks')
+  assert.ok(await page.locator('.trick-card').count())
+  await click('home')
+  await page.setViewportSize({ width: 820, height: 1180 })
+})
+
 test('manual colors, invalid cube, correction and validation', async () => {
   await click('manual')
   for (const f of 'FRBLUD') {

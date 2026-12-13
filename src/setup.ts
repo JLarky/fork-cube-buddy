@@ -9,6 +9,19 @@ import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 const order = 'FRBLUD'
 const above = (f: string) => (f === 'U' ? 'B' : f === 'D' ? 'F' : 'U')
 const blank = [...faces].map((f) => `????${f}????`).join('')
+const randomize = () => btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize')
+
+// Shuffle with real turns, not random stickers, so every example is solvable.
+function randomCube(engine: Engine) {
+  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
+  let previous = ''
+  const moves = Array.from({ length: 25 }, () => {
+    previous = pick([...faces].filter((face) => face !== previous))
+    return previous + pick(['', "'", '2'])
+  })
+  return engine.apply(solved, moves.join(' '))
+}
+
 const steps = (n: number) =>
   `<div class="steps">${[...order].map((c, i) => `<i class="${i === n ? 'current' : ''}" style="--c:${COLORS[c]}">${i < n ? icon('Check', 16) : ''}</i>`).join('')}</div>`
 const center = (f: string) => `${colorName(f)} ${t('in the middle', 'in der Mitte')}`
@@ -30,6 +43,7 @@ export class Setup {
   private editing = false
   private paint = 'F'
   private history: string[] = []
+  private beforeRandom?: { state: string; face: string; paint: string; history: string[] }
   private scanner?: Scanner
   private tracker = new Tracker()
   private draft?: Assembly
@@ -281,6 +295,7 @@ export class Setup {
     const f = this.face
     const title = t('Copy this side', 'Male diese Seite nach')
     $('main').innerHTML = `<section class="work editor">${back('paint-back')}
+      ${!this.editing && this.source === 'manual' ? randomize() : ''}
       ${this.editing ? '' : steps(order.indexOf(f))}<h2>${title}</h2>${orientation(f)}
       <div class="board"></div><div class="row palette"></div>
       <div class="row paint-tools">${tool('undo', t('Undo', 'Rückgängig'), 'Undo2')}
@@ -320,7 +335,11 @@ export class Setup {
     let cues: Cue[]
     if (valid) {
       title = t('Is this your cube?', 'Ist das dein Würfel?')
-      if (this.lowConfidence) {
+      if (this.beforeRandom) {
+        title = t('A random cube', 'Ein Zufallswürfel')
+        hint = t('Try solving this one or shuffle again.', 'Löse diesen Würfel oder mische noch mal.')
+        cues = []
+      } else if (this.lowConfidence) {
         cues = ['unsure']
         hint = t(
           'I’m not sure about these pictures. Check the colors and which way up each side goes.',
@@ -355,7 +374,8 @@ export class Setup {
     const primary = picking
       ? next('patterns', t('Pick a pattern', 'Muster wählen'), !valid)
       : next(this.check ? 'accept' : 'solve', result?.action ?? t('Teach me', 'Zeig’s mir'), !valid)
-    $('main').innerHTML = `<section class="work review">${back('review-back')}<h2>${title}</h2>
+    $('main').innerHTML =
+      `<section class="work review">${back('review-back')}${this.beforeRandom ? randomize() : ''}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
       <div class="row">${valid && !this.check && !picking ? btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap') : ''}${primary}</div>
@@ -429,6 +449,20 @@ export class Setup {
       this.face = 'F'
       this.mode = 'paint'
       this.render()
+    }
+    if (a === 'randomize') {
+      const { state, face, paint, history } = this
+      this.beforeRandom ??= { state, face, paint, history }
+      this.state = randomCube(this.engine)
+      this.mode = 'review'
+      return this.render()
+    }
+    if (a === 'review-back' && this.beforeRandom) {
+      Object.assign(this, this.beforeRandom)
+      this.beforeRandom = undefined
+      this.editing = false
+      this.mode = 'paint'
+      return this.render()
     }
     if (a === 'review-back' && this.centers) return this.cb.cancel()
     if (a.startsWith('edit-') || a === 'review-back') {

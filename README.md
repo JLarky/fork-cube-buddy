@@ -4,6 +4,8 @@
 
 A bilingual English/German guide for a standard 3×3 speed cube. Start scanning from any side. Follow the center colors shown in the lesson (usually white up and green in front). No backend, remote fonts, accounts or image uploads. The app saves the solve, its six measured colors and preferences in browser storage, not camera frames. Read-aloud plays locally generated recordings, with a matching browser voice as a fallback.
 
+No cube handy? Choose **Enter colors → Randomize** to try a solvable scramble. Tap **Randomize** again for another cube, or **Back** to return to the colors you entered.
+
 During a lesson, press **Space** or **→** to go forward and **←** to go back. The timeline shows which of the seven stages you’re working on. **Notation and transcript** pairs each turn with its cube notation (such as `R`, `F'` or `U2`). Tap any row to jump to that turn, forward or backward. This updates your saved position and stops Live mode. Uncheck **Highlight current turn** to read ahead without the list following each move.
 
 **Pick a trick** is available at the start of a beginner solve or demo and between complete teaching sequences. Tap a trick to see eligible pieces, tap a marked piece on the cube to see what works on it, or select a highlighted goal. Drag to look behind the cube. The star marks a suggestion, not a required step. Try a Burger, park an edge with the Car, or choose between working on the last face and matching its edges when both are possible.
