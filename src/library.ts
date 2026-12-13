@@ -107,7 +107,10 @@ export class Library {
     if (!this.selected) return
     const { start, trick } = this.selected
     const { state, move, local } = trickExample(this.engine, start, trick, this.step)
-    return { state, move, hold: trick.hold, piece: trick.pieces[0], local: local[this.step - 1] }
+    // The full twist routine lists several corners. This example only
+    // demonstrates one repeat on the upper front right corner in grip DF.
+    const piece = trick.id === 'twists' ? 'DLF' : trick.pieces[0]
+    return { state, move, hold: trick.hold, piece, local: local[this.step - 1] }
   }
 
   action(action: string) {
@@ -132,7 +135,9 @@ export class Library {
     } else if (action.startsWith('layer-')) {
       this.layer = Number(action.slice(6))
       this.redraw()
-      document.querySelector<HTMLElement>(`[data-action="layer-${this.layer}"]`)?.focus({ preventScroll: true })
+      document
+        .querySelector<HTMLElement>(`[data-action="layer-${this.layer}"]`)
+        ?.focus({ preventScroll: true })
     } else if (action.startsWith('library-')) {
       this.selected = this.entries.find((entry) => entry.trick.id === action.slice(8))
       this.step = 0
@@ -144,7 +149,12 @@ export class Library {
     if (this.selected) {
       const { trick, start } = this.selected
       const example = trickExample(this.engine, start, trick, this.step)
-      const close = btn('close-example', t('Back to all tricks', 'Zurück zu allen Tricks'), 'BookOpen', 'link')
+      const close = btn(
+        'close-example',
+        t('Back to all tricks', 'Zurück zu allen Tricks'),
+        'BookOpen',
+        'link library-index',
+      )
       return trickGuide(trick, this.step, example, false, close)
     }
     const layers = [t('First layer', 'Erste Ebene'), t('Middle', 'Mitte'), t('Last layer', 'Letzte Ebene')]

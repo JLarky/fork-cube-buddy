@@ -5,14 +5,20 @@ main:has(.library) { justify-content:start }
 .library-layers button { min-height:44px; padding:4px clamp(8px,2.4vw,25px); color:#425673; border-radius:14px; font-size:clamp(15px,2vw,18px); line-height:1.15 }
 .library-layers button[aria-pressed=true] { color:white; background:var(--blue); box-shadow:0 2px 0 #1f47ba }
 .library-layers button[aria-pressed=false]:hover { color:var(--blue) }
-.library-group { width:100%; text-align:left }
-.library-group h3 { color:#254fbb; font-size:clamp(20px,2.3vw,25px); margin:8px 0 10px }
-.library-group > div { display:grid; gap:12px }
+.library-shelves { width:100%; display:grid; gap:18px }
+.library-group { display:grid; gap:12px; align-content:start; text-align:left }
+.library-group h3 { color:#254fbb; font-size:clamp(20px,2.3vw,25px); margin:8px 0 0 }
 .library-card { padding:8px 12px; text-align:left; font-size:clamp(17px,2vw,20px); gap:12px; line-height:1.2 }
 .library-card small { margin-top:3px; justify-content:start; font-size:clamp(14px,1.5vw,16px) }
 .library-card svg:first-child { width:clamp(44px,6vw,56px); filter:drop-shadow(0 2px 1px #17294524) }
 .library-card svg:last-child { color:var(--blue); margin-left:auto }
+/* Leave enough space for “Zurück” beside the longer German titles. */
+@media (max-width:480px) {
+  .trick-guide:has(.library-index) h2 { width:100%; padding-inline:80px 8px }
+}
 @media (min-width:720px) {
   .work.library { padding-top:0; gap:16px }
-  .library-group > div { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 18px }
+  .library-shelves { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 26px }
+  .library-group:only-child { grid-column:1/-1; width:min(100%,440px); justify-self:center }
+  .library-card { min-height:92px }
 }
