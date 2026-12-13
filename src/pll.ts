@@ -5,6 +5,7 @@ import { ring, rotate } from './tracker'
 export type PLL = {
   id: string
   family: number
+  videoStart: number // Seconds into CubeHead’s video, from cube.academy/pll-algs.
   groups: string[]
   auf: string
   spot: [string, string]
@@ -19,7 +20,7 @@ export type PLL = {
 // with the matching pair solved for G.
 export const cases: PLL[] = [
   {
-    id: 'Ua', family: 0,
+    id: 'Ua', family: 0, videoStart: 21,
     groups: ["R U R' U R'", "U' R2 U'", "R' U R' U R"], auf: 'U2',
     spot: [
       'Full row in front. On the left, the edge is the opposite color to both corners.',
@@ -31,7 +32,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Ub', family: 0,
+    id: 'Ub', family: 0, videoStart: 55,
     groups: ["R' U", "R' U'", "R' U'", "R' U", 'R U R2'], auf: '',
     spot: [
       'Full row in front. On the right, the edge is the opposite color to both corners.',
@@ -43,7 +44,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'H', family: 0,
+    id: 'H', family: 0, videoStart: 96,
     groups: ["M2 U'", 'M2 U2', "M2 U'", 'M2'], auf: '',
     spot: [
       'All four edges show the opposite color to their corners. Any side can face you.',
@@ -55,7 +56,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Z', family: 0,
+    id: 'Z', family: 0, videoStart: 124,
     groups: ["M' U'", "M2 U'", "M2 U'", "M' U2 M2"], auf: 'U',
     spot: [
       'Front and right form a checkerboard of the same two colors. They’re not opposites.',
@@ -67,7 +68,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Aa', family: 1,
+    id: 'Aa', family: 1, videoStart: 164,
     groups: ['x', "R' U R'", 'D2', "R U' R'", 'D2 R2', "x'"], auf: '',
     spot: [
       'Block at the front left. The two matching corners (headlights) face back.',
@@ -79,7 +80,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Ab', family: 1,
+    id: 'Ab', family: 1, videoStart: 201,
     groups: ['x', 'R2 D2', "R U R'", 'D2', "R U' R", "x'"], auf: '',
     spot: ['Block at the front left, headlights on the right.', 'Block vorne links, Scheinwerfer rechts.'],
     tip: [
@@ -88,7 +89,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'E', family: 1,
+    id: 'E', family: 1, videoStart: 229,
     groups: ["x'", "R U' R' D", "R U R' D'", "R U R' D", "R U' R' D'", 'x'], auf: '',
     spot: [
       'No bars or headlights. The right edge matches the front sticker of the front-right corner.',
@@ -100,7 +101,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'T', family: 2,
+    id: 'T', family: 2, videoStart: 289,
     groups: ["R U R' U'", "R' F R2 U'", "R' U'", "R U R' F'"], auf: '',
     spot: [
       'Headlights on the left with a short bar touching each end, one in front and one behind.',
@@ -112,7 +113,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'F', family: 2,
+    id: 'F', family: 2, videoStart: 332,
     groups: ["R' U' F'", "R U R' U'", "R' F R2 U'", "R' U' R U", "R' U R"], auf: '',
     spot: [
       'Full row on the left. The other three sides each show three different colors.',
@@ -124,7 +125,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Ja', family: 2,
+    id: 'Ja', family: 2, videoStart: 413,
     groups: ["R' U L' U2", "R U' R' U2", 'R L'], auf: "U'",
     spot: [
       'Full row in front. On each other side the matching pair is on the left as you face it.',
@@ -136,7 +137,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Jb', family: 2,
+    id: 'Jb', family: 2, videoStart: 370,
     groups: ["R U R' F'", "R U R' U'", "R' F", "R2 U' R'"], auf: "U'",
     spot: [
       'Full row on the left. On each other side the matching pair is on the right as you face it.',
@@ -148,7 +149,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Ra', family: 2,
+    id: 'Ra', family: 2, videoStart: 443,
     groups: ["R U' R' U'", 'R U R', 'D', "R' U' R", "D'", "R' U2 R'"], auf: "U'",
     spot: [
       'Headlights on the left. Only one bar touches them, at the front.',
@@ -160,7 +161,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Rb', family: 2,
+    id: 'Rb', family: 2, videoStart: 485,
     groups: ["R' U2 R U2", "R' F", "R U R' U'", "R' F' R2"], auf: "U'",
     spot: [
       'Headlights in front. Only one bar touches them, on the left.',
@@ -172,7 +173,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Y', family: 3,
+    id: 'Y', family: 3, videoStart: 528,
     groups: ['F', "R U' R' U'", "R U R' F'", "R U R' U'", "R' F R F'"], auf: '',
     spot: [
       'Two bars point toward the front-right corner. Its stickers show the opposite colors to the bars.',
@@ -184,7 +185,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'V', family: 3,
+    id: 'V', family: 3, videoStart: 654,
     groups: ["R' U R' U'", 'y', "R' F' R2 U'", "R' U R' F", 'R F'], auf: '',
     spot: [
       'Block at the front left, like Aa or Ab, but there are no headlights anywhere.',
@@ -196,7 +197,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Na', family: 3,
+    id: 'Na', family: 3, videoStart: 567,
     groups: ["R U R' U", "R U R' F'", "R U R' U'", "R' F", "R2 U' R'", "U2 R U' R'"], auf: '',
     spot: [
       'Every side has a bar on the right. The lone corner always shows the opposite color.',
@@ -208,7 +209,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Nb', family: 3,
+    id: 'Nb', family: 3, videoStart: 609,
     groups: ["R' U R U'", "R' F' U' F", "R U R' F", "R' F'", "R U' R"], auf: '',
     spot: [
       'Every side has a bar on the left. The lone corner always shows the opposite color.',
@@ -220,7 +221,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Ga', family: 4,
+    id: 'Ga', family: 4, videoStart: 710,
     groups: ['R2 U', "R' U R' U'", "R U' R2", "D U'", "R' U R D'"], auf: 'U',
     spot: [
       'Headlights on the left. A single bar sits at the right end of the front row.',
@@ -232,7 +233,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Gb', family: 4,
+    id: 'Gb', family: 4, videoStart: 740,
     groups: ['D', "R' U' R U", "D'", "R2 U R' U", "R U' R U'", 'R2'], auf: "U'",
     spot: [
       'Headlights on the left. The only bar is on the right face, toward the back.',
@@ -244,7 +245,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Gc', family: 4,
+    id: 'Gc', family: 4, videoStart: 775,
     groups: ['R2 F2', 'R U2 R U2', "R' F", "R U R' U'", "R' F R2"], auf: '',
     spot: [
       'Headlights on the right. A single bar sits at the left end of the front row.',
@@ -256,7 +257,7 @@ export const cases: PLL[] = [
     ],
   },
   {
-    id: 'Gd', family: 4,
+    id: 'Gd', family: 4, videoStart: 808,
     groups: ["R U R' U'", 'D', "R2 U' R U'", "R' U R' U", "R2 D'"], auf: 'U',
     spot: [
       'Headlights on the left. The only bar is on the right face, toward the front.',

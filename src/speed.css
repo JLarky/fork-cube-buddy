@@ -46,6 +46,11 @@ main:has(.pll,.pll-tour) { justify-content:start; padding-bottom:max(18px,env(sa
 .pll-notes h3 { font-size:21px; margin:0 0 4px }
 .pll-notes summary { cursor:pointer; font-weight:900; color:#305dcf }
 .pll-notes details p { margin-top:6px }
+.pll-video { width:min(94vw,800px,calc((100dvh - 124px)*16/9)); min-width:min(94vw,320px); max-width:94vw; padding:6px 0; border:0; border-radius:20px; color:inherit; background:var(--paper) }
+.pll-video::backdrop { background:#172945aa }
+.pll-video form { display:flex; align-items:center; justify-content:space-between; padding:0 16px; font-size:18px }
+.pll-video iframe { display:block; width:100%; aspect-ratio:16/9; min-height:200px; border:0; background:black }
+.pll-video p { padding:18px }
 @media (max-width:760px) {
   .pll-family > div { gap:12px 8px }
   .pll-study { grid-template-columns:minmax(0,1fr); gap:22px; max-width:480px }

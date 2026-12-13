@@ -20,6 +20,27 @@ function load(key: string, fallback = '') {
   return cases.filter((p) => saved.includes(p.id))
 }
 
+// Don't contact YouTube until the learner asks for the demonstration.
+function showVideo({ id, videoStart }: PLL) {
+  const video = 'QVXKNAjl_0k'
+  const title = `CubeHead · ${id} ${t('perm', 'Perm')}`
+  const dialog = document.createElement('dialog')
+  dialog.className = 'pll-video'
+  dialog.setAttribute('aria-label', title)
+  dialog.innerHTML = `<form method="dialog"><strong>${title}</strong>
+      <button class="btn link" autofocus>${t('Close', 'Schließen')}</button></form>
+    ${
+      navigator.onLine
+        ? `<iframe title="${title}" src="https://www.youtube-nocookie.com/embed/${video}?start=${videoStart}&amp;playsinline=1&amp;autoplay=1&amp;rel=0"
+            referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+        : `<p>${t('You need an internet connection for the video. The 3D demo works offline.', 'Für das Video brauchst du Internet. Die 3D-Animation funktioniert auch offline.')}</p>`
+    }
+    <a class="btn link" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${video}&amp;t=${videoStart}s">${t('Open on YouTube', 'Auf YouTube öffnen')} ↗</a>`
+  dialog.onclose = () => dialog.remove() // Stop playback, including on Escape.
+  $('.pll-detail').append(dialog)
+  dialog.showModal()
+}
+
 function trainButtons(n: number, single = false) {
   return `<div class="pll-modes">
     ${single ? '' : btn('pll-recognize', t('Recognize', 'Erkennen'), 'ScanLine', 'primary', n < 2)}
@@ -120,6 +141,14 @@ export class Speed {
       this.step = 0
     } else if (this.current) {
       const n = sequence(this.current).length
+      if (action === 'pll-video') {
+        if (this.playing) {
+          this.playing = false
+          this.redraw()
+        }
+        $('[data-action="pll-video"]').focus({ preventScroll: true })
+        return showVideo(this.current)
+      }
       if (action === 'pll-learned') {
         const learned = load('pllLearned')
         localStorage.pllLearned = ids(cases.filter((p) => learned.includes(p) !== (this.current === p)))
@@ -182,6 +211,7 @@ export class Speed {
 
   private detail(p: PLL) {
     const learned = load('pllLearned').includes(p)
+    const timestamp = `${Math.floor(p.videoStart / 60)}:${String(p.videoStart % 60).padStart(2, '0')}`
     const states = frames(p)
     const last = states.length - 1
     let i = 0
@@ -215,7 +245,9 @@ export class Speed {
         <div class="pll-notes">
           ${btn('pll-setup', t('Set up my cube', 'Würfel vorbereiten'), 'Box', 'primary')}
           <div class="pll-spot">${diagram(states[0])}<div><h3>${t('How to spot it', 'So erkennst du ihn')}</h3><p>${t(...p.spot)}</p></div></div>
-          <div class="reason"><h3>${t('Finger tricks', 'Fingertricks')}</h3><p>${t(...p.tip)}</p></div>
+          <div class="reason"><h3>${t('Finger tricks', 'Fingertricks')}</h3><p>${t(...p.tip)}</p>
+            <button class="btn link" data-action="pll-video" aria-haspopup="dialog">${icon('CirclePlay')}${t('CubeHead on YouTube', 'CubeHead auf YouTube')} · ${timestamp}</button>
+          </div>
           ${p.auf ? `<p><b>AUF:</b> ${t(`Finish this example with ${p.auf} to line up the top layer.`, `Richte hier die obere Ebene zum Schluss mit ${p.auf} aus.`)}</p>` : ''}
           <details><summary>${t('Reading the moves', 'Züge lesen')}</summary><p>${t('R, L, U, D, F, B turn the right, left, top, bottom, front and back faces clockwise as you look at each one. ′ reverses a turn. 2 means twice. M turns the middle slice like L. For x or y, turn the whole cube like R or U.', 'R, L, U, D, F, B drehen die rechte, linke, obere, untere, vordere und hintere Seite im Uhrzeigersinn, wenn du darauf schaust. ′ kehrt die Richtung um, 2 heißt zweimal. M dreht die Mitte wie L. Für x oder y drehst du den ganzen Würfel wie R oder U.')}</p></details>
           ${trainButtons(1, true)}${credit()}

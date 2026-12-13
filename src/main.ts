@@ -737,7 +737,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
-  if (target.isContentEditable || target.closest('input:not([type=checkbox]), textarea, select')) return
+  if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select')) return
   if (e.key === ' ' && target.closest('button, input, summary')) return // Keep native keyboard activation.
   if (section instanceof Speed) {
     const control = e.key === ' ' ? 'pll-play' : e.key === 'ArrowLeft' ? 'pll-prev' : 'pll-next'

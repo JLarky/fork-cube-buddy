@@ -2101,6 +2101,49 @@ test('PLL selection, playback and training live independently of solve progress'
   }
 })
 
+test('PLL video loads only on request, pauses the cube and links to the same chapter offline', async () => {
+  const tab = await browser.newPage({ viewport: { width: 320, height: 568 }, locale: 'en-US' })
+  tab.setDefaultTimeout(5000)
+  const requests = []
+  await tab.route(/youtube/, (route) => {
+    requests.push(new URL(route.request().url()))
+    return route.fulfill({ contentType: 'text/html', body: 'Video' })
+  })
+  const video = tab.locator('[data-action="pll-video"]')
+  const dialog = tab.getByRole('dialog')
+  try {
+    await tab.goto(server.resolvedUrls.local[0] + '#speed/Ja')
+    assert.match(await video.innerText(), /CubeHead on YouTube · 6:53/)
+    await tab.locator('[data-action="pll-play"]').click()
+    assert.equal(requests.length, 0)
+    await video.click()
+    await tab.frameLocator('iframe').getByText('Video').waitFor()
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].origin + requests[0].pathname, 'https://www.youtube-nocookie.com/embed/QVXKNAjl_0k')
+    assert.equal(requests[0].searchParams.get('start'), '413')
+    const link = dialog.getByRole('link')
+    assert.equal(await link.getAttribute('href'), 'https://www.youtube.com/watch?v=QVXKNAjl_0k&t=413s')
+    const step = await tab.locator('.pll-position').innerText()
+    await tab.keyboard.press('ArrowRight')
+    assert.ok(await dialog.isVisible())
+    await tab.keyboard.press('Escape')
+    await tab.locator('iframe').waitFor({ state: 'detached' })
+    assert.ok(await video.evaluate((el) => el === document.activeElement))
+    assert.equal(await tab.locator('.pll-position').innerText(), step)
+    assert.equal(await tab.locator('[data-action="pll-play"]').innerText(), 'Play')
+    await tab.selectOption('#language', 'de')
+    await tab.context().setOffline(true)
+    await video.click()
+    assert.match(await dialog.innerText(), /3D-Animation funktioniert auch offline/)
+    assert.equal(await tab.locator('iframe').count(), 0)
+    assert.equal(await link.getAttribute('href'), 'https://www.youtube.com/watch?v=QVXKNAjl_0k&t=413s')
+    await dialog.getByRole('button', { name: 'Schließen' }).click()
+    await tab.locator('dialog').waitFor({ state: 'detached' })
+  } finally {
+    await tab.close()
+  }
+})
+
 test('PLL tutorial navigation stays put across steps, answers and languages', async () => {
   const tab = await browser.newPage({ locale: 'en-US' })
   try {

@@ -25,4 +25,4 @@ New to PLL? The [visual tutorial](https://mitsuhiko.github.io/cube-buddy/#speed/
   <img src="screenshots/quiz.png" width="32%" alt="Recognition quiz asking which of four PLL cases matches the diagram">
 </p>
 
-The speedcubing trainer is based on **CubeHead’s PLL Algs v1.1** (PDF). Thanks to CubeHead for the algorithms, recognition cues and finger tricks. See [CubeHead’s PLL guide on Cube Academy](https://www.cube.academy/pll-algs).
+The speedcubing trainer is based on **CubeHead’s PLL Algs v1.1** (PDF). Thanks to CubeHead for the algorithms, recognition cues and finger tricks. See [CubeHead’s PLL guide on Cube Academy](https://www.cube.academy/pll-algs). On any case, tap **CubeHead on YouTube** under **Finger tricks** to watch [the demonstration](https://www.youtube.com/watch?v=QVXKNAjl_0k) at that case’s timestamp. Only the video needs an internet connection.
