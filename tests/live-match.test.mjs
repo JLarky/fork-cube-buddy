@@ -156,6 +156,9 @@ test('track a changing cube across pauses, regrips, occlusions and independently
   const combined = look('R', 2400)
   assert.equal(combined.move, 'U')
   assert.equal(combined.strong, false)
+  assert.ok(!combined.corroborated, 'old F sighting cannot recover a missed start')
+  look('F', 2500)
+  assert.ok(look('F', 2600).corroborated)
   // U in isolation is indistinguishable from a whole-cube roll. It still
   // helps separate the inferred state from its closest two-turn rivals.
   look('U', 2700)

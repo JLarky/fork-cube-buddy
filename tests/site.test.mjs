@@ -1253,13 +1253,27 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
         return stream
       }
     })
-    await show("R'") // Can't advance without seeing the starting state first.
+    // The camera missed the start, but the result is unambiguous. Catch up
+    // once without requiring a manual confirmation or a repeated turn.
+    await show("R'")
     await tap('live')
-    await tab.getByText('Already turned?', { exact: false }).waitFor()
-    await tab.waitForTimeout(600)
-    await phase('start')
     assert.ok(await tab.locator('[data-action=advance]').isVisible())
     assert.match(await tab.locator('h2').innerText(), /right side down/i)
+    await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
+    await phase('ready')
+    assert.match(await tab.locator('.live-reward').innerText(), /Got it!/)
+    await tab.waitForTimeout(700)
+    assert.equal(await index(), 1)
+    // Back up. A manual confirmation should also anchor the next step,
+    // but must not claim a camera match.
+    await tap('prev')
+    await tab.waitForTimeout(900)
+    await phase('start')
+    assert.equal(await index(), 0)
+    await tap('advance')
+    await phase('ready')
+    assert.equal(await tab.locator('.live-reward').count(), 0)
+    await tap('prev')
     // A small front face is below the full-frame lattice threshold. Its
     // right column must land at the original position, not at 2x zoom.
     await tab.evaluate(() => window.presentSmall())

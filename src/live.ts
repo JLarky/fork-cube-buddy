@@ -51,8 +51,11 @@ export class Live {
       turns,
     } = session
     if (this.failed || index === this.index) return
-    const anchored = this.phase === 'advance' && index === this.index + 1
-    this.celebrate = anchored
+    // “I did it!” also establishes the starting state for the next turn.
+    // Only celebrate camera confirmations. A jump or a restart is neither.
+    const anchored = !!this.gate && index === this.index + 1 && this.goal === timeline[index]
+    const rewound = index < this.index
+    this.celebrate = anchored && this.phase === 'advance'
     this.expected = turns[index].move
     this.start = timeline[index]
     this.goal = timeline[index + 1]
@@ -60,7 +63,13 @@ export class Live {
     this.index = index
     this.matcher = new LiveMatcher(this.engine, timeline[index], palette)
     this.lastFeedback = performance.now()
-    this.gate = new LiveGate(turns[index].move, index === turns.length - 1, this.lastFeedback, anchored)
+    this.gate = new LiveGate(
+      turns[index].move,
+      index === turns.length - 1,
+      this.lastFeedback,
+      anchored,
+      rewound,
+    )
   }
 
   show(container: HTMLElement) {
@@ -171,13 +180,9 @@ export class Live {
     }
     // One recognizable side can be useful without being enough to advance.
     // Never ask the child to chase a different camera angle or repeat a turn.
-    if (this.phase === 'ready' && match.partial && match.tracking) {
+    if (this.phase !== 'undo' && (match.move === this.expected || (match.partial && match.tracking))) {
       this.lastFeedback = at
       return this.message(t('This side matches!', 'Diese Seite passt!'))
-    }
-    if (this.phase !== 'undo' && match.move === this.expected) {
-      this.lastFeedback = at
-      return this.message(t('Already turned? Tap “I did it!”', 'Schon gedreht? Tippe auf „Geschafft!“'))
     }
     if (clear || at - this.lastFeedback > 500) this.message()
   }

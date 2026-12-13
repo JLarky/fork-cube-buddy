@@ -19,6 +19,7 @@ export class LiveGate {
     private final: boolean,
     start: number,
     anchored = false,
+    private rewound = false,
   ) {
     this.phase = anchored ? 'ready' : 'start'
     this.lastFrame = this.lastSeen = start
@@ -26,7 +27,7 @@ export class LiveGate {
 
   // Tracking a partial result keeps contact across regrips, but is not
   // a vote for the turn and cannot recover from an earlier loss.
-  read({ move, strong, faces, tracking }: LiveMatch, at: number) {
+  read({ move, strong, faces, tracking, corroborated }: LiveMatch, at: number) {
     if (this.phase === 'advance' || at <= this.lastFrame) return false
     if (at - this.lastFrame > 350) this.candidate = null
     this.lastFrame = at
@@ -37,12 +38,22 @@ export class LiveGate {
     if (!faces && move === null && at - this.lastSeen <= 225) return false
     const half = move && this.expected.endsWith('2') && move[0] === this.expected[0] && move !== this.expected
     const wrong = move && move !== this.expected && !half
+    // A child may finish before the camera starts or while hands cover it.
+    // A unique multi-face result can recover the expected step, never a
+    // guessed correction. A single side or merely waiting isn't evidence.
+    // After Back the result is still in view. Don't undo the child's navigation.
+    const recovering = ((this.phase === 'start' && !this.rewound) || this.gap) && move === this.expected
     const requireStrong =
-      (this.gap && (move !== '' || faces < 2)) ||
       wrong ||
       this.phase === 'undo' ||
-      (this.final && move === this.expected)
-    if (move === null || (this.phase === 'start' && move !== '') || (requireStrong && !strong)) {
+      (this.final && move === this.expected) ||
+      (this.gap && !recovering && (move !== '' || faces < 2))
+    if (
+      move === null ||
+      (this.phase === 'start' && move !== '' && !recovering) ||
+      (recovering && (faces < 2 || (!strong && !corroborated))) ||
+      (requireStrong && !strong)
+    ) {
       this.candidate = null
       return false
     }
@@ -53,9 +64,9 @@ export class LiveGate {
       this.candidate = move
     }
     // Show the arrow promptly. Only confirming a turn changes the solve.
-    const baseline = this.phase === 'start'
-    const required = baseline ? 2 : 4
-    const wait = baseline ? 80 : wrong ? 1100 : half ? 750 : requireStrong ? 500 : 300
+    const baseline = this.phase === 'start' && move === ''
+    const required = baseline ? 2 : recovering ? 5 : 4
+    const wait = baseline ? 80 : wrong ? 1100 : half ? 750 : recovering || requireStrong ? 500 : 300
     this.frames++
     this.progress = Math.min(1, this.frames / required, (at - this.since + 80) / (wait + 80))
     if (this.frames < required || at - this.since < wait) return true

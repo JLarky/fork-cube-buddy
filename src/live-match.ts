@@ -8,6 +8,7 @@ export type LiveMatch = {
   strong: boolean
   partial?: boolean
   tracking?: boolean
+  corroborated?: boolean
 }
 
 export type View = {
@@ -272,8 +273,20 @@ export class LiveMatcher {
       combined.move !== null &&
       fits(moves.indexOf(combined.move)) &&
       (match.move === null || match.move === combined.move)
-    )
+    ) {
+      // For recovery without a baseline, don't let an older glimpse back
+      // up a single current face. Require two fresh readings of each side.
+      if (!combined.strong && combined.move === expected) {
+        const fresh: Sighting[] = []
+        for (const [last, prev] of this.history.values()) {
+          if (!prev || at - prev.at > 1500 || last.misses[target] || prev.misses[target]) continue
+          const misses = last.misses.map((n, i) => Math.min(n, prev.misses[i]))
+          fresh.push({ ...last, cells: Math.min(last.cells, prev.cells), misses })
+        }
+        if (this.decide(fresh, target, true).move === expected) combined.corroborated = true
+      }
       return combined
+    }
     if (evidence.some((s) => s.misses[0]) && evidence.every((s) => !s.misses[target]) && fits(target))
       match.tracking = true
     return match

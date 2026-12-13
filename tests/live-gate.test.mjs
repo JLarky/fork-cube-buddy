@@ -11,9 +11,9 @@ function hold(gate, move, at, frames, strong = true) {
   return gate.phase
 }
 
-test('requires baseline, fresh consecutive evidence, and latches exactly once', () => {
+test('requires fresh consecutive evidence and latches exactly once', () => {
   const gate = new LiveGate('R', false, 500)
-  assert.equal(hold(gate, 'R', 600, 6), 'start')
+  assert.equal(hold(gate, 'R', 600, 5), 'start')
   assert.equal(hold(gate, '', 1200, 4, false), 'ready')
   assert.equal(hold(gate, 'R', 1600, 3), 'ready')
   assert.equal(hold(gate, null, 1900, 1), 'ready')
@@ -49,7 +49,7 @@ test('corrections need a sustained strong view and a verified return before rear
   assert.equal(hold(gate, 'D', 4700, 4), 'advance')
 })
 
-test('after loss or on the last turn, weak matches never auto-advance', () => {
+test('after loss or on the last turn, uncorroborated weak matches never auto-advance', () => {
   for (const final of [true, false]) {
     const gate = new LiveGate('F', final, 0, true)
     if (!final) hold(gate, null, 100, 20)
@@ -66,4 +66,24 @@ test('brief blank frames do not count as evidence or lose an otherwise clear tur
   assert.equal(gate.read({ move: null, strong: false, faces: 0 }, 500), false)
   assert.equal(hold(gate, 'R', 600, 1), 'ready')
   assert.equal(hold(gate, 'R', 700, 1), 'advance')
+})
+
+test('catch up on a missed start or a covered turn, only for the expected result', () => {
+  const early = new LiveGate('R2', false, 0)
+  assert.equal(hold(early, 'R', 100, 12), 'start')
+  assert.equal(hold(early, 'L', 1300, 15), 'start')
+  assert.equal(hold(early, 'R2', 2800, 5), 'start')
+  assert.equal(hold(early, 'R2', 3300, 1), 'advance')
+  for (const anchored of [false, true]) {
+    const gate = new LiveGate('U', false, 0, anchored)
+    const result = { move: 'U', faces: 2, strong: false, corroborated: true }
+    for (let i = 0; i < 10; i++) gate.read({ ...result, faces: 1 }, 2000 + i * 100)
+    assert.equal(gate.phase, anchored ? 'ready' : 'start')
+    for (let i = 0; i < 6; i++) gate.read(result, 3000 + i * 100)
+    assert.equal(gate.phase, 'advance')
+  }
+  const final = new LiveGate('U', true, 0)
+  for (let i = 0; i < 15; i++)
+    final.read({ move: 'U', faces: 2, strong: false, corroborated: true }, 100 + i * 100)
+  assert.equal(final.phase, 'start')
 })
