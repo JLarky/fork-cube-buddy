@@ -3,11 +3,8 @@
 .live-actions [data-action=live] { color:#08765c }
 .live-panel { container-type:inline-size; width:100%; min-width:0; border-radius:22px; overflow:hidden; background:#fff; border:2px solid var(--border); display:flex; flex-direction:column }
 .live-window { position:relative; aspect-ratio:1; width:100%; overflow:hidden; background:#171a20 }
-.live-feed { position:absolute; inset:0; transition:transform .18s ease-out }
+.live-feed { position:absolute; inset:0 }
 .live-feed video, .live-feed svg { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
-.live-feed > svg > polygon { fill:none; stroke:#ffe793; stroke-width:2.5; stroke-linejoin:round }
-.live-feed .clear > polygon { stroke:#55f9bb }
-.live-feed circle { fill:white; stroke:#173153; stroke-width:1.2 }
 .live-arrow { filter:drop-shadow(0 1px 2px #142340) drop-shadow(0 0 1px #142340) }
 .live-arrow polygon { fill:none; stroke:#ffdf46; stroke-linejoin:round }
 .live-meter { position:absolute; inset:auto 0 0; height:7px; background:#55f9bb; transform-origin:left; transform:scaleX(var(--confirm,0)); transition:transform .1s }
@@ -17,13 +14,13 @@
 .live-strip.vertical { flex-direction:column }
 .live-window:has(.mirrored) ~ .live-status .live-strip:not(.vertical) { flex-direction:row-reverse }
 .live-strip i { width:clamp(12px,6cqw,18px); aspect-ratio:1; border-radius:2px }
-@media (prefers-reduced-motion: reduce) { .live-feed, .live-meter { transition:none } }
+@media (prefers-reduced-motion: reduce) { .live-meter { transition:none } }
 .live-tools { padding:8px 12px; gap:8px }
 .live-tools b { margin-right:auto; font-size:16px; color:#08765c; font-weight:950 }
 .live-tools b:before { content:''; display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px; background:#13bd89 }
 .solve .live-tools .tool { min-height:40px; width:40px; height:40px; border-radius:14px }
 .live-status { padding:6px 12px; min-height:4.7em; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; line-height:1.22; text-wrap:balance; font-weight:900; background:#def8ee; color:#075941 }
-.live-panel:has(.live-feed svg:not(.clear)) .live-status, .live-panel:is([data-phase=undo],[data-phase=failed]) .live-status { background:#fff3cd; color:#654112 }
+.live-panel:is([data-phase=undo],[data-phase=failed]) .live-status { background:#fff3cd; color:#654112 }
 .live-panel[data-phase=failed] .live-window { display:none }
 .live-panel[data-phase=failed] b:before { background:#a27418 }
 .solve:has(.live-panel) { width:min(100%,1300px) }

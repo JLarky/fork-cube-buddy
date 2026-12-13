@@ -80,7 +80,6 @@ test('two faces can verify a turn, but not from a single changed sticker', () =>
   pair[0].colors[3] = [0, 0, 0]
   assert.equal(matcher.read(pair).move, null)
   assert.equal(matcher.read(pair).strong, false)
-  assert.match(matcher.read(pair).hint, /^[UD]$/)
 })
 
 test('a close second-turn rival needs another angle for a strong match', () => {
@@ -89,7 +88,6 @@ test('a close second-turn rival needs another angle for a strong match', () => {
   const pair = matcher.read(frame(after, 'FR'))
   assert.equal(pair.move, 'U')
   assert.equal(pair.strong, false)
-  assert.match(pair.hint, /^[UD]$/)
   assert.equal(matcher.read(frame(after)).strong, true)
 })
 
@@ -126,9 +124,9 @@ test('one face can guide the row but never confirm a turn by itself', async () =
   const {
     module: { movingRow },
   } = await runnerImport('./src/live-ink.ts', { configFile: false })
-  const matcher = new LiveMatcher(engine, scrambled, palette)
   const target = engine.apply(scrambled, 'R')
   for (let roll = 0; roll < 4; roll++) {
+    const matcher = new LiveMatcher(engine, scrambled, palette)
     const before = frame(scrambled, 'F', roll)
     assert.equal(matcher.track(before, 'R', 100).move, '')
     const [view] = matcher.views
@@ -147,19 +145,55 @@ test('one face can guide the row but never confirm a turn by itself', async () =
   }
 })
 
-test('fresh matching views of different sides work across a regrip, but never count as strong', () => {
+test('track a changing cube across pauses, regrips, occlusions and independently rolled faces', () => {
   const matcher = new LiveMatcher(engine, scrambled, palette)
   const target = engine.apply(scrambled, 'U')
-  const look = (face, at) => matcher.track(frame(target, face, Math.floor(at / 100) % 4), 'U', at)
+  const look = (face, at) => matcher.track(frame(target, face, (at / 100) % 4), 'U', at)
   assert.equal(look('F', 100).move, null)
-  assert.equal(look('F', 200).move, null)
-  assert.equal(look('R', 2100).move, null)
-  assert.equal(look('R', 2200).move, null)
-  const combined = look('F', 2400)
+  assert.ok(look('F', 200).tracking)
+  assert.equal(matcher.track([], 'U', 1000).move, null)
+  assert.equal(look('R', 2300).move, null)
+  const combined = look('R', 2400)
   assert.equal(combined.move, 'U')
   assert.equal(combined.strong, false)
-  matcher.track(frame(scrambled, 'F'), 'U', 2600)
-  assert.equal(look('F', 2700).move, null)
+  // U in isolation is indistinguishable from a whole-cube roll. It still
+  // helps separate the inferred state from its closest two-turn rivals.
+  look('U', 2700)
+  const confirmed = look('U', 2800)
+  assert.deepEqual(confirmed, { move: 'U', faces: 3, strong: true })
+  matcher.track(frame(scrambled, 'F'), 'U', 3000)
+  assert.equal(look('R', 3100).move, null)
+  assert.equal(look('R', 3200).move, null)
+  assert.equal(look('F', 8100).move, null)
+  assert.equal(look('F', 8200).move, null)
+})
+
+test('use three partial views even when no individual view has seven stickers', () => {
+  const matcher = new LiveMatcher(engine, scrambled, palette)
+  const target = engine.apply(scrambled, 'U')
+  let at = 0
+  for (const face of 'FRU') {
+    const grid = frame(target, face)
+    for (const i of [0, 6, 8]) grid[0].colors[i] = [0, 0, 0]
+    for (let i = 0; i < 3; i++) {
+      const match = matcher.track(grid, 'U', (at += 100))
+      assert.equal(match.move, face === 'U' && i >= 1 ? 'U' : null)
+    }
+  }
+})
+
+test('temporary errors, an extra hidden turn and repeated stale frames cannot force a match', () => {
+  const state = 'BURUUUBLDLRULRFUDRUBFFFDBDLLBFBDRDDBDLLFLURRDFBRRBLUFF'
+  const matcher = new LiveMatcher(engine, state, palette)
+  const moved = engine.apply(state, 'D2 B2')
+  let at = 0
+  for (const f of 'FFRRFRFRFR') {
+    assert.equal(matcher.track(frame(moved, f), 'D2', (at += 100)).move, null)
+  }
+  const one = engine.apply(state, 'D2')
+  for (let i = 0; i < 10; i++) assert.equal(matcher.track(frame(one, 'U'), 'D2', at).move, null)
+  assert.equal(matcher.track(frame(one, 'U'), 'D2', (at += 100)).move, null)
+  for (const f of 'UUFFRR') assert.notEqual(matcher.track(frame(moved, f), 'D2', (at += 100)).move, 'D2')
 })
 
 test('mask a hand, read a partial neighbor and handle real-world greens, blues and dim white', () => {
@@ -179,4 +213,15 @@ test('mask a hand, read a partial neighbor and handle real-world greens, blues a
   assert.equal(match.move, '')
   assert.equal(matcher.views[0].colors.join(''), side(scrambled, 'F'))
   assert.deepEqual(matcher.views[1].colors.slice(0, 3), ['', '', ''])
+})
+
+test('follow a uniform face when its neighbor slips out of view, but forget its roll after a gap', () => {
+  const matcher = new LiveMatcher(engine, solved, palette)
+  const start = matcher.track(frame(solved, 'FR'), 'U', 100)
+  assert.equal(start.move, '')
+  assert.equal(matcher.views[0].turns, 0)
+  matcher.track(frame(solved, 'F', 1), 'U', 200)
+  assert.equal(matcher.views[0].turns, 3)
+  matcher.track(frame(solved, 'F', 1), 'U', 1000)
+  assert.equal(matcher.views[0].turns, undefined)
 })

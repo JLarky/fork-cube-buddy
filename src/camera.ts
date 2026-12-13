@@ -5,12 +5,12 @@ export const liveSize = 480
 const maxLiveAge = 300
 const canvas = document.createElement('canvas')
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size) {
+function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size, scale = 1) {
   if (canvas.width !== side) canvas.width = canvas.height = side
   const w = image instanceof HTMLVideoElement ? image.videoWidth : image.width
   const h = image instanceof HTMLVideoElement ? image.videoHeight : image.height
   // Match object-fit:cover in the scanner and contain for live mode and photos.
-  const s = contain ? Math.max(w, h) : Math.min(w, h)
+  const s = (contain ? Math.max(w, h) : Math.min(w, h)) * scale
   ctx.fillStyle = '#171a20'
   ctx.fillRect(0, 0, side, side)
   ctx.drawImage(image, (w - s) / 2, (h - s) / 2, s, s, 0, 0, side, side)
@@ -154,7 +154,12 @@ export class Camera {
       lastFrame = frameId
       try {
         const frame = crop(video, this.live, this.live ? liveSize : size)
-        worker.postMessage({ frame, live: this.live }, [frame.data.buffer])
+        // For small cubes, also sample the middle half at camera resolution.
+        // Both views come from one frame and leave the video element alone.
+        const detail = this.live ? crop(video, true, liveSize, 0.5) : undefined
+        const transfer = [frame.data.buffer]
+        if (detail) transfer.push(detail.data.buffer)
+        worker.postMessage({ frame, live: this.live, detail }, transfer)
       } catch {
         fail()
       }

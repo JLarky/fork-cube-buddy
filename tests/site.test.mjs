@@ -1194,6 +1194,17 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
       canvas.width = 360
       canvas.height = 270
       const pen = canvas.getContext('2d')
+      window.presentSmall = () => {
+        pen.fillStyle = '#242424'
+        pen.fillRect(0, 0, 360, 270)
+        const paints = { F: '#07bd73', D: '#f7df1c', L: '#f17818' }
+        ;[...start.slice(18, 27)].forEach((letter, i) => {
+          pen.fillStyle = paints[letter]
+          pen.beginPath()
+          pen.roundRect(192 + 14 * (i % 3), 115 + 14 * Math.floor(i / 3), 12, 12, 2)
+          pen.fill()
+        })
+      }
       window.present = (moves, x, pitch, yaw, roll) => {
         window.setRotationState(window.rotationEngine.apply(start, moves))
         const { frame } = window.renderRotation({ x, pitch, yaw, roll, size: 144 })
@@ -1214,11 +1225,21 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     })
     await show("R'") // Can't advance without seeing the starting state first.
     await tap('live')
-    await tab.waitForSelector('.live-feed polygon')
+    await tab.getByText('Already turned?', { exact: false }).waitFor()
     await tab.waitForTimeout(600)
     await phase('start')
     assert.ok(await tab.locator('[data-action=advance]').isVisible())
     assert.match(await tab.locator('h2').innerText(), /right side down/i)
+    // A small front face is below the full-frame lattice threshold. Its
+    // right column must land at the original position, not at 2x zoom.
+    await tab.evaluate(() => window.presentSmall())
+    await phase('ready')
+    const box = await tab.locator('.live-arrow polygon').evaluate((el) => {
+      const { x, width } = el.getBBox()
+      return { x, width }
+    })
+    assert.ok(Math.abs(box.x - 291) < 5 && Math.abs(box.width - 17) < 5, JSON.stringify(box))
+    assert.equal(await tab.locator('.live-feed').evaluate((el) => getComputedStyle(el).transform), 'none')
     await show('')
     await phase('ready')
     await tab.waitForSelector('.live-feed .live-arrow')
@@ -1229,6 +1250,7 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     assert.equal(await index(), 0)
     await show('', -63, 25, 40, 11)
     await tab.waitForTimeout(650)
+    assert.equal(await tab.locator('.live-feed').evaluate((el) => getComputedStyle(el).transform), 'none')
     assert.equal(await index(), 0)
     await checkMirror(tab, false)
     await tap('live-flip')
@@ -1253,7 +1275,12 @@ test('Live uses a full video stream: regrip, correction, camera changes and hand
     assert.equal(await tab.evaluate(() => window.tracks.at(-1).readyState), 'ended')
     await tap('play')
     await phase('ready')
-    await show("R'", 64)
+    // A turn and a natural regrip, not a simultaneous corner scan.
+    await show("R'", 64, 0, 0, 0)
+    await tab.waitForTimeout(2100)
+    assert.equal(await index(), 0)
+    assert.doesNotMatch(await tab.locator('.live-status').innerText(), /show|center|tilt/i)
+    await show("R'", -25, 89, 0, 0)
     await tab.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
     assert.match(await tab.locator('.live-reward').innerText(), /Got it!/)
     await tab.waitForTimeout(600)

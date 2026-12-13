@@ -24,13 +24,14 @@ export class LiveGate {
     this.lastFrame = this.lastSeen = start
   }
 
-  // A return value of false asks the UI for a clearer view. In particular,
-  // waiting longer cannot turn a weak view into evidence for a correction.
-  read({ move, strong, faces }: LiveMatch, at: number) {
+  // Tracking a partial result keeps contact across regrips, but is not
+  // a vote for the turn and cannot recover from an earlier loss.
+  read({ move, strong, faces, tracking }: LiveMatch, at: number) {
     if (this.phase === 'advance' || at <= this.lastFrame) return false
     if (at - this.lastFrame > 350) this.candidate = null
     this.lastFrame = at
     if (this.phase !== 'start' && at - this.lastSeen > 1500) this.gap = true
+    if (tracking && !this.gap) this.lastSeen = at
     // A hand may briefly obscure the whole cube. Don't count those frames
     // or throw away a clean observation on either side of one missed frame.
     if (!faces && move === null && at - this.lastSeen <= 225) return false

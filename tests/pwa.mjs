@@ -72,7 +72,7 @@ try {
             scanner.onmessage = ({ data }) => resolve(data)
             scanner.onerror = ({ message }) => reject(Error(message))
             setTimeout(() => reject(Error('Offline scan timed out')), 5000)
-            scanner.postMessage(new ImageData(360, 360))
+            scanner.postMessage({ frame: new ImageData(360, 360), live: false })
           }),
         worker,
       )

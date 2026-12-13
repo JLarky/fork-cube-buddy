@@ -6,8 +6,8 @@ export type LiveMatch = {
   move: string | null
   faces: number
   strong: boolean
-  hint?: string
   partial?: boolean
+  tracking?: boolean
 }
 
 export type View = {
@@ -48,31 +48,63 @@ function align(a: View, b: View) {
   return first >= 0 && orient(a, b.face, first) && orient(b, a.face, second)
 }
 
-const moves = [...faces].flatMap((f) => [f, f + "'", f + '2'])
+const moves = ['', ...[...faces].flatMap((f) => [f, f + "'", f + '2'])]
+
+// A sighting is evidence about *every* possible state, not just the next
+// instruction. A zero means the visible stickers fit at some allowed roll.
+// Keep scores, never frames, and count a given side at most once.
+type Sighting = { face: string; at: number; cells: number; misses: Uint8Array }
+const memoryMs = 4500
+
+function errors(state: string, offset: number, grid: string[]) {
+  let count = 0
+  for (let i = 0; i < 9; i++) {
+    if (grid[i] && grid[i] !== state[offset + i]) count++
+  }
+  return count
+}
+
+// A uniform face loses its orientation as soon as its neighbor goes out
+// of sight. For the arrow alone, follow its corners while it stays in
+// view. Never use inferred continuity to rule out a competing turn.
+function displayRoll(view: View, state: string, last?: View) {
+  const rolls = [0, 1, 2, 3].map((k) => errors(state, startOf(view.face), rotate(view.colors, k)))
+  if (rolls.filter((n) => n < 2).length === 1) return rolls.indexOf(0)
+  if (last?.turns === undefined) return
+  const canonical = rotate(last.points, last.turns)
+  const [cx, cy] = canonical[4]
+  const roll = rolls.findIndex((n, k) => {
+    if (n) return false
+    const points = rotate(view.points, k)
+    return [0, 2, 6, 8].every((i) => {
+      const [x, y] = points[i],
+        [u, v] = canonical[i]
+      return Math.hypot(x - u, y - v) < Math.hypot(u - cx, v - cy) * 0.4
+    })
+  })
+  if (roll >= 0) return roll
+}
 
 // Only the anchor and its immediate neighbors are eligible. A second turn
 // can hide on the far side: use those states as vetoes, never to skip ahead.
 export class LiveMatcher {
-  private candidates: { move: string; state: string }[]
-  private rivals: string[]
-  private glimpse?: { face: string; at: number; repeated: boolean; errors: (state: string) => number }
+  private states: string[]
+  private history = new Map<string, Sighting[]>()
+  private lastFrame = -Infinity
 
   constructor(
     engine: Engine,
     state: string,
     private palette?: RGB[],
   ) {
-    this.candidates = [
-      { move: '', state },
-      ...moves.map((move) => ({ move, state: engine.apply(state, move) })),
-    ]
+    this.states = moves.map((move) => (move ? engine.apply(state, move) : state))
     const rivals = new Set<string>()
-    for (const first of this.candidates.slice(1)) {
-      for (const move of moves) {
-        if (first.move[0] !== move[0]) rivals.add(engine.apply(first.state, move))
+    for (let i = 1; i < moves.length; i++) {
+      for (const move of moves.slice(1)) {
+        if (moves[i][0] !== move[0]) rivals.add(engine.apply(this.states[i], move))
       }
     }
-    this.rivals = [...rivals]
+    this.states.push(...rivals)
   }
 
   // Shading and glare change saturation considerably between sides. Once a
@@ -116,72 +148,142 @@ export class LiveMatcher {
 
   views: View[] = []
 
-  // A child often shows one side, then rocks the cube to show the next.
-  // Don't assume the same camera pose between frames. Each glimpse must
-  // independently show changed stickers, not just another unchanged face.
-  track(detections: Detection[], expected: string, at: number): LiveMatch {
-    const match = this.read(detections, expected)
-    if (match.faces !== 1) {
-      if (detections.length && match.move !== expected) this.glimpse = undefined
-      return match
-    }
-    const [view] = this.views
-    const before = this.candidates[0].state
-    const after = this.candidates.find((c) => c.move === expected)!.state
+  // Any face can contribute, including a partial neighbor or a face that
+  // didn't change. A seam fixes roll only in THIS frame. Regripping never
+  // forces two sightings to use the same screen orientation.
+  private sight(view: View, at: number): Sighting {
     const offset = startOf(view.face)
-    const rotations = [0, 1, 2, 3].map((k) => rotate(view.colors, k))
-    const mismatch = (state: string, grid: string[]) => {
-      let count = 0
-      for (let i = 0; i < 9; i++) if (grid[i] && grid[i] !== state[offset + i]) count++
-      return count
-    }
-    const errors = (state: string) => Math.min(...rotations.map((grid) => mismatch(state, grid)))
-    // Ask for a neighboring face where the move actually changes the row.
-    let best = -1
-    for (const f of ring[view.face]) {
-      if (f === expected[0]) continue
-      let changes = 0
-      for (let i = startOf(f); i < startOf(f) + 9; i++) if (before[i] !== after[i]) changes++
-      if (changes > best) {
-        best = changes
-        match.hint = f
-      }
-    }
-    if (view.colors.filter(Boolean).length < 7) return match
-    const initial = errors(before)
-    if (!initial) {
-      this.glimpse = undefined
-      // A single face can start coaching, but its roll may be ambiguous.
-      // In that case don't paint a direction on the child's cube.
-      const rolls = rotations.map((grid) => mismatch(before, grid))
-      if (rolls.filter((n) => n < 2).length === 1) view.turns = rolls.indexOf(0)
-      if (errors(after) >= 2) match.move = ''
-      return match
-    }
-    if (initial < 2 || errors(after)) {
-      this.glimpse = undefined
-      return match
-    }
-    match.partial = true
-    const last = this.glimpse
-    if (!last || at <= last.at || at - last.at > 1600 || last.face === view.face) {
-      const repeated = !!last && last.face === view.face && at > last.at && at - last.at < 350
-      this.glimpse = { face: view.face, at, repeated, errors }
-      return match
-    }
-    if (!last.repeated) return match
-    // Never use separate glimpses for corrections or high-stakes matches.
-    // Even the closest rival gets to choose its best roll on *each* side.
-    const misses = (state: string) => errors(state) + last.errors(state)
-    if (
-      this.candidates.some((c) => c.move !== expected && misses(c.state) < 2) ||
-      this.rivals.some((state) => !misses(state))
+    const grids =
+      view.turns === undefined
+        ? [0, 1, 2, 3].map((k) => rotate(view.colors, k))
+        : [rotate(view.colors, view.turns)]
+    const misses = Uint8Array.from(this.states, (state) =>
+      Math.min(...grids.map((grid) => errors(state, offset, grid))),
     )
-      return match
-    return { move: expected, faces: 2, strong: false, hint: match.hint }
+    return { face: view.face, cells: view.colors.filter(Boolean).length - 1, at, misses }
   }
 
-  read(detections: Detection[], expected?: string): LiveMatch {
+  // Don't multiply the weight of the mostly stationary side in front of
+  // the camera. Each side votes once, using the second-best observation
+  // against each alternative. A lone bad read can't rule a state out.
+  private remember(observations: Sighting[], at: number, baseline: boolean) {
+    for (const [face, samples] of this.history) {
+      const fresh = samples.filter((s) => at - s.at <= memoryMs)
+      if (fresh.length) this.history.set(face, fresh)
+      else this.history.delete(face)
+    }
+    // A changed sticker starts a new interval. Old, unchanged faces do
+    // not vouch for a state that the child hadn't reached at the time.
+    const changed = (s: Sighting) => s.misses[0] > 0
+    const moving = [...this.history.values()].some((list) => list.some(changed))
+    if (moving ? baseline : observations.some(changed)) this.history.clear()
+    for (const s of observations) {
+      if (s.cells < 4) continue
+      const samples = this.history.get(s.face) ?? []
+      this.history.set(s.face, [s, ...samples.slice(0, 3)])
+    }
+    const evidence: Sighting[] = []
+    for (const samples of this.history.values()) {
+      if (samples.length < 2) continue
+      const [last, prev] = samples
+      const misses = last.misses.map((_, i) => {
+        let best = 0,
+          second = 0
+        for (const sample of samples) {
+          const count = sample.misses[i]
+          second = Math.max(second, Math.min(count, best))
+          best = Math.max(best, count)
+        }
+        return second
+      })
+      evidence.push({ ...last, cells: Math.min(last.cells, prev.cells), misses })
+    }
+    return evidence
+  }
+
+  // The same state comparison works for simultaneous faces and accumulated
+  // observations. Temporal evidence has a higher bar for a strong match.
+  private decide(evidence: Sighting[], target: number, temporal: boolean): LiveMatch {
+    const unknown: LiveMatch = { move: null, faces: evidence.length, strong: false }
+    if (!evidence.length) return unknown
+    const cells = evidence.reduce((sum, s) => sum + s.cells, 0)
+    const total = (i: number) => evidence.reduce((sum, s) => sum + s.misses[i], 0)
+    if (evidence.length === 1) {
+      if (target > 0 && cells >= 6) {
+        if (!total(0) && total(target) >= 2) unknown.move = ''
+        if (total(0) >= 2 && !total(target)) unknown.partial = true
+      }
+      return unknown
+    }
+    if (cells < (temporal ? 11 : 10)) return unknown
+    const winner = moves.findIndex((_, i) => !total(i))
+    if (winner < 0) {
+      if (temporal) this.history.clear()
+      return unknown
+    }
+    let margin = Infinity
+    for (let i = 0; i < this.states.length; i++) {
+      if (i === winner) continue
+      const distance = total(i)
+      if (distance < (i < moves.length ? 2 : 1)) {
+        // A hidden unrelated turn needn't prevent coaching the starting
+        // pose. Never relax the test for an actual turn.
+        if (!winner && target > 0 && total(target) >= 2) unknown.move = ''
+        return unknown
+      }
+      margin = Math.min(margin, distance)
+    }
+    const strong = temporal
+      ? evidence.length >= 3 &&
+        cells >= 18 &&
+        margin >= 3 &&
+        (winner === 0 || evidence.filter((s) => s.misses[0] >= 2).length >= 2)
+      : cells >= 13 && margin >= (evidence.length === 3 ? 2 : 3)
+    return { move: moves[winner], faces: evidence.length, strong }
+  }
+
+  track(detections: Detection[], expected: string, at: number): LiveMatch {
+    if (at <= this.lastFrame) return { move: null, strong: false, faces: 0 }
+    const previous = at - this.lastFrame < 300 ? this.views : []
+    const match = this.update(detections, expected, at)
+    if (match.move !== null && this.views.length === 1) {
+      const view = this.views[0]
+      const state = this.states[moves.indexOf(match.move)]
+      view.turns = displayRoll(
+        view,
+        state,
+        previous.find((v) => v.face === view.face),
+      )
+    }
+    return match
+  }
+
+  private update(detections: Detection[], expected: string, at: number): LiveMatch {
+    this.lastFrame = at
+    const target = moves.indexOf(expected)
+    const current = this.observe(detections, at)
+    const match = this.decide(current, target, false)
+    if (!current.length) return match
+    const evidence = this.remember(current, at, match.move === '')
+    if (match.strong || !evidence.some((s) => s.at === at)) return match
+    const combined = this.decide(evidence, target, true)
+    const fits = (i: number) => current.every((s) => !s.misses[i])
+    if (
+      combined.move !== null &&
+      fits(moves.indexOf(combined.move)) &&
+      (match.move === null || match.move === combined.move)
+    )
+      return combined
+    if (evidence.some((s) => s.misses[0]) && evidence.every((s) => !s.misses[target]) && fits(target))
+      match.tracking = true
+    return match
+  }
+
+  read(detections: Detection[]): LiveMatch {
+    return this.decide(this.observe(detections, 0), -1, false)
+  }
+
+  private observe(detections: Detection[], at: number) {
     const views: View[] = []
     this.views = views
     for (const d of detections) {
@@ -190,76 +292,14 @@ export class LiveMatcher {
       if (!colors[4] || colors.filter(Boolean).length < 4) continue
       views.push({ face: colors[4], colors, corners: outline(d.points), points: d.points })
     }
-    const unknown: LiveMatch = { move: null, faces: views.length, strong: false }
-    if (!views.length) return unknown
-    if (views.length === 1) return { ...unknown, hint: ring[views[0].face][0] }
     for (let i = 0; i < views.length; i++) {
       for (let j = 0; j < i; j++) {
-        if (!align(views[i], views[j])) return { ...unknown, faces: 0 }
-      }
-    }
-    const indices: number[] = [],
-      colors: string[] = []
-    for (const view of views) {
-      rotate(view.colors, view.turns!).forEach((color, i) => {
-        if (color && i !== 4) {
-          indices.push(startOf(view.face) + i)
-          colors.push(color)
-        }
-      })
-    }
-    if (indices.length < 10) return unknown
-    // Require exact agreement on reliable cells. The anchor competes on the
-    // same terms, so a single changed sticker can never establish a turn.
-    function errors(state: string) {
-      let count = 0
-      for (let i = 0; i < indices.length; i++) {
-        if (state[indices[i]] !== colors[i] && ++count === 3) break
-      }
-      return count
-    }
-    const winner = this.candidates.find((c) => errors(c.state) === 0)
-    if (!winner) return unknown
-    let margin = 3,
-      closest = ''
-    function compare(state: string) {
-      const count = errors(state)
-      if (count < margin) {
-        margin = count
-        closest = state
-      }
-    }
-    for (const candidate of this.candidates) {
-      if (candidate !== winner) compare(candidate.state)
-    }
-    const distinct = margin >= 2
-    for (const state of this.rivals) {
-      if (!margin) break
-      compare(state)
-    }
-    const strong = indices.length >= 13 && margin >= (views.length === 3 ? 2 : 3)
-    // A perfect view of the current cube can guide the next row even if
-    // an unrelated turn could hide on the back. Never relax the test for
-    // accepting a move, or if the expected result itself looks the same.
-    const baseline =
-      expected && !winner.move && errors(this.candidates.find((c) => c.move === expected)!.state) >= 2
-    const move = baseline || (distinct && margin > 0) ? winner.move : null
-    // Of the two possible corners, ask for the one that best separates
-    // this match from its closest rival without losing either current face.
-    if (!strong && views.length === 2) {
-      let best = 0
-      for (const f of faces) {
-        if (!views.every((v) => ring[v.face].includes(f))) continue
-        let changes = 0
-        for (let i = startOf(f); i < startOf(f) + 9; i++) {
-          if (winner.state[i] !== closest[i]) changes++
-        }
-        if (changes > best) {
-          best = changes
-          unknown.hint = f
+        if (!align(views[i], views[j])) {
+          this.views = []
+          return []
         }
       }
     }
-    return { ...unknown, move, strong }
+    return views.map((view) => this.sight(view, at))
   }
 }

@@ -708,7 +708,7 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'live' || action === 'live-retry') {
     if (live && action === 'live') stopLive()
-    else live = new Live(engine, render, advance, speak)
+    else live = new Live(engine, render, advance)
     return render()
   }
   if (action === 'live-replay') return render()
