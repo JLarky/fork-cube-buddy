@@ -1,17 +1,26 @@
-# Cube Buddy
+<div align="center">
+  <img src="https://github.com/mitsuhiko/cube-buddy/raw/main/public/cube-512.png" alt="" width=160>
+  <p><strong>Cube Buddy: a friendly coach for the 3×3 cube</strong></p>
 
-A friendly coach for the 3×3 cube: scan yours, solve it, learn to solve it, and get fast. **[Open Cube Buddy →](https://mitsuhiko.github.io/cube-buddy/)**
+[![License](https://img.shields.io/github/license/mitsuhiko/cube-buddy)](https://github.com/mitsuhiko/cube-buddy/blob/main/LICENSE)
+[![Open the app](https://img.shields.io/badge/open-the%20app-ffda32)](https://mitsuhiko.github.io/cube-buddy/)
+
+</div>
+
+Cube Buddy scans your cube, solves it, teaches you to solve it yourself and
+trains you to get fast. It runs in the browser, works offline and keeps your
+progress on your device.
 
 ![Live coaching shows the same bottom-row turn on the 3D model and on a real cube held up to the camera.](screenshots/live.png)
 
-## Features
+**Features:**
 
-- **[Solve my cube](https://mitsuhiko.github.io/cube-buddy/#solver):** scan a cube with the camera or enter the colors, and get a short solution.
-- **[Learn to solve](https://mitsuhiko.github.io/cube-buddy/#lessons):** a seven-stage beginner method with animated lessons, 24 tricks and 6 practice challenges.
-- **Live coaching (beta):** hold your cube up to the camera and follow along turn by turn.
-- **[Patterns](https://mitsuhiko.github.io/cube-buddy/#patterns):** make or undo 12 designs.
-- **[Speedcubing](https://mitsuhiko.github.io/cube-buddy/#speed):** CFOP step by step: the cross, 41 F2L cases, 60 OLL and 21 PLL cases, each with a short tutorial, recognition and recall quizzes, and a timer.
-- **Works offline** in English and German. Progress stays on your device.
+* [Solve my cube](https://mitsuhiko.github.io/cube-buddy/#solver): scan with the camera or enter the colors for a short solution
+* [Learn to solve](https://mitsuhiko.github.io/cube-buddy/#lessons): a seven-stage beginner method with animated lessons, 24 tricks and 6 practice challenges
+* Live coaching (beta): hold your cube up to the camera and follow along turn by turn
+* [Patterns](https://mitsuhiko.github.io/cube-buddy/#patterns): make or undo 12 designs
+* [Speedcubing](https://mitsuhiko.github.io/cube-buddy/#speed): CFOP step by step with the cross, 41 F2L, 60 OLL and 21 PLL cases, tutorials, quizzes and a timer
+* Available in English and German
 
 ## Screenshots
 
@@ -26,6 +35,14 @@ A friendly coach for the 3×3 cube: scan yours, solve it, learn to solve it, and
   <img src="screenshots/quiz.png" width="32%" alt="Recognition quiz asking which of four PLL cases matches the diagram">
 </p>
 
-## License
+## Credits
 
-[MIT](LICENSE). The speedcubing algorithms, recognition cues and finger tricks come from CubeHead’s sheets on [Cube Academy](https://www.cube.academy/3x3-algorithms-overview). The solver builds on [min2phase](public/min2phase-LICENSE.txt).
+The speedcubing algorithms, recognition cues and finger tricks come from
+CubeHead’s sheets on [Cube Academy](https://www.cube.academy/3x3-algorithms-overview).
+The solver builds on [min2phase](https://github.com/cs0x7f/min2phase) by Chen Shuang.
+
+## License and Links
+
+- [Open Cube Buddy](https://mitsuhiko.github.io/cube-buddy/)
+- [Issue Tracker](https://github.com/mitsuhiko/cube-buddy/issues)
+- License: [MIT](https://github.com/mitsuhiko/cube-buddy/blob/main/LICENSE)
