@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const frame = 'data:image/jpeg;base64,' + readFileSync(root + 'scripts/live-frame.jpg').toString('base64')
 const cornerChoice = 'LUDUUURUBLRBLRBRLUDFDDFFFRBDFUDDDUBFBLFDLBLFLRBULBRRRF'
+// Matches the cube in live-frame.jpg once F is turned: the second turn of F D F'.
+const liveStart = 'UULUUUDUFLRDLRDRDBBFUBFBFBURRFDDRRFRLLLLLDBFDFBBLBFDRU'
 const phone = { viewport: { width: 420, height: 884 }, deviceScaleFactor: 2 }
 const desktop = { viewport: { width: 1376, height: 858 }, deviceScaleFactor: 2 }
 
@@ -92,10 +94,11 @@ const shots = {
     const page = await open(desktop, {
       teaching: 'true',
       cubeStyle: 'speed',
-      progress: JSON.stringify({ start: cornerChoice, index: 0, practice: false }),
+      progress: JSON.stringify({ start: liveStart, index: 0, practice: false }),
     })
     await tap(page, 'resume')
     await tap(page, 'play')
+    await tap(page, 'advance')
     await tap(page, 'live')
     await page.waitForTimeout(1500)
     await shot(page, 'live')
