@@ -55,7 +55,7 @@ export function preview(state: string) {
       })
       .join('')}</g>`
   return `<svg viewBox="0 0 112 130" aria-hidden="true">
-    <path d="M56 5 108 35V95L56 125 4 95V35Z" fill="#1b2c47" stroke="#1b2c47" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M56 5 108 35V95L56 125 4 95V35Z" fill="#0b0b0c" stroke="#0b0b0c" stroke-width="4" stroke-linejoin="round"/>
     ${face('U', '.866 .5 -.866 .5 56 5')}
     ${face('F', '.866 .5 0 1 4 35')}
     ${face('R', '.866 -.5 0 1 56 65')}
@@ -81,12 +81,7 @@ export function picker(engine: Engine, source: 'solved' | 'pattern' | 'scanned')
   return `<section class="work patterns">
     ${back('patterns-back')}
     ${undo ? '' : btn('patterns-scan', scan, 'Camera', 'link pattern-scan')}
-    <h2>${t('Cube patterns', 'Würfelmuster')}
-      <svg viewBox="0 0 50 50" fill="#ffbf23" aria-hidden="true">
-        <path d="M18 5Q21 19 32 21Q36 22 32 24Q21 26 18 40Q17 44 15 40Q13 26 2 24Q-2 22 2 21Q13 19 15 5Q17 1 18 5Z"/>
-        <path d="M41 25Q42 33 49 35Q51 36 49 37Q42 38 41 46Q40 49 39 46Q37 38 31 37Q28 36 31 35Q37 33 39 25Q40 23 41 25Z"/>
-      </svg>
-    </h2>
+    <h2>${t('Cube patterns', 'Würfelmuster')}</h2>
     ${scanned ? '' : tabs}
     <p>${hint}</p>
     <div class="pattern-grid">${cards.join('')}</div>

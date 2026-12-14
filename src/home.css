@@ -1,28 +1,26 @@
 .welcome { display:grid; justify-items:center; gap:clamp(24px,4svh,48px); text-align:center; width:min(100%,1140px) }
-.welcome h1 { font-size:clamp(42px,5.2vw,72px); text-wrap:balance; margin-bottom:.2em }
+.welcome h1 { font-size:clamp(42px,5.2vw,72px); text-wrap:balance }
 .welcome em { white-space:nowrap }
+.welcome .fine { margin-top:calc(-1 * clamp(10px,2svh,28px)); font:italic 800 clamp(11px,1vw,13px)/1.3 'Chivo Variable',sans-serif; letter-spacing:.14em; text-transform:uppercase; color:var(--muted) }
 .destinations { width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(204px,1fr)); gap:clamp(14px,1.8vw,22px) }
-.btn.destination { flex-direction:column; padding:24px 6px; border-radius:28px; gap:7px; --ink:#487bef; --wash:#e6f0ff; box-shadow:0 5px 0 #e4e8ee }
-.destination strong { font-weight:1000; letter-spacing:-.04em; font-size:clamp(22px,2.1vw,30px) }
-.destination small { font-size:clamp(15px,1.35vw,18px); font-weight:750 }
-.destination[data-action=lessons] { --ink:#098962; --wash:#d5f9ec }
-.destination[data-action=patterns] { --ink:#efa200; --wash:#fff2ca }
-.destination[data-action=speed] { --ink:#905aec; --wash:#f0e9ff }
-.destination[data-action=speed] .illustration svg:first-child { transform:rotate(12deg) }
-.illustration { position:relative; isolation:isolate; display:grid; place-items:center; width:min(98%,220px); aspect-ratio:180/140; margin:4% 0 8%; color:var(--ink) }
-.illustration:before { content:''; position:absolute; inset:-4% 6%; z-index:-1; background:var(--wash); border-radius:51% 49% 46% 54% / 57% 47% 53% 43%; transform:rotate(-9deg) }
-.illustration svg:first-child { position:absolute; height:90%; filter:drop-shadow(0 5px 2px #17294524) }
-.illustration svg:last-child { position:absolute; width:100% }
+/* Box-back tiles: a cream rule, a yellow number and an italic caps title. */
+.btn.destination { flex-direction:column; align-items:start; text-align:left; padding:12px 0 6px; gap:3px; border:0; border-top:3px solid var(--text); border-radius:0; background:none }
+.destination > em { font:italic 900 14px/1 'Chivo Variable',sans-serif; color:var(--accent); letter-spacing:.04em }
+.destination strong { font-weight:900; font-style:italic; text-transform:uppercase; letter-spacing:.01em; font-size:clamp(18px,1.7vw,24px); line-height:1.1 }
+.destination small { font-size:clamp(14px,1.25vw,17px); font-weight:500 }
+.destination[data-action=speed] .illustration svg { transform:rotate(12deg) }
+.illustration { position:relative; display:grid; place-items:center; align-self:center; width:min(98%,220px); aspect-ratio:180/140; margin:2% 0 6% }
+.illustration svg { position:absolute; height:92% }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
   .illustration { transition:transform .2s }
-  .btn.destination:hover { border-color:var(--ink) }
+  .btn.destination:hover { border-color:var(--accent) }
   .destination:hover .illustration { transform:rotate(-6deg) translateY(-4px) }
 }
 .source { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:0 8px; color:var(--muted); font-size:15px; font-weight:800 }
 .source a { display:inline-flex; align-items:center; gap:7px; color:inherit; text-decoration:none; min-height:44px }
 .source > span { display:inline-flex; align-items:center; gap:8px }
 .source svg { width:18px; height:18px }
-.source a:hover { color:#305dcf }
+.source a:hover { color:#ffd84a }
 .hero { position:relative; padding-top:50px }
 .hero .back { position:absolute; left:0; top:0; color:var(--muted); gap:4px }
 .study-links { flex-wrap:wrap; gap:4px 20px }
@@ -35,7 +33,7 @@
   .welcome { gap:clamp(16px,3.8svh,32px) }
   .welcome h1 { font-size:clamp(36px,10.7vw,50px); max-width:9em }
   .destinations { gap:16px 10px }
-  .btn.destination { padding:clamp(10px,2.4svh,20px) 2px; gap:4px; border-radius:20px }
+  .btn.destination { padding:10px 0 4px; gap:2px }
   .destination strong { font-size:clamp(17px,5.1vw,23px) }
   .destination small { font-size:clamp(13px,3.55vw,16px); letter-spacing:-.02em }
   .hero .art { width:min(90%,33svh) }

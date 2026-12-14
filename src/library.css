@@ -1,17 +1,17 @@
 main:has(.library) { justify-content:start }
 .work.library { width:min(100%,900px); gap:12px }
 .library p { font-size:clamp(16px,1.6vw,19px); line-height:1.35; text-wrap:balance }
-.library-layers { display:flex; background:#e9effa; border-radius:18px; padding:4px; max-width:100% }
-.library-layers button { min-height:44px; padding:4px clamp(8px,2.4vw,25px); color:#425673; border-radius:14px; font-size:clamp(15px,2vw,18px); line-height:1.15 }
-.library-layers button[aria-pressed=true] { color:white; background:var(--blue); box-shadow:0 2px 0 #1f47ba }
-.library-layers button[aria-pressed=false]:hover { color:var(--blue) }
+.library-layers { display:flex; background:#232220; border-radius:6px; padding:4px; max-width:100% }
+.library-layers button { min-height:44px; padding:4px clamp(8px,2.4vw,25px); color:#c2beb6; border-radius:6px; font-size:clamp(15px,2vw,18px); line-height:1.15 }
+.library-layers button[aria-pressed=true] { color:var(--on-accent); background:var(--accent); box-shadow:none }
+.library-layers button[aria-pressed=false]:hover { color:var(--accent) }
 .library-shelves { width:100%; display:grid; gap:18px }
 .library-group { display:grid; gap:12px; align-content:start; text-align:left }
-.library-group h3 { color:#254fbb; font-size:clamp(20px,2.3vw,25px); margin:8px 0 0 }
+.library-group h3 { color:#ffd84a; font-size:clamp(20px,2.3vw,25px); margin:8px 0 0 }
 .library-card { padding:8px 12px; text-align:left; font-size:clamp(17px,2vw,20px); gap:12px; line-height:1.2 }
 .library-card small { margin-top:3px; justify-content:start; font-size:clamp(14px,1.5vw,16px) }
-.library-card svg:first-child { width:clamp(44px,6vw,56px); filter:drop-shadow(0 2px 1px #17294524) }
-.library-card svg:last-child { color:var(--blue); margin-left:auto }
+.library-card svg:first-child { width:clamp(44px,6vw,56px); filter:drop-shadow(0 2px 1px #00000041) }
+.library-card svg:last-child { color:var(--accent); margin-left:auto }
 @media (min-width:720px) {
   .work.library { padding-top:0; gap:16px }
   .library-shelves { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 26px }

@@ -1,24 +1,19 @@
 .work.patterns { width:min(100%,850px); padding-top:0; gap:clamp(12px,1.9svh,20px) }
 .patterns .pattern-scan { position:absolute; top:0; right:0; gap:7px }
 .patterns h2 { position:relative }
-.patterns h2 svg { position:absolute; left:102%; top:-.15em; width:.9em }
 .patterns p { font-size:clamp(16px,1.55vw,20px); line-height:1.3; text-wrap:balance }
 /* The hint changes when switching between make and undo. */
 .pattern-modes + p { min-height:2lh; align-content:center }
-.pattern-modes { display:flex; background:#e9effa; border-radius:18px; padding:4px; max-width:100% }
-.pattern-modes button { flex:1; min-height:44px; width:clamp(136px,26vw,195px); font-size:clamp(16px,2.1vw,18px); color:#425673; border-radius:14px }
-.pattern-modes [aria-pressed=true] { color:white; background:var(--blue); box-shadow:0 2px 0 #1f47ba }
-.pattern-modes [aria-pressed=false]:hover { color:var(--blue) }
+.pattern-modes { display:flex; background:#232220; border-radius:6px; padding:4px; max-width:100% }
+.pattern-modes button { flex:1; min-height:44px; width:clamp(136px,26vw,195px); font-size:clamp(16px,2.1vw,18px); color:#c2beb6; border-radius:6px }
+.pattern-modes [aria-pressed=true] { color:var(--on-accent); background:var(--accent); box-shadow:none }
+.pattern-modes [aria-pressed=false]:hover { color:var(--accent) }
 .pattern-grid { width:100%; display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(14px,2.5svh,24px) }
-.pattern-grid .pattern-card { flex-direction:column; padding:clamp(10px,1.7svh,20px) 6px; gap:4px; font-size:clamp(18px,2.4vw,23px); border-radius:24px; box-shadow:0 4px 0 #e4e8ee }
+.pattern-grid .pattern-card { flex-direction:column; padding:clamp(8px,1.4svh,14px) 4px 4px; gap:2px; font-size:clamp(16px,2vw,20px); font-weight:900; font-style:italic; text-transform:uppercase; border:0; border-top:3px solid var(--text); border-radius:0; background:none }
+.pattern-card small { font-style:normal; text-transform:none; font-weight:500 }
+@media (hover:hover) { .pattern-grid .pattern-card:hover { border-color:var(--accent) } }
 .pattern-card span { position:relative; isolation:isolate; height:clamp(84px,14svh,148px); margin-bottom:6px }
-.pattern-card span:before { content:''; position:absolute; inset:6% -25%; z-index:-1; background:#e6f0ff; border-radius:55% 45% 51% 49% / 58% 56% 44% 42%; transform:rotate(-12deg) }
-.pattern-card:nth-child(6n+2) span:before { background:#fff3cf }
-.pattern-card:nth-child(6n+3) span:before { background:#dcf7ee }
-.pattern-card:nth-child(6n+4) span:before { background:#f0e9ff }
-.pattern-card:nth-child(6n+5) span:before { background:#ffebdf }
-.pattern-card:nth-child(6n) span:before { background:#ffe7f1 }
-.pattern-card svg { height:100%; filter:drop-shadow(0 3px 1px #17294524) }
+.pattern-card svg { height:100%; filter:drop-shadow(0 3px 1px #00000041) }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
   .pattern-card svg { transition:transform .2s }
   .pattern-card:hover svg { transform:rotate(-6deg) translateY(-4px) }
@@ -30,7 +25,7 @@
 @media (max-width:620px) {
   .work.patterns { gap:10px }
   .pattern-grid { grid-template-columns:repeat(2,1fr) }
-  .pattern-grid .pattern-card { font-size:clamp(15px,4.4vw,19px); padding:10px 4px; border-radius:18px; gap:3px }
+  .pattern-grid .pattern-card { font-size:clamp(14px,4vw,17px); padding:8px 2px 2px; gap:2px }
   .pattern-card span { height:clamp(72px,10svh,110px); margin-bottom:3px }
   .pattern-card small { font-size:14px }
 }

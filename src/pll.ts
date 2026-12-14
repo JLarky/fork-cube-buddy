@@ -314,5 +314,5 @@ export function diagram(state: string, focus?: string): string {
     const row = [0, 1, 2].map((j) => tile(painted[startOf(face) + j], 15 + j * 30, 105, 13, face + j))
     return `<g transform="rotate(${90 * i} 60 60)">${row.join('')}</g>`
   })
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" aria-hidden="true" stroke="#1b2c47" stroke-width="2.5">${sides.join('')}${top.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" aria-hidden="true" stroke='#0b0b0c' stroke-width="2.5">${sides.join('')}${top.join('')}</svg>`
 }

@@ -11,8 +11,9 @@
     "test": "cargo test --release --manifest-path engine/Cargo.toml && npm run wasm && node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/nunito": "5.3.1",
-    "@fontsource/caveat": "5.3.1",
+    "@fontsource-variable/chivo": "5.3.1",
+    "@fontsource/bowlby-one": "5.3.1",
+    "@fontsource/space-mono": "5.3.1",
     "lucide": "1.91.0",
     "three": "0.187.0"
   },
