@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://github.com/mitsuhiko/cube-buddy/raw/main/public/cube-512.png" alt="" width=160>
+  <img src="https://github.com/mitsuhiko/cube-buddy/raw/main/artwork/logo.png" alt="" width=160>
   <p><strong>Cube Buddy: a friendly coach for the 3×3 cube</strong></p>
 
 [![License](https://img.shields.io/github/license/mitsuhiko/cube-buddy)](https://github.com/mitsuhiko/cube-buddy/blob/main/LICENSE)
