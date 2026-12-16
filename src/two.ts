@@ -72,38 +72,50 @@ const pigments: RGB[] = [
   [30, 100, 220],
 ]
 
-// White is the one neutral color. The other five differ in hue alone, as
-// exposure changes brightness and saturation from face to face. Cluster
-// those hues, starting from the usual pigments (or a measured palette).
-const neutral = (c: RGB) => hue(c).s < 0.3
-const arc = (a: number, b: number) => {
-  const d = Math.abs(a - b) % 360
-  return Math.min(d, 360 - d)
+// Exposure changes brightness from face to face, so compare colors in the
+// chroma plane only: hue as the angle, saturation as the distance from
+// white. Pastel plastic (light green) sits closer to white than a sticker
+// would, so cluster rather than cut at a fixed saturation, starting from
+// the usual pigments (or a measured palette).
+type Chroma = [number, number]
+const chroma = (c: RGB): Chroma => {
+  const { h, s } = hue(c)
+  const a = (h * Math.PI) / 180
+  return [s * Math.cos(a), s * Math.sin(a)]
 }
-const nearest = (h: number, hues: number[]) => {
+const nearest = (p: Chroma, centers: Chroma[]) => {
   let best = 0
-  for (let k = 1; k < hues.length; k++) if (arc(h, hues[k]) < arc(h, hues[best])) best = k
+  const d = (q: Chroma) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+  for (let k = 1; k < centers.length; k++) if (d(centers[k]) < d(centers[best])) best = k
   return best
 }
-export function classify(samples: RGB[], seeds: (RGB | undefined)[] = pigments) {
-  let hues = [1, 2, 3, 4, 5].map((k) => hue(seeds[k] ?? pigments[k]).h)
+// Fingers hold the cube and cover stickers: warm and pale, between white
+// and orange. A seventh cluster takes them; its samples count as unread.
+const skin: RGB = [225, 180, 160]
+export function classify(samples: RGB[], seeds: (RGB | undefined)[] = []) {
+  const points = samples.map(chroma)
+  // Seed colors halfway out: pastel plastic is far from a pure pigment.
+  let centers = [...pigments, skin].map((p, k): Chroma => {
+    const [x, y] = chroma(seeds[k] ?? p)
+    const s = Math.hypot(x, y)
+    return k && k < 6 && !seeds[k] ? [(x / s) * 0.4, (y / s) * 0.4] : [x, y]
+  })
   let labels: number[] = []
   for (let round = 0; round < 8; round++) {
-    labels = samples.map((c) => (neutral(c) ? 0 : 1 + nearest(hue(c).h, hues)))
-    hues = hues.map((old, k) => {
-      const mine = samples.filter((_, i) => labels[i] === k + 1).map((c) => hue(c).h)
+    labels = points.map((p) => nearest(p, centers))
+    centers = centers.map((old, k) => {
+      const mine = points.filter((_, i) => labels[i] === k)
       if (!mine.length) return old
-      // A median of hues unwrapped around the old center.
-      const offsets = mine.map((h) => ((h - old + 540) % 360) - 180).sort((a, b) => a - b)
-      return (old + offsets[offsets.length >> 1] + 360) % 360
+      const median = (ch: 0 | 1) => mine.map((p) => p[ch]).sort((a, b) => a - b)[mine.length >> 1]
+      return [median(0), median(1)]
     })
   }
-  const centers = pigments.map((pigment, k) => {
+  const rgb = pigments.map((pigment, k) => {
     const mine = samples.filter((_, i) => labels[i] === k)
     if (!mine.length) return seeds[k] ?? pigment
     return [0, 1, 2].map((ch) => mine.map((c) => c[ch]).sort((a, b) => a - b)[mine.length >> 1]) as RGB
   })
-  return { labels: labels.map((k) => faces[k]), centers }
+  return { labels: labels.map((k) => faces[k] ?? ''), centers: rgb }
 }
 
 export type View = { labels: string[]; top: number } // 12 letters or '' (unread)
@@ -259,13 +271,13 @@ function similar(a: Corner, b: Corner) {
 
 // Read one view with known sticker colors (a scan's palette, or pigments).
 export function label(corner: Corner, palette: (RGB | undefined)[] = pigments): View {
-  const hues = [1, 2, 3, 4, 5].map((k) => hue(palette[k] ?? pigments[k]).h)
+  const centers = [...pigments.map((p, k) => chroma(palette[k] ?? p)), chroma(skin)]
   const heights = corner.faces.map((f) =>
     f.colors.some((x) => !unread(x)) ? f.points.reduce((sum, p) => sum + p[1], 0) : Infinity,
   )
   return {
     labels: corner.faces.flatMap((f) =>
-      f.colors.map((c) => (unread(c) ? '' : faces[neutral(c) ? 0 : 1 + nearest(hue(c).h, hues)])),
+      f.colors.map((c) => (unread(c) ? '' : (faces[nearest(chroma(c), centers)] ?? ''))),
     ),
     top: heights.indexOf(Math.min(...heights)),
   }

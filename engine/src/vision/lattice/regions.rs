@@ -32,6 +32,28 @@ impl Patch {
         (V(w, self.xy / w), V(0., self.det.sqrt() / w))
     }
 
+    // Two like-coloured tiles side by side merge into one patch on a
+    // stickerless cube. Split a patch about twice as long as wide.
+    pub fn split(self) -> Option<[Patch; 2]> {
+        let tr = self.xx + self.yy;
+        let disc = ((self.xx - self.yy).powi(2) * 0.25 + self.xy * self.xy).sqrt();
+        let (long, short) = (tr * 0.5 + disc, tr * 0.5 - disc);
+        if short <= 0. || !(2.5..6.5).contains(&(long / short)) {
+            return None;
+        }
+        let angle = 0.5 * (2. * self.xy).atan2(self.xx - self.yy);
+        let axis = V(angle.cos(), angle.sin());
+        // Twelve times the second moment is the squared length.
+        let half = long.sqrt() * 0.25;
+        let quarter = long * 0.25;
+        let (c, s2) = (axis.0, axis.1);
+        let xx = quarter * c * c + short * s2 * s2;
+        let yy = quarter * s2 * s2 + short * c * c;
+        let xy = (quarter - short) * c * s2;
+        let part = |c: V| Patch { c, xx, xy, yy, det: xx * yy - xy * xy, quality: self.quality * 0.5 };
+        Some([part(self.c + axis * half), part(self.c - axis * half)])
+    }
+
     pub fn distance2(self, V(x, y): V) -> f32 {
         (self.yy * x * x + self.xx * y * y - 2. * self.xy * x * y) / self.det
     }

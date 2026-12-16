@@ -247,20 +247,23 @@ test('the corner detector finds the photographed cubes and nothing in clutter', 
   }
 })
 
-// A real recording of a person turning a stickerless 2x2 between their
-// hands: faces seen edge-on, fingers, motion blur and clipped highlights.
-test('a recording of a turning cube scans to the right cube from any start', async () => {
-  const dir = new URL('./fixtures/two/turning/', import.meta.url)
+// Real recordings of a person turning a stickerless 2x2 between their
+// hands: faces seen edge-on, fingers, motion blur and clipped highlights
+// from a laptop camera (turning), pale pastel colors close up from a phone
+// (turning2).
+for (const folder of ['turning', 'turning2'])
+test(`a recording of a turning cube scans to the right cube from any start (${folder})`, async () => {
+  const dir = new URL(`./fixtures/two/${folder}/`, import.meta.url)
   const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg')).sort()
   const truth = 'BDBLBBRFRUUUFFRLLUFLRDDD'
   const results = await page.evaluate(
-    async ({ names, truth }) => {
+    async ({ names, truth, folder }) => {
       const { createEngine } = await import('/src/engine.ts')
       const { Collector } = await import('/src/two.ts')
       const engine = await createEngine()
       const frames = []
       for (const name of names) {
-        const bitmap = await createImageBitmap(await (await fetch(`/tests/fixtures/two/turning/${name}`)).blob())
+        const bitmap = await createImageBitmap(await (await fetch(`/tests/fixtures/two/${folder}/${name}`)).blob())
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 480
         canvas.getContext('2d').drawImage(bitmap, 0, 0)
@@ -282,7 +285,7 @@ test('a recording of a turning cube scans to the right cube from any start', asy
       }
       return out
     },
-    { names, truth },
+    { names, truth, folder },
   )
   for (const { seconds, right } of results) {
     assert.ok(right)

@@ -216,7 +216,10 @@ fn sticker(rgb: Rgb) -> Option<bool> {
     let hi = peak(rgb) as f32;
     let lo = rgb[0].min(rgb[1]).min(rgb[2]) as f32;
     let saturation = (hi - lo) / hi.max(1.);
-    if saturation >= 0.45 && hi >= 55. {
+    // Pastel plastic: light blue and green are pale, but never warm like skin.
+    let [r, g, b] = rgb.map(|c| c as f32);
+    let cool = g.max(b) > r + 0.15 * hi;
+    if (saturation >= 0.45 || (saturation >= 0.2 && cool)) && hi >= 55. {
         Some(true)
     } else if saturation <= 0.3 && hi >= 185. {
         Some(false)
@@ -261,8 +264,33 @@ fn faces(image: &Image, patches: &[Patch], n: f32) -> Vec<(V, V, V)> {
         near.clear();
         for q in patches {
             let d = q.c - p.c;
-            if (0.5..7.).contains(&p.distance2(d)) && (0.5..7.).contains(&q.distance2(d)) {
+            if (0.5..14.).contains(&p.distance2(d)) && (0.2..40.).contains(&q.distance2(d)) {
                 near.push(d);
+            }
+        }
+        // One neighbour is enough on a stickerless cube, where tiles merge
+        // or hide under fingers: a tile's shape gives the other edge.
+        // Its moments are aaᵀ + bbᵀ; take away the known edge a.
+        let (xx, xy, yy) = p.moments();
+        for &a in &near {
+            if !(0.5..2.2).contains(&p.distance2(a)) {
+                continue;
+            }
+            let (rx, rxy, ry) = (xx - a.0 * a.0, xy - a.0 * a.1, yy - a.1 * a.1);
+            let disc = ((rx - ry).powi(2) * 0.25 + rxy * rxy).sqrt();
+            let lambda = (rx + ry) * 0.5 + disc;
+            if lambda <= 0.25 * a.sq() || lambda > 4. * a.sq() {
+                continue;
+            }
+            let angle = 0.5 * (2. * rxy).atan2(rx - ry);
+            let b = V(angle.cos(), angle.sin()) * lambda.sqrt();
+            for b in [b, b * -1.] {
+                let (a, b) = if a.cross(b) > 0. { (a, b) } else { (b, a) };
+                let origin = p.c - (a + b) * 0.5;
+                let center = origin + a + b;
+                if !out.iter().any(|(o, e, f, _)| (*o + (*e + *f) * 0.5 - center).sq() < 0.04 * a.sq().min(b.sq())) {
+                    out.push((origin, a * 2., b * 2., 2));
+                }
             }
         }
         for &a in &near {
@@ -313,13 +341,15 @@ fn faces(image: &Image, patches: &[Patch], n: f32) -> Vec<(V, V, V)> {
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-    scored.truncate(40);
+    scored.truncate(60);
     scored.into_iter().map(|(_, o, e, f)| (o, e, f)).collect()
 }
 
 pub(in crate::vision) fn find(frame: &Frame<'_>) -> Vec<Corner> {
     let image = Image::new(frame);
-    let patches = image.patches();
+    let mut patches = image.patches();
+    let halves: Vec<Patch> = patches.iter().filter_map(|p| p.split()).flatten().collect();
+    patches.extend(halves);
     let n = image.n as f32;
     let mut best: Option<(f32, Model)> = None;
     for (o, e, f) in faces(&image, &patches, n) {
@@ -391,7 +421,7 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
         .flat_map(|(f, _)| f.colors)
         .filter(|&c| c != [0; 3] && sticker(c) == Some(true) && peak(c) >= 100)
         .count();
-    if pairs < 2 || colorful < 4 || bright < 3 {
+    if pairs < 2 || colorful < 4 || bright < 4 {
         return None;
     }
     let mut total = 0.;
@@ -400,7 +430,7 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
         let (f, quality) = read_all[face].clone();
         let (inner, outer) = seams(image, &model, face);
         let known = f.colors.iter().filter(|&&c| c != [0; 3]).count();
-        if known >= 3 && inner > 0.25 {
+        if known >= 3 && inner > 0.4 {
             good_faces += 1;
         }
         total += quality * 0.5 + inner * 0.3 + outer * 0.2;
@@ -410,4 +440,3 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
     }
     Some((total / 3. + 0.02 * matched as f32, model))
 }
-
