@@ -212,7 +212,8 @@ fn seams(image: &Image, m: &Model, face: usize) -> (f32, f32) {
 
 // Stickers are saturated, or bright and nearly neutral (white). Light gray
 // plastic, wood in shadow and skin are neither. Some(true) for colors.
-fn sticker(rgb: Rgb) -> Option<bool> {
+// White must be about as bright as `white`: see `white_level`.
+fn sticker(rgb: Rgb, white: f32) -> Option<bool> {
     let hi = peak(rgb) as f32;
     let lo = rgb[0].min(rgb[1]).min(rgb[2]) as f32;
     let saturation = (hi - lo) / hi.max(1.);
@@ -221,14 +222,35 @@ fn sticker(rgb: Rgb) -> Option<bool> {
     let cool = g.max(b) > r + 0.15 * hi;
     if (saturation >= 0.45 || (saturation >= 0.2 && cool)) && hi >= 55. {
         Some(true)
-    } else if saturation <= 0.3 && hi >= 185. {
+    } else if saturation <= 0.3 && hi >= white {
         Some(false)
     } else {
         None
     }
 }
 
-fn read(image: &Image, m: &Model, face: usize) -> (Face2, f32) {
+// A white side turned away from the light is gray. Judge it against the
+// colors of the same cube rather than by absolute brightness.
+fn white_level(image: &Image, m: &Model) -> f32 {
+    let mut peaks = vec![];
+    for face in 0..3 {
+        let (e, f) = (m.e[face] * 0.25, m.e[(face + 1) % 3] * 0.25);
+        for &uv in &CELLS {
+            if let Some((rgb, stable)) = sample_at(image, m.at(face, uv), e, f) {
+                if stable >= 0.6 && sticker(rgb, 255.) == Some(true) {
+                    peaks.push(peak(rgb) as f32);
+                }
+            }
+        }
+    }
+    if peaks.len() < 3 {
+        return 185.;
+    }
+    peaks.sort_by(f32::total_cmp);
+    (peaks[peaks.len() / 2] * 0.55).clamp(120., 185.)
+}
+
+fn read(image: &Image, m: &Model, face: usize, white: f32) -> (Face2, f32) {
     let mut colors = [[0; 3]; 4];
     let mut points = [[0.; 2]; 4];
     let mut score = 0.;
@@ -246,8 +268,9 @@ fn read(image: &Image, m: &Model, face: usize) -> (Face2, f32) {
         let (e, f) = (m.e[face] * 0.25, m.e[(face + 1) % 3] * 0.25);
         if let Some((rgb, stable)) = sample_at(image, xy, e, f) {
             // A printed logo on a white sticker makes it less uniform.
-            let enough = if sticker(rgb) == Some(false) { 0.35 } else { 0.6 };
-            if stable >= enough && sticker(rgb).is_some() && !thin {
+            let kind = sticker(rgb, white);
+            let enough = if kind == Some(false) { 0.35 } else { 0.6 };
+            if stable >= enough && kind.is_some() && !thin {
                 colors[i] = rgb;
                 score += stable;
             }
@@ -334,7 +357,7 @@ fn faces(image: &Image, patches: &[Patch], n: f32) -> Vec<(V, V, V)> {
         .into_iter()
         .filter_map(|(o, e, f, _)| {
             let model = Model { o, e: [e, f, V(0., 0.)] };
-            let (face, quality) = read(image, &model, 0);
+            let (face, quality) = read(image, &model, 0, 185.);
             let known = face.colors.iter().filter(|&&c| c != [0; 3]).count();
             let (inner, outer) = seams(image, &model, 0);
             (known >= 3 && inner > 0.3).then_some((quality + 0.5 * inner + 0.3 * outer, o, e, f))
@@ -369,7 +392,8 @@ pub(in crate::vision) fn find(frame: &Frame<'_>) -> Vec<Corner> {
         }
     }
     let Some((score, model)) = best else { return vec![] };
-    let faces = (0..3).map(|face| read(&image, &model, face).0).collect();
+    let white = white_level(&image, &model);
+    let faces = (0..3).map(|face| read(&image, &model, face, white).0).collect();
     let V(x, y) = image.offset + model.o * image.scale;
     vec![Corner {
         faces,
@@ -394,7 +418,8 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
     if matched < 5 {
         return None;
     }
-    let read_all: Vec<(Face2, f32)> = (0..3).map(|face| read(image, &model, face)).collect();
+    let white = white_level(image, &model);
+    let read_all: Vec<(Face2, f32)> = (0..3).map(|face| read(image, &model, face, white)).collect();
     // The stickers of one piece always differ. A keyboard or a tiled wall
     // repeats one color across what would be the edges of the cube.
     let mut pairs = 0;
@@ -413,13 +438,13 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
     let colorful = read_all
         .iter()
         .flat_map(|(f, _)| f.colors)
-        .filter(|&c| c != [0; 3] && sticker(c) == Some(true))
+        .filter(|&c| c != [0; 3] && sticker(c, 255.) == Some(true))
         .count();
     // Wood and skin in shadow are muddy. At least some stickers must glow.
     let bright = read_all
         .iter()
         .flat_map(|(f, _)| f.colors)
-        .filter(|&c| c != [0; 3] && sticker(c) == Some(true) && peak(c) >= 100)
+        .filter(|&c| c != [0; 3] && sticker(c, 255.) == Some(true) && peak(c) >= 100)
         .count();
     if pairs < 2 || colorful < 4 || bright < 4 {
         return None;

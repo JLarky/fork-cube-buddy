@@ -94,11 +94,22 @@ const nearest = (p: Chroma, centers: Chroma[]) => {
 const skin: RGB = [225, 180, 160]
 export function classify(samples: RGB[], seeds: (RGB | undefined)[] = []) {
   const points = samples.map(chroma)
-  // Seed colors halfway out: pastel plastic is far from a pure pigment.
+  // Seed each color at its usual hue, as saturated as this camera shows
+  // that hue (pastel plastic is far from a pure pigment), and fingers at
+  // half the saturation of the warm colors.
+  const sat = (c: RGB) => hue(c).s
+  const percentile = (list: number[], q: number) => list.sort((a, b) => a - b)[Math.floor(list.length * q)]
+  const near = (h: number) =>
+    samples.filter((c) => sat(c) > 0.15 && Math.min(Math.abs(hue(c).h - h), 360 - Math.abs(hue(c).h - h)) < 20).map(sat)
+  const warm = near(15)
+  const skinSat = warm.length >= 8 ? percentile(warm, 0.75) * 0.6 : 0.3
   let centers = [...pigments, skin].map((p, k): Chroma => {
-    const [x, y] = chroma(seeds[k] ?? p)
-    const s = Math.hypot(x, y)
-    return k && k < 6 && !seeds[k] ? [(x / s) * 0.4, (y / s) * 0.4] : [x, y]
+    if (seeds[k]) return chroma(seeds[k])
+    const { h } = hue(p)
+    const list = near(h)
+    const s = k === 0 ? 0 : k === 6 ? skinSat : list.length >= 4 ? percentile(list, 0.75) : 0.4
+    const a = (h * Math.PI) / 180
+    return [s * Math.cos(a), s * Math.sin(a)]
   })
   let labels: number[] = []
   for (let round = 0; round < 8; round++) {

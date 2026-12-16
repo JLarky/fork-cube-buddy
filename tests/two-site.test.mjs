@@ -250,14 +250,17 @@ test('the corner detector finds the photographed cubes and nothing in clutter', 
 // Real recordings of a person turning a stickerless 2x2 between their
 // hands: faces seen edge-on, fingers, motion blur and clipped highlights
 // from a laptop camera (turning), pale pastel colors close up from a phone
-// (turning2).
-for (const folder of ['turning', 'turning2'])
+// (turning2), a palm as orange as the stickers and a white side in shadow
+// (turning3).
+// Frames per second of each recording.
+const recordings = { turning: 5, turning2: 10, turning3: 5 }
+for (const [folder, fps] of Object.entries(recordings))
 test(`a recording of a turning cube scans to the right cube from any start (${folder})`, async () => {
   const dir = new URL(`./fixtures/two/${folder}/`, import.meta.url)
   const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg')).sort()
   const truth = 'BDBLBBRFRUUUFFRLLUFLRDDD'
   const results = await page.evaluate(
-    async ({ names, truth, folder }) => {
+    async ({ names, truth, folder, fps }) => {
       const { createEngine } = await import('/src/engine.ts')
       const { Collector } = await import('/src/two.ts')
       const engine = await createEngine()
@@ -276,16 +279,16 @@ test(`a recording of a turning cube scans to the right cube from any start (${fo
         let seen = '',
           done
         for (let i = 0; i < frames.length && !done; i++) {
-          if (!collector.add(frames[(start + i) % frames.length], i * 200)) continue
+          if (!collector.add(frames[(start + i) % frames.length], (i * 1000) / fps)) continue
           const result = collector.result(engine)
-          if (result.valid && seen === result.key) done = { seconds: i / 5, right: engine.rotations(truth).includes(result.state) }
+          if (result.valid && seen === result.key) done = { seconds: i / fps, right: engine.rotations(truth).includes(result.state) }
           seen = result.key
         }
         out.push(done ?? { seconds: Infinity, right: false })
       }
       return out
     },
-    { names, truth, folder },
+    { names, truth, folder, fps },
   )
   for (const { seconds, right } of results) {
     assert.ok(right)
