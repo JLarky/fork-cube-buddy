@@ -2,8 +2,12 @@ import url from './engine.wasm?url'
 
 export const faces = 'URFDLB'
 export const solved = [...faces].map((c) => c.repeat(9)).join('')
-export const startOf = (face: string) => faces.indexOf(face) * 9
-export const side = (state: string, face: string) => state.slice(startOf(face), startOf(face) + 9)
+export const solved2 = [...faces].map((c) => c.repeat(4)).join('')
+// Facelets per face: 9 on the 3x3, 4 on the 2x2 (the state length tells).
+export const per = (state: string) => state.length / 6
+export const startOf = (face: string, n = 9) => faces.indexOf(face) * n
+export const side = (state: string, face: string) =>
+  state.slice(startOf(face, per(state)), startOf(face, per(state)) + per(state))
 export type RGB = [number, number, number]
 export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number }
 export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
@@ -58,6 +62,9 @@ export async function createEngine() {
       command('guided', state, goal, piece, moves),
     suggest: (state: string): Trick[] | null => command('suggest', state),
     apply: (state: string, moves: string): string => command('apply', state, moves),
+    // 2x2: optimal U/R/F turns to the goal, held any way (null if impossible).
+    two: (start: string, goal = solved2): string | null => command('two', start, goal),
+    rotations: (state: string): string[] => command('rotations', state),
     assemble(samples: RGB[], up: string): Assembly {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))

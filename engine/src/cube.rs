@@ -7,6 +7,7 @@ mod optimal;
 #[cfg(test)]
 mod tests;
 pub mod tricks;
+pub mod two;
 
 pub use fast::fast;
 pub use lessons::{solve, Lesson};
@@ -127,6 +128,9 @@ impl Cube {
 
 /// Apply whitespace-separated face turns (e.g. "R U2 R'"). Ignore unknown moves.
 pub fn apply(state: &str, moves: &str) -> String {
+    if state.len() == 24 {
+        return two::apply(state, moves);
+    }
     let Some(cube) = Cube::parse(state) else {
         return state.to_owned();
     };
@@ -135,6 +139,9 @@ pub fn apply(state: &str, moves: &str) -> String {
 
 /// True exactly for reachable states with the specified center colors.
 pub fn valid(state: &str) -> bool {
+    if state.len() == 24 {
+        return two::valid(state, two::SOLVED);
+    }
     let Some(cube) = Cube::parse(state) else {
         return false;
     };
