@@ -63,6 +63,7 @@ import { Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
 import { search } from './search'
 import { Live } from './live'
+import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
@@ -104,7 +105,7 @@ let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick 
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: Cue[] = []
-let live: Live | undefined
+let live: Live | Live2 | undefined
 let setup: Setup | Setup2 | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
@@ -627,7 +628,7 @@ function render() {
   const taught = active ? syncLesson() : undefined
   const guide = !!active && !active.progress.route
   const canLive =
-    !small() && (guide || (active && view === 'turn' && active.progress.practice !== 'demo'))
+    guide || (active && view === 'turn' && active.progress.practice !== 'demo')
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else live?.watch()
@@ -1204,7 +1205,7 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'live' || action === 'live-retry') {
     if (live && action === 'live') stopLive()
-    else live = new Live(engine, render, advance)
+    else live = small() ? new Live2(render, advance) : new Live(engine, render, advance)
     return render()
   }
   if (action === 'mirror') return // Camera handles this on the button, not as a lesson action.

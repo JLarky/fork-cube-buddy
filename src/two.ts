@@ -240,3 +240,36 @@ function similar(a: Corner, b: Corner) {
   )
   return n >= 8 && total / n < 12
 }
+
+// Read one view with known sticker colors (a scan's palette, or pigments).
+export function label(corner: Corner, palette: (RGB | undefined)[] = pigments): View {
+  const colors = pigments.map((p, k) => palette[k] ?? p)
+  const heights = corner.faces.map((f) =>
+    f.colors.some((x) => !unread(x)) ? f.points.reduce((sum, p) => sum + p[1], 0) : Infinity,
+  )
+  return {
+    labels: corner.faces.flatMap((f) =>
+      f.colors.map((c) => {
+        if (unread(c)) return ''
+        let best = 0
+        for (let k = 1; k < 6; k++) if (difference(c, colors[k]) < difference(c, colors[best])) best = k
+        return faces[best]
+      }),
+    ),
+    top: heights.indexOf(Math.min(...heights)),
+  }
+}
+
+// How well a view fits a cube held any way: the best placement, the
+// stickers that agree there and the stickers that were read at all.
+export function fit(view: View, state: string) {
+  let placement = 0,
+    agree = -1,
+    second = -1
+  placements.forEach((map, p) => {
+    const n = view.labels.filter((l, i) => l && l === state[map[i]]).length
+    if (n > agree) [placement, agree, second] = [p, n, agree]
+    else if (n > second) second = n
+  })
+  return { placement, agree, unique: agree > second, read: view.labels.filter(Boolean).length }
+}
