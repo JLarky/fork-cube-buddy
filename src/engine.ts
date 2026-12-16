@@ -10,6 +10,10 @@ export const side = (state: string, face: string) =>
   state.slice(startOf(face, per(state)), startOf(face, per(state)) + per(state))
 export type RGB = [number, number, number]
 export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number }
+// A 2x2 corner: edges leave the vertex clockwise on screen, face k spans
+// edges k and k+1. Stickers: at the vertex, along edge k, along edge k+1, far.
+// Black colors are unread (covered, glare or seen edge-on).
+export type Corner = { faces: { colors: RGB[]; points: [number, number][] }[]; vertex: [number, number]; confidence: number }
 export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
 export type Trick = {
   id: string
@@ -30,6 +34,7 @@ interface Exports {
   output_len(): number
   command(len: number): number
   detect_all(size: number, live: boolean): number
+  detect_corner(size: number): number
   assemble(): number
 }
 
@@ -69,6 +74,11 @@ export async function createEngine() {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
       return read(wasm.assemble())
+    },
+    detectCorner(frame: ImageData): Corner[] {
+      if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
+      write(frame.data)
+      return read(wasm.detect_corner(frame.width))
     },
     detectAll(frame: ImageData, live = false): Detection[] {
       if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')

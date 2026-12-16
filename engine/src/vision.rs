@@ -60,3 +60,26 @@ pub(crate) fn detect(rgba: &[u8], width: usize, height: usize, live: bool) -> Ve
         lattice::find(&frame)
     }
 }
+
+pub use lattice::two::Corner;
+
+/// Find a 2x2 cube corner: up to three faces of four stickers.
+pub fn detect2(rgba: &[u8], width: usize, height: usize) -> Vec<Corner> {
+    let side = width.min(height) as f32;
+    if side < 96.0 || width * height * 4 > rgba.len() {
+        return vec![];
+    }
+    lattice::two::find(&Frame { rgba, width, height, side })
+}
+
+#[doc(hidden)]
+pub fn debug_patches(rgba: &[u8], width: usize, height: usize) -> Vec<[f32; 5]> {
+    let frame = Frame { rgba, width, height, side: width.min(height) as f32 };
+    lattice::two::debug_patches(&frame)
+}
+
+#[doc(hidden)]
+pub fn debug_faces(rgba: &[u8], width: usize, height: usize) -> Vec<[f32; 6]> {
+    let frame = Frame { rgba, width, height, side: width.min(height) as f32 };
+    lattice::two::debug_faces(&frame)
+}

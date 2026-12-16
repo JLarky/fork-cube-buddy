@@ -33,6 +33,11 @@ pub extern "C" fn detect_all(size: usize, live: bool) -> *const u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn detect_corner(size: usize) -> *const u8 {
+    INPUT.with_borrow(|buf| respond(vision::detect2(&buf[..size * size * 4], size, size)))
+}
+
+#[no_mangle]
 pub extern "C" fn assemble() -> *const u8 {
     INPUT.with_borrow(|buf| {
         respond(vision::assemble(

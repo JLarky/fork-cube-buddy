@@ -21,6 +21,11 @@ pub(super) struct Patch {
 }
 
 impl Patch {
+    // Twelve times the second central moments: aaᵀ+bbᵀ for edges a, b.
+    pub fn moments(self) -> (f32, f32, f32) {
+        (self.xx, self.xy, self.yy)
+    }
+
     // Cholesky factor of the moment matrix aaᵀ+bbᵀ.
     pub fn axes(self) -> (V, V) {
         let w = self.xx.sqrt();

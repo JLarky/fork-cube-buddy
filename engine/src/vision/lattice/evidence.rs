@@ -20,6 +20,24 @@ pub(super) fn sample(image: &Image, g: Grid, i: usize) -> Option<(Rgb, f32)> {
     (stable >= 0.43).then_some((rgb, stable))
 }
 
+// The same robust sample over a parallelogram with half-extents e and f.
+pub(super) fn sample_at(image: &Image, xy: V, e: V, f: V) -> Option<(Rgb, f32)> {
+    let pixels: [Rgb; 49] = std::array::from_fn(|j| {
+        let (dx, dy) = ((j % 7) as f32 - 3., (j / 7) as f32 - 3.);
+        image.at(xy + e * (dx * 0.2) + f * (dy * 0.2))
+    });
+    let rgb = std::array::from_fn(|c| *pixels.map(|p| p[c]).select_nth_unstable(24).1);
+    if peak(rgb) < 34 {
+        return None;
+    }
+    let stable = pixels
+        .iter()
+        .filter(|&&c| difference(c, rgb) <= 19.max(peak(rgb) / 6))
+        .count() as f32
+        / 49.;
+    Some((rgb, stable))
+}
+
 // Contrast across a short slice normal to a seam in rectified space. RGB
 // range sees both a step and a valley, even if the stickers on either side
 // have identical colour. Saturate individual votes to require continuity.
