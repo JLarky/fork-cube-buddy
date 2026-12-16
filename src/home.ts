@@ -33,7 +33,6 @@ function small2(engine: Engine, resume: boolean) {
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${t('About 3.7 million combinations · one buddy', 'Rund 3,7 Millionen Kombinationen · ein Buddy')}</p>
     ${sizes()}
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
     <div class="destinations two">
       ${destination(
         1,
@@ -50,6 +49,7 @@ function small2(engine: Engine, resume: boolean) {
         engine.apply(solved2, checker.moves),
       )}
     </div>
+    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
     ${footer}
   </section>`
 }
@@ -61,7 +61,6 @@ export function home(engine: Engine, resume: boolean) {
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${t('Over 43 quintillion combinations · one buddy', 'Über 43 Trillionen Kombinationen · ein Buddy')}</p>
     ${sizes()}
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
     <div class="destinations">
       ${destination(
         1,
@@ -92,6 +91,7 @@ export function home(engine: Engine, resume: boolean) {
         yellowUp(frames(cases.find((p) => p.id === 'Ub')!)[0]),
       )}
     </div>
+    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
     ${footer}
   </section>`
 }
