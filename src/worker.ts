@@ -2,10 +2,11 @@ import { createEngine } from './engine'
 
 const ready = createEngine()
 
-type Sample = { frame: ImageData; live: boolean; detail?: ImageData }
+type Sample = { frame: ImageData; live: boolean; detail?: ImageData; corners?: boolean }
 
-self.onmessage = async ({ data: { frame, live, detail } }: MessageEvent<Sample>) => {
+self.onmessage = async ({ data: { frame, live, detail, corners } }: MessageEvent<Sample>) => {
   const engine = await ready
+  if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   const full = engine.detectAll(frame, live)
   // Even two good grids can be mostly covered or miscolored. Let Live
   // compare the actual sticker readings before choosing a scale.

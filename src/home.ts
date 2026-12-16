@@ -110,8 +110,8 @@ export const startPage = (learn: boolean) => `<section class="hero">
     <div class="spin">${t('Drag to spin!', 'Dreh mich!')}<svg viewBox="0 0 89 60" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M3 51C63 59 90 2 44 14C27 20 57 59 81 6M66 12 82 4 84 20"/></svg></div>
   </div>
   <div class="actions">
-    <div class="row start">${small() ? '' : btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', 'primary')}
-      ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette', small() ? 'primary' : 'secondary')}</div>
+    <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', 'primary')}
+      ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette', 'secondary')}</div>
     ${
       learn
         ? `<div class="row study-links">

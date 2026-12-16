@@ -75,3 +75,29 @@ test('a free-form walk around the cube assembles it as first held', () => {
     assert.ok(engine.valid(result))
   }
 })
+
+test('the collector holds the result like the latest view, past a misread start', () => {
+  const { Collector, holding } = two
+  for (let round = 0; round < 20; round++) {
+    const moves = Array.from({ length: 12 }, () => pick(['U', 'R', 'F', "U'", "R'", 'F2', 'D', 'L', 'B'])).join(' ')
+    const state = engine.apply(cube.solved2, moves)
+    const collector = new Collector()
+    let now = 0
+    // A glimpse of something else first: colors from another cube.
+    if (round % 2) collector.add([corner(engine.apply(cube.solved2, 'R U2 F'), 5)], (now += 500))
+    const path = [Math.floor(random() * 24)]
+    collector.add([corner(state, path[0], 0.1)], (now += 500))
+    let result = collector.result(engine)
+    while (!result.valid && path.length < 40) {
+      const next = pick([...placements.keys()].filter((p) => p !== path.at(-1) && shares(p, path.at(-1))))
+      path.push(next)
+      assert.ok(collector.add([corner(state, next, 0.1)], (now += 500)))
+      result = collector.result(engine)
+    }
+    assert.ok(result.valid, moves)
+    const from = placements[path.at(-1)]
+    const to = placements[holding(0)]
+    for (let i = 0; i < 12; i++) assert.equal(result.state[to[i]], state[from[i]], `${moves} ${i}`)
+    assert.ok(engine.rotations(state).includes(result.state), moves)
+  }
+})

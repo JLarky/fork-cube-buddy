@@ -379,6 +379,18 @@ export const lines = {
     'Tip the cube toward you twice more, until the bottom faces you.',
     'Kipp den Würfel noch zweimal zu dir, bis die untere Seite zu dir zeigt.',
   ],
+  scan2: [
+    'Show me a corner, so I can see three sides at once. Then turn the cube slowly.',
+    'Zeig mir eine Ecke, sodass ich drei Seiten auf einmal sehe. Dann dreh den Würfel langsam.',
+  ],
+  keepTurning2: [
+    'Keep turning slowly, one corner at a time.',
+    'Dreh langsam weiter, eine Ecke nach der anderen.',
+  ],
+  lost2: [
+    'Go back to a corner I already saw, then turn slowly from there.',
+    'Geh zurück zu einer Ecke, die ich schon kenne, und dreh von dort langsam weiter.',
+  ],
   counts2: [
     'We need four squares of each color. Tap a side to fix it.',
     'Wir brauchen jede Farbe viermal. Tippe auf eine Seite zum Ändern.',

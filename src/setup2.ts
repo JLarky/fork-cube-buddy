@@ -1,7 +1,9 @@
 import type { Cue } from './lines'
-import { faces, side, solved2, startOf, type Engine } from './engine'
+import { Scanner2 } from './scanner2'
+import { Collector } from './two'
+import { faces, side, solved2, startOf, type Corner, type Engine, type RGB } from './engine'
 import { rotate } from './tracker'
-import { COLORS } from './palette'
+import { COLORS, usePalette } from './palette'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 import type { SetupCallbacks } from './setup'
 
@@ -42,7 +44,11 @@ function pickRotation(engine: Engine, moves: string) {
 }
 
 export class Setup2 {
-  private mode: 'paint' | 'review'
+  private mode: 'scan' | 'paint' | 'review'
+  private scanner?: Scanner2
+  private collector = new Collector()
+  private centers?: RGB[]
+  private seen = ''
   private face = 'F'
   private state = blank
   private editing = false
@@ -56,10 +62,10 @@ export class Setup2 {
     private source: string,
     private check?: { timeline: string[]; current: number },
   ) {
-    this.mode = 'paint'
+    this.mode = source === 'manual' ? 'paint' : 'scan'
   }
   get page() {
-    if (this.mode === 'review') return 'review'
+    if (this.mode !== 'paint') return this.mode
     if (this.editing) return 'edit'
     const index = order.indexOf(this.face)
     return index ? `colors/${index + 1}` : 'colors'
@@ -73,12 +79,60 @@ export class Setup2 {
       editing: this.editing,
       history: [...this.history],
       beforeRandom: this.beforeRandom,
+      centers: this.centers,
     })
   }
-  dispose() {}
+  dispose() {
+    this.scanner?.dispose()
+    this.scanner = undefined
+  }
   render() {
-    if (this.mode === 'paint') this.editor()
+    this.dispose()
+    usePalette(this.centers)
+    if (this.mode === 'scan') {
+      this.collector.clear()
+      this.seen = ''
+      this.scanner = new Scanner2(this.engine, this.cb.speak, (corners, snapshot) => this.observe(corners, snapshot))
+      this.prompt()
+      this.cb.changed()
+    } else if (this.mode === 'paint') this.editor()
     else this.review()
+  }
+
+  private prompt(state = blank, known = 0, lost = false) {
+    let title = t('Show me a corner', 'Zeig mir eine Ecke')
+    let hint = t(
+      'Hold the cube so I see three sides at once. Start anywhere, then turn it slowly.',
+      'Halte den Würfel so, dass ich drei Seiten sehe. Fang irgendwo an und dreh ihn langsam.',
+    )
+    let cues: Cue[] = ['scan2']
+    if (lost) {
+      title = t('Where was that?', 'Wo war das?')
+      hint = t(
+        'Go back to a corner I already saw, then turn slowly from there.',
+        'Geh zurück zu einer Ecke, die ich schon kenne, und dreh von dort langsam weiter.',
+      )
+      cues = ['lost2']
+    } else if (known) {
+      title = known === 24 ? t('One more look', 'Noch ein Blick') : t('Keep turning', 'Dreh weiter')
+      hint = t('Keep turning slowly, one corner at a time.', 'Dreh langsam weiter, eine Ecke nach der anderen.')
+      cues = ['keepTurning2']
+    }
+    this.scanner?.update({ state, known, title, hint, cues })
+  }
+  // Finish once the same complete cube was read twice, or from a photo.
+  private observe(corners: Corner[], snapshot: boolean) {
+    if (!this.collector.add(corners, performance.now(), snapshot)) return
+    const result = this.collector.result(this.engine)
+    if (result.valid && (snapshot || this.seen === result.state)) {
+      this.dispose()
+      this.state = result.state
+      this.centers = result.centers
+      this.mode = 'review'
+      return this.render()
+    }
+    this.seen = result.valid ? result.state : ''
+    this.prompt(result.state, result.known, result.lost)
   }
 
   private steps() {
@@ -169,6 +223,7 @@ export class Setup2 {
       )
     }
     const picking = this.source === 'patterns-scan'
+    const scanned = this.source !== 'manual'
     const primary = picking
       ? next('patterns', t('Pick a pattern', 'Muster wählen'), !valid)
       : next(this.check ? 'accept' : 'fast', this.check ? t('Continue', 'Weiter') : t('Solve it', 'Würfel lösen'), !valid)
@@ -184,12 +239,30 @@ export class Setup2 {
       `<section class="work review">${back('review-back')}${this.beforeRandom ? btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize') : ''}<h2>${title}</h2>
       <p>${hint}</p><div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/${per}</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${names[f]}">${grid(side(this.state, f))}<span>${names[f]} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${valid && !this.check && !picking ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle') : ''}${primary}</div></section>`
+      <div class="row">${valid && !this.check && !picking ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle') : ''}${primary}</div>
+      ${scanned ? `<div class="row extras">${btn('rescan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div>` : ''}</section>`
     this.cb.speak(cues)
   }
 
   action(a: string) {
     if (a === 'cancel') return this.cb.cancel()
+    if (a === 'flip') return void this.scanner?.camera.flip()
+    if (a === 'take') return this.scanner?.camera.take()
+    if (a === 'rescan') {
+      this.mode = 'scan'
+      return this.render()
+    }
+    if (a === 'switch-manual') {
+      // Prefill what the camera saw, held as the latest view showed it.
+      const result = this.collector.list.length ? this.collector.result(this.engine) : undefined
+      this.dispose()
+      if (result?.known) this.centers = result.centers
+      this.state = result?.state ?? blank
+      this.source = 'manual'
+      this.face = 'F'
+      this.mode = 'paint'
+      return this.render()
+    }
     if (a === 'randomize') {
       const { state, face, history } = this
       this.beforeRandom ??= { state, face, history }
@@ -243,7 +316,7 @@ export class Setup2 {
     if (a === 'fast' || a === 'accept' || a === 'patterns') {
       const step = this.matchedStep()
       if (step !== undefined) return this.cb.jump(step)
-      this.cb.begin(this.state, undefined, a)
+      this.cb.begin(this.state, this.centers, a)
     }
   }
 }

@@ -1,4 +1,4 @@
-import type { Detection } from './engine'
+import type { Corner, Detection } from './engine'
 
 export const size = 360
 export const liveSize = 480
@@ -17,10 +17,10 @@ function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = siz
   return ctx.getImageData(0, 0, side, side)
 }
 
-export async function photo(file: File) {
+export async function photo(file: File, side = size) {
   const bitmap = await createImageBitmap(file)
   try {
-    return crop(bitmap, true)
+    return crop(bitmap, true, side)
   } finally {
     bitmap.close()
   }
@@ -34,7 +34,8 @@ function cameraFacing(label: string, fallback: string) {
   return fallback
 }
 
-export class Camera {
+// A 2x2 is read one corner at a time (Corner) instead of whole sides.
+export class Camera<T extends Detection | Corner = Detection> {
   private video = document.createElement('video')
   private mirrorButton?: HTMLButtonElement
   private mirrorKey?: string
@@ -44,20 +45,21 @@ export class Camera {
   private request = 0
   private facing = localStorage.facing || 'environment'
   private device = localStorage.device || ''
-  private latest: Detection[] = []
+  private latest: T[] = []
   private latestAt = 0
 
   constructor(
     private preview: (
-      detections: Detection[],
+      detections: T[],
       snapshot: boolean,
       capturedAt: number,
-      detail?: Detection[],
+      detail?: T[],
     ) => void,
     private devices: (inputs: MediaDeviceInfo[], current: string) => void,
     private failed: () => void,
     // A Live turn supplies a unique token. Outside a turn only show video.
     private liveTurn?: () => object | undefined,
+    private corners = false,
   ) {
     this.video.playsInline = true
     this.video.muted = true
@@ -146,7 +148,7 @@ export class Camera {
     let capturedAt = -Infinity
     let lastFrame = -1
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: Detection[]; detail?: Detection[] }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[] }>) => {
       busy = false
       // A seek or preview can replace the turn while the worker is busy.
       if (id !== this.request || turn !== this.liveTurn?.()) return
@@ -164,13 +166,14 @@ export class Camera {
       capturedAt = now
       lastFrame = frameId
       try {
-        const frame = crop(video, live, live ? liveSize : size)
+        const corners = this.corners
+        const frame = crop(video, live, live || corners ? liveSize : size)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
-        const detail = live ? crop(video, true, liveSize, 0.5) : undefined
+        const detail = live && !corners ? crop(video, true, liveSize, 0.5) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
-        worker.postMessage({ frame, live, detail }, transfer)
+        worker.postMessage({ frame, live, detail, corners }, transfer)
       } catch {
         fail()
       }

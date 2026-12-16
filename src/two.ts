@@ -1,4 +1,4 @@
-import { faces, type Corner, type RGB } from './engine'
+import { faces, type Corner, type Engine, type RGB } from './engine'
 import { difference } from './palette'
 
 // The 2x2 seen by the camera: one corner at a time, up to three faces of
@@ -161,4 +161,82 @@ export function assemble(list: View[]) {
     return [...seen].sort((a, b) => b[1] - a[1])[0][0]
   }).join('')
   return { state, placed }
+}
+
+const ids = 'abcdefghijklmnopqrstuvwx'
+const readable = (c: Corner) => c.faces.filter((f) => f.colors.filter((x) => !unread(x)).length >= 3).length
+
+// Collects corner views while the person turns the cube. Each frame adds at
+// most one view; a still cube adds a view now and then, not every frame.
+export class Collector {
+  list: Corner[] = []
+  private lastAt = -Infinity
+  constructor(private limit = 72) {}
+  add(corners: Corner[], now: number, snapshot = false) {
+    const best = corners.filter((c) => readable(c) >= 2).sort((a, b) => b.confidence - a.confidence)[0]
+    if (!best) return false
+    const last = this.list.at(-1)
+    if (!snapshot && last && now - this.lastAt < 450 && similar(last, best)) return false
+    if (!snapshot && now - this.lastAt < 120) return false
+    this.lastAt = now
+    this.list.push(best)
+    if (this.list.length > this.limit) this.list.shift()
+    return true
+  }
+  clear() {
+    this.list = []
+    this.lastAt = -Infinity
+  }
+  // The cube so far, held the way the latest view shows it: its top face up
+  // and its nearest corner at the front right. A complete, valid cube wins
+  // over one built from more views.
+  result(engine: Pick<Engine, 'rotations' | 'valid'>, seeds?: RGB[]) {
+    const { views: list, centers } = views(this.list, seeds)
+    // A misread view can't anchor the rest: try a few others too.
+    type Try = { state: string; placed: number[]; rank: number }
+    let best: Try = { state: '?'.repeat(24), placed: [], rank: -1 }
+    const n = list.length
+    const anchors = [...new Set([0, n >> 2, n >> 1, (3 * n) >> 2, n - 1])].filter((a) => a >= 0 && a < n)
+    for (const anchor of anchors) {
+      const order = [anchor, ...list.keys()].filter((v, i) => i === 0 || v !== anchor)
+      const { state, placed } = assemble(order.map((v) => list[v]))
+      const count = placed.filter((p) => p >= 0).length
+      const rank = count + (!state.includes('?') && engine.valid(state) ? 1000 : 0)
+      if (rank > best.rank) {
+        const back: number[] = []
+        order.forEach((v, i) => (back[v] = placed[i]))
+        best = { state, placed: back, rank }
+      }
+    }
+    const known = [...best.state].filter((c) => c !== '?').length
+    let state = best.state
+    const valid = best.rank >= 1000
+    let latest = best.placed.length - 1
+    while (latest >= 0 && !(best.placed[latest] >= 0)) latest--
+    if (latest >= 0) {
+      // Whole-cube rotations of distinct letters say where each facelet goes.
+      const from = placements[best.placed[latest]]
+      const to = placements[holding(list[latest].top)]
+      const held = engine.rotations(ids).find((r) => from.every((f, i) => r[to[i]] === ids[f]))
+      if (held) state = [...held].map((c) => state[ids.indexOf(c)]).join('')
+    }
+    // Lost: the latest views fit nowhere, e.g. after turning too fast.
+    const lost = n >= 6 && best.placed.slice(-6).every((p) => !(p >= 0))
+    return { state, known, valid, centers, lost }
+  }
+}
+
+function similar(a: Corner, b: Corner) {
+  if (a.faces.length !== b.faces.length) return false
+  let total = 0,
+    n = 0
+  a.faces.forEach((f, k) =>
+    f.colors.forEach((c, i) => {
+      const d = b.faces[k].colors[i]
+      if (unread(c) || unread(d)) return
+      total += difference(c, d)
+      n++
+    }),
+  )
+  return n >= 8 && total / n < 12
 }
