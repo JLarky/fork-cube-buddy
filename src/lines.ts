@@ -79,6 +79,10 @@ export const lines = {
     'Dreh zuerst die untere Reihe zweimal. Schau dann auf die Rückseite.',
   ],
   hold: ['Look at the centers.', 'Schau auf die Mittelsteine.'],
+  holdAny: [
+    'Hold your cube any way you like, and turn the picture to match.',
+    'Halte deinen Würfel, wie du magst, und dreh das Bild passend dazu.',
+  ],
   result: [
     'After the turn, your cube should look like this.',
     'So soll dein Würfel nach der Drehung aussehen.',
@@ -107,6 +111,10 @@ export const lines = {
   tripleCube: ['Let’s make a triple cube!', 'Wir machen einen Dreifachwürfel!'],
   giftBox: ['Let’s wrap a gift box!', 'Wir packen ein Geschenk ein!'],
   superflip: ['Let’s do the super flip!', 'Wir machen den Superflip!'],
+  zigzag: ['Let’s make a zigzag!', 'Wir machen ein Zickzack!'],
+  confetti: ['Let’s throw confetti!', 'Wir werfen Konfetti!'],
+  kaleidoscope: ['Let’s make a kaleidoscope!', 'Wir machen ein Kaleidoskop!'],
+  oddOne: ['Let’s make one odd square on every side!', 'Auf jeder Seite tanzt ein Feld aus der Reihe!'],
 
   U: ['Slide the top to the left.', 'Dreh die obere Reihe nach links.'],
   "U'": ['Slide the top to the right.', 'Dreh die obere Reihe nach rechts.'],
@@ -354,6 +362,30 @@ export const lines = {
   paint: [
     'Pick a color, then tap a square. The center stays put.',
     'Wähle eine Farbe und tippe auf ein Feld. Die Mitte bleibt fest.',
+  ],
+  paint2: [
+    'Hold the cube with any side toward you, and copy that side.',
+    'Halte eine beliebige Seite zu dir und male sie nach.',
+  ],
+  paint2Turn: [
+    'Turn the whole cube to the left. Copy the new side in front.',
+    'Dreh den ganzen Würfel nach links. Male die neue Seite vorne nach.',
+  ],
+  paint2Up: [
+    'Go back to the first side, then tip the top toward you.',
+    'Dreh zurück zur ersten Seite und kipp die obere Seite zu dir.',
+  ],
+  paint2Down: [
+    'Tip the cube toward you twice more, until the bottom faces you.',
+    'Kipp den Würfel noch zweimal zu dir, bis die untere Seite zu dir zeigt.',
+  ],
+  counts2: [
+    'We need four squares of each color. Tap a side to fix it.',
+    'Wir brauchen jede Farbe viermal. Tippe auf eine Seite zum Ändern.',
+  ],
+  invalid2: [
+    'These corners don’t fit together yet. Check the colors and which way up each side was.',
+    'Diese Ecken passen noch nicht zusammen. Prüfe die Farben und was auf jeder Seite oben war.',
   ],
   review: [
     'Is this your cube? Tap a side to fix its colors.',

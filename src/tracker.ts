@@ -11,7 +11,8 @@ export const ring: Record<string, string> = {
   D: 'FRBL',
 }
 export function rotate<T>(grid: T[], turns: number) {
-  for (let n = 0; n < turns; n++) grid = [6, 3, 0, 7, 4, 1, 8, 5, 2].map((i) => grid[i])
+  const order = grid.length === 4 ? [2, 0, 3, 1] : [6, 3, 0, 7, 4, 1, 8, 5, 2]
+  for (let n = 0; n < turns; n++) grid = order.map((i) => grid[i])
   return grid
 }
 

@@ -1,8 +1,9 @@
 import './patterns.css'
-import { side, solved, type Engine } from './engine'
+import { side, type Engine } from './engine'
 import { lines } from './lines'
 import { COLORS } from './palette'
 import { back, btn, t } from './ui'
+import { small, solvedCube } from './size'
 
 // From solved, shortest recipe first. Only outer turns, so the centers stay put.
 export const patterns = [
@@ -44,14 +45,32 @@ export const patterns = [
   },
 ] as const
 
+// Only U, R and F, so the corner at DBL stays put. A 2x2 has no centers:
+// 3x3 recipes like L2 R2 just turn the whole cube.
+export const patterns2 = [
+  { id: 'stripes', name: () => t('Stripes', 'Streifen'), moves: 'U2 R2' },
+  { id: 'zigzag', name: () => t('Zigzag', 'Zickzack'), moves: 'U2 R2 F2' },
+  { id: 'confetti', name: () => t('Confetti', 'Konfetti'), moves: 'U R2 F' },
+  { id: 'checkerboard', name: () => t('Checkerboard', 'Schachbrett'), moves: 'U2 R2 U2 F2' },
+  { id: 'kaleidoscope', name: () => t('Kaleidoscope', 'Kaleidoskop'), moves: "U R2 U2 F2 U'" },
+  { id: 'oddOne', name: () => t('Odd one out', 'Aus der Reihe'), moves: "U R U R F' R2 U' R'" },
+  { id: 'spots', name: () => t('Six spots', 'Sechs Punkte'), moves: "U R2 U R2 U2 F2 U R2 U' R2" },
+] as const
+
+export const currentPatterns = (): readonly { id: string; name: () => string; moves: string }[] =>
+  small() ? patterns2 : patterns
+export const findPattern = (id?: string) => currentPatterns().find((p) => p.id === id)
+
 export function preview(state: string) {
   // Project each face's row-major 60 × 60 square onto the three isometric axes.
   const face = (f: string, matrix: string) =>
     `<g transform="matrix(${matrix})">${[...side(state, f)]
-      .map((c, i) => {
-        const x = 20 * (i % 3) + 1
-        const y = 20 * Math.floor(i / 3) + 1
-        return `<rect x="${x}" y="${y}" width="18" height="18" rx="3" fill="${COLORS[c]}"/>`
+      .map((c, i, all) => {
+        const n = all.length === 4 ? 2 : 3
+        const cell = 60 / n
+        const x = cell * (i % n) + 1
+        const y = cell * Math.floor(i / n) + 1
+        return `<rect x="${x}" y="${y}" width="${cell - 2}" height="${cell - 2}" rx="${n === 2 ? 4 : 3}" fill="${COLORS[c]}"/>`
       })
       .join('')}</g>`
   return `<svg viewBox="0 0 112 130" aria-hidden="true">
@@ -72,10 +91,10 @@ export function picker(engine: Engine, source: 'solved' | 'pattern' | 'scanned')
     <button data-action="patterns-solved" aria-pressed="${!undo}">${t('Make a pattern', 'Muster bauen')}</button>
     <button data-action="patterns-pattern" aria-pressed="${undo}">${t('Undo a pattern', 'Muster lösen')}</button>
   </div>`
-  const cards = patterns.map(({ id, name, moves }) => {
+  const cards = currentPatterns().map(({ id, name, moves }) => {
     const count = scanned ? '' : `<small>${moves.split(' ').length} ${t('turns', 'Drehungen')}</small>`
     return `<button class="btn pattern-card" data-action="pattern-${id}">
-      <span>${preview(engine.apply(solved, moves))}</span>${name()}${count}
+      <span>${preview(engine.apply(solvedCube(), moves))}</span>${name()}${count}
     </button>`
   })
   return `<section class="work patterns">

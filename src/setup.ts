@@ -29,7 +29,7 @@ const top = (f: string) => `${colorName(above(f))} ${t('on top', 'oben')}`
 const orientation = (f: string) =>
   `<div class="orientation"><div>${dot(f)}${center(f)}</div><div>${dot(above(f))}${top(f)}</div></div>`
 
-type SetupCallbacks = {
+export type SetupCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
   cancel: () => void

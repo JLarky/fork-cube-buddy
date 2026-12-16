@@ -48,11 +48,24 @@ function facelets(p: T.Vector3) {
   })
 }
 
-const pieces = [] as { home: T.Vector3; stickers: ReturnType<typeof facelets> }[]
+type Piece = { home: T.Vector3; stickers: ReturnType<typeof facelets> }
+const pieces = [] as Piece[]
 for (let i = 0; i < 27; i++) {
   const home = new T.Vector3((i % 3) - 1, (Math.floor(i / 3) % 3) - 1, Math.floor(i / 9) - 1)
   if (home.lengthSq()) pieces.push({ home, stickers: facelets(home) })
 }
+// The 2x2 reuses the 3x3 corners, drawn closer together and larger. Its
+// four stickers per face keep the same reading order.
+const corners: Piece[] = pieces
+  .filter(({ stickers }) => stickers.length === 3)
+  .map(({ home, stickers }) => ({
+    home,
+    stickers: stickers.map(({ axis, index }) => {
+      const k = index % 9
+      return { axis, index: Math.floor(index / 9) * 4 + (k >= 6 ? 2 : 0) + (k % 3 === 2 ? 1 : 0) }
+    }),
+  }))
+const smallScale = 1.5
 
 // Colors of the piece at a position, one for each of the given faces.
 export function pieceAt(state: string, position: string) {
@@ -421,6 +434,8 @@ export class Cube {
   private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
+  private pieces = pieces
+  private style: CubeStyle = 'simplified'
 
   constructor(container: HTMLElement, style: CubeStyle = 'simplified') {
     this.blocks = body(style)
@@ -459,6 +474,8 @@ export class Cube {
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
+    this.resize2(state.length === 24)
+    const pieces = this.pieces
     const picking = !!selectable || !!onTap
     const from = glide ? this.orientation.clone() : undefined
     if (from) {
@@ -558,6 +575,18 @@ export class Cube {
     this.resize()
   }
 
+  // Switch between the 3x3 and the 2x2 (its eight corners at half spacing).
+  private resize2(small: boolean) {
+    if ((this.pieces === corners) === small) return
+    this.pieces = small ? corners : pieces
+    const homes = this.blocks.geometry.attributes.home
+    this.pieces.forEach(({ home }, i) => homes.setXYZ(i, home.x, home.y, home.z))
+    homes.needsUpdate = true
+    this.blocks.count = this.pieces.length
+    this.blocks.scale.setScalar(small ? smallScale : 1)
+    this.hub.visible = !small && this.style !== 'simplified'
+  }
+
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas
     if (!w || !h) return
@@ -621,8 +650,9 @@ export class Cube {
       else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
-    pieces.forEach(({ home }, i) => {
-      matrix.makeTranslation(home)
+    const spacing = this.pieces === corners ? 0.5 : 1
+    this.pieces.forEach(({ home }, i) => {
+      matrix.makeTranslation(home.clone().multiplyScalar(spacing))
       if (this.turn && (!this.turn.layers || this.turn.layers.includes(Math.round(home.dot(this.turn.axis)))))
         matrix.premultiply(rotation)
       this.blocks.setMatrixAt(i, matrix)
@@ -642,7 +672,8 @@ export class Cube {
   }
 
   private configureHub(style: CubeStyle) {
-    this.hub.visible = style !== 'simplified'
+    this.style = style
+    this.hub.visible = style !== 'simplified' && this.pieces !== corners
     this.hub.material.color.set(style === 'classic' ? '#18181d' : '#a1977c')
   }
 

@@ -2,6 +2,9 @@
 .welcome h1 { font-size:clamp(42px,5.2vw,72px); text-wrap:balance }
 .welcome em { white-space:nowrap }
 .welcome .fine { margin-top:calc(-1 * clamp(10px,2svh,28px)); font:italic 800 clamp(11px,1vw,13px)/1.3 'Chivo Variable',sans-serif; letter-spacing:.14em; text-transform:uppercase; color:var(--muted) }
+.welcome .size-modes { margin-top:calc(-1 * clamp(8px,1.6svh,24px)) }
+.size-modes button { width:clamp(96px,16vw,120px); font-weight:900 }
+.destinations.two { max-width:560px }
 .destinations { width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(204px,1fr)); gap:clamp(14px,1.8vw,22px) }
 /* Box-back tiles: a cream rule, a yellow number and an italic caps title. */
 .btn.destination { flex-direction:column; align-items:start; text-align:left; padding:12px 0 6px; gap:3px; border:0; border-top:3px solid var(--text); border-radius:0; background:none }

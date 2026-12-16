@@ -2,7 +2,7 @@ import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from '.
 import { colorName, t } from './ui'
 import { lines, type Move, type Cue } from './lines'
 import type { Drill } from './practice'
-import { patterns } from './patterns'
+import { findPattern } from './patterns'
 import { pieceLocation } from './cube'
 import { coaching, type Beat } from './coach'
 
@@ -127,7 +127,7 @@ export function stageName(stage: number, goal?: string) {
   if (goal === 'pll') return t('PLL setup', 'PLL vorbereiten')
   if (goal === 'mix') return t('Mix your cube', 'Würfel mischen')
   if (goal === 'answer') return t('Solve it', 'Würfel lösen')
-  if (stage === 7) return patterns.find((p) => p.id === goal)?.name() ?? t('Fast solve', 'Schnell lösen')
+  if (stage === 7) return findPattern(goal)?.name() ?? t('Fast solve', 'Schnell lösen')
   const u = colorName('U'),
     d = colorName('D')
   return [

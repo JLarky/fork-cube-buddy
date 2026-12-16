@@ -10,7 +10,8 @@ import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
 import { lines, milestones, stages, type Cue, type Move } from './lines'
 import { usePalette, colorCue } from './palette'
-import { createEngine, side, solved } from './engine'
+import { createEngine, side, solved, solved2 } from './engine'
+import { setSize, small, solvedCube } from './size'
 import {
   $,
   back,
@@ -57,8 +58,9 @@ import {
   type Lesson,
 } from './teach'
 import type { Trick } from './engine'
-import { patterns, picker } from './patterns'
-import { Setup } from './setup'
+import { findPattern, patterns, picker } from './patterns'
+import { Setup, type SetupCallbacks } from './setup'
+import { Setup2 } from './setup2'
 import { search } from './search'
 import { Live } from './live'
 import { Transcript } from './transcript'
@@ -103,7 +105,7 @@ let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: Cue[] = []
 let live: Live | undefined
-let setup: Setup | undefined
+let setup: Setup | Setup2 | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
@@ -132,6 +134,7 @@ let detail: 'play' | 'result' | 'why' | 'goal' | 'example' = 'play'
 const reloadIfUpdated = watchUpdates(() => view === 'home' && !section && !setup && !choices && !searching)
 const engine = await createEngine()
 const scramble = engine.apply(solved, longDemo)
+const scramble2 = engine.apply(solved2, "R U2 F' R U' F2 R' U R2 F")
 
 const navigation = new Navigation(openAnchor)
 
@@ -149,6 +152,13 @@ function leavePage(withinGuide = false) {
 // Never let an external link start the camera or change saved progress.
 function openAnchor(name: string) {
   leavePage()
+  // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
+  // anchor keeps whichever cube we used last.
+  const [first, ...rest] = name.split('/')
+  if (first === '2x2') {
+    name = rest.join('/')
+    setSize(['', 'solver', 'patterns', 'patterns/undo', 'colors'].includes(name) ? 2 : 3)
+  } else if (name) setSize(3)
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
@@ -161,13 +171,17 @@ function openAnchor(name: string) {
   if (name === 'patterns' || name === 'patterns/undo') {
     choices = {
       source: name === 'patterns' ? 'solved' : 'pattern',
-      cube: { start: solved, practice: false, index: 0 },
+      cube: { start: solvedCube(), practice: false, index: 0 },
     }
   }
   render()
 }
 
 function pageName() {
+  const name = screenName()
+  return small() ? (name ? `2x2/${name}` : '2x2') : name
+}
+function screenName() {
   if (section) return section.page
   if (searching) return 'search'
   if (choices)
@@ -250,6 +264,26 @@ function show(state: string, options: CubeOptions = {}) {
     $('.spin')?.remove()
   }
 }
+// A saved solve only resumes on the cube it was made for.
+const resumable = () => {
+  try {
+    return (JSON.parse(localStorage.progress ?? 'null')?.start?.length === 24) === small()
+  } catch {
+    return false
+  }
+}
+// Turn the whole 2x2 on screen to match the cube in the person's hands, and
+// plan the same route from there. A 2x2 has no centers to say which way is up.
+function regrip(rotation: string) {
+  const { timeline, progress } = session!
+  const route = progress.route!
+  const state = engine.apply(timeline[progress.index], rotation)
+  const moves = engine.two(state, route.target)
+  if (moves === null) return
+  const target = engine.apply(state, moves)
+  session = plan(engine, { ...progress, start: state, index: 0, route: { ...route, moves, target } })
+  render()
+}
 function closeSetup() {
   setup?.dispose()
   setup = undefined
@@ -264,7 +298,17 @@ function prepare(drill: Drill, palette?: Progress['palette']) {
   const target = engine.apply(solved, drill.moves)
   start({ start: solved, practice: drill, index: 0, palette, route: { target, moves: drill.moves } })
 }
-function startFast(progress: Progress, target = solved, pattern?: string) {
+function startFast(progress: Progress, target = solvedCube(), pattern?: string) {
+  if (progress.start.length === 24) {
+    // The 2x2 is small enough to solve exactly, right away, held any way.
+    const moves = engine.two(progress.start, target)
+    if (moves === null) {
+      searching = { retry: () => startFast(progress, target, pattern), cancel: () => {}, failed: true }
+      return render()
+    }
+    const end = engine.apply(progress.start, moves)
+    return start({ ...progress, route: { moves, target: end, pattern, optimal: true } })
+  }
   // Keep the inverse recipe as a verified fallback, especially for Superflip.
   const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
@@ -312,17 +356,17 @@ function fromHere() {
   } = session!
   return { start: timeline[index], practice, index: 0, palette }
 }
-function showPatterns(cube: Progress = { start: solved, index: 0, practice: false }) {
-  choices = { source: cube.start === solved ? 'solved' : 'scanned', cube }
+function showPatterns(cube: Progress = { start: solvedCube(), index: 0, practice: false }) {
+  choices = { source: cube.start === solvedCube() ? 'solved' : 'scanned', cube }
   render()
 }
 function pickPattern(id: string) {
   const { source, cube } = choices!
-  const { moves } = patterns.find((p) => p.id === id)!
-  const target = engine.apply(solved, moves)
+  const { moves } = findPattern(id)!
+  const target = engine.apply(solvedCube(), moves)
   if (source === 'scanned') return startFast(cube, target, id)
   if (source === 'pattern')
-    return start({ ...cube, start: target, route: { target: solved, moves: inverse(moves) } })
+    return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
 function stopLive() {
@@ -444,10 +488,8 @@ function openSetup(mode: string) {
   const interactive =
     mode === 'check' && (pickerState || (session && session.turns[session.progress.index]?.trick))
   // Stop the render loop while the camera is in use.
-  model?.show(solved)
-  setup = new Setup(
-    engine,
-    {
+  model?.show(solvedCube())
+  const callbacks: SetupCallbacks = {
       speak,
       changed: rememberPage,
       cancel: () => {
@@ -476,7 +518,15 @@ function openSetup(mode: string) {
         session!.progress.palette ??= palette
         go(interactive && canPick(session!.turns, index) ? 'tricks' : view === 'try' ? 'try' : 'hold')
       },
-    },
+    }
+  if (small()) {
+    const check = mode === 'check' && session ? { timeline: session.timeline, current: session.progress.index } : undefined
+    setup = new Setup2(engine, callbacks, mode, check)
+    return render()
+  }
+  setup = new Setup(
+    engine,
+    callbacks,
     mode,
     mode === 'check' && session
       ? {
@@ -576,7 +626,8 @@ function render() {
   const active = !setup && !searching && !choices && !section ? session : undefined
   const taught = active ? syncLesson() : undefined
   const guide = !!active && !active.progress.route
-  const canLive = guide || (active && view === 'turn' && active.progress.practice !== 'demo')
+  const canLive =
+    !small() && (guide || (active && view === 'turn' && active.progress.practice !== 'demo'))
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else live?.watch()
@@ -616,12 +667,12 @@ function render() {
   }
   if (view === 'home') {
     reloadIfUpdated()
-    main.innerHTML = home(engine, Boolean(localStorage.progress))
+    main.innerHTML = home(engine, resumable())
     return
   }
   if (view === 'solver' || view === 'lessons') {
     main.innerHTML = startPage(view === 'lessons')
-    show(scramble)
+    show(small() ? scramble2 : scramble)
     narration = ['home']
     return
   }
@@ -634,7 +685,7 @@ function render() {
   } = session!
   const state = timeline[index]
   let display = state
-  const pattern = patterns.find((p) => p.id === route?.pattern)?.id
+  const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
   const notation = pllSetup?.notation ?? preferNotation
   const symbol = drill || pllSetup ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
@@ -811,11 +862,18 @@ function render() {
       ? drill.name()
       : demo
         ? t('Watch a demo', 'Demo ansehen')
-        : t('Hold it like this', 'Halte ihn so')
+        : state.length === 24
+          ? t('Match the picture', 'Wie im Bild')
+          : t('Hold it like this', 'Halte ihn so')
     const up = colorName(hold[0]),
       front = colorName(hold[1])
     const note = beginning
       ? t(...lines.prepare)
+      : state.length === 24
+        ? t(
+            'Hold your cube any way you like. Turn the picture until it looks just like yours.',
+            'Halte deinen Würfel, wie du magst. Dreh das Bild, bis es genauso aussieht wie deiner.',
+          )
       : demo
         ? t(...lines.demo)
         : t(
@@ -823,9 +881,15 @@ function render() {
             `Schau auf die Mittelsteine. Halte ${up} nach oben und ${front} zu dir.`,
           )
     const compact = pllSetup && notation
-    content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${holdLabel(hold)}`
+    const grip =
+      state.length === 24
+        ? `<div class="row regrip">${btn('regrip-y', t('Turn sideways', 'Seitlich drehen'), 'RotateCw', 'link')}${btn('regrip-x', t('Tip forward', 'Nach vorne kippen'), 'RotateCcw', 'link')}</div>`
+        : holdLabel(hold)
+    content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${grip}`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
-    const changeMode = route
+    const changeMode = state.length === 24
+      ? ''
+      : route
       ? btn('learn', t('Teach me', 'Zeig’s mir'), 'BookOpen', 'link')
       : btn('fast', t('Fast solve', 'Schnell lösen'), 'Zap', 'link')
     if (compact) {
@@ -856,8 +920,10 @@ function render() {
     }
     words = demo
       ? ['demo']
-      : [beginning ? 'prepare' : 'hold', colorCue('top', hold[0]), colorCue('front', hold[1])]
-    if (pattern) words.unshift(pattern)
+      : state.length === 24
+        ? ['holdAny']
+        : [beginning ? 'prepare' : 'hold', colorCue('top', hold[0]), colorCue('front', hold[1])]
+    if (pattern) words.unshift(pattern as Cue)
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
     const note = milestone(turns[index - 1].stage)
@@ -1097,7 +1163,15 @@ document.addEventListener('click', (e) => {
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
-  if (action === 'resume') return start(JSON.parse(localStorage.progress))
+  if (action === 'resume') {
+    const progress: Progress = JSON.parse(localStorage.progress)
+    setSize(progress.start.length === 24 ? 2 : 3)
+    return start(progress)
+  }
+  if (action === 'size-2' || action === 'size-3') {
+    setSize(action === 'size-2' ? 2 : 3)
+    return go('home')
+  }
   if (action === 'practice') return go('practice')
   if (action.startsWith('drill-')) return prepare(drills[Number(action.slice(6))])
   if (action === 'demo') return start({ start: engine.apply(solved, shortDemo), practice: 'demo', index: 0 })
@@ -1271,6 +1345,7 @@ document.addEventListener('click', (e) => {
     return render()
   }
   if (action === 'more-patterns') return showPatterns(fromHere())
+  if ((action === 'regrip-x' || action === 'regrip-y') && session.progress.route) return regrip(action[7])
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'advance') return advance()

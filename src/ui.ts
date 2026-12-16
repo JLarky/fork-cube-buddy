@@ -25,6 +25,7 @@ import {
   ListOrdered,
   Lightbulb,
   RotateCcw,
+  RotateCw,
   Home,
   PaintBucket,
   Trophy,
@@ -65,6 +66,7 @@ const icons = {
   ListOrdered,
   Lightbulb,
   RotateCcw,
+  RotateCw,
   Home,
   PaintBucket,
   Trophy,
@@ -122,7 +124,7 @@ export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'Chevr
 export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
   btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)
 export const grid = (colors: string | (RGB | undefined)[]) =>
-  `<div class="grid">${[...colors].map((c) => (!c ? '<i class="unread">?</i>' : `<i style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`)).join('')}</div>`
+  `<div class="grid${colors.length === 4 ? ' two' : ''}">${[...colors].map((c) => (!c ? '<i class="unread">?</i>' : `<i style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`)).join('')}</div>`
 
 export function cubeStyle(): CubeStyle {
   const style = localStorage.cubeStyle
