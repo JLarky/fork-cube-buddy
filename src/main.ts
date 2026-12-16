@@ -283,7 +283,7 @@ function regrip(rotation: string) {
   if (moves === null) return
   const target = engine.apply(state, moves)
   session = plan(engine, { ...progress, start: state, index: 0, route: { ...route, moves, target } })
-  render()
+  go(view) // saves the new grip, too
 }
 function closeSetup() {
   setup?.dispose()

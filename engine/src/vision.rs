@@ -71,15 +71,3 @@ pub fn detect2(rgba: &[u8], width: usize, height: usize) -> Vec<Corner> {
     }
     lattice::two::find(&Frame { rgba, width, height, side })
 }
-
-#[doc(hidden)]
-pub fn debug_patches(rgba: &[u8], width: usize, height: usize) -> Vec<[f32; 5]> {
-    let frame = Frame { rgba, width, height, side: width.min(height) as f32 };
-    lattice::two::debug_patches(&frame)
-}
-
-#[doc(hidden)]
-pub fn debug_faces(rgba: &[u8], width: usize, height: usize) -> Vec<[f32; 6]> {
-    let frame = Frame { rgba, width, height, side: width.min(height) as f32 };
-    lattice::two::debug_faces(&frame)
-}

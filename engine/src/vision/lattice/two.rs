@@ -411,32 +411,3 @@ fn evaluate(image: &Image, patches: &[Patch], mut model: Model) -> Option<(f32, 
     Some((total / 3. + 0.02 * matched as f32, model))
 }
 
-#[doc(hidden)]
-pub fn debug_faces(frame: &Frame<'_>) -> Vec<[f32; 6]> {
-    let image = Image::new(frame);
-    let patches = image.patches();
-    faces(&image, &patches, image.n as f32)
-        .into_iter()
-        .map(|(o, e, f)| {
-            let V(x, y) = image.offset + o * image.scale;
-            let s = image.scale;
-            [x, y, e.0 * s, e.1 * s, f.0 * s, f.1 * s]
-        })
-        .collect()
-}
-
-#[doc(hidden)]
-pub fn debug_patches(frame: &Frame<'_>) -> Vec<[f32; 5]> {
-    let image = Image::new(frame);
-    image
-        .patches()
-        .into_iter()
-        .map(|p| {
-            let (xx, xy, yy) = p.moments();
-            let V(x, y) = image.offset + p.c * image.scale;
-            let s = image.scale * image.scale;
-            [x, y, xx * s, xy * s, yy * s]
-        })
-        .collect()
-}
-
