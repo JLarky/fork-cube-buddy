@@ -121,7 +121,10 @@ export class Scanner2 {
               if (f.colors.every((x) => x[0] + x[1] + x[2] === 0)) return ''
               const [a, b, d, e] = f.points
               const r = Math.max(2, Math.min(8, Math.hypot(a[0] - e[0], a[1] - e[1]) * 0.08))
-              const quad = [a, b, e, d].map((p) => p.join(',')).join(' ')
+              // Sticker centers sit halfway to the face's corners.
+              const cx = (a[0] + b[0] + d[0] + e[0]) / 4,
+                cy = (a[1] + b[1] + d[1] + e[1]) / 4
+              const quad = [a, b, e, d].map(([x, y]) => `${cx + (x - cx) * 2},${cy + (y - cy) * 2}`).join(' ')
               return `<polygon points="${quad}"/>${f.points.map(([x, y], i) => (f.colors[i].some(Boolean) ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(f.colors[i])}"/>` : '')).join('')}`
             })
             .join(''),

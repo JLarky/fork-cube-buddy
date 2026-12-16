@@ -124,14 +124,14 @@ export class Setup2 {
   private observe(corners: Corner[], snapshot: boolean) {
     if (!this.collector.add(corners, performance.now(), snapshot)) return
     const result = this.collector.result(this.engine)
-    if (result.valid && (snapshot || this.seen === result.state)) {
+    if (result.valid && (snapshot || this.seen === result.key)) {
       this.dispose()
       this.state = result.state
       this.centers = result.centers
       this.mode = 'review'
       return this.render()
     }
-    this.seen = result.valid ? result.state : ''
+    this.seen = result.key
     this.prompt(result.state, result.known, result.lost)
   }
 

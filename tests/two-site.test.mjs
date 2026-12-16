@@ -246,3 +246,46 @@ test('the corner detector finds the photographed cubes and nothing in clutter', 
     else assert.ok(corners.length && corners[0] >= 2, `${name}: ${corners}`)
   }
 })
+
+// A real recording of a person turning a stickerless 2x2 between their
+// hands: faces seen edge-on, fingers, motion blur and clipped highlights.
+test('a recording of a turning cube scans to the right cube from any start', async () => {
+  const dir = new URL('./fixtures/two/turning/', import.meta.url)
+  const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg')).sort()
+  const truth = 'BDBLBBRFRUUUFFRLLUFLRDDD'
+  const results = await page.evaluate(
+    async ({ names, truth }) => {
+      const { createEngine } = await import('/src/engine.ts')
+      const { Collector } = await import('/src/two.ts')
+      const engine = await createEngine()
+      const frames = []
+      for (const name of names) {
+        const bitmap = await createImageBitmap(await (await fetch(`/tests/fixtures/two/turning/${name}`)).blob())
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 480
+        canvas.getContext('2d').drawImage(bitmap, 0, 0)
+        frames.push(engine.detectCorner(canvas.getContext('2d').getImageData(0, 0, 480, 480)))
+      }
+      const out = []
+      // Start anywhere in the recording, as the camera would.
+      for (let start = 0; start < frames.length; start += 6) {
+        const collector = new Collector()
+        let seen = '',
+          done
+        for (let i = 0; i < frames.length && !done; i++) {
+          if (!collector.add(frames[(start + i) % frames.length], i * 200)) continue
+          const result = collector.result(engine)
+          if (result.valid && seen === result.key) done = { seconds: i / 5, right: engine.rotations(truth).includes(result.state) }
+          seen = result.key
+        }
+        out.push(done ?? { seconds: Infinity, right: false })
+      }
+      return out
+    },
+    { names, truth },
+  )
+  for (const { seconds, right } of results) {
+    assert.ok(right)
+    assert.ok(seconds < 8, `${seconds}s`)
+  }
+})

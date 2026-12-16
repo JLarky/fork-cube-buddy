@@ -1,5 +1,5 @@
 import { faces, type Corner, type Engine, type RGB } from './engine'
-import { difference } from './palette'
+import { difference, hue } from './palette'
 
 // The 2x2 seen by the camera: one corner at a time, up to three faces of
 // four stickers each (see Corner in engine.ts). Without centers, a view
@@ -72,23 +72,37 @@ const pigments: RGB[] = [
   [30, 100, 220],
 ]
 
-// Six clusters, seeded by the usual sticker colors. Exposure differs from
-// face to face, so compare hue and saturation, not brightness.
-export function classify(samples: RGB[], seeds: RGB[] = pigments) {
-  let centers = seeds.map((c) => [...c] as RGB)
+// White is the one neutral color. The other five differ in hue alone, as
+// exposure changes brightness and saturation from face to face. Cluster
+// those hues, starting from the usual pigments (or a measured palette).
+const neutral = (c: RGB) => hue(c).s < 0.3
+const arc = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 360
+  return Math.min(d, 360 - d)
+}
+const nearest = (h: number, hues: number[]) => {
+  let best = 0
+  for (let k = 1; k < hues.length; k++) if (arc(h, hues[k]) < arc(h, hues[best])) best = k
+  return best
+}
+export function classify(samples: RGB[], seeds: (RGB | undefined)[] = pigments) {
+  let hues = [1, 2, 3, 4, 5].map((k) => hue(seeds[k] ?? pigments[k]).h)
   let labels: number[] = []
-  for (let round = 0; round < 6; round++) {
-    labels = samples.map((c) => {
-      let best = 0
-      for (let k = 1; k < 6; k++) if (difference(c, centers[k]) < difference(c, centers[best])) best = k
-      return best
-    })
-    centers = centers.map((old, k) => {
-      const mine = samples.filter((_, i) => labels[i] === k)
+  for (let round = 0; round < 8; round++) {
+    labels = samples.map((c) => (neutral(c) ? 0 : 1 + nearest(hue(c).h, hues)))
+    hues = hues.map((old, k) => {
+      const mine = samples.filter((_, i) => labels[i] === k + 1).map((c) => hue(c).h)
       if (!mine.length) return old
-      return [0, 1, 2].map((ch) => mine.map((c) => c[ch]).sort((a, b) => a - b)[mine.length >> 1]) as RGB
+      // A median of hues unwrapped around the old center.
+      const offsets = mine.map((h) => ((h - old + 540) % 360) - 180).sort((a, b) => a - b)
+      return (old + offsets[offsets.length >> 1] + 360) % 360
     })
   }
+  const centers = pigments.map((pigment, k) => {
+    const mine = samples.filter((_, i) => labels[i] === k)
+    if (!mine.length) return seeds[k] ?? pigment
+    return [0, 1, 2].map((ch) => mine.map((c) => c[ch]).sort((a, b) => a - b)[mine.length >> 1]) as RGB
+  })
   return { labels: labels.map((k) => faces[k]), centers }
 }
 
@@ -222,7 +236,9 @@ export class Collector {
     }
     // Lost: the latest views fit nowhere, e.g. after turning too fast.
     const lost = n >= 6 && best.placed.slice(-6).every((p) => !(p >= 0))
-    return { state, known, valid, centers, lost }
+    // The same cube held another way has the same key.
+    const key = valid ? engine.rotations(state).sort()[0] : ''
+    return { state, known, valid, key, centers, lost }
   }
 }
 
@@ -243,18 +259,13 @@ function similar(a: Corner, b: Corner) {
 
 // Read one view with known sticker colors (a scan's palette, or pigments).
 export function label(corner: Corner, palette: (RGB | undefined)[] = pigments): View {
-  const colors = pigments.map((p, k) => palette[k] ?? p)
+  const hues = [1, 2, 3, 4, 5].map((k) => hue(palette[k] ?? pigments[k]).h)
   const heights = corner.faces.map((f) =>
     f.colors.some((x) => !unread(x)) ? f.points.reduce((sum, p) => sum + p[1], 0) : Infinity,
   )
   return {
     labels: corner.faces.flatMap((f) =>
-      f.colors.map((c) => {
-        if (unread(c)) return ''
-        let best = 0
-        for (let k = 1; k < 6; k++) if (difference(c, colors[k]) < difference(c, colors[best])) best = k
-        return faces[best]
-      }),
+      f.colors.map((c) => (unread(c) ? '' : faces[neutral(c) ? 0 : 1 + nearest(hue(c).h, hues)])),
     ),
     top: heights.indexOf(Math.min(...heights)),
   }
