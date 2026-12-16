@@ -111,10 +111,7 @@ export const lines = {
   tripleCube: ['Let’s make a triple cube!', 'Wir machen einen Dreifachwürfel!'],
   giftBox: ['Let’s wrap a gift box!', 'Wir packen ein Geschenk ein!'],
   superflip: ['Let’s do the super flip!', 'Wir machen den Superflip!'],
-  zigzag: ['Let’s make a zigzag!', 'Wir machen ein Zickzack!'],
-  confetti: ['Let’s throw confetti!', 'Wir werfen Konfetti!'],
-  kaleidoscope: ['Let’s make a kaleidoscope!', 'Wir machen ein Kaleidoskop!'],
-  oddOne: ['Let’s make one odd square on every side!', 'Auf jeder Seite tanzt ein Feld aus der Reihe!'],
+  twist: ['Let’s twist two corners. Your cube will look broken!', 'Wir verdrehen zwei Ecken. Dein Würfel sieht dann kaputt aus!'],
 
   U: ['Slide the top to the left.', 'Dreh die obere Reihe nach links.'],
   "U'": ['Slide the top to the right.', 'Dreh die obere Reihe nach rechts.'],

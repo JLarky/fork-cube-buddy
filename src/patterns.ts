@@ -47,14 +47,14 @@ export const patterns = [
 
 // Only U, R and F, so the corner at DBL stays put. A 2x2 has no centers:
 // 3x3 recipes like L2 R2 just turn the whole cube.
+// Few, but each with one clear idea on every side. Patterns that look
+// like a scramble from most angles (confetti, kaleidoscope) didn't make it.
 export const patterns2 = [
   { id: 'stripes', name: () => t('Stripes', 'Streifen'), moves: 'U2 R2' },
-  { id: 'zigzag', name: () => t('Zigzag', 'Zickzack'), moves: 'U2 R2 F2' },
-  { id: 'confetti', name: () => t('Confetti', 'Konfetti'), moves: 'U R2 F' },
   { id: 'checkerboard', name: () => t('Checkerboard', 'Schachbrett'), moves: 'U2 R2 U2 F2' },
-  { id: 'kaleidoscope', name: () => t('Kaleidoscope', 'Kaleidoskop'), moves: "U R2 U2 F2 U'" },
-  { id: 'oddOne', name: () => t('Odd one out', 'Aus der Reihe'), moves: "U R U R F' R2 U' R'" },
   { id: 'spots', name: () => t('Six spots', 'Sechs Punkte'), moves: "U R2 U R2 U2 F2 U R2 U' R2" },
+  // Two opposite corners turned in place: the cube looks broken.
+  { id: 'twist', name: () => t('Twisted corners', 'Verdrehte Ecken'), moves: "U F2 U' R2 U F' U2 F R2 F'" },
 ] as const
 
 export const currentPatterns = (): readonly { id: string; name: () => string; moves: string }[] =>
