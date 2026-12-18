@@ -1,12 +1,14 @@
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { inverseOf, isSolved, traceBig } from './big-moves'
+import { isSolved, traceBig } from './big-moves'
 import { searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
-import type { Cue } from './lines'
+import { instruction } from './lessons'
+import type { Cue, Move } from './lines'
 import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
 import { Tracker, centerOf, ring, rotate } from './tracker'
-import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
+import { holdLabel } from './tricks'
+import { $, back, btn, colorName, dot, grid, icon, next, t, tool, turnWords } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
 // cube and its six sides, where any tile can be fixed, with the state as text
@@ -28,6 +30,7 @@ type Solution = {
   moves: string[]
   states: string[]
   step: number // turns done so far
+  begun?: boolean // the person said they are ready
   failed?: boolean
 }
 
@@ -49,6 +52,7 @@ export class BigSetup {
   private cancelSearch?: () => void
   private progress = 0
   private playing = false
+  private after = false // showing how the cube looks once the turn is done
   private rate = 1
   private timeout?: number
 
@@ -291,7 +295,7 @@ export class BigSetup {
         const played = route && play(solution.state, route)
         if (played) {
           // Whoever has started turning keeps the route they are on.
-          if (solution.route && (solution.step || this.playing)) return
+          if (solution.begun) return
           Object.assign(solution, played)
         } else if (final && !solution.route) solution.failed = true
         else return
@@ -334,12 +338,11 @@ export class BigSetup {
       // Already answered: that has drawn the screen.
       if (solution.route || solution.failed) return
     }
-    const hold = `<p>${t(`Hold it with the ${colorName('U').toLowerCase()} center on top and the ${colorName('F').toLowerCase()} center in front.`, `Halte ihn mit der Mitte ${colorName('U')} oben und der Mitte ${colorName('F')} vorne.`)}</p>`
-    const screen = (title: string, under: string, notes = '') => {
+    const screen = (title: string, under: string) => {
       $('main').innerHTML = `<section class="work big-solve">${back('big-review')}
-        <h2 ${route ? '' : 'role="status"'}>${title}</h2>${route ? hold : ''}
-        <div class="${notes ? 'split' : 'big-alone'}"><div class="pll-view"><div class="stage"><div id="model"></div></div>${under}</div>${notes}</div></section>`
-      this.cb.show(solution.states[solution.step] ?? state)
+        <h2 role="status">${title}</h2>
+        <div class="big-alone"><div class="pll-view"><div class="stage"><div id="model"></div></div>${under}</div></div></section>`
+      this.cb.show(state)
     }
     if (done)
       return screen(
@@ -361,115 +364,157 @@ export class BigSetup {
       return this.creep()
     }
 
-    const count = (n: number) => (n === 1 ? t('1 move', '1 Zug') : t(`${n} moves`, `${n} Züge`))
-    const about = {
-      reduce: [
-        t('Make it a 3×3', 'Mach einen 3×3 daraus'),
-        t('Gather the centers and pair up the edges.', 'Bring die Mitten zusammen und paare die Kanten.'),
-      ],
-      finish: [
-        t('Finish like a 3×3', 'Fertig wie beim 3×3'),
-        t('Only the outer layers turn now.', 'Jetzt drehen sich nur noch die äußeren Ebenen.'),
-      ],
-    }
+    if (!solution.begun) return this.ready()
+    if (solution.step === moves.length) return this.finished()
+    this.guide()
+  }
+
+  // The same frame as a 3x3 solve: the cube, and beside it what to do next.
+  private lesson(copy: string, buttons: string, footer: string, below = '') {
+    $('main').innerHTML = `<section class="work solve big-solve">${back('big-review')}
+      <div class="split"><div class="stage"><div id="model"></div></div>
+        <div class="instructions"><div class="lesson-copy">${copy}</div>
+          <div class="step-buttons">${buttons}</div>
+          <div class="lesson-footer">${footer}</div></div></div>${below}</section>`
+  }
+  private ready() {
+    const { moves, states } = this.solution!
+    this.lesson(
+      `<span class="goal">${icon('Zap')} ${t('Your solution', 'Deine Lösung')} · ${count(moves.length)}</span>
+      <h2>${t('Hold it like this', 'Halte ihn so')}</h2>
+      <p>${t(`Look at the centers. Keep ${colorName('U').toLowerCase()} on top and ${colorName('F').toLowerCase()} facing you.`, `Schau auf die Mittelsteine. Halte ${colorName('U')} nach oben und ${colorName('F')} zu dir.`)}</p>
+      ${holdLabel('UF')}`,
+      next('big-begin', t('I’m ready!', 'Bin bereit!')),
+      '',
+    )
+    this.cb.show(states[0])
+  }
+  private finished() {
+    const { states } = this.solution!
+    this.lesson(
+      `<span class="trophy">${icon('Trophy', 58)}</span><h2>${t('You did it!', 'Geschafft!')}</h2>
+      <p>${t('All six sides match. Nice work!', 'Alle sechs Seiten stimmen. Gut gemacht!')}</p>`,
+      `${tool('big-prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')}${btn('home', t('Back home', 'Zur Startseite'), 'Home', 'primary')}`,
+      btn('step-1', t('From the start', 'Von vorne'), 'RotateCcw', 'link'),
+    )
+    this.cb.show(states.at(-1)!)
+  }
+  private guide() {
     let i = 0
-    const groups = route.stages
+    const groups = this.solution!.route!.stages
       .filter((stage) => stage.moves.length)
       .map((stage, k, stages) => {
         const first = stages[k - 1]?.kind !== stage.kind
         const total = stages.filter((s) => s.kind === stage.kind).flatMap((s) => s.moves).length
-        const [title, text] = about[stage.kind]
+        const [title, text] = about(stage.kind)
         const heading = first ? `<h3>${title} <small>${count(total)}</small></h3><p>${text}</p>` : ''
         const buttons = stage.moves.map(
-          (m) => `<button data-action="step-${++i}" aria-label="${t('Move', 'Zug')} ${i}: ${m}">${m}</button>`,
+          (m) => `<button data-action="step-${++i}" aria-label="${t('Turn', 'Drehung')} ${i}: ${m}">${m}</button>`,
         )
         return `${heading}<div class="pll-notation"><span>${buttons.join('')}</span></div>`
       })
-    screen(
-      `${t('Your solution:', 'Deine Lösung:')} ${count(moves.length)}`,
-      `<div class="row pll-controls">
-        ${tool('step-0', t('Reset', 'Zurücksetzen'), 'RotateCcw')}
-        ${tool('big-prev', t('Previous move', 'Zug zurück'), 'ArrowLeft')}
-        ${btn('big-play', '', undefined, 'primary')}
-        ${tool('big-next', t('Next move', 'Nächster Zug'), 'ArrowRight')}
-        <button class="tool" data-action="big-rate"></button>
-      </div>
-      <small class="pll-position"><span></span><b role="status"></b></small>`,
-      `<div class="pll-notes">
-        ${moves.some((m) => /^[A-Z]w/.test(m)) ? `<p class="big-wide">${t('A small w turns two outer layers together: <b>Rw</b> is the right side and the layer next to it.', 'Ein kleines w dreht zwei äußere Ebenen zusammen: <b>Rw</b> ist die rechte Seite und die Ebene daneben.')}</p>` : ''}
-        <div class="big-moves" tabindex="0" role="group" aria-label="${t('All moves', 'Alle Züge')}">${groups.join('')}</div>
-      </div>`,
+    this.lesson(
+      `<div class="goal">${icon('Zap')} <span></span><code></code></div>
+      <div class="progress"><i></i></div><small></small>
+      <h2 aria-live="polite"></h2>
+      <div class="row explain">${btn('big-after', '', undefined, 'link')}</div>`,
+      `${tool('big-prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')}${next('big-next', t('I did it!', 'Geschafft!'))}`,
+      `<div class="row extras">${btn('big-play', '', undefined, 'link')}<button class="btn link" data-action="big-rate"></button></div>`,
+      `<div class="big-moves" tabindex="0" role="group" aria-label="${t('All turns', 'Alle Züge')}">${groups.join('')}</div>`,
     )
-    this.sync()
+    this.turn()
   }
 
-  // Update the player in place. The cube, the focus and the scrolled list stay.
-  private sync() {
-    const { step, moves } = this.solution!
-    const { playing } = this
-    const last = step === moves.length
+  // Show the turn to do now. It repeats with an arrow until the person has
+  // done it, or runs once while the solution plays by itself. The screen is
+  // updated in place, so the cube, the focus and the scrolled list stay.
+  private turn() {
+    const { step, moves, states, route } = this.solution!
+    const { playing, after } = this
+    const move = moves[step]
+    if (after) this.cb.show(states[step + 1], { steady: true })
+    else this.cb.show(states[step], { move, duration: playing ? this.pace * 0.85 : undefined, steady: true })
+
+    // Count just this part, as the 3x3 does: a goal within reach.
+    const kinds = route!.stages.flatMap((stage) => stage.moves.map(() => stage.kind))
+    const start = kinds.indexOf(kinds[step])
+    const total = kinds.filter((kind) => kind === kinds[step]).length
     const find = (a: string) => $<HTMLButtonElement>(`.big-solve [data-action="${a}"]`)
-    find('big-play').innerHTML = icon(playing ? 'Pause' : 'CirclePlay') + (playing ? t('Pause', 'Pause') : t('Play', 'Start'))
-    find('big-prev').disabled = playing || !step
-    find('big-next').disabled = playing || last
+    $('.big-solve .goal span').textContent = about(kinds[step])[0]
+    $('.big-solve .goal code').textContent = move
+    $('.big-solve .progress i').style.width = `${(100 * (step - start + 1)) / total}%`
+    $('.big-solve .progress + small').textContent =
+      `${t('Turn', 'Drehung')} ${step - start + 1} ${t('of', 'von')} ${total}`
+    $('.big-solve h2').innerHTML = describe(move)
+    find('big-after').innerHTML = after
+      ? icon('RotateCcw') + t('Replay', 'Nochmal')
+      : icon('Pause') + t('Result', 'Ergebnis')
+    find('big-play').innerHTML = playing
+      ? icon('Pause') + t('Pause', 'Pause')
+      : icon('CirclePlay') + t('Play it all', 'Alles abspielen')
+    find('big-after').disabled = find('big-next').disabled = playing
+    find('big-prev').disabled = playing
     find('big-rate').textContent = `${this.rate}×`
     find('big-rate').setAttribute('aria-label', `${t('Playback speed', 'Tempo')}: ${this.rate}×`)
-    $('.pll-position span').textContent = `${step} / ${moves.length}`
-    $('.pll-position b').textContent = last && !playing ? t('Solved!', 'Gelöst!') : ''
     const list = $('.big-moves')
     list
       .querySelectorAll('button')
-      .forEach((el, i) => el.setAttribute('aria-current', step === i + 1 ? 'step' : 'false'))
+      .forEach((el, i) => el.setAttribute('aria-current', step === i ? 'step' : 'false'))
     // Scroll the list, never the page: the cube has to stay in view.
-    const current = list.querySelector<HTMLElement>('[aria-current=step]')
-    if (!current) list.scrollTop = 0
-    else {
-      const [box, at] = [list.getBoundingClientRect(), current.getBoundingClientRect()]
-      if (at.top < box.top || at.bottom > box.bottom) list.scrollTop += at.top - box.top - (box.height - at.height) / 2
-    }
+    const current = list.querySelector<HTMLElement>('[aria-current=step]')!
+    const [box, at] = [list.getBoundingClientRect(), current.getBoundingClientRect()]
+    if (at.top < box.top || at.bottom > box.bottom) list.scrollTop += at.top - box.top - (box.height - at.height) / 2
   }
 
-  // Show one turn on the way to a step: the one that leads there, or the next
-  // one undone.
-  private turnTo(step: number, backward = false) {
+  private goTo(step: number) {
     const solution = this.solution!
-    const { moves, states } = solution
-    const duration = this.pace * 0.85
+    const drawn = solution.begun && solution.step < solution.moves.length && step < solution.moves.length
+    this.after = false
     solution.step = step
-    if (backward) this.cb.show(states[step + 1], { move: inverseOf(moves[step]), duration, steady: true })
-    else if (step) this.cb.show(states[step - 1], { move: moves[step - 1], duration, steady: true })
-    else this.cb.show(states[0])
-    this.sync()
+    if (!drawn) return this.render()
+    this.turn()
     this.cb.changed()
   }
   private get pace() {
     return 650 / this.rate
   }
-  private play = () => {
-    const { step, moves } = this.solution!
-    this.playing = step < moves.length
-    if (!this.playing) return this.sync()
-    this.turnTo(step + 1)
-    this.timeout = window.setTimeout(this.play, this.pace)
+  private tick() {
+    this.timeout = window.setTimeout(() => {
+      this.goTo(this.solution!.step + 1)
+      if (this.playing) this.tick()
+    }, this.pace)
   }
 
   private player(a: string) {
-    const { step, moves } = this.solution!
+    const solution = this.solution!
+    const { step, moves } = solution
     if (a === 'big-rate') {
       this.rate = this.rate === 2 ? 0.5 : this.rate * 2
-      this.sync()
+      $('.big-solve [data-action=big-rate]').textContent = `${this.rate}×`
       return this.cb.changed()
     }
     const playing = this.playing
     this.pause()
-    if (a === 'big-play') {
-      if (playing) return this.sync()
-      if (step === moves.length) this.solution!.step = 0
-      return this.play()
+    if (a === 'big-begin') {
+      solution.begun = true
+      return this.render()
     }
-    if (a === 'big-next' && step < moves.length) this.turnTo(step + 1)
-    if (a === 'big-prev' && step) this.turnTo(step - 1, true)
-    if (a.startsWith('step-')) this.turnTo(Number(a.slice(5)))
+    if (a === 'big-play') {
+      this.playing = !playing
+      this.goTo(step)
+      if (this.playing) this.tick()
+    }
+    if (a === 'big-after') {
+      this.after = !this.after
+      this.turn()
+    }
+    if (a === 'big-next' && step < moves.length) this.goTo(step + 1)
+    if (a === 'big-prev') {
+      // Before the first turn comes how to hold the cube.
+      if (!step) solution.begun = false
+      this.goTo(Math.max(0, step - 1))
+    }
+    if (a.startsWith('step-')) this.goTo(Number(a.slice(5)) - 1)
   }
 
   action(a: string) {
@@ -531,7 +576,7 @@ export class BigSetup {
       this.mode = 'solve'
       return this.render()
     }
-    if (this.mode === 'solve' && this.solution?.route && (a.startsWith('step-') || /^big-(play|prev|next|rate)$/.test(a)))
+    if (this.mode === 'solve' && this.solution?.route && (a.startsWith('step-') || /^big-(begin|play|prev|next|rate|after)$/.test(a)))
       return this.player(a)
     if (a === 'big-review') {
       this.cancelSearch?.()
@@ -540,6 +585,34 @@ export class BigSetup {
       return this.render()
     }
   }
+}
+
+const count = (n: number) => (n === 1 ? t('1 turn', '1 Zug') : t(`${n} turns`, `${n} Züge`))
+const about = (kind: 'reduce' | 'finish') =>
+  kind === 'reduce'
+    ? [
+        t('Make it a 3×3', 'Mach einen 3×3 daraus'),
+        t('Gather the centers and pair up the edges.', 'Bring die Mitten zusammen und paare die Kanten.'),
+      ]
+    : [
+        t('Finish like a 3×3', 'Fertig wie beim 3×3'),
+        t('Only the outer layers turn now.', 'Jetzt drehen sich nur noch die äußeren Ebenen.'),
+      ]
+
+// The words for a 3x3 turn, with two layers instead of one for a wide turn.
+const wide: Record<string, [from: [string, string], to: [string, string]]> = {
+  U: [['the top', 'die obere Reihe'], ['the top two rows', 'die oberen zwei Reihen']],
+  D: [['the bottom', 'die untere Reihe'], ['the bottom two rows', 'die unteren zwei Reihen']],
+  R: [['the right side', 'die rechte Seite'], ['the right two layers', 'die rechten zwei Ebenen']],
+  L: [['the left side', 'die linke Seite'], ['the left two layers', 'die linken zwei Ebenen']],
+  F: [['the front face', 'die Vorderseite'], ['the front two layers', 'die vorderen zwei Ebenen']],
+  B: [['the back face', 'die hintere Seite'], ['the back two layers', 'die hinteren zwei Ebenen']],
+}
+export function describe(move: string) {
+  const words = instruction(move.replace('w', '') as Move)
+  if (!move.includes('w')) return turnWords(words)
+  const [from, to] = wide[move[0]]
+  return turnWords(words.replace(t(...from), t(...to))).replace(/two (rows|layers)|zwei (Reihen|Ebenen)/, '<b class="two">$&</b>')
 }
 
 // Follow a route to the end. One that doesn't solve the cube is no route.
