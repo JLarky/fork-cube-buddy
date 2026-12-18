@@ -29,6 +29,12 @@ export type Trick = {
   loses: number[]
 }
 export type Lesson = { stage: number; goal: string; moves: string; piece: string; trick?: Trick }
+// One step of a 5x5 search: the best route so far, in stages.
+export type BigStep = {
+  more: boolean
+  progress: number
+  stages: { kind: 'reduce' | 'finish'; moves: string[] }[] | null
+}
 interface Exports {
   memory: WebAssembly.Memory
   input(): number
@@ -77,6 +83,11 @@ export async function createEngine() {
     apply: (state: string, moves: string): string => command('apply', state, moves),
     // 2x2: optimal U/R/F turns to the goal, held any way (null if impossible).
     two: (start: string, goal = solved2): string | null => command('two', start, goal),
+    // 5x5: start a search (false if no real cube looks like this), then step
+    // until there is no `more`. Building its tables takes up to 100 MB, so use
+    // an engine of its own.
+    bigStart: (state: string): boolean => command('big_start', state),
+    bigStep: (): BigStep => command('big_step', ''),
     rotations: (state: string): string[] => command('rotations', state),
     assemble(samples: RGB[], up: string): Assembly {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')

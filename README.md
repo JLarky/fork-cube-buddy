@@ -40,6 +40,8 @@ progress on your device.
 The speedcubing algorithms, recognition cues and finger tricks come from
 CubeHead’s sheets on [Cube Academy](https://www.cube.academy/3x3-algorithms-overview).
 The solver builds on [min2phase](https://github.com/cs0x7f/min2phase) by Chen Shuang.
+The 5x5 solver follows the five phases of [cube555](https://github.com/cs0x7f/cube555), also by Chen Shuang,
+and uses it under its [MIT licence](engine/src/cube/big_solve/mod.rs).
 
 ## License and Links
 
