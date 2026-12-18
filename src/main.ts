@@ -160,7 +160,7 @@ function openAnchor(name: string) {
   const big = /^([57])x\1(\/|$)/.exec(name)
   if (big) {
     // A solve in progress is saved, whatever page it was on.
-    if (name.endsWith('/solve') && savedBig()) return resume()
+    if (name.endsWith('/solve') && savedBig(Number(big[1]))) return resume()
     return openBig(Number(big[1]) as 5 | 7)
   }
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
@@ -309,9 +309,9 @@ const resumable = () => {
     return false
   }
 }
-const savedBig = () => {
+const savedBig = (n: number) => {
   try {
-    return isBig(JSON.parse(localStorage.progress ?? 'null')?.start ?? '')
+    return sizeOf(JSON.parse(localStorage.progress ?? 'null')?.start ?? '') === n
   } catch {
     return false
   }
@@ -982,10 +982,11 @@ function render() {
     if (pattern) words.unshift(pattern as Cue)
   } else if (view === 'milestone') {
     const title = t('Great work!', 'Gut gemacht!')
-    const note = milestone(turns[index - 1].stage)
-    content = `<span class="goal">${icon('Check')}${stageName(turns[index - 1].stage)}</span>
+    const [last, following] = [turns[index - 1], turns[index]]
+    const note = milestone(last.stage)
+    content = `<span class="goal">${icon('Check')}${stageName(last.stage, last.goal)}</span>
       <h2>${title}</h2><p>${note}</p>`
-    forward = next('play', stageName(turns[index].stage))
+    forward = next('play', stageName(following.stage, following.goal))
     // Only the 3x3's stages have a recording.
     words = milestones.slice(turns[index - 1].stage, turns[index - 1].stage + 1)
   } else if (view === 'done' && pllSetup) {

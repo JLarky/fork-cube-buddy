@@ -275,6 +275,8 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
   for (const [i, move] of solution.entries()) {
     if (i === 22) {
       assert.match(await page.locator('.lesson-copy').innerText(), /turns like a 3×3/)
+      assert.match(await goal(), /make it a 3×3/i)
+      assert.match(await button('play').innerText(), /finish like a 3×3/i)
       await click('play')
       assert.equal(await position(), 'Turn 1 of 4')
     }
@@ -314,6 +316,16 @@ test('a solve survives a reload and can be resumed from home', async () => {
   assert.equal(await position(), 'Turn 5 of 22')
 })
 
+test('a solve link only resumes a cube of its own size', async () => {
+  const saved = await page.evaluate(() => localStorage.progress)
+  await page.goto(url + '#7x7/solve')
+  await page.waitForSelector('.big-scan')
+  await page.goto(url + '#5x5/solve')
+  await click('play')
+  assert.equal(await position(), 'Turn 5 of 22')
+  assert.equal(await page.evaluate(() => localStorage.progress), saved)
+})
+
 test('a check finds the place in the solve', async () => {
   const states = await page.evaluate(async ([truth, solution]) => {
     const { traceBig } = await import('/src/big-moves.ts')
@@ -351,6 +363,37 @@ test('a fixed cube is searched again, the same one is not', async () => {
   assert.notEqual(all.at(-1).state, all.at(-2).state)
   await click('home')
   assert.equal((await searches()).at(-1).cancelled, true)
+})
+
+test('browser Back skips the search and leaves the saved solve alone', async () => {
+  // One turn from solved, with a detour to have something to walk through.
+  const detour = { stages: [{ kind: 'reduce', moves: ['U', 'D', "D'", "U'"] }, { kind: 'finish', moves: ['R2'] }] }
+  const turned = await page.evaluate(async () => {
+    const { turnBig } = await import('/src/big-moves.ts')
+    return turnBig([...'URFDLB'].map((f) => f.repeat(25)).join(''), 'R2')
+  })
+  for (const early of [true, false]) {
+    await click('big-5')
+    await click('switch-manual')
+    for (const [i, face] of [...'URFDLB'].entries())
+      for (let k = 0; k < 25; k++) if (turned[25 * i + k] !== face) await paint(face, k, turned[25 * i + k])
+    await click('big-solve')
+    const before = (await searches()).length
+    await answer(detour, !early)
+    if (early) await click('big-begin')
+    await click('play')
+    for (let i = 0; i < 3; i++) await click('advance')
+    const saved = await page.evaluate(() => localStorage.progress)
+    assert.equal(JSON.parse(saved).index, 3)
+    for (let i = 0; i < 2; i++) {
+      await page.goBack()
+      assert.doesNotMatch(page.url(), /search/)
+    }
+    assert.equal((await searches()).length, before)
+    assert.equal(await page.evaluate(() => localStorage.progress), saved)
+    await page.goto(url)
+  }
+  await page.evaluate(() => localStorage.removeItem('progress'))
 })
 
 test('a solved cube needs no search, and bare links go to the scanner', async () => {
