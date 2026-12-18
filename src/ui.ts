@@ -94,6 +94,7 @@ export const t = (en: string, de: string) => (german ? de : en)
 export function turnWords(text: string) {
   return (
     text
+      .replace(/\b(two (?:rows|layers)|zwei (?:Reihen|Ebenen))\b/g, '<span class="turn-wide">$&</span>')
       .replace(
         /\b(twice|zweimal|halfway|half turn|halb|halbe (?:Runde|Drehung))\b/gi,
         '<span class="turn-twice">$&</span>',

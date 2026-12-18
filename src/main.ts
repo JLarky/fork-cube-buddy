@@ -8,7 +8,7 @@ import { Cube, type CubeOptions } from './cube'
 import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
-import { lines, milestones, stages, type Cue, type Move } from './lines'
+import { lines, milestones, stages, type Cue, type Move, type Wide } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved, solved2 } from './engine'
 import { setSize, small, solvedCube } from './size'
@@ -34,6 +34,7 @@ import {
   canPick,
   explain,
   instruction,
+  isBig,
   inverse,
   localMove,
   plan,
@@ -61,7 +62,8 @@ import type { Trick } from './engine'
 import { findPattern, patterns, picker } from './patterns'
 import { Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
-import { BigSetup } from './big'
+import { BigSetup, type BigCheck } from './big'
+import { sizeOf } from './big-moves'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -105,7 +107,7 @@ let lesson:
 let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick } = {}
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
-let narration: Cue[] = []
+let narration: (Cue | Wide)[] = []
 let live: Live | Live2 | undefined
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
@@ -156,7 +158,11 @@ function openAnchor(name: string) {
   leavePage()
   // #5x5 and #7x7 open the big cube scanner (a review or solution can't be reopened).
   const big = /^([57])x\1(\/|$)/.exec(name)
-  if (big) return openBig(Number(big[1]) as 5 | 7)
+  if (big) {
+    // A solve in progress is saved, whatever page it was on.
+    if (name.endsWith('/solve') && savedBig()) return resume()
+    return openBig(Number(big[1]) as 5 | 7)
+  }
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
   // anchor keeps whichever cube we used last.
   const [first, ...rest] = name.split('/')
@@ -187,13 +193,29 @@ function openBig(n: 5 | 7) {
   choices = session = lastMix = pickerState = undefined
   view = 'home'
   detail = 'play'
-  setup = new BigSetup(engine, { changed: rememberPage, speak, cancel: () => go('home'), show }, n)
+  setup = scanBig(n, () => go('home'))
   render()
+}
+function scanBig(n: 5 | 7, cancel: () => void, check?: BigCheck) {
+  const jump = (index: number) => {
+    session!.progress.index = index
+    go('hold')
+  }
+  // A solve runs on the screens of the 3x3, which need its size.
+  const begin = (progress: Progress) => {
+    setSize(3)
+    start(progress)
+  }
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin, jump }, n, check)
 }
 
 function pageName() {
   if (setup instanceof BigSetup) return setup.page
   const name = screenName()
+  if (session && isBig(session.progress.start)) {
+    const n = sizeOf(session.progress.start)
+    return `${n}x${n}/${name}`
+  }
   return small() ? (name ? `2x2/${name}` : '2x2') : name
 }
 function screenName() {
@@ -259,13 +281,12 @@ function rememberPage() {
   })
 }
 
-function speak(cues: Cue[]) {
+function speak(cues: (Cue | Wide)[]) {
   narration = cues
   narrate(sound ? cues : [])
 }
 function show(state: string, options: CubeOptions = {}) {
-  // Moving the canvas, even to the same place, would end a drag.
-  if (holder.parentElement !== $('#model')) $('#model').append(holder)
+  $('#model').append(holder)
   try {
     model ??= new Cube(holder, cubeStyle())
     model.show(state, {
@@ -287,6 +308,18 @@ const resumable = () => {
   } catch {
     return false
   }
+}
+const savedBig = () => {
+  try {
+    return isBig(JSON.parse(localStorage.progress ?? 'null')?.start ?? '')
+  } catch {
+    return false
+  }
+}
+function resume() {
+  const progress: Progress = JSON.parse(localStorage.progress)
+  setSize(progress.start.length === 24 ? 2 : 3)
+  return start(progress)
 }
 // Turn the whole 2x2 on screen to match the cube in the person's hands, and
 // plan the same route from there. A 2x2 has no centers to say which way is up.
@@ -501,6 +534,11 @@ function openSetup(mode: string) {
   stopLive()
   choices = undefined
   closeSetup()
+  if (session && isBig(session.progress.start)) {
+    const check = { timeline: session.timeline, current: session.progress.index }
+    setup = scanBig(sizeOf(session.progress.start) as 5 | 7, () => (closeSetup(), render()), check)
+    return render()
+  }
   const interactive =
     mode === 'check' && (pickerState || (session && session.turns[session.progress.index]?.trick))
   // Stop the render loop while the camera is in use.
@@ -643,7 +681,7 @@ function render() {
   const taught = active ? syncLesson() : undefined
   const guide = !!active && !active.progress.route
   const canLive =
-    guide || (active && view === 'turn' && active.progress.practice !== 'demo')
+    guide || (active && view === 'turn' && active.progress.practice !== 'demo' && !isBig(active.progress.start))
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else live?.watch()
@@ -700,6 +738,7 @@ function render() {
     progress: { index, practice, route },
   } = session!
   const state = timeline[index]
+  const big = isBig(state)
   let display = state
   const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
@@ -838,7 +877,7 @@ function render() {
       speak(['hold', colorCue('top', look[0]), colorCue('front', look[1])])
     return
   }
-  let words: Cue[]
+  let words: (Cue | Wide)[]
   let content = '',
     forward = '',
     footer = check,
@@ -903,7 +942,7 @@ function render() {
         : holdLabel(hold)
     content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${grip}`
     forward = next('play', t('I’m ready!', 'Bin bereit!'))
-    const changeMode = state.length === 24
+    const changeMode = state.length === 24 || big
       ? ''
       : route
       ? btn('learn', t('Teach me', 'Zeig’s mir'), 'BookOpen', 'link')
@@ -921,6 +960,7 @@ function render() {
       footer = btn('check', t('Already mixed? Scan it', 'Schon gemischt? Scannen'), 'ScanLine', 'link')
     else if (pattern) footer = more
     else if (demo) footer = changeMode
+    else if (big) footer = check
     else if (!drill && !pllSetup)
       footer = `<div class="row extras">${changeMode}${more}${guide ? check : ''}</div>`
     if (entry) forward = next('tricks', t('Let’s go!', 'Los geht’s!'))
@@ -929,7 +969,7 @@ function render() {
       const label =
         route.optimal && !pattern && !drill && !pllSetup
           ? t('Shortest solution', 'Kürzeste Lösung')
-          : (pllLabel ?? stageName(7, turns[index].goal))
+          : (pllLabel ?? stageName(7, big ? 'fast' : turns[index].goal))
       content =
         `<span class="goal">${icon(symbol)} ${label} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
@@ -946,7 +986,8 @@ function render() {
     content = `<span class="goal">${icon('Check')}${stageName(turns[index - 1].stage)}</span>
       <h2>${title}</h2><p>${note}</p>`
     forward = next('play', stageName(turns[index].stage))
-    words = [milestones[turns[index - 1].stage]]
+    // Only the 3x3's stages have a recording.
+    words = milestones.slice(turns[index - 1].stage, turns[index - 1].stage + 1)
   } else if (view === 'done' && pllSetup) {
     const { id, title } = pllSetup
     content = `<span class="goal">${icon('Check')}${title}</span>
@@ -1070,7 +1111,9 @@ function render() {
           ? 'home'
           : pllSetup
             ? 'pll-cancel'
-            : route && !demo
+            : big
+              ? 'home'
+              : route && !demo
               ? 'solver'
               : 'lessons'
   const preview = guide && view === 'turn' && detail !== 'play'
@@ -1100,17 +1143,15 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  const big = setup instanceof BigSetup
-  if ((setup && !big) || (view === 'home' && !section && !big) || e.defaultPrevented || e.isComposing) return
+  if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select'))
     return
   if (e.key === ' ' && target.closest('button, input, summary')) return // Keep native keyboard activation.
-  if (big || section instanceof Speed) {
-    const player = big ? 'big' : 'pll'
-    const control = `${player}-${e.key === ' ' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : 'next'}`
+  if (section instanceof Speed) {
+    const control = e.key === ' ' ? 'pll-play' : e.key === 'ArrowLeft' ? 'pll-prev' : 'pll-next'
     const step = e.key === 'ArrowLeft' ? 'tutorial-prev' : 'tutorial-next'
     const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"], [data-action="${step}"]`)
     if (!button) return // The timer handles Space during execution drills.
@@ -1183,11 +1224,7 @@ document.addEventListener('click', (e) => {
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
-  if (action === 'resume') {
-    const progress: Progress = JSON.parse(localStorage.progress)
-    setSize(progress.start.length === 24 ? 2 : 3)
-    return start(progress)
-  }
+  if (action === 'resume') return resume()
   if (action === 'size-2' || action === 'size-3') {
     setSize(action === 'size-2' ? 2 : 3)
     return go('home')

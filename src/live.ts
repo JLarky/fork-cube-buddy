@@ -1,3 +1,4 @@
+import type { Move } from './lines'
 import './live.css'
 import { Camera, liveSize } from './camera'
 import type { Detection, Engine } from './engine'
@@ -65,7 +66,7 @@ export class Live {
     this.matcher = new LiveMatcher(this.engine, timeline[index], palette)
     this.lastFeedback = performance.now()
     this.gate = new LiveGate(
-      turns[index].move,
+      turns[index].move as Move, // Live mode only follows a 3x3
       index === turns.length - 1,
       this.lastFeedback,
       anchored,

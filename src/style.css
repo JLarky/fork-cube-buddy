@@ -206,6 +206,7 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:600 }
 .turn-twice { color:#ffd84a }
 .turn-left { color:#ff9498 }
 .turn-right { color:#7bd4ab }
+.turn-wide { color:var(--accent) }
 .lesson-copy h2 { width:100%; font-size:clamp(21px,6.8cqw,34px) }
 .lesson-options { position:absolute; top:0; right:0; z-index:4; display:flex; gap:24px }
 .lesson-options b {display:none}
@@ -553,19 +554,8 @@ body {
 .big-alone { width:min(100%,440px) }
 .big-alone .progress { width:100% }
 .big-solve .pll-view { min-width:0; gap:14px }
-.big-solve h2 .two { color:var(--accent); font-weight:inherit; white-space:nowrap }
-/* A hundred moves are too many for a page that also has to show the cube. */
-.big-moves { width:100%; max-height:min(40svh,300px); overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--border); border-radius:6px; padding:14px }
-.big-moves h3 { display:flex; align-items:baseline; justify-content:space-between; gap:10px }
-.big-moves .pll-notation + h3 { margin-top:20px }
-.big-moves p { color:var(--muted); font-size:15px; text-align:left }
-.big-moves .pll-notation { justify-content:start; margin-top:8px }
-.big-moves .pll-notation span { flex-wrap:wrap; width:100%; padding:2px }
-.big-moves .pll-notation button { min-width:44px }
+.big-offer { display:grid; justify-items:center; gap:14px }
 @media (max-width:900px) {
   .big-review .split { grid-template-columns:minmax(0,1fr) }
   .big-model .stage { width:min(76vw,36svh) }
-}
-@media (max-width:760px) {
-  .big-moves { max-height:38svh; padding:10px 12px }
 }

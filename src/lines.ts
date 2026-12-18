@@ -451,6 +451,25 @@ export const lines = {
 
 export type Cue = keyof typeof lines
 export type Move = `${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}${'' | "'" | '2'}`
+// Two outer layers of a big cube together, like Rw.
+export type Wide = `${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}w${'' | "'" | '2'}`
+
+// A wide turn says the same as the plain one, about two layers instead of one.
+const two: Record<string, [one: Line, two: Line]> = {
+  U: [['the top', 'die obere Reihe'], ['the top two rows', 'die oberen zwei Reihen']],
+  D: [['the bottom', 'die untere Reihe'], ['the bottom two rows', 'die unteren zwei Reihen']],
+  R: [['the right side', 'die rechte Seite'], ['the right two layers', 'die rechten zwei Ebenen']],
+  L: [['the left side', 'die linke Seite'], ['the left two layers', 'die linken zwei Ebenen']],
+  F: [['the front face', 'die Vorderseite'], ['the front two layers', 'die vorderen zwei Ebenen']],
+  B: [['the back face', 'die hintere Seite'], ['the back two layers', 'die hinteren zwei Ebenen']],
+}
+export function phrase(key: Cue | Wide): Line {
+  if (key in lines) return lines[key as Cue]
+  const [one, both] = two[key[0]]
+  const [en, de] = lines[key.replace('w', '') as Move]
+  return [en.replace(one[0], both[0]), de.replace(one[1], both[1])]
+}
+
 export const stages: Cue[] = ['stage0', 'stage1', 'stage2', 'stage3', 'stage4', 'stage5', 'stage6']
 export const milestones: Cue[] = [
   'milestone0',

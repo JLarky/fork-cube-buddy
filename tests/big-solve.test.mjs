@@ -11,8 +11,8 @@ const errors = []
 const button = (a) => page.locator(`[data-action="${a}"]`).first()
 const click = (a) => button(a).click()
 const title = () => page.locator('main h2').first().innerText()
-const position = () => page.locator('.big-solve .progress + small').innerText()
-const now = () => page.locator('.big-moves [aria-current=step]').getAttribute('data-action')
+const goal = () => page.locator('.goal').first().innerText()
+const position = () => page.locator('.progress + small').innerText()
 const searches = () => page.evaluate(() => window.searches.map(({ state, cancelled }) => ({ state, cancelled })))
 const answer = (route, final = true) =>
   page.evaluate(([route, final]) => window.searches.at(-1).found(route, final), [route, final])
@@ -214,7 +214,7 @@ test('an impossible cube can’t be solved until it is fixed', async () => {
 
 test('the search shows progress and can be left', async () => {
   await click('big-solve')
-  assert.match(page.url(), /#5x5\/solve$/)
+  assert.match(page.url(), /#5x5\/search$/)
   assert.match(await title(), /looking for a solution/i)
   await page.evaluate(() => window.searches[0].progress(0.42))
   const bar = page.getByRole('progressbar')
@@ -249,60 +249,53 @@ test('no route, or one that doesn’t solve the cube, says so and tries again', 
   assert.equal((await searches()).length, 3)
 })
 
-test('a better route replaces the first only before anyone starts', async () => {
-  const offer = () => page.locator('.goal').innerText()
+test('a first route can be used while a better one is looked for', async () => {
+  const offer = () => page.locator('.big-offer').innerText()
   await answer(longer, false)
-  assert.match(await offer(), /28 turns/i)
-  assert.equal(await title(), 'Hold it like this')
+  assert.match(await offer(), /one with 28 turns/)
   await answer(route, false)
-  assert.match(await offer(), /26 turns/i)
+  assert.match(await offer(), /one with 26 turns/)
   await click('big-begin')
-  await answer(longer, true)
-  assert.equal(await page.locator('.big-moves button').count(), 26)
+  assert.equal((await searches()).at(-1).cancelled, true)
+  assert.match(page.url(), /#5x5\/solve$/)
+  assert.equal(await title(), 'Hold it like this')
+  assert.match(await goal(), /fast solve · 26 turns/i)
+  assert.equal(await page.locator('[data-action=learn], [data-action=more-patterns]').count(), 0)
 })
 
-test('the solve goes turn by turn, as on a 3x3', async () => {
-  const words = () => page.locator('main h2').innerText()
-  assert.deepEqual(
-    (await page.locator('.big-moves h3').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ')),
-    ['Make it a 3×3 22 turns', 'Finish like a 3×3 4 turns'],
-  )
-  assert.deepEqual(await page.locator('.big-moves button').allInnerTexts(), solution)
+test('the solve uses the 3x3 screens, turn by turn', async () => {
+  await click('play')
+  assert.match(await goal(), /make it a 3×3/i)
   assert.equal(await position(), 'Turn 1 of 22')
-  assert.equal(await page.locator('.goal code').innerText(), solution[0])
-  // It waits for the person.
-  await page.waitForTimeout(900)
-  assert.equal(await now(), 'step-1')
-  await click('big-next')
-  assert.equal(await position(), 'Turn 2 of 22')
-  await click('big-after')
-  assert.match(await button('big-after').innerText(), /replay/i)
-  assert.equal(await now(), 'step-2')
-  await click('big-prev')
-  assert.equal(await position(), 'Turn 1 of 22')
-  await click('big-prev')
-  assert.equal(await title(), 'Hold it like this')
-  await click('big-begin')
-
-  // Every turn in words, with two layers for a wide one.
+  // The camera can't follow a big cube.
+  assert.equal(await page.locator('[data-action=live]').count(), 0)
+  await click('notation')
+  assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), solution)
+  assert.equal(await page.locator('.transcript strong').count(), 2)
   for (const [i, move] of solution.entries()) {
-    await click(`step-${i + 1}`)
-    const text = await words()
+    if (i === 22) {
+      assert.match(await page.locator('.lesson-copy').innerText(), /turns like a 3×3/)
+      await click('play')
+      assert.equal(await position(), 'Turn 1 of 4')
+    }
+    assert.equal(await page.locator('.goal code').innerText(), move)
+    const text = await title()
     assert.equal(/two (rows|layers)/.test(text), move.includes('w'), `${move}: ${text}`)
     assert.equal(/twice/.test(text), move.endsWith('2'), `${move}: ${text}`)
+    if (i === 2) {
+      await click('result')
+      assert.match(await page.locator('.note').innerText(), /look like this/)
+      await click('play')
+      await page.keyboard.press('ArrowLeft')
+      assert.equal(await position(), 'Turn 2 of 22')
+      await page.keyboard.press('ArrowRight')
+    }
+    await click('advance')
   }
-  assert.equal(await position(), 'Turn 4 of 4')
-
-  // Keys work like the buttons, and the end is a success.
-  await page.keyboard.press('ArrowLeft')
-  assert.equal(await now(), 'step-25')
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowRight')
   assert.equal(await title(), 'You did it!')
-  await click('big-prev')
-  assert.equal(await now(), 'step-26')
-  await click('step-1')
-
+  assert.equal(await page.evaluate(() => localStorage.progress), undefined)
+  await click('prev')
+  await click('jump-4')
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone')
   const controls = await page.locator('.step-buttons').boundingBox()
@@ -310,67 +303,54 @@ test('the solve goes turn by turn, as on a 3x3', async () => {
   await page.setViewportSize({ width: 1000, height: 900 })
 })
 
-test('the solution can play by itself, and leaves the cube in the person’s hand', async () => {
-  const step = async () => Number((await now()).slice(5))
-  await click('big-rate')
-  assert.equal(await button('big-rate').innerText(), '2×')
-  const canvas = page.locator('#model canvas')
-  await canvas.evaluate((el) => {
-    window.lost = 0
-    el.addEventListener('lostpointercapture', () => window.lost++)
-  })
-  await click('big-play')
-  assert.ok(await button('big-next').isDisabled())
-  const box = await canvas.boundingBox()
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 })
-  const from = await step()
-  await page.waitForFunction(
-    (n) => Number(document.querySelector('.big-moves [aria-current=step]').dataset.action.slice(5)) >= n,
-    from + 2,
-  )
-  assert.equal(await page.evaluate(() => window.lost), 0)
-  await page.mouse.up()
-  await click('big-play')
-  const paused = await step()
-  await page.waitForTimeout(500)
-  assert.equal(await step(), paused)
-  await click('step-25')
-  await click('big-play')
-  await page.waitForFunction(() => /You did it/.test(document.querySelector('main h2').textContent))
+test('a solve survives a reload and can be resumed from home', async () => {
+  assert.equal(await position(), 'Turn 5 of 22')
+  await page.reload()
+  await click('play')
+  assert.equal(await position(), 'Turn 5 of 22')
+  await click('home')
+  await click('resume')
+  await click('play')
+  assert.equal(await position(), 'Turn 5 of 22')
 })
 
-test('leaving stops the playback, and the review keeps the place', async () => {
-  await click('step-1')
-  await click('step-6')
-  await click('big-play')
-  await click('big-review')
-  assert.match(page.url(), /#5x5\/review$/)
-  await page.waitForTimeout(500)
+test('a check finds the place in the solve', async () => {
+  const states = await page.evaluate(async ([truth, solution]) => {
+    const { traceBig } = await import('/src/big-moves.ts')
+    return traceBig(truth, solution)
+  }, [truth, solution])
+  await click('check')
+  await page.waitForSelector('.big-scan')
+  await click('cancel')
+  assert.equal(await position(), 'Turn 5 of 22')
+  await click('check')
+  await click('switch-manual')
+  // Painting starts from a solved cube, the end of this solve.
+  assert.match(await page.locator('.big-review').innerText(), /I know this one/)
+  await click('big-go-on')
+  assert.equal(await title(), 'You did it!')
+  assert.equal(states.at(-1), [...'URFDLB'].map((f) => f.repeat(25)).join(''))
+  await click('home')
+})
+
+test('a fixed cube is searched again, the same one is not', async () => {
+  await click('big-5')
+  await click('switch-manual')
+  await paint('U', 6, 'R')
+  await paint('R', 6, 'U')
+  const before = (await searches()).length
   await click('big-solve')
-  assert.equal((await searches()).length, 3, 'the same cube needs no new search')
-  assert.equal(await now(), 'step-6')
-  await page.goBack()
-  await page.waitForSelector('.big-review')
-  await page.goForward()
-  await page.waitForSelector('.big-solve')
-  assert.equal(await now(), 'step-6')
-})
-
-test('a fixed cube is searched again', async () => {
-  // Two inner centers trade places: still a legal cube, but another one.
-  const at = (f) => 'URFDLB'.indexOf(f) * 25 + 6
-  const other = [...'RFDLB'].find((f) => truth[at(f)] !== truth[6])
+  await answer(null)
   await click('big-review')
-  await paint('U', 6, truth[at(other)])
-  await paint(other, 6, truth[6])
+  // Two inner centers trade places: still a legal cube, but another one.
+  await paint('U', 8, 'F')
+  await paint('F', 8, 'U')
   await click('big-solve')
   const all = await searches()
-  assert.equal(all.length, 4)
-  assert.notEqual(all[3].state, truth)
+  assert.equal(all.length, before + 2)
+  assert.notEqual(all.at(-1).state, all.at(-2).state)
   await click('home')
-  assert.equal((await searches())[3].cancelled, true)
+  assert.equal((await searches()).at(-1).cancelled, true)
 })
 
 test('a solved cube needs no search, and bare links go to the scanner', async () => {
