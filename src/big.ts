@@ -281,10 +281,7 @@ export class BigSetup {
     const cancel = searchBig(this.state, this.n, {
       progress: (fraction) => {
         this.progress = Math.max(this.progress, Math.min(1, fraction))
-        const bar = document.querySelector<HTMLElement>('.big-solve .progress')
-        if (!bar) return
-        bar.setAttribute('aria-valuenow', String(this.percent))
-        bar.querySelector('i')!.style.width = `${this.percent}%`
+        this.creep()
       },
       found: (route, final) => {
         if (final) {
@@ -305,6 +302,27 @@ export class BigSetup {
   }
   private get percent() {
     return Math.round(100 * this.progress)
+  }
+  // Some steps of the search take seconds without a word. Let the bar glide
+  // on slowly from each report, so it never looks stuck and never goes back.
+  private creep() {
+    const bar = document.querySelector<HTMLElement>('.big-solve .progress')
+    if (!bar) return
+    bar.setAttribute('aria-valuenow', String(this.percent))
+    const fill = bar.querySelector('i')!
+    const shown = (100 * fill.offsetWidth) / (bar.offsetWidth || 1)
+    const from = Math.max(shown, this.percent)
+    fill.getAnimations().forEach((a) => a.cancel())
+    fill.style.width = `${from}%`
+    const ahead = Math.min(97, Math.max(from, this.percent + 35))
+    fill.animate(
+      [
+        { width: `${shown}%`, easing: 'ease-out' },
+        { width: `${from}%`, offset: 0.02, easing: 'cubic-bezier(.2,.6,.4,1)' },
+        { width: `${Math.max(from, ahead)}%` },
+      ],
+      { duration: 20_000, fill: 'forwards' },
+    )
   }
 
   private solving() {
@@ -334,12 +352,14 @@ export class BigSetup {
         `<p>${t('Check the sides once more, or let me try again.', 'Prüf die Seiten noch mal oder lass es mich noch mal versuchen.')}</p>
         <div class="row">${btn('big-review', t('Check the sides', 'Seiten prüfen'), 'Pencil', 'primary')}${btn('big-solve', t('Try again', 'Noch mal'), 'RotateCcw')}</div>`,
       )
-    if (!route)
-      return screen(
+    if (!route) {
+      screen(
         t('Looking for a solution…', 'Ich suche eine Lösung…'),
         `<div class="progress" role="progressbar" aria-label="${t('Search progress', 'Fortschritt der Suche')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${this.percent}"><i style="width:${this.percent}%"></i></div>
         <p class="muted">${t('A big cube takes a moment.', 'Ein großer Würfel braucht einen Moment.')}</p>`,
       )
+      return this.creep()
+    }
 
     const count = (n: number) => (n === 1 ? t('1 move', '1 Zug') : t(`${n} moves`, `${n} Züge`))
     const about = {
