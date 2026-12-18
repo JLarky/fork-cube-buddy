@@ -6,7 +6,15 @@ use std::cell::RefCell;
 
 thread_local! {
     static INPUT: RefCell<Vec<u8>> = RefCell::new(vec![0; 1024 * 1024]);
+    static SOLVER: RefCell<Option<cube::big_solve::Solver>> = const { RefCell::new(None) };
     static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Serialize)]
+struct BigStep {
+    more: bool,
+    progress: f64,
+    stages: Option<Vec<cube::big_solve::Stage>>,
 }
 
 #[no_mangle]
@@ -86,6 +94,19 @@ pub extern "C" fn command(len: usize) -> *const u8 {
             "suggest" if cube::valid(state) => respond(cube::tricks::suggest(state)),
             "valid" => respond(cube::valid(state)),
             "big_problems" => respond(cube::big::problems(state)),
+            // Start a 5x5 search, then call big_step until `more` is false.
+            "big_start" => {
+                let solver = cube::big_solve::Solver::new(state, &cube::big_solve::ROUNDS);
+                let legal = solver.is_some();
+                SOLVER.set(solver);
+                respond(legal)
+            }
+            "big_step" => SOLVER.with_borrow_mut(|solver| {
+                let Some(solver) = solver else { return respond(None::<()>) };
+                let more = solver.advance();
+                let progress = if more { solver.progress() } else { 1.0 };
+                respond(BigStep { more, progress, stages: solver.route() })
+            }),
             "two" => respond(cube::two::solve(state, args[2])),
             "rotations" => respond(cube::two::rotations(state)),
             _ => respond(None::<()>),
