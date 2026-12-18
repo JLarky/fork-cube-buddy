@@ -5,6 +5,7 @@
 use super::{difference, peak, Detection, Frame, Rgb};
 use std::ops::{Add, Mul, Sub};
 
+pub(super) mod big;
 mod evidence;
 pub(super) mod live;
 pub(super) mod two;

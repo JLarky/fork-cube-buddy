@@ -60,6 +60,9 @@ export class Camera<T extends Detection | Corner = Detection> {
     // A Live turn supplies a unique token. Outside a turn only show video.
     private liveTurn?: () => object | undefined,
     private corners = false,
+    // A big cube (5x5, 7x7) is read side by side like a 3x3, at the
+    // larger crop: its tiles are small.
+    private big = 0,
   ) {
     this.video.playsInline = true
     this.video.muted = true
@@ -166,14 +169,14 @@ export class Camera<T extends Detection | Corner = Detection> {
       capturedAt = now
       lastFrame = frameId
       try {
-        const corners = this.corners
-        const frame = crop(video, live, live || corners ? liveSize : size)
+        const { corners, big } = this
+        const frame = crop(video, live, live || corners || big ? liveSize : size)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
         const detail = live && !corners ? crop(video, true, liveSize, 0.5) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
-        worker.postMessage({ frame, live, detail, corners }, transfer)
+        worker.postMessage({ frame, live, detail, corners, big }, transfer)
       } catch {
         fail()
       }

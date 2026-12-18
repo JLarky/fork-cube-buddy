@@ -8,6 +8,7 @@ mod optimal;
 mod tests;
 pub mod tricks;
 pub mod two;
+pub mod big;
 
 pub use fast::fast;
 pub use lessons::{solve, Lesson};

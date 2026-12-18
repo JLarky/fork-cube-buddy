@@ -2,9 +2,11 @@
 use serde::Serialize;
 
 mod assemble;
+mod assemble_big;
 mod classify;
 mod lattice;
 pub use assemble::assemble;
+pub use assemble_big::assemble_big;
 #[cfg(test)]
 mod tests;
 
@@ -70,4 +72,20 @@ pub fn detect2(rgba: &[u8], width: usize, height: usize) -> Vec<Corner> {
         return vec![];
     }
     lattice::two::find(&Frame { rgba, width, height, side })
+}
+
+pub use lattice::big::BigDetection;
+
+/// Find whole sides of an N×N cube (4 to 9), each as n×n row-major samples.
+pub fn detect_big(rgba: &[u8], width: usize, height: usize, n: usize) -> Vec<BigDetection> {
+    let side = width.min(height) as f32;
+    if side < 96.0
+        || width
+            .checked_mul(height)
+            .and_then(|k| k.checked_mul(4))
+            .is_none_or(|k| k > rgba.len())
+    {
+        return vec![];
+    }
+    lattice::big::find(&Frame { rgba, width, height, side }, n)
 }

@@ -35,6 +35,7 @@ import {
   Plus,
   Timer,
   ChartColumn,
+  Copy,
 } from 'lucide'
 import { COLORS, hex, paintName } from './palette'
 import type { CubeStyle } from './cube'
@@ -76,6 +77,7 @@ const icons = {
   Plus,
   Timer,
   ChartColumn,
+  Copy,
 }
 export type Icon = keyof typeof icons
 export const icon = (name: Icon, size = 23) =>
@@ -123,8 +125,19 @@ export const mirrorTool = () =>
 export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'ChevronLeft', 'link back')
 export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
   btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)
-export const grid = (colors: string | (RGB | undefined)[]) =>
-  `<div class="grid${colors.length === 4 ? ' two' : ''}">${[...colors].map((c) => (!c ? '<i class="unread">?</i>' : `<i style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`)).join('')}</div>`
+// Any n×n side. Big cubes (5x5, 7x7) mark their centre with .mid: the
+// 3x3 styles single out the fifth tile.
+export const grid = (colors: string | (RGB | undefined)[]) => {
+  const n = Math.round(Math.sqrt(colors.length))
+  const big = n > 3
+  const cells = [...colors].map((c, i) => {
+    const mid = big && i === (colors.length - 1) >> 1 ? ' mid' : ''
+    return !c
+      ? `<i class="unread${mid}">${big ? '' : '?'}</i>`
+      : `<i${mid ? ' class="mid"' : ''} style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`
+  })
+  return `<div class="grid${n === 2 ? ' two' : big ? ' big' : ''}"${big ? ` style="--n:${n}"` : ''}>${cells.join('')}</div>`
+}
 
 export function cubeStyle(): CubeStyle {
   const style = localStorage.cubeStyle

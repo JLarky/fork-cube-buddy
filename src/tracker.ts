@@ -10,10 +10,20 @@ export const ring: Record<string, string> = {
   U: 'BRFL',
   D: 'FRBL',
 }
+// Turn a row-major n×n grid clockwise (n = 2 gives [2, 0, 3, 1], n = 3 gives
+// [6, 3, 0, 7, 4, 1, 8, 5, 2]).
 export function rotate<T>(grid: T[], turns: number) {
-  const order = grid.length === 4 ? [2, 0, 3, 1] : [6, 3, 0, 7, 4, 1, 8, 5, 2]
-  for (let n = 0; n < turns; n++) grid = order.map((i) => grid[i])
+  const n = Math.round(Math.sqrt(grid.length))
+  const order = grid.map((_, i) => (n - 1 - (i % n)) * n + Math.floor(i / n))
+  for (let k = 0; k < turns; k++) grid = order.map((i) => grid[i])
   return grid
+}
+// The middle sticker and the middle of each edge of an odd n×n grid.
+export const centerOf = (count: number) => (count - 1) >> 1
+function edgeMiddles(count: number) {
+  const n = Math.round(Math.sqrt(count)),
+    h = (n - 1) >> 1
+  return { top: h, left: h * n, right: h * n + n - 1, bottom: (n - 1) * n + h }
 }
 
 type Point = [number, number]
@@ -21,16 +31,19 @@ const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
 // Extrapolate half a sticker beyond each corner. Local tangents also
 // approximate the vanishing lines of a face seen obliquely.
 export function outline(p: Point[]): Point[] {
+  const n = Math.round(Math.sqrt(p.length)),
+    last = n * n - 1
   return [
-    [0, 1, 3],
-    [2, 1, 5],
-    [8, 7, 5],
-    [6, 7, 3],
+    [0, 1, n],
+    [n - 1, n - 2, 2 * n - 1],
+    [last, last - 1, last - n],
+    [last - n + 1, last - n + 2, last - 2 * n + 1],
   ].map(([i, j, k]) => [0, 1].map((d) => 2 * p[i][d] - (p[j][d] + p[k][d]) / 2) as Point)
 }
 function quality(d: Detection) {
-  const w = distance(d.points[3], d.points[5]),
-    h = distance(d.points[1], d.points[7])
+  const m = edgeMiddles(d.points.length)
+  const w = distance(d.points[m.left], d.points[m.right]),
+    h = distance(d.points[m.top], d.points[m.bottom])
   // Prefer broad views, not the narrow strip just coming around the corner.
   return 0.65 * d.confidence + 0.2 * Math.min(w / h, h / w) + 0.15 * Math.min(1, Math.min(w, h) / 125)
 }
@@ -39,11 +52,12 @@ function quality(d: Detection) {
 function align(reference: RGB[], colors: RGB[]) {
   let best = Infinity,
     turns = 0
-  if (difference(reference[4], colors[4]) > 19) return { cost: best, turns }
+  const c = centerOf(colors.length)
+  if (reference.length !== colors.length || difference(reference[c], colors[c]) > 19) return { cost: best, turns }
   for (let k = 0; k < 4; k++) {
     const oriented = rotate(colors, k)
     const distances = oriented.map((c, i) => Math.min(45, difference(reference[i], c)))
-    const cost = distances.reduce((a, b) => a + b) / 9
+    const cost = distances.reduce((a, b) => a + b) / colors.length
     if (cost < best) {
       best = cost
       turns = k
@@ -79,8 +93,8 @@ class Track {
     this.samples = group[0].colors.map(
       (c, i) => c.map((_, j) => group.map((v) => v.colors[i][j]).sort((a, b) => a - b)[count >> 1]) as RGB,
     )
-    const paint = pigment(this.samples[4])
-    this.solid = this.samples.filter((c) => pigment(c) === paint).length >= 8 ? paint : undefined
+    const paint = pigment(this.samples[centerOf(this.samples.length)])
+    this.solid = this.samples.filter((c) => pigment(c) === paint).length >= this.samples.length - 1 ? paint : undefined
     if (snapshot || this.views.length >= (this.views[0].score >= 0.73 ? 2 : 3)) this.ready = true
   }
   link(other: Track, edge: number, weight: number) {
@@ -128,9 +142,10 @@ function duplicate(first: Track, second: Track) {
     !first.links.get(second)?.some((n) => n >= 2)
   )
     return true
-  const x = hue(a[4]),
-    y = hue(b[4])
-  if (Math.max(x.s, y.s) < 0.26 || difference(a[4], b[4]) < 7) return true
+  const m = centerOf(a.length)
+  const x = hue(a[m]),
+    y = hue(b[m])
+  if (Math.max(x.s, y.s) < 0.26 || difference(a[m], b[m]) < 7) return true
   // Lighting can shift an entire group of stickers together. Compare
   // where the center pigment repeats as well as the surrounding colors,
   // in all four rolls. Similar hue alone can't merge e.g. pink and red.
@@ -141,7 +156,7 @@ function duplicate(first: Track, second: Track) {
     const d = Math.abs(x.h - y.h)
     return Math.min(d, 360 - d)
   }
-  const centerGap = gap(a[4], b[4])
+  const centerGap = gap(a[m], b[m])
   // In mixed light the same green can swing from lime to turquoise.
   // Do not allow this wide a shift between reds, oranges and yellows.
   const green = (h: number) => h >= 78 && h < 165
@@ -150,11 +165,11 @@ function duplicate(first: Track, second: Track) {
     const candidate = rotate(b, turn)
     let repeated = 0,
       others = 0
-    for (let i = 0; i < 9; i++) {
-      if (gap(a[i], a[4]) < 14 && gap(candidate[i], b[4]) < 14) repeated++
+    for (let i = 0; i < a.length; i++) {
+      if (gap(a[i], a[m]) < 14 && gap(candidate[i], b[m]) < 14) repeated++
       else if (gap(a[i], candidate[i]) < 25) others++
     }
-    if (repeated + others >= 8 && others && (centerGap < 14 || (repeated >= 3 && others >= 3))) return true
+    if (repeated + others >= a.length - 1 && others && (centerGap < 14 || (repeated >= 3 && others >= 3))) return true
   }
   return false
 }
@@ -173,7 +188,7 @@ function preferences(rgb: RGB, centers?: RGB[]) {
 
 // A sharp image can still contain a finger, straddle two sides, or be a
 // second exposure of a face. Prefer six views whose colors fit together:
-// nine stickers per center, close to the observed pigments. This only
+// as many stickers per center as a side has, close to the observed pigments. This only
 // ranks real views. Assembly still has to verify a unique, legal cube.
 function preferConsistent(chosen: Track[], tracks: Track[]) {
   function score(group: Track[]) {
@@ -185,7 +200,7 @@ function preferConsistent(chosen: Track[], tracks: Track[]) {
         let best = Infinity,
           nearest = 0
         for (let i = 0; i < 6; i++) {
-          const d = difference(rgb, group[i].samples[4])
+          const d = difference(rgb, group[i].samples[centerOf(group[i].samples.length)])
           if (d < best) {
             best = d
             nearest = i
@@ -195,7 +210,8 @@ function preferConsistent(chosen: Track[], tracks: Track[]) {
         cost += Math.min(best, 40)
       }
     }
-    return cost + counts.reduce((sum, n) => sum + 12 * Math.abs(n - 9), 0)
+    const per = group[0].samples.length
+    return cost + counts.reduce((sum, n) => sum + (12 * 9 * Math.abs(n - per)) / per, 0)
   }
   let best = score(chosen)
   for (const track of tracks) {
@@ -224,7 +240,7 @@ function identify(tracks: Track[], centers?: RGB[]) {
     if (unique.length === 6) break
   }
   if (unique.length === 6 && tracks.length > 6) preferConsistent(unique, tracks)
-  const costs = unique.map((track) => preferences(track.samples[4], centers))
+  const costs = unique.map((track) => preferences(track.samples[centerOf(track.samples.length)], centers))
   let best = Infinity,
     chosen = ''
   function assign(order: string, cost: number) {
@@ -261,7 +277,7 @@ export class Tracker {
     this.frame++
     const views: View[] = []
     for (const d of detections) {
-      if (d.confidence < 0.56 || Math.max(...d.colors[4]) < 42) continue
+      if (d.confidence < 0.56 || Math.max(...d.colors[centerOf(d.colors.length)]) < 42) continue
       let best = 12,
         turns = 0,
         match: Track | undefined
@@ -301,10 +317,10 @@ export class Tracker {
   // 6! labelings only 30 differ by more than rotating the whole cube. Keep
   // the most familiar orientation per scheme, then require a unique legal
   // reconstruction. Never reinterpret a saved palette during a check.
-  alternateLayout(engine: Engine) {
+  alternateLayout(engine: Engine, assemble = engine.assemble) {
     if (this.centers || this.labeled.size !== 6) return
     const tracks = [...faces].map((f) => this.labeled.get(f)!)
-    const costs = tracks.map((t) => preferences(t.samples[4]))
+    const costs = tracks.map((t) => preferences(t.samples[centerOf(t.samples.length)]))
     if (costs.every((row, i) => row[i] < 25)) return
     const layouts = new Map<string, { order: string; cost: number }>()
     function orderFaces(order: string, cost: number) {
@@ -336,7 +352,7 @@ export class Tracker {
       })
       if (conflict) continue
       const samples = Object.fromEntries([...labeled].map(([f, t]) => [f, t.samples]))
-      const result = engine.assemble(
+      const result = assemble(
         [...faces].flatMap((f) => samples[f]),
         orientations(labeled),
       )

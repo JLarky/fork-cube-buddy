@@ -61,6 +61,7 @@ import type { Trick } from './engine'
 import { findPattern, patterns, picker } from './patterns'
 import { Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
+import { BigSetup } from './big'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -106,7 +107,7 @@ let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: Cue[] = []
 let live: Live | Live2 | undefined
-let setup: Setup | Setup2 | undefined
+let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
@@ -153,6 +154,9 @@ function leavePage(withinGuide = false) {
 // Never let an external link start the camera or change saved progress.
 function openAnchor(name: string) {
   leavePage()
+  // #5x5 and #7x7 open the big cube scanner (a review can't be reopened).
+  const big = /^([57])x\1(\/|$)/.exec(name)
+  if (big) return openBig(Number(big[1]) as 5 | 7)
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
   // anchor keeps whichever cube we used last.
   const [first, ...rest] = name.split('/')
@@ -178,7 +182,17 @@ function openAnchor(name: string) {
   render()
 }
 
+function openBig(n: 5 | 7) {
+  leavePage()
+  choices = session = lastMix = pickerState = undefined
+  view = 'home'
+  detail = 'play'
+  setup = new BigSetup(engine, { changed: rememberPage, speak, cancel: () => go('home') }, n)
+  render()
+}
+
 function pageName() {
+  if (setup instanceof BigSetup) return setup.page
   const name = screenName()
   return small() ? (name ? `2x2/${name}` : '2x2') : name
 }
@@ -1161,6 +1175,8 @@ document.addEventListener('click', (e) => {
     else if (action.startsWith('pattern-')) return pickPattern(action.slice(8))
     return render()
   }
+  if (action === 'big-5' || action === 'big-7') return openBig(action === 'big-5' ? 5 : 7)
+  if (setup instanceof BigSetup) return setup.action(action)
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
