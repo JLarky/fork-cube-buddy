@@ -154,7 +154,7 @@ function leavePage(withinGuide = false) {
 // Never let an external link start the camera or change saved progress.
 function openAnchor(name: string) {
   leavePage()
-  // #5x5 and #7x7 open the big cube scanner (a review can't be reopened).
+  // #5x5 and #7x7 open the big cube scanner (a review or solution can't be reopened).
   const big = /^([57])x\1(\/|$)/.exec(name)
   if (big) return openBig(Number(big[1]) as 5 | 7)
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
@@ -187,7 +187,7 @@ function openBig(n: 5 | 7) {
   choices = session = lastMix = pickerState = undefined
   view = 'home'
   detail = 'play'
-  setup = new BigSetup(engine, { changed: rememberPage, speak, cancel: () => go('home') }, n)
+  setup = new BigSetup(engine, { changed: rememberPage, speak, cancel: () => go('home'), show }, n)
   render()
 }
 
@@ -1099,15 +1099,17 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
+  const big = setup instanceof BigSetup
+  if ((setup && !big) || (view === 'home' && !section && !big) || e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select'))
     return
   if (e.key === ' ' && target.closest('button, input, summary')) return // Keep native keyboard activation.
-  if (section instanceof Speed) {
-    const control = e.key === ' ' ? 'pll-play' : e.key === 'ArrowLeft' ? 'pll-prev' : 'pll-next'
+  if (big || section instanceof Speed) {
+    const player = big ? 'big' : 'pll'
+    const control = `${player}-${e.key === ' ' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : 'next'}`
     const step = e.key === 'ArrowLeft' ? 'tutorial-prev' : 'tutorial-next'
     const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"], [data-action="${step}"]`)
     if (!button) return // The timer handles Space during execution drills.

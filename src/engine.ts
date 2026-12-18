@@ -63,6 +63,8 @@ export async function createEngine() {
     // Why a 5x5 or 7x7 state can't be a real cube: 'outline' (corners,
     // middle edges), 'wings', 'centers' or 'size'. Empty when it can.
     bigProblems: (state: string): string[] => command('big_problems', state),
+    // Moves on any n×n state in WCA notation (Rw, 3Rw, 3R), null on a bad one.
+    bigApply: (state: string, moves: string): string | null => command('big_apply', state, moves),
     fast: (start: string, goal: string, limit: number): string | null =>
       command('fast', start, goal, String(limit)),
     optimal: (start: string, goal: string, limit: number): string | null =>

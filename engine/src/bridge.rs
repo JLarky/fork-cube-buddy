@@ -86,6 +86,10 @@ pub extern "C" fn command(len: usize) -> *const u8 {
             "suggest" if cube::valid(state) => respond(cube::tricks::suggest(state)),
             "valid" => respond(cube::valid(state)),
             "big_problems" => respond(cube::big::problems(state)),
+            "big_apply" => {
+                let n = (state.len() / 6).isqrt();
+                respond(if (2..=9).contains(&n) { cube::big::Big::new(n).apply(state, args[2]) } else { None })
+            }
             "two" => respond(cube::two::solve(state, args[2])),
             "rotations" => respond(cube::two::rotations(state)),
             _ => respond(None::<()>),

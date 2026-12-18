@@ -1,0 +1,360 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+// The 3D big cubes, the way from a review to a solution, and its player. The
+// search itself is swapped for one the test answers: window.searches.
+let server, browser, page, url
+const errors = []
+const button = (a) => page.locator(`[data-action="${a}"]`).first()
+const click = (a) => button(a).click()
+const title = () => page.locator('main h2').first().innerText()
+const position = () => page.locator('.pll-position span').innerText()
+const searches = () => page.evaluate(() => window.searches.map(({ state, cancelled }) => ({ state, cancelled })))
+const answer = (route, final = true) =>
+  page.evaluate(([route, final]) => window.searches.at(-1).found(route, final), [route, final])
+
+const truth = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.url), 'utf8')).trim()
+// What mixed the pictured cube (see write_fixtures), taken back.
+const solution = "Uw2 L Lw' Fw2 D2 Rw' D2 Bw2 F2 R' Lw2 F Fw2 Rw' Uw' D2 F' Fw' Uw2 R Bw' B Fw R2 U' F2"
+  .split(' ')
+  .reverse()
+  .map((m) => (m.endsWith('2') ? m : m.endsWith("'") ? m.slice(0, -1) : m + "'"))
+const route = {
+  stages: [
+    { kind: 'reduce', moves: solution.slice(0, 12) },
+    { kind: 'reduce', moves: solution.slice(12, 22) },
+    { kind: 'finish', moves: solution.slice(22) },
+  ],
+}
+const longer = { stages: [...route.stages, { kind: 'finish', moves: ['R', "R'"] }] }
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+  await server.listen()
+  url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
+  })
+  page = await browser.newPage({ viewport: { width: 1000, height: 900 }, locale: 'en-US' })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', (e) => errors.push(e))
+  await page.route('**/src/big-search.ts*', (r) =>
+    r.fulfill({
+      contentType: 'text/javascript',
+      body: `export const solvable = (n) => n === 5
+        window.searches = []
+        export function searchBig(state, n, { progress, found }) {
+          const search = { state, n, progress, found, cancelled: false }
+          window.searches.push(search)
+          return () => { search.cancelled = true }
+        }`,
+    }),
+  )
+  // A camera that shows whatever picture the test puts up.
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 480
+    const pen = canvas.getContext('2d')
+    let picture
+    window.showPicture = async (url) => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      picture = image
+    }
+    setInterval(() => picture && pen.drawImage(picture, 0, 0, 480, 480), 50)
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = canvas.captureStream(20)
+      stream.getVideoTracks()[0].getSettings = () => ({ deviceId: 'environment', facingMode: 'environment' })
+      return stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () => [
+      { deviceId: 'environment', kind: 'videoinput', label: 'environment' },
+    ]
+  })
+  await page.goto(url)
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+  assert.deepEqual(errors, [])
+})
+
+for (const n of [5, 7])
+  test(`a ${n}x${n} model ends each turn as the turned state`, async () => {
+    // Look at all six sides: the end of the animation has to show the very
+    // picture of the next state, which checks every sticker and layer.
+    const worst = await page.evaluate(async (n) => {
+      const { Cube } = await import('/src/cube.ts')
+      const { turnBig, traceBig } = await import('/src/big-moves.ts')
+      const solved = [...'URFDLB'].map((f) => f.repeat(n * n)).join('')
+      const state = traceBig(solved, "Rw U2 Fw' D Lw2 B' Uw R' Dw2 F Bw L'".split(' ')).at(-1)
+      const cube = new Cube(document.createElement('div'))
+      const gl = cube.renderer.getContext()
+      cube.renderer.setSize(200, 200, false)
+      const picture = (state, options, elapsed) => {
+        cube.show(state, { duration: 100, ...options })
+        cube.draw(cube.start + elapsed)
+        const pixels = new Uint8Array(200 * 200 * 4)
+        gl.readPixels(0, 0, 200, 200, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      }
+      const off = (a, b) => a.reduce((sum, v, i) => sum + (Math.abs(v - b[i]) > 70), 0)
+      const result = { differs: 0, still: Infinity, move: '' }
+      const moves = ['R', "Lw'", 'U2', 'Dw', "3F'", 'Bw', '3R', 'x', "y'"]
+      if (n === 7) moves.push('3Rw2', "3U'")
+      for (const move of moves)
+        for (const look of [[0, 0], [-1.2, Math.PI]]) {
+          const end = picture(state, { move, look }, 100)
+          const next = picture(turnBig(state, move), { move: 'U', look }, 0)
+          const differs = off(end, next)
+          if (differs > result.differs) Object.assign(result, { differs, move })
+          result.still = Math.min(result.still, off(picture(state, { move: 'U', look }, 0), next))
+        }
+      const solid = picture(solved, { move: 'U' }, 0)
+      result.empty = solid.filter((v, i) => i % 4 === 3 && v === 0).length / 40000
+      cube.dispose()
+      return result
+    }, n)
+    assert.ok(worst.differs < 60, JSON.stringify(worst))
+    assert.ok(worst.still > 300, 'the turns are visible: ' + JSON.stringify(worst))
+    assert.ok(worst.empty > 0.2 && worst.empty < 0.7, 'fills the picture like a 3x3: ' + worst.empty)
+  })
+
+test('one model switches between all sizes, with no hole in a hollow cube', async () => {
+  const result = await page.evaluate(async () => {
+    const { Cube } = await import('/src/cube.ts')
+    const solved = (n) => [...'URFDLB'].map((f) => f.repeat(n * n)).join('')
+    const fails = []
+    for (const style of ['simplified', 'classic', 'speed']) {
+      const cube = new Cube(document.createElement('div'), style)
+      const gl = cube.renderer.getContext()
+      cube.renderer.setSize(128, 128, false)
+      const picture = () => {
+        const pixels = new Uint8Array(128 * 128 * 4)
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      }
+      const rest = (n) => {
+        cube.show(solved(n))
+        cube.draw(cube.start)
+        return picture().join()
+      }
+      const first = rest(3)
+      for (const n of [5, 2, 7, 5, 3]) {
+        const now = rest(n)
+        if (cube.blocks.count !== { 2: 8, 3: 26, 5: 98, 7: 218 }[n]) fails.push(`${style} ${n}: ${cube.blocks.count}`)
+        if (n === 3 && now !== first) fails.push(`${style}: the 3x3 changed`)
+      }
+      // Down a four-way gap, at rest and with layers half way round.
+      for (const n of [5, 7])
+        for (const move of ['R', 'Rw', '3R', '3F'])
+          for (const elapsed of [0, 1525]) {
+            cube.show(solved(n), { move })
+            cube.camera.position.set(1.5 / n, 1.5 / n, 13)
+            cube.draw(cube.start + elapsed)
+            cube.guide.visible = false
+            cube.pivot.rotation.set(0, 0, 0)
+            cube.camera.clearViewOffset()
+            cube.camera.fov = 4
+            cube.camera.updateProjectionMatrix()
+            cube.renderer.render(cube.scene, cube.camera)
+            if (picture().some((v, i) => i % 4 === 3 && v < 255)) fails.push(`${style} ${n} ${move} ${elapsed}: hole`)
+            cube.camera.position.set(0, 0, 13)
+          }
+      cube.dispose()
+    }
+    return fails
+  })
+  assert.deepEqual(result, [])
+})
+
+test('the review shows the scanned cube in 3D and offers to solve it', async () => {
+  await click('big-5')
+  await page.waitForSelector('.big-scan .feed video')
+  for (const face of 'FRBLUD') {
+    const before = await page.locator('.thumbnail.saved').count()
+    await page.evaluate((url) => window.showPicture(url), `/tests/fixtures/big/5/${face}.jpg`)
+    if (face !== 'D') await page.waitForFunction((k) => document.querySelectorAll('.thumbnail.saved').length > k, before)
+  }
+  await page.waitForSelector('.big-review', { timeout: 15000 })
+  assert.equal(await page.locator('.big-state').innerText(), truth)
+  const canvas = page.locator('.big-review #model canvas')
+  const still = await canvas.screenshot()
+  const box = await canvas.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2, { steps: 4 })
+  assert.ok(!still.equals(await canvas.screenshot()), 'a drag turns the cube')
+  await page.mouse.up()
+  assert.ok(await button('big-solve').isEnabled())
+  assert.equal(await page.locator('.big-review .faces button').count(), 6)
+})
+
+// Repaint one tile of the side on the review screen.
+async function paint(face, tile, color) {
+  await click(`big-edit-${face}`)
+  await click(`big-paint-${color}`)
+  await click(`big-cell-${tile}`)
+  await click('big-review')
+}
+
+test('an impossible cube can’t be solved until it is fixed', async () => {
+  const other = truth[6] === 'R' ? 'L' : 'R'
+  await paint('U', 6, other)
+  assert.ok(await button('big-solve').isDisabled())
+  await paint('U', 6, truth[6])
+  assert.ok(await button('big-solve').isEnabled())
+})
+
+test('the search shows progress and can be left', async () => {
+  await click('big-solve')
+  assert.match(page.url(), /#5x5\/solve$/)
+  assert.match(await title(), /looking for a solution/i)
+  await page.evaluate(() => window.searches[0].progress(0.42))
+  const bar = page.getByRole('progressbar')
+  assert.equal(await bar.getAttribute('aria-valuenow'), '42')
+  assert.deepEqual(await searches(), [{ state: truth, cancelled: false }])
+  await click('big-review')
+  assert.equal((await searches())[0].cancelled, true)
+  await click('big-solve')
+  assert.equal((await searches()).length, 2)
+  // A new language draws the screen again, but doesn't start over.
+  await page.locator('#language').selectOption('de')
+  assert.match(await title(), /Ich suche eine Lösung/)
+  await page.locator('#language').selectOption('en')
+  assert.equal((await searches()).length, 2)
+})
+
+test('no route, or one that doesn’t solve the cube, says so and tries again', async () => {
+  await answer({ stages: [{ kind: 'finish', moves: ['R'] }] }, false)
+  assert.match(await title(), /looking/i)
+  await answer(null)
+  assert.match(await title(), /couldn’t find/i)
+  await click('big-solve')
+  assert.equal((await searches()).length, 3)
+})
+
+test('a better route replaces the first only before anyone starts', async () => {
+  await answer(longer, false)
+  assert.equal(await title(), 'Your solution: 28 moves')
+  assert.equal(await position(), '0 / 28')
+  await answer(route, false)
+  assert.equal(await title(), 'Your solution: 26 moves')
+  await click('big-next')
+  await answer(longer, true)
+  assert.equal(await title(), 'Your solution: 26 moves')
+  assert.equal(await position(), '1 / 26')
+})
+
+test('the player steps, jumps, plays, pauses and resets', async () => {
+  const current = () => page.locator('.big-moves [aria-current=step]')
+  assert.match(await page.locator('.big-solve').innerText(), /white center on top and the green center in front/)
+  assert.match(await page.locator('.big-wide').innerText(), /Rw/)
+  assert.deepEqual(
+    (await page.locator('.big-moves h3').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ')),
+    ['Make it a 3×3 22 moves', 'Finish like a 3×3 4 moves'],
+  )
+  assert.deepEqual(await page.locator('.big-moves button').allInnerTexts(), solution)
+  assert.equal(await current().innerText(), solution[0])
+  await click('big-prev')
+  assert.equal(await position(), '0 / 26')
+  assert.ok(await button('big-prev').isDisabled())
+  await click('step-13')
+  assert.equal(await position(), '13 / 26')
+  assert.equal(await current().getAttribute('data-action'), 'step-13')
+
+  await click('big-rate')
+  assert.equal(await button('big-rate').innerText(), '2×')
+  await click('big-play')
+  assert.ok(await button('big-next').isDisabled())
+  await page.waitForFunction(() => parseInt(document.querySelector('.pll-position').textContent) > 15)
+  await click('big-play')
+  const paused = await position()
+  await page.waitForTimeout(500)
+  assert.equal(await position(), paused)
+
+  // Keys work like the buttons, and the end is announced.
+  await page.locator('main h2').click()
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(parseInt(await position()), parseInt(paused) - 1)
+  await click('step-25')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await position(), '26 / 26')
+  assert.equal(await page.locator('.pll-position b').innerText(), 'Solved!')
+  assert.ok(await button('big-next').isDisabled())
+  await click('step-0')
+  assert.equal(await position(), '0 / 26')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone')
+  const controls = await page.locator('.pll-controls').boundingBox()
+  assert.ok(controls.y + controls.height < 844, 'the cube and its controls share the first screen')
+  await page.setViewportSize({ width: 1000, height: 900 })
+})
+
+test('leaving stops the playback, and the review keeps the place', async () => {
+  await click('step-5')
+  await click('big-play')
+  await click('big-review')
+  assert.match(page.url(), /#5x5\/review$/)
+  await page.waitForTimeout(500)
+  await click('big-solve')
+  assert.equal((await searches()).length, 3, 'the same cube needs no new search')
+  assert.equal(await position(), '6 / 26')
+  await page.goBack()
+  await page.waitForSelector('.big-review')
+  await page.goForward()
+  await page.waitForSelector('.big-solve')
+  assert.equal(await position(), '6 / 26')
+})
+
+test('a fixed cube is searched again', async () => {
+  // Two inner centers trade places: still a legal cube, but another one.
+  const at = (f) => 'URFDLB'.indexOf(f) * 25 + 6
+  const other = [...'RFDLB'].find((f) => truth[at(f)] !== truth[6])
+  await click('big-review')
+  await paint('U', 6, truth[at(other)])
+  await paint(other, 6, truth[6])
+  await click('big-solve')
+  const all = await searches()
+  assert.equal(all.length, 4)
+  assert.notEqual(all[3].state, truth)
+  await click('home')
+  assert.equal((await searches())[3].cancelled, true)
+})
+
+test('a solved cube needs no search, and bare links go to the scanner', async () => {
+  const before = (await searches()).length
+  await page.goto(url + '#5x5/solve')
+  await page.waitForSelector('.big-scan')
+  await click('switch-manual')
+  await click('big-solve')
+  assert.match(await title(), /already solved/i)
+  assert.equal((await searches()).length, before)
+  await click('cancel')
+  await page.goto(url + '#7x7')
+  await page.waitForSelector('.big-scan')
+  await click('switch-manual')
+  assert.equal(await page.locator('[data-action=big-solve]').count(), 0)
+  assert.match(await page.locator('.big-review').innerText(), /only solve a 5×5/)
+  assert.ok(await page.locator('.big-review #model canvas').isVisible())
+})
+
+test('both screens fit a phone', async () => {
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'de-DE' })
+  phone.on('pageerror', (e) => errors.push(e))
+  await phone.goto(url + '#5x5')
+  const fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  await phone.locator('[data-action=switch-manual]').click()
+  assert.ok(await fits())
+  assert.match(await phone.locator('[data-action=big-solve]').innerText(), /lösen/i)
+  await phone.locator('[data-action=big-solve]').click()
+  assert.match(await phone.locator('main h2').innerText(), /Schon gelöst/)
+  assert.ok(await fits())
+  await phone.close()
+})
