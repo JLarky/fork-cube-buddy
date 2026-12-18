@@ -38,6 +38,28 @@ pub extern "C" fn detect_corner(size: usize) -> *const u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn detect_big(size: usize, n: usize) -> *const u8 {
+    INPUT.with_borrow(|buf| respond(vision::detect_big(&buf[..size * size * 4], size, size, n)))
+}
+
+/// Six sides of n×n samples (3 bytes each), then six bytes naming the
+/// neighbour above each picture.
+#[no_mangle]
+pub extern "C" fn assemble_big(n: usize) -> *const u8 {
+    INPUT.with_borrow(|buf| {
+        let count = 6 * n * n * 3;
+        if n > 9 || count + 6 > buf.len() {
+            return respond(None::<()>);
+        }
+        respond(vision::assemble_big(
+            n,
+            buf[..count].as_chunks::<3>().0,
+            &buf[count..count + 6],
+        ))
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn assemble() -> *const u8 {
     INPUT.with_borrow(|buf| {
         respond(vision::assemble(
@@ -63,6 +85,7 @@ pub extern "C" fn command(len: usize) -> *const u8 {
             }
             "suggest" if cube::valid(state) => respond(cube::tricks::suggest(state)),
             "valid" => respond(cube::valid(state)),
+            "big_problems" => respond(cube::big::problems(state)),
             "two" => respond(cube::two::solve(state, args[2])),
             "rotations" => respond(cube::two::rotations(state)),
             _ => respond(None::<()>),

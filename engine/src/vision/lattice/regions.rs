@@ -120,6 +120,11 @@ impl Image {
     }
 
     pub fn patches(&self) -> Vec<Patch> {
+        self.patches_up_to(80)
+    }
+
+    // Big cubes show up to three sides of 49 tiles; let them keep more.
+    pub fn patches_up_to(&self, limit: usize) -> Vec<Patch> {
         let n = self.n;
         let mut edges = vec![255; n * n];
         // Compare both to the opposite sample (colour steps) and to the
@@ -213,7 +218,7 @@ impl Image {
                 .any(|q| q.distance2(p.c - q.c) < 0.12 && p.distance2(p.c - q.c) < 0.12)
             {
                 unique.push(p);
-                if unique.len() == 80 {
+                if unique.len() == limit {
                     break;
                 }
             }

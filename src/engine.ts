@@ -3,7 +3,8 @@ import url from './engine.wasm?url'
 export const faces = 'URFDLB'
 export const solved = [...faces].map((c) => c.repeat(9)).join('')
 export const solved2 = [...faces].map((c) => c.repeat(4)).join('')
-// Facelets per face: 9 on the 3x3, 4 on the 2x2 (the state length tells).
+// Facelets per face: 9 on the 3x3, 4 on the 2x2, n² on a big cube (the
+// state length tells).
 export const per = (state: string) => state.length / 6
 export const startOf = (face: string, n = 9) => faces.indexOf(face) * n
 export const side = (state: string, face: string) =>
@@ -35,7 +36,9 @@ interface Exports {
   command(len: number): number
   detect_all(size: number, live: boolean): number
   detect_corner(size: number): number
+  detect_big(size: number, n: number): number
   assemble(): number
+  assemble_big(n: number): number
 }
 
 export async function createEngine() {
@@ -57,6 +60,9 @@ export async function createEngine() {
   }
   return {
     valid: (state: string): boolean => command('valid', state),
+    // Why a 5x5 or 7x7 state can't be a real cube: 'outline' (corners,
+    // middle edges), 'wings', 'centers' or 'size'. Empty when it can.
+    bigProblems: (state: string): string[] => command('big_problems', state),
     fast: (start: string, goal: string, limit: number): string | null =>
       command('fast', start, goal, String(limit)),
     optimal: (start: string, goal: string, limit: number): string | null =>
@@ -74,6 +80,18 @@ export async function createEngine() {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
       return read(wasm.assemble())
+    },
+    // Odd big cubes (5x5, 7x7): n×n samples per side, URFDLB centre order.
+    assembleBig(samples: RGB[], n: number, up: string): Assembly {
+      if (samples.length !== 6 * n * n || up.length !== 6) throw Error('Expected six faces')
+      write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
+      return read(wasm.assemble_big(n))
+    },
+    // Whole n×n sides of a big cube; colors and points are row-major.
+    detectBig(frame: ImageData, n: number): Detection[] {
+      if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
+      write(frame.data)
+      return read(wasm.detect_big(frame.width, n))
     },
     detectCorner(frame: ImageData): Corner[] {
       if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')

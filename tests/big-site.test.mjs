@@ -1,0 +1,116 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+// Big cubes end to end: the 5x5 and 7x7 buttons, the camera scan of all six
+// sides, the review, fixing a tile, and the state as text. The pictures are
+// rendered scrambles (engine/src/vision/lattice/big/tests.rs, write_fixtures):
+// a stickered 5x5 and a stickerless 7x7, each side alone at an angle and an
+// arbitrary roll, as a camera would see them one after another.
+let server, browser, page
+const errors = []
+const button = (a) => page.locator(`[data-action="${a}"]`).first()
+const click = (a) => button(a).click()
+const title = () => page.locator('main h2').first().innerText()
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+  await server.listen()
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
+  })
+  page = await browser.newPage({ viewport: { width: 900, height: 1000 }, locale: 'en-US' })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', (e) => errors.push(e))
+  // A camera that shows whatever picture the test puts up.
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 480
+    const pen = canvas.getContext('2d')
+    let picture
+    window.showPicture = async (url) => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      picture = image
+    }
+    setInterval(() => {
+      pen.fillStyle = '#8a6a50'
+      pen.fillRect(0, 0, 480, 480)
+      if (picture) pen.drawImage(picture, 0, 0, 480, 480)
+    }, 50)
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = canvas.captureStream(20)
+      const track = stream.getVideoTracks()[0]
+      track.getSettings = () => ({ deviceId: 'environment', facingMode: 'environment' })
+      return stream
+    }
+    navigator.mediaDevices.enumerateDevices = async () => [
+      { deviceId: 'environment', kind: 'videoinput', label: 'environment' },
+    ]
+  })
+  await page.goto(server.resolvedUrls.local[0])
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+  assert.deepEqual(errors, [])
+})
+
+for (const n of [5, 7])
+  test(`a ${n}x${n} scans side by side to the exact cube`, async () => {
+    await page.goto(server.resolvedUrls.local[0])
+    await click(`big-${n}`)
+    assert.match(page.url(), new RegExp(`#${n}x${n}$`))
+    await page.waitForSelector('.big-scan .feed video')
+    const truth = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+    // The order of a person turning the cube around, then up and down.
+    for (const face of 'FRBLUD') {
+      const before = await page.locator('.thumbnail.saved').count()
+      await page.evaluate((url) => window.showPicture(url), `/tests/fixtures/big/${n}/${face}.jpg`)
+      if (face !== 'D') await page.waitForFunction((k) => document.querySelectorAll('.thumbnail.saved').length > k, before)
+    }
+    await page.waitForSelector('.big-review', { timeout: 15000 })
+    assert.equal(await title(), `Your ${n}×${n}`)
+    assert.equal(await page.locator('.big-state').innerText(), truth)
+    assert.match(await page.locator('.big-review [role=status]').innerText(), /legal cube/i)
+    assert.match(page.url(), new RegExp(`#${n}x${n}/review$`))
+  })
+
+test('fixing a tile in the review re-checks the cube', async () => {
+  // Continues from the 7x7 above. Paint one inner center tile of the green
+  // side another color: the counts and the legality check notice.
+  const before = await page.locator('.big-state').innerText()
+  await click('big-edit-F')
+  assert.match(await title(), /green side/i)
+  assert.equal(await page.locator('.big-edit .board button').count(), 49)
+  assert.ok(await page.locator('.big-edit .board button.mid').isDisabled())
+  const tile = 8 // row 1, column 1: an x-center
+  const current = before[2 * 49 + tile]
+  const other = current === 'U' ? 'D' : 'U'
+  await click(`big-paint-${other}`)
+  await click(`big-cell-${tile}`)
+  await click('big-review')
+  const after = await page.locator('.big-state').innerText()
+  assert.equal(after, before.slice(0, 2 * 49 + tile) + other + before.slice(2 * 49 + tile + 1))
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /can’t be a real cube/i)
+  // Put it back.
+  await click('big-edit-F')
+  await click(`big-paint-${current}`)
+  await click(`big-cell-${tile}`)
+  await click('big-review')
+  assert.equal(await page.locator('.big-state').innerText(), before)
+})
+
+test('the home size switch offers the big cubes without breaking the 3x3', async () => {
+  await page.goto(server.resolvedUrls.local[0])
+  assert.equal(await page.locator('.size-modes button').count(), 4)
+  assert.equal(await page.locator('.destination').count(), 4)
+  await page.goto(server.resolvedUrls.local[0] + '#7x7')
+  await page.waitForSelector('.big-scan')
+  await click('cancel')
+  assert.equal(await page.locator('.destination').count(), 4)
+})

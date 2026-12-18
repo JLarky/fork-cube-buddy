@@ -20,10 +20,13 @@ function destination(number: number, action: string, title: string, subtitle: st
   </button>`
 }
 
+// 5x5 and 7x7 only scan for now: they open the scanner straight away.
 function sizes() {
   const choice = (n: 2 | 3) =>
     `<button data-action="size-${n}" aria-pressed="${small() === (n === 2)}">${n}×${n}</button>`
-  return `<div class="pattern-modes size-modes" role="group" aria-label="${t('Which cube?', 'Welcher Würfel?')}">${choice(3)}${choice(2)}</div>`
+  const big = (n: 5 | 7) =>
+    `<button data-action="big-${n}" aria-pressed="false" title="${t('Scan only (beta)', 'Nur scannen (Beta)')}">${n}×${n}</button>`
+  return `<div class="pattern-modes size-modes" role="group" aria-label="${t('Which cube?', 'Welcher Würfel?')}">${choice(3)}${choice(2)}${big(5)}${big(7)}</div>`
 }
 
 // The 2x2 has no centers to teach with: just solving and patterns.

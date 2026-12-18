@@ -3,10 +3,14 @@ use super::{cell, difference, peak, Detection, Grid, Image, Patch, Proposal, Rgb
 pub(super) fn sample(image: &Image, g: Grid, i: usize) -> Option<(Rgb, f32)> {
     // Keep samples inside the projective cell. Cover more of the centre
     // cap so a printed logo doesn't dominate the component medians.
-    let spacing = if i == 4 { 0.11 } else { 0.08 };
+    sample_uv(image, g, cell(i), if i == 4 { 0.11 } else { 0.08 })
+}
+
+// The same at any lattice position (in cell pitches from the grid centre).
+pub(super) fn sample_uv(image: &Image, g: Grid, uv: V, spacing: f32) -> Option<(Rgb, f32)> {
     let pixels: [Rgb; 49] = std::array::from_fn(|j| {
         let d = V((j % 7) as f32 - 3., (j / 7) as f32 - 3.);
-        image.at(g.at(cell(i) + d * spacing))
+        image.at(g.at(uv + d * spacing))
     });
     let rgb = std::array::from_fn(|c| *pixels.map(|p| p[c]).select_nth_unstable(24).1);
     if peak(rgb) < 34 {
@@ -41,7 +45,7 @@ pub(super) fn sample_at(image: &Image, xy: V, e: V, f: V) -> Option<(Rgb, f32)> 
 // Contrast across a short slice normal to a seam in rectified space. RGB
 // range sees both a step and a valley, even if the stickers on either side
 // have identical colour. Saturate individual votes to require continuity.
-fn contrast(image: &Image, a: V, b: V) -> f32 {
+pub(super) fn contrast(image: &Image, a: V, b: V) -> f32 {
     let count = ((b - a).sq().sqrt().ceil() as usize).clamp(4, 36);
     let step = (b - a) * (1. / count as f32);
     let mut lo = image.at(a);

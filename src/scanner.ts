@@ -1,8 +1,8 @@
 import type { Cue } from './lines'
-import { Camera, photo, size } from './camera'
+import { Camera, liveSize, photo, size } from './camera'
 import { displayCorrection, hex, scanPreview } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
-import { outline } from './tracker'
+import { centerOf, outline } from './tracker'
 import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -30,15 +30,18 @@ export class Scanner {
   private found = ''
   private lastFace = ''
   private angle = 0
+  // `big` is the size of a 5x5 or 7x7 cube; 0 scans a 3x3.
   constructor(
     engine: Engine,
     private speak: (cues: Cue[]) => void,
     receive: (d: Detection[], snapshot: boolean) => void,
+    private big = 0,
   ) {
     const photos = t('Choose photos', 'Fotos auswählen')
-    $('main').innerHTML = `<section class="work scan">
+    const side = big ? liveSize : size
+    $('main').innerHTML = `<section class="work scan${big ? ' big-scan' : ''}">
       ${back('cancel')}<div class="split"><div class="camera-area">
-        <div class="feed"><svg class="samples" viewBox="0 0 ${size} ${size}"></svg><div class="status"></div></div>
+        <div class="feed"><svg class="samples" viewBox="0 0 ${side} ${side}"></svg><div class="status"></div></div>
         <div class="row camera-tools">${tool('flip', t('Switch camera', 'Kamera wechseln'), 'SwitchCamera')}
           ${mirrorTool()}
           ${btn('take', t('Capture', 'Aufnehmen'), 'Camera')}
@@ -86,6 +89,9 @@ export class Scanner {
             ),
           )
       },
+      undefined,
+      false,
+      big,
     )
     this.camera.attach($('.feed'), $('[data-action=mirror]'))
     void this.camera.start()
@@ -99,7 +105,7 @@ export class Scanner {
       for (const file of files) {
         let detections: Detection[] = []
         try {
-          detections = engine.detectAll(await photo(file))
+          detections = big ? engine.detectBig(await photo(file, liveSize), big) : engine.detectAll(await photo(file))
         } catch {
           /* skip unreadable images */
         }
@@ -132,9 +138,12 @@ export class Scanner {
         .map((d) => {
           const correct = displayCorrection(d.colors)
           const quad = outline(d.points)
+          // Dots shrink with the tiles: a diagonal spans n - 1 pitches.
+          const last = d.points.length - 1
+          const n = Math.sqrt(d.points.length)
           const r = Math.max(
             2,
-            Math.min(7, Math.hypot(d.points[0][0] - d.points[8][0], d.points[0][1] - d.points[8][1]) * 0.034),
+            Math.min(7, (Math.hypot(d.points[0][0] - d.points[last][0], d.points[0][1] - d.points[last][1]) * 0.068) / (n - 1)),
           )
           return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(correct(d.colors[i]))}"/>`).join('')}`
         })
@@ -167,7 +176,9 @@ export class Scanner {
     $('#prompt').dataset.face = target ?? ''
     const preview = scanPreview(samples, centers)
     const tiles = [...order].map((f) => {
-      const s = samples[f]?.map(preview) ?? (centers.length === 6 ? `????${f}????` : '?????????')
+      const count = this.big ? this.big * this.big : 9
+      const unread = '?'.repeat(centerOf(count))
+      const s = samples[f]?.map(preview) ?? (centers.length === 6 ? `${unread}${f}${unread}` : '?'.repeat(count))
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])

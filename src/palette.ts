@@ -143,7 +143,7 @@ export const colorCue = (kind: 'top' | 'front' | 'center', face: string): Cue =>
 // several other faces. Suggest it only when the stickers agree.
 export function missingColor(samples: Record<string, RGB[]>) {
   const groups = Object.values(samples)
-  const unknown = groups.flat().filter((c) => groups.every((face) => difference(face[4], c) > 15))
+  const unknown = groups.flat().filter((c) => groups.every((face) => difference(face[(face.length - 1) >> 1], c) > 15))
   return unknown.find(
     (c) => unknown.filter((other) => difference(c, other) < 10).length >= Math.max(3, unknown.length * 0.7),
   )
@@ -184,7 +184,8 @@ export function measuredPalette(state: string, samples: Record<string, RGB[]>) {
   const pixels = [...faces].flatMap((f) => samples[f])
   return [...faces].map((f) => {
     const group = pixels.filter((_, i) => state[i] === f)
-    if (group.length !== 9) return samples[f][4]
+    const count = samples[f].length
+    if (group.length !== count) return samples[f][(count - 1) >> 1]
     return median(group)
   })
 }

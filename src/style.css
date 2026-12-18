@@ -527,3 +527,19 @@ body {
 .goal-preview { display:flex; text-align:left; align-items:center; gap:14px; margin-block:8px }
 .target-face { width:clamp(72px,8vw,95px); flex-shrink:0; text-align:center; font-size:14px; color:var(--muted) }
 .target-face .grid { width:100%; padding:4%; gap:4%; margin-bottom:5px }
+/* Big cubes (5x5, 7x7): an n×n grid. The 3x3 rules above single out the
+   fifth tile as the centre; here the centre is .mid. */
+.board.big,.grid.big { grid-template:repeat(var(--n),minmax(0,1fr)) / repeat(var(--n),minmax(0,1fr)); gap:1.4% }
+.grid.big i,.board.big button { border-radius:14%; box-shadow:none }
+.grid.big i:nth-child(5):not(.mid) { transform:none; z-index:auto }
+.empty .grid.big i:nth-child(5):not(.mid) { background:#55555c }
+.thumbnail.empty .grid.big i:nth-child(5):not(.mid) { background:#3a3a40; box-shadow:none }
+.panel .grid.big i.mid,.thumbnail.empty .grid.big i.mid { z-index:1; transform:scale(1.12) }
+.empty .grid.big i.mid { background:var(--c) }
+.thumbnail .grid.big { padding:2px; gap:1px }
+.scan .grid.big .unread { background:#3a3a40 }
+.big-review .faces .grid { width:min(26svh,27vw,180px) }
+.big-edit .board { width:min(60svh,92vw,420px); padding:6px }
+.big-edit .board button { border:0; padding:0; min-width:0; min-height:0; aspect-ratio:1 }
+.big-edit .board button.mid { outline:2px solid #ffffffaa; outline-offset:-3px }
+.big-state { width:min(100%,40em); font:700 12px/1.5 'Space Mono',monospace; word-break:break-all; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:10px; user-select:all }
