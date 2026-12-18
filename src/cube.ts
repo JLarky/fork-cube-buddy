@@ -20,6 +20,7 @@ export type CubeOptions = {
   spot?: { at: string; ride?: boolean }
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
+  steady?: boolean // the next turn of a longer play: leave the person's drag and angle alone
   onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
 }
 const tapDistance = 6
@@ -495,10 +496,11 @@ export class Cube {
       spot,
       look = [0, 0],
       glide = false,
+      steady = false,
       onTap,
     }: CubeOptions = {},
   ) {
-    this.cancelDrag()
+    if (!steady) this.cancelDrag()
     const { n } = this.setSize(sizeOf(state))
     const { pieces } = this.size
     const picking = !!selectable || !!onTap
@@ -508,7 +510,7 @@ export class Cube {
       // camera over to its new resting place.
       this.pitch += this.look[0] - look[0]
       this.yaw += this.look[1] - look[1]
-    } else if (!picking || this.picker?.state !== state) this.pitch = this.yaw = 0
+    } else if (!steady && (!picking || this.picker?.state !== state)) this.pitch = this.yaw = 0
     this.look = look
     this.blocks.material.uniforms.shine.value = 1 + 0.87 * Math.min(0, look[0])
     this.interactive = interactive || picking

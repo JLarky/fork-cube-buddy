@@ -264,7 +264,8 @@ function speak(cues: Cue[]) {
   narrate(sound ? cues : [])
 }
 function show(state: string, options: CubeOptions = {}) {
-  $('#model').append(holder)
+  // Moving the canvas, even to the same place, would end a drag.
+  if (holder.parentElement !== $('#model')) $('#model').append(holder)
   try {
     model ??= new Cube(holder, cubeStyle())
     model.show(state, {

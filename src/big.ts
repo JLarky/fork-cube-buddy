@@ -416,8 +416,8 @@ export class BigSetup {
     const { moves, states } = solution
     const duration = this.pace * 0.85
     solution.step = step
-    if (backward) this.cb.show(states[step + 1], { move: inverseOf(moves[step]), duration })
-    else if (step) this.cb.show(states[step - 1], { move: moves[step - 1], duration })
+    if (backward) this.cb.show(states[step + 1], { move: inverseOf(moves[step]), duration, steady: true })
+    else if (step) this.cb.show(states[step - 1], { move: moves[step - 1], duration, steady: true })
     else this.cb.show(states[0])
     this.sync()
     this.cb.changed()

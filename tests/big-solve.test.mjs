@@ -297,6 +297,27 @@ test('the player steps, jumps, plays, pauses and resets', async () => {
   await page.setViewportSize({ width: 1000, height: 900 })
 })
 
+test('a running solution leaves the cube in the person’s hand', async () => {
+  await click('step-0')
+  const canvas = page.locator('#model canvas')
+  await canvas.evaluate((el) => {
+    window.lost = 0
+    el.addEventListener('lostpointercapture', () => window.lost++)
+  })
+  await click('big-play')
+  const box = await canvas.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 })
+  const from = parseInt(await position())
+  await page.waitForFunction((n) => parseInt(document.querySelector('.pll-position span').textContent) >= n, from + 2)
+  assert.equal(await page.evaluate(() => window.lost), 0)
+  await page.mouse.up()
+  assert.equal(await page.evaluate(() => window.lost), 1)
+  await click('big-play')
+  await click('step-0')
+})
+
 test('leaving stops the playback, and the review keeps the place', async () => {
   await click('step-5')
   await click('big-play')
