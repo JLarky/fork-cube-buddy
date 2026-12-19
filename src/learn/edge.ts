@@ -1,6 +1,6 @@
 import type { CubeOptions } from '../cube'
 import { btn, next } from '../ui'
-import { byCenter, placeOf, type Step } from './cases'
+import { byCenter, cases, placeOf, type Step } from './cases'
 import { pieces } from './cross'
 import { behind, cubes, edgeName } from './hold'
 import type { Detour, Spot } from './track'
@@ -29,19 +29,21 @@ export type Scene = {
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
 }
+const { done: text, edge: last, placed: others } = cases.at(-1)!
+const crossDone: Scene = { title: 'The white cross is done!', text, placed: [...others, last] }
 
 export function lessonScene({ known, step }: Spot): Scene {
   const { edge, steps, placed, done } = known
   const now = steps[step]
   const about = { edge: now?.mark ?? edge, placed: [...placed, edge] }
   if (now) return { ...about, title: now.title, text: now.text ?? say(now.move), step: now }
+  if (edge === last) return crossDone
   return { ...about, title: `The ${edgeName(edge)} edge is in place!`, text: done, next: true }
 }
 
 // Turns of our own, from a cube that is at no known case to the nearest one.
 export function detourScene({ missing, way, lost }: Detour, hold: string): Scene {
-  if (!missing.length) return { title: 'The white cross is done!' }
-  if (missing.join() === 'UL') return { title: `The ${edgeName('UL')} edge isn’t in the lesson yet.`, edge: 'UL' }
+  if (!missing.length) return crossDone
   if (!way) return { title: 'This case isn’t covered yet.' }
   const { known, moves } = way
   const move = placeOf(hold, moves[0][0]) + moves[0].slice(1)
@@ -94,7 +96,7 @@ export class PlaceEdge {
       once: true,
       twice: step?.move === 'U2', // the top goes step by step, until it fits
       behind: behind(),
-      marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : [],
+      marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),
       only: [...pieces, 'D', ...[edge ?? '', ...placed].map((e) => e[1] ?? '')],
     }
   }

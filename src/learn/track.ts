@@ -13,26 +13,30 @@ const home = (at: Places) => at.filter((place, i) => place === edges[i]).length
 const turns = [...faces].flatMap((f) => [f, `${f}'`, `${f}2`])
 let table: Map<string, Map<string, string>>
 let points: Point[]
+// Every place an edge can be in, and the same table with their numbers.
+const sides = ['UD', 'RL', 'FB']
+const all = [...faces].flatMap((a) =>
+  [...faces].filter((b) => !sides.some((pair) => pair.includes(a) && pair.includes(b))).map((b) => a + b),
+)
+let numbers: number[][]
 const turn = (at: Places, move: string) => at.map((place) => table.get(move)!.get(place)!)
 
 // A case before one of its turns, or after the last.
 export type Spot = { known: Case; step: number }
 type Point = Spot & { at: (string | undefined)[] }
 const isEnd = ({ known, step }: Spot) => step === known.steps.length
+const isOpen = (ends: Spot[]) => (p: Spot) => !ends.some((end) => end.known.edge === p.known.edge)
 const matches = (point: Point, at: Places) => point.at.every((place, i) => !place || place === at[i])
 
 function prepare(engine: Engine) {
   if (points) return
-  const across = ['UD', 'RL', 'FB']
-  const all = [...faces].flatMap((a) =>
-    [...faces].filter((b) => !across.some((pair) => pair.includes(a) && pair.includes(b))).map((b) => a + b),
-  )
   table = new Map(
     turns.map((move) => {
       const state = engine.apply(solved, move)
       return [move, new Map(all.map((place) => [place, pieceLocation(state, place)]))]
     }),
   )
+  numbers = turns.map((move) => all.map((place) => all.indexOf(table.get(move)!.get(place)!)))
   points = cases.flatMap((known) => {
     const { hold, at, edge, placed, steps } = known
     const place = [...at].map((p) => centers(hold)[faces.indexOf(p)]).join('')
@@ -69,10 +73,11 @@ export function history(engine: Engine, cube: Cube) {
     const ends = before?.ends ?? []
     const here = planned || home(at) >= floor ? points.filter((p) => matches(p, at)) : []
     // Each edge is finished once, however often it comes and goes after that.
-    const ended = here.filter((p) => isEnd(p) && !ends.some((e) => e.known.edge === p.known.edge))
+    const open = here.filter(isOpen(ends))
+    const ended = open.filter(isEnd)
     const finished = before && (ended.find((p) => planned && p.known === known) ?? ended.at(-1))
     const next = planned && here.find((p) => p.known === known && p.step === step! + 1 && !isEnd(p))
-    const active = next || here.filter((p) => !isEnd(p)).at(-1)
+    const active = next || open.filter((p) => !isEnd(p)).at(-1)
     const done = [...ends, ...points.filter((p) => isEnd(p) && matches(p, at))]
     path.push({ at, finished, active, floor: finished || active ? home(at) : floor, ends: done })
   })
@@ -116,35 +121,46 @@ const strain: Record<string, number> = { U: 0, R: 0, F: 0, L: 1, D: 2, B: 3 }
 // that were home before the detour. Of equals, undo the last turn, or take the easiest on the hand.
 export function detour(engine: Engine, cube: Cube): Detour {
   const state = now(engine, cube)
-  const missing = ['UF', 'UR', 'UB', 'UL'].filter((edge) => pieceLocation(state, edge) !== edge)
+  const missing = edges.filter((edge) => pieceLocation(state, edge) !== edge)
   const path = history(engine, cube)
   const { at: start, floor, ends } = path.at(-1)!
   const lost = !!path.filter(({ finished, active }) => finished || active).at(-1)?.active
-  const goals = points.filter((p) => !ends.includes(p))
+  const goals = points.filter(isOpen(ends))
   const last = cube.made.at(-1)
   const undo = last && (last.endsWith('2') ? last : last.endsWith("'") ? last[0] : `${last}'`)
 
-  type Node = { at: Places; from: [Node, string][] }
-  const seen = new Set([start.join()])
-  let level: Node[] = [{ at: start, from: [] }]
+  // All places together are one number, and `far` is how many turns away it is.
+  const unpack = (code: number) => edges.map((_, i) => Math.floor(code / all.length ** i) % all.length)
+  const pack = (at: number[]) => at.reduceRight((code, place) => code * all.length + place, 0)
+  const after = (at: number[], move: number) => pack(at.map((place) => numbers[move][place]))
+  const far = new Int8Array(all.length ** edges.length).fill(-1)
+  const paths = (code: number): string[][] => {
+    if (!far[code]) return [[]]
+    const at = unpack(code)
+    // Back over each turn that could have been the last.
+    return turns.flatMap((move, i) => {
+      const from = after(at, i % 3 === 2 ? i : i % 3 ? i - 1 : i + 1)
+      return far[from] === far[code] - 1 ? paths(from).map((path) => [...path, move]) : []
+    })
+  }
+  let level = [pack(start.map((place) => all.indexOf(place)))]
+  far[level[0]] = 0
   for (let depth = 1; depth <= limit; depth++) {
-    const following = new Map<string, Node>()
-    for (const node of level)
-      for (const move of turns) {
-        const at = turn(node.at, move)
-        const key = at.join()
-        if (seen.has(key)) continue
-        const known = following.get(key)
-        if (known) known.from.push([node, move])
-        else following.set(key, { at, from: [[node, move]] })
+    const following: number[] = []
+    for (const code of level) {
+      const at = unpack(code)
+      for (let move = 0; move < turns.length; move++) {
+        const to = after(at, move)
+        if (far[to] >= 0) continue
+        far[to] = depth
+        following.push(to)
       }
-    const paths = ({ from }: Node): string[][] =>
-      from.length ? from.flatMap(([node, move]) => paths(node).map((path) => [...path, move])) : [[]]
-    const ways = [...following.values()]
-      .filter(({ at }) => home(at) >= floor)
-      .flatMap((node) => {
-        const goal = goals.filter((p) => matches(p, node.at)).at(-1)
-        return goal ? paths(node).map((moves) => ({ known: goal.known, moves, home: home(node.at) })) : []
+    }
+    const ways = following
+      .flatMap((code) => {
+        const at = unpack(code).map((place) => all[place])
+        const goal = home(at) >= floor && goals.filter((p) => matches(p, at)).at(-1)
+        return goal ? paths(code).map((moves) => ({ known: goal.known, moves, home: home(at) })) : []
       })
       .map((way) => {
         const { moves } = way
@@ -154,8 +170,7 @@ export function detour(engine: Engine, cube: Cube): Detour {
       })
       .sort((a, b) => a.score.map((v, i) => v - b.score[i]).find((v) => v) ?? 0)
     if (ways.length) return { missing, lost, way: ways[0].way }
-    for (const key of following.keys()) seen.add(key)
-    level = [...following.values()]
+    level = following
   }
   return { missing, lost }
 }

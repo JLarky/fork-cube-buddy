@@ -96,6 +96,28 @@ export const cases: Case[] = [
     steps: [{ move: 'F', title: 'It’s already connected. Turn the blue side so white goes down' }],
     done: 'Blue matches its center, so white is in the right place too.',
   },
+  {
+    hold: 'DF', // orange is on the right
+    placed: ['UF', 'UR', 'UB'],
+    edge: 'UL',
+    at: 'RF',
+    why: 'Now you can see the white-orange edge, with the orange center next to it.',
+    steps: [
+      {
+        move: "F'",
+        title: 'Bring the white-orange edge up to the top',
+        note: 'White-green moves out for a moment. You’ll put it back in two turns.',
+      },
+      { move: "U'", title: 'Turn the top until the orange side is over the orange center' },
+      { move: 'F', title: 'Now put the white-green edge back', mark: 'UF' },
+      {
+        move: 'R2',
+        title: 'Now turn the orange side halfway around',
+        text: 'White goes down, next to the white center.',
+      },
+    ],
+    done: 'All four edges match their centers.',
+  },
 ]
 
 // Turns that take a cube from one list of turns to another, in this hold.
