@@ -10,6 +10,10 @@
 //! Stickerless tiles of one colour can merge into one patch, so long
 //! patches also vote as two halves, and only most cells need a patch: the
 //! colour samples and seams then check every cell.
+//!
+//! From 6x6 up the outer rows are often wider than the inner ones, up to
+//! about 1.7 times. So look for the even inner tiles alone too, then measure
+//! how wide the rows around them are. Up to 5x5 all rows are equal.
 use super::evidence::{contrast, sample_uv};
 use super::regions::{vivid, Image, Patch};
 use super::{difference, Frame, Grid, Rgb, V};
@@ -21,55 +25,100 @@ pub struct BigDetection {
     pub colors: Vec<Rgb>,
     pub points: Vec<[f32; 2]>,
     pub confidence: f32,
+    /// Width of the outer rows, in inner ones.
+    pub outer: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Proposal {
     grid: Grid,
     support: f32,
+    outer: f32,
 }
 
+// Positions are in pitches of the inner rows, from the centre.
+#[derive(Clone, Copy)]
 struct Lattice {
     n: usize,
     h: f32,
+    outer: f32,
 }
 
 impl Lattice {
-    fn new(n: usize) -> Self {
+    fn new(n: usize, outer: f32) -> Self {
         Lattice {
             n,
             h: (n as f32 - 1.) * 0.5,
+            outer,
         }
     }
 
+    fn half(&self) -> f32 {
+        self.h - 0.5 + self.outer
+    }
+
+    // The middle of a row.
+    fn mid(&self, k: usize) -> f32 {
+        let wide = (self.outer - 1.) * 0.5;
+        k as f32 - self.h + if k == 0 { -wide } else if k == self.n - 1 { wide } else { 0. }
+    }
+
+    fn width(&self, k: usize) -> f32 {
+        if k == 0 || k == self.n - 1 {
+            self.outer
+        } else {
+            1.
+        }
+    }
+
+    // The seam before row k.
+    fn seam(&self, k: usize) -> f32 {
+        if k == 0 {
+            -self.half()
+        } else if k == self.n {
+            self.half()
+        } else {
+            k as f32 - self.h - 0.5
+        }
+    }
+
+    // The row around a position, up to the outer edge.
+    fn row(&self, t: f32) -> Option<usize> {
+        (t.abs() < self.half()).then(|| (t + self.h).round().clamp(0., self.n as f32 - 1.) as usize)
+    }
+
     fn cell(&self, i: usize) -> V {
-        V((i % self.n) as f32 - self.h, (i / self.n) as f32 - self.h)
+        V(self.mid(i % self.n), self.mid(i / self.n))
+    }
+
+    fn size(&self, i: usize) -> V {
+        V(self.width(i % self.n), self.width(i / self.n))
     }
 
     // Cell pitch and perspective bounds, scaled for a face of n pitches.
     fn valid(&self, g: Grid, image: f32) -> bool {
         let area = g.a.cross(g.b);
         let longest = g.a.sq().max(g.b.sq());
-        let span = self.n as f32;
-        (g.p.abs() + g.q.abs()) * (self.h + 0.5) < 0.36
+        let span = 2. * self.half();
+        (g.p.abs() + g.q.abs()) * self.half() < 0.36
             && longest.sqrt() * span < image * 1.25
             && longest.sqrt() > (image * 0.026).max(8.)
             && area > (g.a.sq() + g.b.sq()) * 0.24
     }
 
     fn corners(&self, g: Grid) -> [V; 4] {
-        let e = self.h + 0.32;
+        let e = self.half() - 0.18;
         [V(-e, -e), V(e, -e), V(e, e), V(-e, e)].map(|uv| g.at(uv))
     }
 
     // Two sides of one cube share a whole edge (see `adjacent` for the 3x3).
-    fn adjacent(&self, g: Grid, k: Grid) -> bool {
-        let e = self.h + 0.5;
-        let edge = |g: Grid| [V(-e, -e), V(e, -e), V(e, e), V(-e, e)].map(|uv| g.at(uv));
-        let (a, b) = (edge(g), edge(k));
+    fn adjacent(&self, g: Grid, other: &Lattice, k: Grid) -> bool {
+        let (e, o) = (self.half(), other.half());
+        let edge = |g: Grid, e: f32| [V(-e, -e), V(e, -e), V(e, e), V(-e, e)].map(|uv| g.at(uv));
+        let (a, b) = (edge(g, e), edge(k, o));
         (0..4).any(|i| {
             (0..4).any(|j| {
-                if g.depth()[i] * e < -0.022 || k.depth()[j] * e < -0.022 {
+                if g.depth()[i] * e < -0.022 || k.depth()[j] * o < -0.022 {
                     return false;
                 }
                 let tolerance = 0.0225
@@ -149,7 +198,7 @@ fn gather(g: Grid, patches: &[Patch], reach: i32, radius: f32) -> Vec<((i32, i32
         }
         let uv = V(i as f32, j as f32);
         let d = (xy - uv).sq();
-        if d > radius * radius || !p.fits(g, uv) || !fills(g, uv, p) {
+        if d > radius * radius || !p.fits(g, uv) || !fills(g, uv, V(1., 1.), p) {
             continue;
         }
         match hits.iter_mut().find(|(k, _, _)| *k == (i, j)) {
@@ -171,11 +220,12 @@ fn gather(g: Grid, patches: &[Patch], reach: i32, radius: f32) -> Vec<((i32, i32
 // it, a square tile looks stretched along a diagonal. With cell edges e, f
 // the cell's moments are C = eeᵀ + ffᵀ; for a matching patch C⁻¹M is
 // isotropic, so tr²/(4 det) of it stays near 1.
-fn fills(g: Grid, uv: V, p: Patch) -> bool {
+fn fills(g: Grid, uv: V, size: V, p: Patch) -> bool {
     let (xx, xy, yy) = p.moments();
     let det = (xx * yy - xy * xy).max(1e-3);
-    let e = g.at(uv + V(0.5, 0.)) - g.at(uv - V(0.5, 0.));
-    let f = g.at(uv + V(0., 0.5)) - g.at(uv - V(0., 0.5));
+    let (w, h) = (V(size.0 * 0.5, 0.), V(0., size.1 * 0.5));
+    let e = g.at(uv + w) - g.at(uv - w);
+    let f = g.at(uv + h) - g.at(uv - h);
     let cell = e.cross(f).abs().max(1.);
     let ratio = det.sqrt() / cell;
     let (cxx, cxy, cyy) = (e.0 * e.0 + f.0 * f.0, e.0 * e.1 + f.0 * f.1, e.1 * e.1 + f.1 * f.1);
@@ -283,7 +333,7 @@ fn propose(l: &Lattice, patches: &[Patch], image: f32) -> Vec<Proposal> {
                             continue;
                         }
                         let grid = grid.upright();
-                        let candidate = Proposal { grid, support };
+                        let candidate = Proposal { grid, support, outer: 1. };
                         if let Some(old) = proposals.iter_mut().find(|old| {
                             let k = old.grid;
                             k.inverse(grid.c).sq() < 0.09
@@ -308,23 +358,90 @@ fn propose(l: &Lattice, patches: &[Patch], image: f32) -> Vec<Proposal> {
     proposals
 }
 
+// From the even inner tiles to the whole side: the tiles around them, as
+// wide as they are, all four edges alike.
+fn widen(n: usize, inner: Grid, patches: &[Patch], image: f32) -> Option<Proposal> {
+    let edge = n as f32 * 0.5 - 1.;
+    // How wide is the outer row, if this patch is the middle of its tile?
+    let width = |V(x, y): V| {
+        let (out, along) = (x.abs().max(y.abs()), x.abs().min(y.abs()));
+        (along < edge && (edge + 0.45..edge + 0.92).contains(&out)).then_some(2. * (out - edge))
+    };
+    let mut votes: Vec<f32> = patches.iter().filter_map(|p| width(inner.inverse(p.c))).collect();
+    votes.sort_unstable_by(f32::total_cmp);
+    // Perspective guessed from the inner tiles alone is a little off.
+    let near = |a: f32| votes.iter().filter(move |&&v| (a..a + 0.3).contains(&v));
+    let first = votes.iter().copied().max_by_key(|&a| near(a).count())?;
+    let mut outer = near(first).sum::<f32>() / near(first).count() as f32;
+    let mut grid = inner;
+    let mut hits: Vec<(usize, Patch, f32)> = Vec::new();
+    for round in 0..6 {
+        outer = outer.clamp(1., 1.75);
+        let l = Lattice::new(n, outer);
+        hits.clear();
+        for &p in patches {
+            let xy = grid.inverse(p.c);
+            let (Some(i), Some(j)) = (l.row(xy.0), l.row(xy.1)) else { continue };
+            let k = j * n + i;
+            let (uv, size) = (l.cell(k), l.size(k));
+            let d = (xy - uv).sq();
+            let radius = if round < 3 { 0.4 } else { 0.27 };
+            if d > radius * radius || !p.fits_tile(grid, uv, size) || !fills(grid, uv, size, p) {
+                continue;
+            }
+            match hits.iter_mut().find(|hit| hit.0 == k) {
+                Some(hit) if d < hit.2 => *hit = (k, p, d),
+                Some(_) => {}
+                None => hits.push((k, p, d)),
+            }
+        }
+        let matches: Vec<(V, Patch)> = hits.iter().map(|&(k, p, _)| (l.cell(k), p)).collect();
+        grid = fit(grid, &matches).filter(|g| l.valid(*g, image))?;
+        let mut widths: Vec<f32> = hits.iter().filter_map(|&(_, p, _)| width(grid.inverse(p.c))).collect();
+        if widths.len() < n {
+            return None;
+        }
+        widths.sort_unstable_by(f32::total_cmp);
+        outer = widths[widths.len() / 2];
+    }
+    if !(0.94..1.8).contains(&outer) {
+        return None;
+    }
+    if outer < 1.06 {
+        outer = 1.;
+    }
+    let l = Lattice::new(n, outer);
+    let covered = |on: &dyn Fn(usize) -> bool| hits.iter().filter(|hit| on(hit.0)).count() * 2 >= n - 1;
+    if !(covered(&|k| k < n) && covered(&|k| k >= n * (n - 1)) && covered(&|k| k % n == 0) && covered(&|k| k % n == n - 1)) {
+        return None;
+    }
+    let support = hits
+        .iter()
+        .map(|&(k, p, _)| (1. - 19. * (grid.inverse(p.c) - l.cell(k)).sq()).max(0.))
+        .sum::<f32>();
+    (support >= 0.42 * (n * n) as f32).then_some(Proposal {
+        grid: grid.upright(),
+        support,
+        outer,
+    })
+}
+
 // Contrast along the seams between cells. On stickerless cubes a seam
 // between like colours is only a faint groove, so score each line by its
 // mean and require most segments, not all, to show an edge.
 fn seams(l: &Lattice, image: &Image, g: Grid) -> Option<(f32, f32)> {
     let (mut inner, mut inner_strong, mut inner_count) = (0., 0, 0);
     let (mut outer, mut outer_strong, mut outer_count) = (0., 0, 0);
-    let e = l.h + 0.5;
     for normal in [V(1., 0.), V(0., 1.)] {
         let tangent = V(normal.1, normal.0);
         for k in 0..=l.n {
-            let line = k as f32 - e;
+            let line = l.seam(k);
             let edge = k == 0 || k == l.n;
             let mut line_score = 0.;
             for t in 0..l.n {
                 let mut score = 0.;
                 for j in -2..=2 {
-                    let mid = normal * line + tangent * (t as f32 - l.h + j as f32 * 0.17);
+                    let mid = normal * line + tangent * (l.mid(t) + j as f32 * 0.17 * l.width(t));
                     score += contrast(image, g.at(mid - normal * 0.18), g.at(mid + normal * 0.18)) * 0.2;
                 }
                 let strong = (score > 0.28) as usize;
@@ -355,7 +472,7 @@ fn seams(l: &Lattice, image: &Image, g: Grid) -> Option<(f32, f32)> {
 
 fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> Option<BigDetection> {
     let g = proposal.grid;
-    let e = l.h + 1.;
+    let e = l.half() + 0.5;
     // A keyboard, a tiled floor or a bigger cube continues the grid exactly
     // past two or more edges. A neighbouring side of the cube is folded
     // away, so at most one edge (seen near 45°) can look continued.
@@ -363,15 +480,17 @@ fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> O
     let mut bits = [0u16; 4];
     for &p in patches {
         let xy = g.inverse(p.c);
-        let uv = V(xy.0.round(), xy.1.round());
-        if uv.0.abs().max(uv.1.abs()) == e && (uv - xy).sq() < 0.02 && p.fits(g, uv) && fills(g, uv, p) {
-            for (i, (along, away)) in [(uv.0, -uv.1), (uv.1, uv.0), (uv.0, uv.1), (uv.1, -uv.0)]
-                .into_iter()
-                .enumerate()
-            {
-                if away == e && along.abs() <= l.h {
-                    bits[i] |= 1 << (along + l.h) as u32;
-                }
+        for (i, (along, away)) in [(xy.0, -xy.1), (xy.1, xy.0), (xy.0, xy.1), (xy.1, -xy.0)].into_iter().enumerate() {
+            let Some(k) = l.row(along).filter(|_| (away - e).abs() < 0.15) else { continue };
+            let off = V(along - l.mid(k), away - e).sq();
+            let (uv, size) = match i {
+                0 => (V(l.mid(k), -e), V(l.width(k), 1.)),
+                1 => (V(e, l.mid(k)), V(1., l.width(k))),
+                2 => (V(l.mid(k), e), V(l.width(k), 1.)),
+                _ => (V(-e, l.mid(k)), V(1., l.width(k))),
+            };
+            if off < 0.02 && p.fits_tile(g, uv, size) && fills(g, uv, size, p) {
+                bits[i] |= 1 << k;
             }
         }
     }
@@ -382,7 +501,7 @@ fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> O
         .iter()
         .filter(|p| {
             let V(x, y) = g.inverse(p.c);
-            let corner = |t: f32| (t - t.floor() - 0.5).abs() < 0.15 && t.abs() < l.h;
+            let corner = |t: f32| (1..l.n).any(|k| (t - l.seam(k)).abs() < 0.15);
             corner(x) && corner(y)
         })
         .count();
@@ -432,6 +551,7 @@ fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> O
         colors,
         points,
         confidence,
+        outer: l.outer,
     })
 }
 
@@ -446,14 +566,16 @@ fn overlap(a: [V; 4], b: [V; 4]) -> bool {
 
 // Jointly pick up to three sides that don't overlap and share edges
 // (see `compatible` for the 3x3).
-fn compatible(l: &Lattice, mut faces: Vec<(Grid, BigDetection)>) -> Vec<(Grid, BigDetection)> {
+fn compatible(mut faces: Vec<(Grid, BigDetection)>) -> Vec<(Grid, BigDetection)> {
     faces.sort_by(|a, b| b.1.confidence.total_cmp(&a.1.confidence));
     faces.truncate(64);
     let n = faces.len();
     let mut clashes = vec![0u64; n];
+    let shape = |d: &BigDetection| Lattice::new((d.colors.len() as f32).sqrt() as usize, d.outer);
     for i in 0..n {
         for j in 0..i {
-            if overlap(l.corners(faces[i].0), l.corners(faces[j].0)) || !l.adjacent(faces[i].0, faces[j].0) {
+            let (l, k) = (shape(&faces[i].1), shape(&faces[j].1));
+            if overlap(l.corners(faces[i].0), k.corners(faces[j].0)) || !l.adjacent(faces[i].0, &k, faces[j].0) {
                 clashes[i] |= 1 << j;
             }
         }
@@ -495,18 +617,59 @@ pub(in crate::vision) fn find(frame: &Frame<'_>, n: usize) -> Vec<BigDetection> 
     if !(4..=9).contains(&n) {
         return vec![];
     }
-    let l = Lattice::new(n);
     let image = Image::new(frame);
     let mut patches = image.patches_up_to(240);
     // Two like-coloured tiles merged into one patch vote as two.
     let halves: Vec<Patch> = patches.iter().filter_map(|p| p.split()).flatten().collect();
     patches.extend(halves);
     let size = image.n as f32;
-    let faces: Vec<(Grid, BigDetection)> = propose(&l, &patches, size)
-        .into_iter()
-        .filter_map(|p| check(&l, &image, &patches, p).map(|d| (p.grid, d)))
+    let mut proposals = propose(&Lattice::new(n, 1.), &patches, size);
+    if n >= 6 {
+        let inner = propose(&Lattice::new(n - 2, 1.), &patches, size);
+        proposals.extend(inner.into_iter().filter_map(|p| widen(n, p.grid, &patches, size)));
+    }
+    let mut faces: Vec<(Grid, BigDetection)> = proposals
+        .iter()
+        .filter_map(|&p| check(&Lattice::new(n, p.outer), &image, &patches, p).map(|d| (p.grid, d)))
         .collect();
-    compatible(&l, faces).into_iter().map(|(_, d)| d).collect()
+    // An even grid also half fits slightly wider outer rows.
+    let wide: Vec<(Grid, f32)> = faces.iter().filter(|f| f.1.outer > 1.).map(|f| (f.0, f.1.confidence)).collect();
+    faces.retain(|(g, d)| {
+        d.outer > 1. || !wide.iter().any(|(w, c)| w.inverse(g.c).sq() < 0.09 && *c > d.confidence - 0.03)
+    });
+    // The middle of a 7x7 with wide outer rows looks like a lone 5x5.
+    if n < 6 && !faces.is_empty() {
+        let l = Lattice::new(n, 1.);
+        for p in proposals.iter().filter_map(|p| widen(n + 2, p.grid, &patches, size)) {
+            let big = Lattice::new(n + 2, p.outer);
+            if check(&big, &image, &patches, p).is_some_and(|d| d.confidence > 0.8) {
+                faces.retain(|(g, _)| !overlap(l.corners(*g), big.corners(p.grid)));
+            }
+        }
+    }
+    compatible(faces).into_iter().map(|(_, d)| d).collect()
+}
+
+/// When no whole side is found: how big are the tiles of a cube in the
+/// picture, as a share of it? Zero if there are none. Nine coloured tiles
+/// in a square are enough.
+pub(in crate::vision) fn tiles(frame: &Frame<'_>) -> f32 {
+    let l = Lattice::new(3, 1.);
+    let image = Image::new(frame);
+    let size = image.n as f32;
+    propose(&l, &image.patches_up_to(240), size)
+        .iter()
+        .find(|p| {
+            let colors: Vec<Rgb> = (0..9)
+                .filter_map(|i| sample_uv(&image, p.grid, l.cell(i), 0.075))
+                .filter(|&(rgb, stable)| stable > 0.6 && vivid(rgb))
+                .map(|s| s.0)
+                .collect();
+            colors.len() == 9
+                && colors.iter().any(|&c| difference(c, colors[0]) > 60)
+                && seams(&l, &image, p.grid).is_some_and(|(inner, _)| inner > 0.6)
+        })
+        .map_or(0., |p| p.grid.a.cross(p.grid.b).sqrt() / size)
 }
 
 #[cfg(test)]

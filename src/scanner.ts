@@ -60,7 +60,10 @@ export class Scanner {
         if (this.closed || this.readingPhotos) return
         this.overlay(detections)
         if (!detections.length && snapshot)
-          this.notice(t('Move closer and show a whole side.', 'Komm näher und zeig eine ganze Seite.'), 2200)
+          this.notice(
+            big ? this.advice() : t('Move closer and show a whole side.', 'Komm näher und zeig eine ganze Seite.'),
+            2200,
+          )
         if (detections.length) receive(detections, snapshot)
       },
       (devices, selected) => {
@@ -130,6 +133,15 @@ export class Scanner {
     $('.status').textContent = text
     this.holdUntil = performance.now() + duration
   }
+  // Why is there no side of a big cube? Below about 20 pixels a tile is hard
+  // to read.
+  private advice() {
+    const { tile } = this.camera
+    if (!tile) return t('Hold one side flat to the camera.', 'Halte eine Seite gerade vor die Kamera.')
+    return tile < 20 / liveSize
+      ? t('Move closer.', 'Komm näher.')
+      : t('Show one whole side. Keep fingers off the colors.', 'Zeig eine ganze Seite. Lass die Farben frei.')
+  }
   private overlay(detections: Detection[]) {
     const now = performance.now()
     if (detections.length) this.lastSeen = now
@@ -137,7 +149,7 @@ export class Scanner {
       $('.samples').innerHTML = detections
         .map((d) => {
           const correct = displayCorrection(d.colors)
-          const quad = outline(d.points)
+          const quad = outline(d.points, d.outer)
           // Dots shrink with the tiles: a diagonal spans n - 1 pitches.
           const last = d.points.length - 1
           const n = Math.sqrt(d.points.length)
@@ -151,7 +163,9 @@ export class Scanner {
     if (now < this.holdUntil) return
     this.notice(
       now - this.lastSeen > 3500
-        ? t('Move closer. Keep fingers off the colors.', 'Komm näher. Lass die Farben frei.')
+        ? this.big
+          ? this.advice()
+          : t('Move closer. Keep fingers off the colors.', 'Komm näher. Lass die Farben frei.')
         : !detections.length
           ? t('Show me the cube', 'Zeig mir den Würfel')
           : now - this.lastFound > 3500 && this.found.length < 6

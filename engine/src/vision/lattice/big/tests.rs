@@ -25,6 +25,10 @@ struct Scene {
     // Palette index of every tile of the first side, row-major, instead
     // of pseudo-random colours.
     tiles: Option<&'static [usize]>,
+    // Width of the outer rows.
+    outer: f32,
+    // Fingers over the edges.
+    fingers: bool,
 }
 
 impl Scene {
@@ -47,7 +51,8 @@ impl Scene {
     // in front of a warm, cluttered background, then blur and add noise.
     fn render(&self) -> (Vec<u8>, Vec<Vec<[f32; 2]>>) {
         let n = self.n;
-        let half = n as f32 * 0.5;
+        let l = Lattice::new(n, self.outer);
+        let half = l.half();
         let h = (n as f32 - 1.) * 0.5;
         let (s, c) = self.yaw.sin_cos();
         let (t, d) = self.tilt.sin_cos();
@@ -61,7 +66,7 @@ impl Scene {
             points.push(
                 (0..n * n)
                     .map(|i| {
-                        let (u, v) = ((i % n) as f32 - h, (i / n) as f32 - h);
+                        let V(u, v) = l.cell(i);
                         let q = |axis: usize| a[axis] * u + b[axis] * v - m[axis] * half;
                         let proj = f / (self.distance + q(2));
                         [self.center.0 + q(0) * proj, self.center.1 + q(1) * proj]
@@ -90,11 +95,13 @@ impl Scene {
                     if u.abs().max(v.abs()) >= half {
                         continue;
                     }
-                    let (cu, cv) = ((u + half).floor(), (v + half).floor());
-                    let i = cu as usize + n * cv as usize;
-                    let (dx, dy) = ((u + half - cu - 0.5).abs(), (v + half - cv - 0.5).abs());
+                    let (cu, cv) = (l.row(u).unwrap(), l.row(v).unwrap());
+                    let i = cu + n * cv;
+                    // Wider tiles have the same gaps and corners.
+                    let off = |t: f32, k: usize| ((t - l.mid(k)).abs() - (l.width(k) - 1.) * 0.5).max(0.);
+                    let (dx, dy) = (off(u, cu), off(v, cv));
                     let rgb = PALETTE[self.color(k, i)];
-                    let light = self.shade(k, cu - h);
+                    let light = self.shade(k, cu as f32 - h);
                     let tile = rgb.map(|x| (x as f32 * light) as u8);
                     color = if self.stickerless {
                         // Tiles butt together: a narrow shaded groove and a
@@ -116,6 +123,16 @@ impl Scene {
                             tile
                         }
                     };
+                }
+                if self.fingers {
+                    // From the left and the bottom, over part of the outer rows.
+                    let m = self.pitch * half;
+                    for (cx, cy, rx, ry) in [(-1.25, -0.35, 0.5, 0.13), (-1.2, 0.1, 0.42, 0.13), (0.3, 1.3, 0.14, 0.5)] {
+                        let (dx, dy) = ((x as f32 - self.center.0) / m - cx, (y as f32 - self.center.1) / m - cy);
+                        if (dx / rx).powi(2) + (dy / ry).powi(2) < 1. {
+                            color = [205, 150, 125];
+                        }
+                    }
                 }
                 data.extend(color);
                 data.push(255);
@@ -177,6 +194,7 @@ impl Scene {
                 ids = (0..n * n).map(|i| ids[(n - 1 - i % n) * n + i / n]).collect();
             }
             let (error, k, ids) = best;
+            assert!((face.outer - self.outer).abs() < 0.12, "{n}: outer {} of {}", face.outer, self.outer);
             assert!(error < 0.2 && !used[k], "{n}: off by {error} pitches");
             used[k] = true;
             let h = (n as f32 - 1.) * 0.5;
@@ -207,6 +225,8 @@ const BASE: Scene = Scene {
     stickerless: false,
     seed: 1,
     tiles: None,
+    outer: 1.,
+    fingers: false,
 };
 
 #[test]
@@ -291,6 +311,52 @@ fn only_the_right_size() {
         ..BASE
     };
     assert!(seven.detect(5).0.is_empty(), "{:?}", seven.detect(5).0);
+}
+
+#[test]
+fn wide_outer_rows() {
+    for outer in [1., 1.1, 1.25, 1.5, 1.7] {
+        for stickerless in [false, true] {
+            let scene = Scene {
+                n: 7,
+                pitch: 7. * 36. / (5. + 2. * outer),
+                outer,
+                stickerless,
+                seed: 7,
+                ..BASE
+            };
+            for roll in [0., 0.4, 1.9, -0.7] {
+                Scene { roll, ..scene }.verify();
+            }
+            Scene { yaw: 0.45, tilt: -0.3, distance: 25., ..scene }.verify();
+            Scene { pitch: scene.pitch * 0.72, yaw: 0.72, tilt: 0.61, roll: 1.04, distance: 25., sides: 3, ..scene }
+                .verify_at_least(2);
+            let covered = Scene { roll: 0., fingers: true, ..scene }.detect(7).0;
+            assert_eq!(covered.len(), 1, "{outer}: covered by fingers");
+            // A covered edge can hide that it is a little wider.
+            assert!((covered[0].outer - outer).abs() < 0.26, "{outer}: {} under fingers", covered[0].outer);
+            // The even middle alone is no 5x5.
+            assert!(scene.detect(5).0.is_empty(), "{outer}: a 7x7 as a 5x5");
+        }
+    }
+    // Any pose and size from the front.
+    for i in 0..60 {
+        let some = |k: u32| ((i * 37 + k * 101 + 13) * 7919 % 1000) as f32 / 1000.;
+        let outer = 1. + 0.1 * (i % 7) as f32;
+        Scene {
+            n: 7,
+            pitch: 7. * (20. + 18. * some(1)) / (5. + 2. * outer),
+            outer,
+            seed: i,
+            stickerless: i % 2 == 0,
+            roll: 6.28 * some(2),
+            yaw: some(3) - 0.5,
+            tilt: some(4) - 0.5,
+            distance: 22. + 12. * some(5),
+            ..BASE
+        }
+        .verify();
+    }
 }
 
 #[test]
@@ -399,6 +465,7 @@ fn write_fixtures() {
                 stickerless,
                 seed: f as u32,
                 tiles: Some(Box::leak(tiles.into_boxed_slice())),
+                ..BASE
             };
             assert_eq!(scene.detect(n).0.len(), 1, "{n} side {f}");
             let (data, _) = scene.render();

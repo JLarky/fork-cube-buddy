@@ -30,7 +30,7 @@ type Point = [number, number]
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
 // Extrapolate half a sticker beyond each corner. Local tangents also
 // approximate the vanishing lines of a face seen obliquely.
-export function outline(p: Point[]): Point[] {
+export function outline(p: Point[], outer = 1): Point[] {
   const n = Math.round(Math.sqrt(p.length)),
     last = n * n - 1
   return [
@@ -38,7 +38,7 @@ export function outline(p: Point[]): Point[] {
     [n - 1, n - 2, 2 * n - 1],
     [last, last - 1, last - n],
     [last - n + 1, last - n + 2, last - 2 * n + 1],
-  ].map(([i, j, k]) => [0, 1].map((d) => 2 * p[i][d] - (p[j][d] + p[k][d]) / 2) as Point)
+  ].map(([i, j, k]) => [0, 1].map((d) => p[i][d] + (outer / (1 + outer)) * (2 * p[i][d] - p[j][d] - p[k][d])) as Point)
 }
 function quality(d: Detection) {
   const m = edgeMiddles(d.points.length)

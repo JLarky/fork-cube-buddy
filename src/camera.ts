@@ -47,6 +47,8 @@ export class Camera<T extends Detection | Corner = Detection> {
   private device = localStorage.device || ''
   private latest: T[] = []
   private latestAt = 0
+  // Big cubes without a whole side: the tile size seen (see Engine.tileSize).
+  tile = 0
 
   constructor(
     private preview: (
@@ -151,13 +153,14 @@ export class Camera<T extends Detection | Corner = Detection> {
     let capturedAt = -Infinity
     let lastFrame = -1
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[] }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; tile?: number }>) => {
       busy = false
       // A seek or preview can replace the turn while the worker is busy.
       if (id !== this.request || turn !== this.liveTurn?.()) return
       if (live && performance.now() - capturedAt > maxLiveAge) return
       this.latest = data.full
       this.latestAt = capturedAt
+      this.tile = data.tile ?? 0
       this.preview(data.full, false, capturedAt, data.detail)
     }
     const sample = (frameId = video.currentTime) => {
