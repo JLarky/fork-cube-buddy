@@ -235,6 +235,7 @@ export class Learn {
       return this.cb.redraw()
     }
     if (action === 'learn-log') return this.live?.save()
+    if (action === 'learn-record') return this.live?.record()
     if (action === 'learn-flip') {
       this.live?.flip()
       return this.cb.redraw()
@@ -306,7 +307,7 @@ export class Learn {
           row.append(stage)
         }
         const half = screen.target ? halfway(hold, screen.target) : undefined
-        this.live.show(stage.parentElement!, screen, lesson instanceof PlaceEdge && lesson.doing, half)
+        this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
       }
       return show(state, { orientation: hold, ...lesson.options() })
     }

@@ -4,6 +4,7 @@ import '../live.css'
 import { Camera } from '../camera'
 import type { Engine, RGB } from '../engine'
 import { mirrorTool, tool } from '../ui'
+import { canRecord, download, Recording } from './record'
 import { FollowCamera, type Decision, type Frame, type Screen } from './follow-camera'
 
 const messages = {
@@ -34,6 +35,8 @@ export class LearnLive {
   private feedbackUntil = 0
   private manual = false
   private place?: string
+  private here?: { address: string; screen: Screen }
+  private recording?: Recording
 
   constructor(
     private engine: Engine,
@@ -47,6 +50,7 @@ export class LearnLive {
     this.panel.innerHTML = `<div class="live-window"><div class="live-feed"></div></div>
       <div class="live-tools row">
         <button data-action="learn-log">Save log</button>
+        ${canRecord() ? '<button class="tool record" data-action="learn-record" title="Record" aria-label="Record"><i></i><span></span></button>' : ''}
         ${tool('learn-flip', 'Switch camera', 'SwitchCamera')}${mirrorTool()}
       </div>`
     this.panel.append(this.status)
@@ -81,6 +85,8 @@ export class LearnLive {
     const place = coach.place
     const { right } = this.hands
     const decision = coach.read(frame, right === false)
+    if (decision.moves) this.recording?.add({ turned: decision.moves })
+    if (decision.confirm) this.recording?.add({ held: coach.screen.target ?? coach.screen.hold })
     this.log.push({ ...frame, screen: coach.screen, id: this.id, place, decision })
     this.trim(frame.at)
     // Once we see how the cube is held, nobody has to confirm it.
@@ -98,23 +104,41 @@ export class LearnLive {
     const screen = this.coach?.screen
     if (!screen || document.hidden || !asksHold(screen)) return
     this.confirm(screen.target ?? screen.hold)
+    this.recording?.add({ held: screen.target ?? screen.hold })
     this.manual = false // seen, not just said: a turn may follow at once
     this.feedbackUntil = performance.now() + 650
     this.advance({ status: 'got', confirm: true })
   }
 
   private trim(at: number) {
-    while (this.log.length && this.log[0].at < at - 180000) this.log.shift()
+    const oldest = Math.min(at - 180000, this.recording?.began ?? Infinity)
+    while (this.log.length && this.log[0].at < oldest) this.log.shift()
   }
 
   save() {
     this.trim(performance.now())
     const data = JSON.stringify({ palette: this.palette, frames: this.log })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-    link.download = 'learn-live.json'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    download(new Blob([data], { type: 'application/json' }), 'learn-live.json')
+  }
+
+  // Goes on through all screens until the next click, or until Live ends.
+  record() {
+    const button = this.panel.querySelector<HTMLButtonElement>('.record')!
+    button.blur() // Space belongs to the lesson.
+    if (this.recording) return this.recording.stop()
+    const stream = this.panel.querySelector('video')!.srcObject as MediaStream | null
+    if (!stream?.active || !this.here) return
+    this.recording = new Recording(
+      stream,
+      this.here,
+      (time) => {
+        if (time === undefined) this.recording = undefined
+        button.classList.toggle('on', time !== undefined)
+        button.title = button.ariaLabel = time === undefined ? 'Record' : 'Stop and save'
+        button.querySelector('span')!.textContent = time ?? ''
+      },
+      (since) => ({ palette: this.palette, began: since, frames: this.log.filter(({ at }) => at >= since) }),
+    )
   }
 
   flip() {
@@ -133,7 +157,9 @@ export class LearnLive {
   }
 
   // `half` is the way the big cube turns over on a screen about the hold.
-  show(container: Element, screen: Screen, paused: boolean, half?: Quaternion) {
+  show(container: Element, screen: Screen, address: string, paused: boolean, half?: Quaternion) {
+    this.here = { address, screen }
+    this.recording?.screen(this.here)
     container.append(this.panel)
     const hold = paused || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
     this.hands.show(container, screen.state, hold, asksHold(screen), half)
@@ -157,6 +183,7 @@ export class LearnLive {
   }
 
   dispose() {
+    this.recording?.stop()
     clearTimeout(this.timer)
     document.removeEventListener('visibilitychange', this.visibility)
     this.hands.dispose()
