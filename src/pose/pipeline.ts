@@ -1,14 +1,15 @@
+import { Flow } from './flow'
 import type { Engine, RGB } from '../engine'
 import { camera, project, sides, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
 import { detect, Grid } from './grid'
 
-export const names = ['Grid'] as const
+export const names = ['Grid', 'Flow'] as const
 export type Name = (typeof names)[number]
 export type Reading = { name: Name; ms: number; confidence: number; q?: number[]; t?: number[]; colors?: RGB[] }
 
 export class Pipeline {
   private grid = new Grid()
-  private trackers: Partial<Record<Name, Tracker>> = {}
+  private trackers: Partial<Record<Name, Tracker>> = { Flow: new Flow() }
   private smooth = new Map<Name, Smooth>()
   private tiles = new Map<Name, RGB[]>()
   constructor(
