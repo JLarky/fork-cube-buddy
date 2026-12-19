@@ -34,7 +34,7 @@ export function lessonScene({ known, step }: Spot): Scene {
   const { edge, steps, placed, done } = known
   const now = steps[step]
   const about = { edge: now?.mark ?? edge, placed: [...placed, edge] }
-  if (now) return { ...about, title: now.title, text: say(now.move), step: now }
+  if (now) return { ...about, title: now.title, text: now.text ?? say(now.move), step: now }
   return { ...about, title: `The ${edgeName(edge)} edge is in place!`, text: done, next: true }
 }
 
