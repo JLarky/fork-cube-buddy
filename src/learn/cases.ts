@@ -69,23 +69,18 @@ export const cases: Case[] = [
     done: 'Red matches its center, so white is in the right place too.',
   },
   {
-    hold: 'DF',
+    hold: 'DB', // from green in front, blue faces away
     placed: ['UF', 'UR'],
     edge: 'UB',
-    at: 'LU',
+    at: 'RU',
     steps: [
       {
-        move: "L'",
+        move: "R'",
         title: 'Connect the white-blue edge to the blue center',
-        text: 'Turn the left side so the white-blue edge goes to the back.',
         note: 'White-red moves out for a moment. You’ll put it back in two turns.',
       },
-      {
-        move: 'B',
-        title: 'Connected! Now turn the blue side so white goes down',
-        text: 'Turn the back side so the white-blue edge goes to the bottom.',
-      },
-      { move: 'L', title: 'Now put the white-red edge back', mark: 'UR' },
+      { move: 'F', title: 'Connected! Now turn the blue side so white goes down' },
+      { move: 'R', title: 'Now put the white-red edge back', mark: 'UR' },
     ],
     done: 'Blue matches its center, and red is back too.',
   },

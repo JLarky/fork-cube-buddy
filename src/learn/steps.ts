@@ -4,7 +4,7 @@ import { colorName, icon } from '../ui'
 import { cases } from './cases'
 import { crossHold } from './hold'
 import type { Cube } from './store'
-import { follows, history, type Spot } from './track'
+import { follows, history, holdAfter, type Spot } from './track'
 
 // The steps of the lesson, by their names in the address. An edge goes by its
 // center; a cube at no known case finds its way back at `cross`.
@@ -38,7 +38,14 @@ export function settle(engine: Engine, cube: Cube): Cube {
       return { ...cube, step: 'find' }
     }
   }
-  return { ...cube, hold: crossHold, step: edgeStep(engine, cube, cube.step) }
+  const step = edgeStep(engine, cube, cube.step)
+  const path = history(engine, cube)
+  // Right after an edge is finished, its own step comes before the next case.
+  const { finished } = path.at(-1)!
+  const ended = finished && stepOf(finished) === step
+  const kept = cases.some(({ hold }) => hold === cube.hold) ? cube.hold : crossHold
+  const hold = holdAfter(ended ? [...path.slice(0, -1), { ...path.at(-1)!, active: undefined }] : path) ?? kept
+  return { ...cube, hold, step }
 }
 
 // Remember the furthest place, until a turn differs from the way there.

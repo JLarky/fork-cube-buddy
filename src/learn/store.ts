@@ -18,6 +18,7 @@ export type Cube = {
   found?: string[] // in the first lesson
   reached?: { step: string; made: string[] } // the furthest place, to jump back to
   real?: string[] // `made` on the real cube, as far as we know
+  grip?: string // `hold` of the real cube, as far as we know
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -110,6 +111,7 @@ function isCube(engine: Engine, v: any): v is Cube {
     typeof v.step === 'string' &&
     isHold(v.hold) &&
     optional(v.real, isTurns) &&
+    optional(v.grip, isHold) &&
     optional(v.reached, (r) => typeof r?.step === 'string' && isTurns(r.made)) &&
     optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))

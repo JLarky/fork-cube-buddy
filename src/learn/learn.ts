@@ -10,10 +10,10 @@ import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
 import { between } from './cases'
 import { detourScene, lessonScene, PlaceEdge } from './edge'
-import { TurnOver } from './hold'
+import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { edgeStep, jump, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
-import { detour, history } from './track'
+import { detour, history, holdAfter } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -34,7 +34,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
-  private lesson?: FindCross | TurnOver | PlaceEdge
+  private lesson?: FindCross | TurnOver | Regrasp | PlaceEdge
   private savedAt = 0
   private sides = 0
 
@@ -83,8 +83,10 @@ export class Learn {
       const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
       // An address someone typed says what the cube is like. Only our own
       // pages, with a state from navigation.ts, can have undone turns.
-      const real = (mine && window.history.state?.buddy && cube.real) || linked.made
-      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, found: past?.found, reached, real })
+      const ours = mine && window.history.state?.buddy ? cube : undefined
+      const real = ours?.real ?? linked.made
+      const grip = ours?.grip ?? linked.hold
+      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, found: past?.found, reached, real, grip })
       this.run.cube = this.cube
       save(this.engine, { cube: this.cube })
       this.lesson = this.screen(this.cube)
@@ -98,7 +100,7 @@ export class Learn {
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
-  private screen(cube: Cube): FindCross | TurnOver | PlaceEdge {
+  private screen(cube: Cube): FindCross | TurnOver | Regrasp | PlaceEdge {
     if (cube.step === 'find')
       return new FindCross(
         cube.found ?? [],
@@ -108,28 +110,40 @@ export class Learn {
     const { engine } = this
     const { made } = cube
     // Change the turns, and take the step that fits them.
-    const go = (made: string[], wish?: string, real = cube.real) =>
-      this.change({ made, real, step: edgeStep(engine, { ...cube, made }, wish) })
+    const go = (made: string[], wish?: string, real?: Partial<Cube>) =>
+      this.change({ made, ...real, step: edgeStep(engine, { ...cube, made }, wish) })
     if (cube.step === 'yellow')
       return new TurnOver(
         cube,
         (changes) => this.change(changes),
         () => go(made),
       )
-    const { finished, active } = history(engine, cube).at(-1)!
+    const path = history(engine, cube)
+    const { finished, active } = path.at(-1)!
     const spot = [active, finished].find((s) => s && stepOf(s) === cube.step)
-    const lesson: PlaceEdge = new PlaceEdge(spot ? lessonScene(spot) : detourScene(detour(engine, cube)), {
+    const back = () => {
+      if (finished && finished !== spot) this.change({ step: stepOf(finished) })
+      else if (made.length) go(made.slice(0, -1), cube.step)
+      else this.change({ step: 'yellow' })
+    }
+    const { hold } = cube
+    if (spot && spot === active && hold !== spot.known.hold)
+      return new Regrasp(spot.known, hold, {
+        redraw: () => this.change({}, false),
+        done: (hold) => this.change({ hold, grip: hold }),
+        back,
+      })
+    // The hold before this case, if it began with another one.
+    const old = spot === active && !holdAfter(path) ? (holdAfter(path.slice(0, -1)) ?? crossHold) : hold
+    const scene = spot ? lessonScene(spot) : detourScene(detour(engine, cube), hold)
+    const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
       did: (move) => {
         // A turn may end after its screen was left.
         const now = [...made, move]
-        if (this.lesson === lesson) go(now, cube.step === 'cross' ? undefined : cube.step, now)
+        if (this.lesson === lesson) go(now, cube.step === 'cross' ? undefined : cube.step, { real: now, grip: hold })
       },
-      back: () => {
-        if (finished && finished !== spot) this.change({ step: stepOf(finished) })
-        else if (made.length) go(made.slice(0, -1), cube.step)
-        else this.change({ step: 'yellow' })
-      },
+      back: () => (old === hold ? back() : this.change({ hold: old })),
       next: () => this.change({ step: active ? stepOf(active) : 'cross' }),
     })
     return lesson
@@ -226,13 +240,14 @@ export class Learn {
     const main = document.querySelector('main')!
     if (this.cube) {
       const lesson = this.lesson!
-      const { real, made, hold } = this.cube
-      const match = between(real ?? made, made, hold)
+      const { real, made, hold, grip } = this.cube
+      const turns = between(real ?? made, made, hold)
+      const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
         ${back(lesson.back)}
         ${stepBar(this.engine, this.cube)}
-        ${lesson.render(match && `<small class="match">To match on your cube, turn: <b>${match}</b></small>`)}
+        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
         ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
       </section>`
       return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...lesson.options() })

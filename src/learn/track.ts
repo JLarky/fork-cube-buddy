@@ -64,7 +64,7 @@ export function history(engine: Engine, cube: Cube) {
   trail(engine, cube).forEach((at, i) => {
     const before = path.at(-1)
     const { known, step } = before?.active ?? {}
-    const planned = known && byCenter(crossHold, known.steps[step!].move) === cube.made[i - 1]
+    const planned = known && byCenter(known.hold, known.steps[step!].move) === cube.made[i - 1]
     const floor = before && !planned ? before.floor : home(at)
     const ends = before?.ends ?? []
     const here = planned || home(at) >= floor ? points.filter((p) => matches(p, at)) : []
@@ -78,6 +78,16 @@ export function history(engine: Engine, cube: Cube) {
   return path
 }
 
+// How the cube is held after these turns. Only a turn of a case tells. Where
+// one starts, or setup turns finished it, the learner may hold the cube the
+// old way or have regrasped it already.
+export function holdAfter(path: Here[]) {
+  const i = path.map(({ finished, active }) => !!(finished || active)).lastIndexOf(true)
+  if (i < 0) return crossHold
+  const { known } = (path[i].active ?? path[i].finished)!
+  return path[i - 1]?.active?.known === known ? known.hold : undefined
+}
+
 // Do all the turns follow the known cases, from the start of one?
 export function follows(engine: Engine, cube: Cube) {
   const { made } = cube
@@ -86,7 +96,7 @@ export function follows(engine: Engine, cube: Cube) {
     const active = path[i].active
     if (!active || (!i && active.step)) return false
     const { known, step } = active
-    const rest = known.steps.slice(step).map(({ move }) => byCenter(crossHold, move))
+    const rest = known.steps.slice(step).map(({ move }) => byCenter(known.hold, move))
     if (made.slice(i, i + rest.length).some((m, k) => m !== rest[k])) return false
     i += rest.length
   }
@@ -137,7 +147,7 @@ export function detour(engine: Engine, cube: Cube): Detour {
       })
       .map((way) => {
         const { moves } = way
-        const hard = moves.reduce((sum, m) => sum + strain[placeOf(crossHold, m[0])], 0)
+        const hard = moves.reduce((sum, m) => sum + strain[placeOf(cube.hold, m[0])], 0)
         const halves = moves.filter((m) => m.endsWith('2')).length
         return { way, score: [moves[0] === undo ? 0 : 1, -way.home, hard, halves] }
       })
