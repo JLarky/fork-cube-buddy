@@ -70,6 +70,7 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
+import { Learn } from './learn/learn'
 import { bigMix, home, startPage } from './home'
 import { Navigation } from './navigation'
 
@@ -114,7 +115,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | Speed | undefined
+let section: Library | Speed | Learn | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
 let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
@@ -174,6 +175,7 @@ function openAnchor(name: string) {
   detail = 'play'
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
+  if (name === 'learn') section = new Learn()
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -690,6 +692,7 @@ function render() {
     main.innerHTML = section.render()
     if (section instanceof Speed)
       return section.mount(show)
+    if (section instanceof Learn) return
     const example = section.example
     if (example) {
       show(example.state, { move: example.move, piece: example.piece, orientation: example.hold })
@@ -1183,7 +1186,7 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
-  if (action === 'library' || action === 'speed' || action.startsWith('speed/')) return openAnchor(action)
+  if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
     return setupPll(section, action)
   if (section) return section.action(action)

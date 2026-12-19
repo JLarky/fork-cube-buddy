@@ -89,6 +89,9 @@ function small2(engine: Engine, resume: boolean) {
   </section>`
 }
 
+// Only the centers have their colors yet.
+const blank = [...solved].map((c, i) => (i % 9 === 4 ? c : '?')).join('')
+
 export function home(engine: Engine, resume: boolean) {
   if (small()) return small2(engine, resume)
   const n = bigSize()
@@ -98,7 +101,7 @@ export function home(engine: Engine, resume: boolean) {
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${t('Over 43 quintillion combinations · one buddy', 'Über 43 Trillionen Kombinationen · ein Buddy')}</p>
     ${sizeSwitch()}
-    <div class="destinations">
+    <div class="destinations five">
       ${destination(
         1,
         'solver',
@@ -126,6 +129,13 @@ export function home(engine: Engine, resume: boolean) {
         'Speedcubing',
         t('Fast in four steps', 'Schnell in vier Schritten'),
         yellowUp(frames(cases.find((p) => p.id === 'Ub')!)[0]),
+      )}
+      ${destination(
+        5,
+        'learn',
+        'Learn v2',
+        t('New lessons, in progress', 'Neue Lektionen, im Aufbau'),
+        blank,
       )}
     </div>
     ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}

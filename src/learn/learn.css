@@ -1,0 +1,2 @@
+main:has(.learn) { justify-content:start }
+.learn p { font-size:clamp(16px,1.6vw,19px); line-height:1.35; text-wrap:balance }
