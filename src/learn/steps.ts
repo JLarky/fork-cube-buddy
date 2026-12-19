@@ -9,7 +9,7 @@ import { history, type Here } from './track'
 // Addresses keep the same names regardless of which edge comes first.
 const names: Record<string, string> = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
 export const stepOf = (plan: Plan) => names[plan.center]
-const intro = ['find', 'yellow']
+const intro = ['yellow']
 
 // Between edges the same turns can show either the result or the next plan.
 function choose({ active, finished }: Here, wish?: string) {
@@ -24,13 +24,14 @@ export function edgeStep(engine: Engine, cube: Cube, wish?: string) {
 export function settle(engine: Engine, cube: Cube): Cube {
   if (!cube.made.length) {
     if (intro.includes(cube.step)) return cube
+    if (cube.step === 'find') return { ...cube, step: 'yellow', hold: 'UF' } // the first screen, once
     if (!Object.values(names).includes(cube.step) && cube.step !== 'cross') {
       // Without a step, the lesson's turns may be glued to the earlier ones.
       for (const i of cube.before.keys()) {
         const split = { ...cube, before: cube.before.slice(0, i), made: cube.before.slice(i) }
         if (history(engine, split).every((h) => !h.undo)) return settle(engine, split)
       }
-      return { ...cube, step: 'find' }
+      return { ...cube, step: 'yellow' }
     }
   }
   const here = history(engine, cube).at(-1)!
@@ -85,11 +86,11 @@ export function stepBar(engine: Engine, cube: Cube) {
   const current = path.at(-1)!.active
   if (current) order.add(current.plan.center)
   sides.forEach((c) => order.add(c))
-  const items = ['', '', ...order].map((center, i) => {
-    const name = center ? names[center] : intro[i]
-    const open = center ? reached.has(center) : !i || step !== 'find'
-    const solved = center ? at[center] === 'U' + center : !intro.slice(0, i + 1).includes(cube.step)
-    const label = center ? colorName(center) : i ? 'Yellow on top' : 'Find the pieces'
+  const items = ['', ...order].map((center) => {
+    const name = center ? names[center] : 'yellow'
+    const open = !center || reached.has(center)
+    const solved = center ? at[center] === 'U' + center : cube.step !== 'yellow'
+    const label = center ? colorName(center) : 'Yellow on top'
     return `<li><button data-action="learn-step-${name}" ${open ? '' : 'disabled'} ${name === cube.step ? 'aria-current="step"' : ''}>
       ${solved ? icon('Check', 16) : ''}${center ? `<i style="--c:${COLORS[center]}"></i>` : ''}${label}</button></li>`
   })

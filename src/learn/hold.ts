@@ -1,10 +1,13 @@
 import type { CubeOptions } from '../cube'
+import { faces } from '../engine'
 import { btn, colorName, next } from '../ui'
 import { placeOf, type Plan } from './method'
-import { pieces } from './cross'
 import type { Cube } from './store'
 
 export const crossHold = 'DF' // yellow on top, green in front
+// The white center and the four white edges.
+export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
+const centers = [...faces]
 
 // The big cube, and a small one that shows its other three sides.
 export const cubes = `<div class="cubes">
@@ -87,7 +90,7 @@ export class Regrasp {
       steady: true,
       behind: behind(),
       marks: [{ piece: edge }, { piece: edge[1], tone: 'place' }],
-      only: [...pieces, 'D', edge[1], ...placed],
+      only: [...pieces, ...centers, ...placed],
     }
   }
 }
@@ -95,13 +98,15 @@ export class Regrasp {
 // Turn the whole cube over, so the cross is built around white on the
 // bottom: first how, then the result.
 export class TurnOver {
-  readonly back = 'hold-back'
 
   constructor(
     private cube: Cube,
     private change: (changes: Partial<Cube>) => void,
     private leave: () => void,
   ) {}
+  get back() {
+    return this.held ? 'hold-back' : 'learn'
+  }
   private get held() {
     return this.cube.hold === crossHold
   }
@@ -110,7 +115,7 @@ export class TurnOver {
     if (action === 'hold-again') this.change({})
     if (action === 'hold-next') this.leave()
     if (action === 'hold-done') this.change({ hold: crossHold, grip: crossHold })
-    if (action === 'hold-back') this.change(this.held ? { hold: 'UF' } : { step: 'find' })
+    if (action === 'hold-back') this.change({ hold: 'UF' })
   }
 
   render(above: string) {
@@ -120,7 +125,7 @@ export class TurnOver {
         <p>Great, this is how you’ll hold it for the next part.</p>
         ${stage}${next('hold-next')}`
     return `<h2>Turn your whole cube so yellow is on top</h2>
-      <p>Keep green facing you, so your cube matches the picture. No layer turns, just the whole cube in your hands.</p>
+      <p>We’ll bring the four white edges to the white center. Keep green facing you, and turn no layers.</p>
       ${stage}
       <div class="row">${btn('hold-again', 'Show me again', 'RotateCcw')}${next('hold-done', 'Yellow is on top')}</div>`
   }
@@ -130,7 +135,7 @@ export class TurnOver {
       carry: this.held ? undefined : this.cube.hold,
       steady: true,
       marks: [{ piece: 'D' }],
-      only: [...pieces, 'D', 'F'],
+      only: [...pieces, ...centers],
     }
   }
 }

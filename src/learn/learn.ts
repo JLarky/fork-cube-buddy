@@ -7,7 +7,6 @@ import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, icon, next, t } from '../ui'
-import { FindCross } from './cross'
 import { between, byCenter } from './method'
 import { LearnLive } from './live'
 import type { Decision, Screen } from './follow-camera'
@@ -37,7 +36,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
-  private lesson?: FindCross | TurnOver | Regrasp | PlaceEdge
+  private lesson?: TurnOver | Regrasp | PlaceEdge
   private savedAt = 0
   private sides = 0
 
@@ -89,7 +88,7 @@ export class Learn {
       const ours = mine && window.history.state?.buddy ? cube : undefined
       const real = ours?.real ?? linked.made
       const grip = ours?.grip ?? linked.hold
-      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, found: past?.found, reached, real, grip })
+      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, reached, real, grip })
       this.run.cube = this.cube
       save(this.engine, { cube: this.cube })
       this.lesson = this.screen(this.cube)
@@ -103,13 +102,7 @@ export class Learn {
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
-  private screen(cube: Cube): FindCross | TurnOver | Regrasp | PlaceEdge {
-    if (cube.step === 'find')
-      return new FindCross(
-        cube.found ?? [],
-        (found) => this.change({ found }, false),
-        () => this.change({ step: 'yellow' }),
-      )
+  private screen(cube: Cube): TurnOver | Regrasp | PlaceEdge {
     const { engine } = this
     const { made } = cube
     // Change the turns, and take the step that fits them.
@@ -190,7 +183,7 @@ export class Learn {
         cancel: () => this.go(this.setup?.page === 'scan' && this.before?.mode === 'review' ? 'review' : ''),
         begin: (start, palette) => {
           if (!this.engine.valid(start)) return
-          const cube = { start, before: [], made: [], hold: 'UF', step: 'find', palette, setup: this.setup!.save() }
+          const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: this.setup!.save() }
           save(this.engine, { cube, draft: undefined })
           offer(cube)
           this.run = latest = {}
@@ -283,9 +276,7 @@ export class Learn {
       const turns = between(real ?? made, made, hold)
       const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
       const state = now(this.engine, this.cube)
-      if (lesson instanceof FindCross) this.stopLive()
-      const toggle = lesson instanceof FindCross ? '' :
-        `<button class="btn link learn-live" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`
+      const toggle = `<button class="btn link learn-live" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
         ${back(lesson.back)}${toggle}

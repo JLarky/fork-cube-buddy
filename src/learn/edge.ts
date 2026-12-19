@@ -1,8 +1,7 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, icon, next } from '../ui'
 import { byCenter, local, placeOf, sides, type Places, type Plan } from './method'
-import { pieces } from './cross'
-import { behind, color, cubes, edgeName, planLine } from './hold'
+import { behind, color, cubes, edgeName, pieces, planLine } from './hold'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.

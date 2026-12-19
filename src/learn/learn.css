@@ -1,16 +1,6 @@
 main:has(.learn) { justify-content:start }
 .learn .stage { width:min(100%,41svh,460px) }
 .work.learn { gap:14px }
-.slots { display:flex; gap:12px; list-style:none; margin:0; padding:0 }
-.slots li { position:relative; display:flex; padding:4px; border:2px dashed var(--border); border-radius:8px }
-.slots i { width:26px; height:40px; background:var(--c); opacity:.45 }
-.slots i:first-of-type { border-radius:5px 0 0 5px }
-.slots i:last-of-type { border-radius:0 5px 5px 0 }
-.slots i:only-of-type { width:40px; border-radius:5px }
-.slots .found { border:2px solid var(--accent) }
-.slots .found i { opacity:1 }
-.slots svg { position:absolute; right:-9px; bottom:-9px; padding:2px; border-radius:50%; color:var(--on-accent); background:var(--accent) }
-.learn .note { min-height:1.4em; color:var(--text) }
 .learn .letter { display:inline; margin-left:6px; font:700 15px "Space Mono",monospace }
 .lesson-steps { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 6px }
 .lesson-steps ol { display:contents; list-style:none }

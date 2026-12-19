@@ -15,7 +15,6 @@ export type Cube = {
   made: string[] // turns made in the lesson
   step: string // of the lesson, as the address calls it: see steps.ts
   hold: string // the centers on top and in front, such as UF
-  found?: string[] // in the first lesson
   reached?: { step: string; made: string[] } // the furthest place, to jump back to
   real?: string[] // `made` on the real cube, as far as we know
   grip?: string // `hold` of the real cube, as far as we know
@@ -64,8 +63,14 @@ function lastCube(engine: Engine): Cube | undefined {
   const { start, before, made, hold, step } = cube
   return { start, before, made, hold, step }
 }
-// Before lessons had steps, all turns were in one list.
-const upgrade = ({ turns, ...cube }: any) => ({ before: turns ?? [], made: [], step: 'find', ...cube })
+// Before lessons had steps, all turns were in one list. Later they began with
+// a step to find the pieces.
+const upgrade = ({ turns, found, ...old }: any) => {
+  const cube = { before: turns ?? [], made: [], step: 'yellow', ...old }
+  if (cube.step === 'find') cube.step = 'yellow'
+  if (cube.reached?.step === 'find') cube.reached = undefined
+  return cube
+}
 export function offer({ start, before, made, hold, step }: Cube) {
   try {
     localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step } }))
@@ -113,7 +118,6 @@ function isCube(engine: Engine, v: any): v is Cube {
     optional(v.real, isTurns) &&
     optional(v.grip, isHold) &&
     optional(v.reached, (r) => typeof r?.step === 'string' && isTurns(r.made)) &&
-    optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )
 }
