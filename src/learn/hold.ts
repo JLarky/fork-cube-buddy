@@ -1,6 +1,6 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
-import { placeOf, type Case } from './cases'
+import { placeOf, type Plan } from './method'
 import { pieces } from './cross'
 import type { Cube } from './store'
 
@@ -13,7 +13,7 @@ export const cubes = `<div class="cubes">
 </div>`
 export const behind = () => document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined
 
-const color = (face: string) => colorName(face).toLowerCase()
+export const color = (face: string) => colorName(face).toLowerCase()
 export const edgeName = (edge: string) => [...edge].map(color).join('-')
 
 // How to hold the real cube like the one on screen, if it isn't yet.
@@ -22,51 +22,72 @@ export function regrip(from: string, to: string) {
   return `hold it with ${from[0] === to[0] ? '' : `${color(to[0])} on top and `}${color(to[1])} in front`
 }
 
-// How this edge goes in, and how far we are with it. Step -1 turns the cube.
-export function planLine({ plan, steps }: Case, step: number) {
-  const current = step + plan.length - steps.length
-  if (current < 0) return ''
-  const parts = plan.map((part, i) => {
-    const state = i === current ? 'aria-current="step"' : i < current ? 'class="past"' : ''
-    return `<span ${state}>${part}</span>`
+// The turn after moving aside or out is on the side we just moved to.
+export function planLine({ center, steps, from, hold }: Plan, step: number) {
+  const target = color(center)
+  const parts = steps.map(({ kind, move }, i) => {
+    const edge = i ? 'it' : 'the edge'
+    switch (kind) {
+      case 'aside':
+      case 'out': {
+        const side = direction[placeOf(hold, steps[i + 1].move[0])]
+        return kind === 'aside' ? `move the edge to the ${side}` : `turn the edge out to the ${side}`
+      }
+      case 'next': return `bring ${edge} next to the ${target} center`
+      case 'in': return `turn the ${target} side so white goes down`
+      case 'back': return `put ${color(move[0])} back`
+      case 'lift': return `lift ${edge} to the top`
+      case 'over': return `bring ${edge} over the ${target} center`
+      case 'down': return `turn the ${target} side to bring ${edge} down`
+    }
   })
-  return `<p class="plan">${parts.join(' ')}</p>`
+  if (from !== hold) parts.unshift(`turn the cube to see ${target}`)
+  const current = step + parts.length - steps.length
+  const spans = parts.map((part, i) => {
+    const state = i === current ? 'aria-current="step"' : i < current ? 'class="past"' : ''
+    const last = i === parts.length - 1
+    const words = !i ? part[0].toUpperCase() + part.slice(1) : last ? 'then ' + part : part
+    return `<span ${state}>${words}${last ? '.' : ','}</span>`
+  })
+  return `<p class="plan">${spans.join(' ')}</p>`
 }
+const direction: Record<string, string> = { F: 'front', R: 'right', B: 'back', L: 'left' }
 
 // Turn the whole cube around, yellow still on top, to see the next edge.
 export class Regrasp {
   readonly back = 'grasp-back'
 
   constructor(
-    private known: Case,
+    private plan: Plan,
     private from: string,
     private act: { redraw: () => void; done: (hold: string) => void; back: () => void },
   ) {}
 
   action(action: string) {
     if (action === 'grasp-again') this.act.redraw()
-    if (action === 'grasp-done') this.act.done(this.known.hold)
+    if (action === 'grasp-done') this.act.done(this.plan.hold)
     if (action === 'grasp-back') this.act.back()
   }
   render(above: string) {
-    const { hold, why = '' } = this.known
+    const { hold, center } = this.plan
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
-    return `${planLine(this.known, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
-      <p>${why}</p>
+    return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
+      <p>Now you can see the ${color(center)} center.</p>
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
   }
   options(): CubeOptions {
-    const { hold, edge, placed } = this.known
+    const { hold, center, placed } = this.plan
+    const edge = 'U' + center
     return {
       orientation: hold,
       carry: this.from,
       steady: true,
       behind: behind(),
       marks: [{ piece: edge }, { piece: edge[1], tone: 'place' }],
-      only: [...pieces, 'D', edge[1], ...placed.map((e) => e[1])],
+      only: [...pieces, 'D', edge[1], ...placed],
     }
   }
 }

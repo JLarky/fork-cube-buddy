@@ -8,12 +8,12 @@ import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
-import { between } from './cases'
-import { detourScene, lessonScene, PlaceEdge } from './edge'
+import { between } from './method'
+import { lessonScene, PlaceEdge } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { edgeStep, jump, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
-import { detour, history, holdAfter } from './track'
+import { history } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -118,24 +118,23 @@ export class Learn {
         (changes) => this.change(changes),
         () => go(made),
       )
-    const path = history(engine, cube)
-    const { finished, active } = path.at(-1)!
-    const spot = [active, finished].find((s) => s && stepOf(s) === cube.step)
+    const here = history(engine, cube).at(-1)!
+    const { finished, active, undo } = here
+    const ended = !!finished && stepOf(finished) === cube.step
     const back = () => {
-      if (finished && finished !== spot) this.change({ step: stepOf(finished) })
+      if (finished && !ended) this.change({ step: stepOf(finished) })
       else if (made.length) go(made.slice(0, -1), cube.step)
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
-    if (spot && spot === active && hold !== spot.known.hold)
-      return new Regrasp(spot.known, hold, {
+    if (active && !ended && !undo && hold !== active.plan.hold)
+      return new Regrasp(active.plan, hold, {
         redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    // The hold before this case, if it began with another one.
-    const old = spot === active && !holdAfter(path) ? (holdAfter(path.slice(0, -1)) ?? crossHold) : hold
-    const scene = spot ? lessonScene(spot, path) : detourScene(detour(engine, cube), hold)
+    const old = !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const scene = lessonScene(here, ended)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
       did: (move) => {
@@ -144,7 +143,7 @@ export class Learn {
         if (this.lesson === lesson) go(now, cube.step === 'cross' ? undefined : cube.step, { real: now, grip: hold })
       },
       back: () => (old === hold ? back() : this.change({ hold: old })),
-      next: () => this.change({ step: active ? stepOf(active) : 'cross' }),
+      next: () => this.change({ step: active ? stepOf(active.plan) : 'cross' }),
     })
     return lesson
   }

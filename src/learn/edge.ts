@@ -1,9 +1,9 @@
 import type { CubeOptions } from '../cube'
-import { btn, icon, next } from '../ui'
-import { byCenter, cases, placeOf } from './cases'
+import { btn, colorName, icon, next } from '../ui'
+import { byCenter, local, placeOf, sides, type Places, type Plan } from './method'
 import { pieces } from './cross'
-import { behind, cubes, edgeName, planLine } from './hold'
-import { isPlaced, type Detour, type Here, type Spot } from './track'
+import { behind, color, cubes, edgeName, planLine } from './hold'
+import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
 const words: Record<string, [layer: string, way: string, back: string]> = {
@@ -26,53 +26,68 @@ export type Scene = {
   plan?: string
   title: string
   text?: string
-  note?: string
   move?: string // in this hold
   why?: string // we turn a side back, or don't
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
 }
-const { done: text, edge: last, placed: others } = cases.at(-1)!
-const crossDone: Scene = { title: 'The white cross is done!', text, placed: [...others, last] }
+const crossDone: Scene = {
+  title: 'The white cross is done!',
+  text: 'All four edges match their centers.',
+  placed: sides.map((c) => 'U' + c),
+}
 
-function reason({ known, step }: Spot, path: Here[]) {
-  const { steps, hold, skip } = known
-  const mark = steps[step]?.mark
-  if (mark) return `This time we do turn it back, because ${edgeName(mark)} was already solved.`
-  if (step !== skip?.at) return
-  // Only true if that side had no solved edge to lose when we turned it.
-  const before = path.at(skip.turn - step - 1)
-  const face = steps[skip.turn].move[0]
-  const edge = 'U' + byCenter(hold, face)
-  if (before?.active?.known !== known || before.active.step !== skip.turn) return
-  if (isPlaced(before, edge) || isPlaced(path.at(-1)!, edge)) return
-  const side = words[face][0]
+function reason({ center, flipped, steps, hold, placed }: Plan, step: number, at: Places) {
+  if (flipped && !step)
+    return 'It’s already in the right place, but white faces the wrong way. So it has to come out first.'
+  const now = steps[step]
+  if (now?.kind === 'back')
+    return `This time we do turn it back, because ${edgeName('U' + now.move[0])} was already solved.`
+
+  // Explain a missing restore at the point where it would have been made.
+  const previous = steps[step - 1]?.kind
+  if (previous !== 'in' && previous !== 'over') return
+  const displaced = steps[step - 2]
+  if (displaced?.kind !== 'next' && displaced?.kind !== 'lift') return
+  const face = displaced.move[0]
+  if (face === center || placed.includes(face) || at[face] === 'U' + face) return
+  const side = words[placeOf(hold, face)][0]
   return `We don’t turn the ${side} back. The edge at its bottom isn’t solved yet, so there’s nothing to restore.`
 }
 
-export function lessonScene(spot: Spot, path: Here[]): Scene {
-  const { known, step } = spot
-  const { edge, steps, placed, done } = known
-  const now = steps[step]
-  const about = { edge: now?.mark ?? edge, placed: [...placed, edge], why: reason(spot, path) }
-  if (now) {
-    const { move, title = say(move), text } = now
-    return { ...about, plan: planLine(known, step), title: title + letter(move), text, move }
+export function lessonScene({ at, undo, active, finished, hold }: Here, ended: boolean): Scene {
+  if (undo) {
+    const move = local(hold, undo.move)
+    return { move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
-  if (edge === last) return crossDone
-  return { ...about, title: `The ${edgeName(edge)} edge is in place!`, text: done, next: true }
-}
+  if (!active) return crossDone
+  const plan = ended ? finished! : active.plan
+  const { center, placed, steps } = plan
+  const step = ended ? steps.length : active.step
+  const now = steps[step]
+  const edge = 'U' + (now?.kind === 'back' ? now.move[0] : center)
+  const about = { edge, placed: [...placed, center].map((c) => 'U' + c), why: reason(plan, step, at) }
+  if (ended) {
+    const name = colorName(center)
+    const back = steps.find((s) => s.kind === 'back')
+    const text = back
+      ? `${name} matches its center, and ${color(back.move[0])} is back too.`
+      : `${name} matches its center, so white is in the right place too.`
+    return { ...about, title: `The ${edgeName(edge)} edge is in place!`, text, next: true }
+  }
 
-// Turns of our own, from a cube that is at no known case to the nearest one.
-export function detourScene({ missing, way, lost }: Detour, hold: string): Scene {
-  if (!missing.length) return crossDone
-  if (!way) return { title: 'This case isn’t covered yet.' }
-  const { known, moves } = way
-  const move = placeOf(hold, moves[0][0]) + moves[0].slice(1)
-  const title = lost ? 'Let’s get back on track' : `Let’s set up the ${edgeName(known.edge)} edge`
-  const note = moves.length > 1 ? `${moves.length} turns, then the lesson goes on.` : 'One turn, then the lesson goes on.'
-  return { title, text: `${say(move)}.${letter(move)}`, note, move, edge: known.edge, placed: [...known.placed, known.edge] }
+  const move = local(plan.hold, expected(active))
+  let text
+  if (active.half) text = 'One more quarter turn in the same direction.'
+  else if (steps[step + 2]?.kind === 'back')
+    text = `White-${color(now.move[0])} moves out for a moment. You’ll put it back in two turns.`
+  else if (move === 'U2') text = 'Either direction is fine. Here it takes two turns.'
+  else if (now.kind === 'in' && !step) text = `The edge is already connected to the ${color(center)} center.`
+  const title = now.kind === 'lift' && move[0] === 'B' && !move.endsWith('2') && !active.half
+    ? 'Turn the back side so the edge goes up'
+    : say(move)
+  return { ...about, plan: planLine(plan, step), title: title + letter(move), text, move }
 }
 
 export class PlaceEdge {
@@ -102,10 +117,9 @@ export class PlaceEdge {
   }
 
   render(above: string) {
-    const { plan = '', title, text, note, move, why, next: more } = this.scene
+    const { plan = '', title, text, move, why, next: more } = this.scene
     return `${plan}<h2>${title}</h2>
       ${text ? `<p>${text}</p>` : ''}
-      ${note ? `<small>${note}</small>` : ''}
       ${why ? `<small class="why">${icon('Lightbulb', 16)}<span>${why}</span></small>` : ''}
       ${above}${cubes}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it', this.doing)}</div>` : ''}
