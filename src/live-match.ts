@@ -388,7 +388,9 @@ export class LiveMatcher {
     return this.states.some((_, i) => sightings.every((s) => !s.misses[i]))
   }
 
-  private observe(detections: Detection[], at: number) {
+  // Learn also needs aligned grids when a missed sequence puts the cube
+  // outside the two-turn neighborhood used by the guided matcher.
+  grids(detections: Detection[]) {
     const views: View[] = []
     for (const d of detections) {
       if (d.confidence < 0.72) continue
@@ -398,11 +400,15 @@ export class LiveMatcher {
     }
     for (let i = 0; i < views.length; i++) {
       for (let j = 0; j < i; j++) {
-        if (!align(views[i], views[j])) {
-          return { views: [], sightings: [], cells: 0, invalid: true }
-        }
+        if (!align(views[i], views[j])) return
       }
     }
+    return views
+  }
+
+  private observe(detections: Detection[], at: number) {
+    const views = this.grids(detections)
+    if (!views) return { views: [], sightings: [], cells: 0, invalid: true }
     const sightings = views.map((view) => this.sight(view, at))
     if (!this.plausible(sightings)) {
       return { views: [], sightings: [], cells: 0, invalid: true }

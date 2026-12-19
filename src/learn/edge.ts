@@ -53,7 +53,7 @@ function reason({ center, flipped, steps, hold, placed }: Plan, step: number, at
   const face = displaced.move[0]
   if (face === center || placed.includes(face) || at[face] === 'U' + face) return
   const side = words[placeOf(hold, face)][0]
-  return `We don’t turn the ${side} back. The edge at its bottom isn’t solved yet, so there’s nothing to restore.`
+  return `We leave the ${side} as it is. The edge at its bottom isn’t solved yet, so there’s nothing to restore.`
 }
 
 export function lessonScene({ at, undo, active, finished, hold }: Here, ended: boolean): Scene {
