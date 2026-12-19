@@ -153,3 +153,60 @@ test('all 18 turns can override the instruction and teach the camera position', 
     }
   }
 })
+
+test('a quarter turn around blue cannot leave the live pair stuck on the wrong hold', async () => {
+  const { Orientation } = await load('pose/orientation')
+  const { camera, standard, sides, project, visible } = await load('pose/geometry')
+  const { Quaternion, Vector3 } = await import('three')
+  const state = engine.apply(solved, "L F U2 D R2 F' U B2 L2 R")
+  const tracker = new Orientation(engine)
+  const model = camera(480)
+  const t = new Vector3(0, 0, -7)
+  const actual = standard('DL') // yellow, orange and blue
+  const wrong = actual.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2))
+  const outline = { q: wrong, t }
+  let at = 0
+
+  // Paint only the sticker interiors. A finger covers the blue center.
+  function picture(q, cube) {
+    const data = new Uint8ClampedArray(480 * 480 * 4)
+    for (const s of sides) {
+      if (!visible({ q, t }, s)) continue
+      for (let i = 0; i < 9; i++) {
+        const color = defaultPalette[faces.indexOf(cube[9 * s.face + i])]
+        const rgb = s.face === 5 && i === 4 ? [176, 108, 79] : [color[0] * 0.91, color[1] * 0.73, color[2] * 0.53]
+        const u = (((i % 3) - 1) * 2) / 3
+        const v = ((Math.floor(i / 3) - 1) * 2) / 3
+        for (let a = -8; a <= 8; a++)
+          for (let b = -8; b <= 8; b++) {
+            const p = s.at(u + a / 40, v + b / 40)
+            const [x, y] = project({ q, t }, p, model).map(Math.round)
+            for (let dy = -1; dy <= 1; dy++)
+              for (let dx = -1; dx <= 1; dx++) data.set([...rgb, 255], 4 * ((y + dy) * 480 + x + dx))
+          }
+      }
+    }
+    return { width: 480, height: 480, data }
+  }
+  const see = (image, known) => tracker.update({ image, camera: model, n: 3, at: (at += 50) }, outline, known)
+  const initial = picture(wrong, state)
+  let result
+  for (let i = 0; i < 8; i++) result = see(initial, state)
+  assert(!result.dim && result.q.angleTo(wrong) < 0.01)
+  // Same geometric outline and tracker. Only the sticker evidence changes.
+  const corrected = picture(actual, state)
+  for (let i = 0; i < 6; i++) result = see(corrected, state)
+  assert(!result.dim && result.q.angleTo(actual) < 0.01)
+  const turned = engine.apply(state, 'R')
+  const after = picture(actual, turned)
+  for (const [image, known] of [
+    [after, state],
+    [after, turned],
+    [corrected, state],
+  ]) {
+    for (let i = 0; i < 8; i++) result = see(image, known)
+    assert(!result.dim && result.q.angleTo(actual) < 0.01)
+  }
+  for (let i = 0; i < 10; i++) result = see(corrected, solved)
+  assert(result.dim)
+})
