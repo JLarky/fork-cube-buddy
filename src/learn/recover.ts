@@ -57,7 +57,10 @@ function shortest(engine: Engine, state: string, readings: Reading[]) {
     }
     return true
   }
-  if (fits(stack[0], Array.from(labels, (_, i) => i))) return []
+  // One misclassified sticker alone should never manufacture a move.
+  const changes = tests.reduce((n, { offset, grids }) => n + Math.min(...grids.map((grid) =>
+    grid.filter((c, i) => c && c !== state[offset + i]).length)), 0)
+  if (changes < 2) return
   for (let depth = 1; depth <= 4; depth++) {
     if (!search(0, depth)) return
     if (found) return found

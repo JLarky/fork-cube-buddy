@@ -64,8 +64,7 @@ test('whole crosses with noise, gaps and brief tilts, mirrored and rear views', 
         if (!place) {
           assert(!feed(coach, see(state, p.hold), 6, 1100).confirm)
           place = coach.teach(p.hold, 1600)
-        }
-        else assert(feed(coach, see(state, p.hold), 12, 1100).confirm)
+        } else assert(feed(coach, see(state, p.hold), 12, 1100).confirm)
         assert.equal(place, camera)
         hold = p.hold
         grasps++
@@ -74,7 +73,7 @@ test('whole crosses with noise, gaps and brief tilts, mirrored and rear views', 
         const coach = new FollowCamera(engine, { state, hold, move, phase: 'turn' }, palette, place)
         assert(!feed(coach, see(state), 4).moves)
         const bad = see(state)
-        bad[0].colors[1] = bad[0].colors[3]
+        bad[0].colors[1] = (palette ?? defaultPalette).find((rgb) => rgb !== bad[0].colors[1])
         assert(!feed(coach, bad, 2, 400).moves)
         assert(!feed(coach, [], 2, 600).moves)
         state = engine.apply(state, move)
@@ -114,4 +113,43 @@ test('off-plan moves, split half turns and covered sequences', () => {
   console.log({ wrong, held, accepted })
   assert.equal(wrong, 0)
   assert.equal(held, 0)
+})
+
+test('conflicting scales, isolated misreads and a long look at the wrong side never count as turns', () => {
+  const state = random()
+  const screen = { state, phase: 'turn', hold: 'DF', move: 'L' }
+  const coach = new FollowCamera(engine, screen, undefined, 'B')
+  assert.equal(feed(coach, frame(state, 'F'), 15).status, 'hold')
+  const full = frame(engine.apply(state, 'L'), 'B')
+  const detail = frame(engine.apply(state, 'R'), 'B')
+  for (let at = 1500; at < 3400; at += 100) assert(!coach.read({ at, full, detail }).moves)
+  const noise = frame(state, 'B')
+  noise[1].colors[3] = defaultPalette.find((rgb) => rgb !== noise[1].colors[3])
+  assert(!feed(coach, noise, 20, 3500).moves)
+  assert.deepEqual(feed(coach, full, 15, 5500).moves, ['L'])
+})
+
+test('a slow scan can recover from separately seen faces, never from just one', () => {
+  const state = engine.apply(solved, "L F U2 D R2 F' U")
+  const coach = new FollowCamera(engine, { state, phase: 'turn', hold: 'DF', move: 'B' })
+  feed(coach, [], 15)
+  const grids = frame(engine.apply(state, 'U R F'), 'F')
+  assert.equal(feed(coach, [grids[0]], 15, 1500).status, 'lost')
+  const d = feed(coach, [grids[1]], 15, 3000)
+  assert.deepEqual(d.moves, ['U', 'R', 'F'])
+})
+
+test('all 18 turns can override the instruction and teach the camera position', () => {
+  const state = random()
+  for (const front of ['F', 'B']) {
+    for (const face of faces) for (const suffix of ['', "'", '2']) {
+      const move = face + suffix
+      const coach = new FollowCamera(engine, { state, hold: 'DF', move: face === 'D' ? 'B' : 'D', phase: 'turn' })
+      const after = frame(engine.apply(state, move), front)
+      const d = feed(coach, after, 10)
+      assert.deepEqual(d.moves, [move])
+      assert.equal(coach.place, front)
+      assert(!feed(coach, after, 10, 1000).moves)
+    }
+  }
 })

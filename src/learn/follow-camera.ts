@@ -28,7 +28,7 @@ function dominant(views: View[]) {
   if (first && (!next || area(first) > 1.1 * area(next))) return first.face
 }
 
-function unchanged(state: string, views: View[]) {
+function fits(state: string, views: View[]) {
   return views.length > 0 && views.every((view) => {
     const offset = startOf(view.face)
     const rolls = view.turns === undefined ? [0, 1, 2, 3] : [view.turns]
@@ -87,17 +87,26 @@ export class FollowCamera {
     const { state, hold, move, phase, target } = this.screen
     if (this.done || phase === 'done') return { status: 'got' }
     const match = this.matcher.track(full, move ?? '', at, detail)
-    let views = this.matcher.views
-    if (!views.length) {
-      const wide = this.matcher.grids(full) ?? []
-      const close = detail && this.matcher.grids(detail)
-      views = close && close.length > wide.length ? close : wide
-    }
+    // The guided matcher drops impossible states. Recovery still needs
+    // those grids, even for a move sequence more than two turns away.
+    const wide = this.matcher.grids(full) ?? []
+    const close = detail ? this.matcher.grids(detail) ?? [] : []
+    const views = close.length > wide.length ? close : wide
+    // A cropped grid can snap one tile off and report a sticker as a
+    // center. With all three faces in sight, the second scale can only
+    // corroborate or veto grids at those same physical centers.
+    const other = (views === wide ? close : wide).filter(({ points }) =>
+      views.length < 3 || views.some((v) => {
+        const [x, y] = v.points[4]
+        return Math.hypot(x - points[4][0], y - points[4][1]) < Math.sqrt(area(v)) / 6
+      }),
+    )
     const face = dominant(views)
     const held = this.center.see(face ?? '', at)
-    const same = unchanged(state, views)
+    const agrees = (cube: string) => fits(cube, views) && (!other.length || fits(cube, other))
+    const same = agrees(state)
     this.lastClear ??= at
-    if (same) {
+    if (same && (!this.recovery || views.length >= 2)) {
       this.lastClear = at
       this.recovery = undefined
       if (views.length >= 2) this.anchored = true
@@ -106,7 +115,9 @@ export class FollowCamera {
     if (phase === 'grasp' || phase === 'yellow') {
       if (target && !this.place) return { status: 'confirm' }
       const facing = target ? face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
-      const duration = this.candidate.see(facing && same ? face ?? '' : '', at)
+      // The learner may already have started the next turn. Confirm
+      // the hold by its center, then let the new screen check the turn.
+      const duration = this.candidate.see(facing && (phase === 'grasp' || same) ? face ?? '' : '', at)
       if (duration >= 800 && this.candidate.frames >= 4) {
         this.done = true
         return { status: 'got', confirm: true }
@@ -121,6 +132,12 @@ export class FollowCamera {
     const single = match.faces >= 2 && match.move && !same ? match.move : ''
     if (!single && at - this.lastClear > 850) this.recovery ??= new Recovery()
     const moves = this.recovery ? this.recovery.read(this.engine, state, views, at) : single ? [single] : undefined
+    // Even a partial third side or the other camera scale can veto a
+    // solution from two clear grids. Neither counts as another frame.
+    if (moves?.length && !agrees(this.engine.apply(state, moves.join(' ')))) {
+      this.candidate.see('', at)
+      return { status: this.recovery ? 'lost' : 'checking' }
+    }
     const elapsed = this.candidate.see(moves?.join(' ') ?? '', at)
     if (moves?.length && this.candidate.frames >= 3 && elapsed >= (this.recovery ? 450 : match.strong ? 180 : 320)) {
       this.done = true
