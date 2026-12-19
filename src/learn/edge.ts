@@ -20,12 +20,15 @@ function centers(hold: string) {
 const placeOf = (hold: string, face: string) => faces[centers(hold).indexOf(face)]
 const byCenter = (hold: string, move: string) => centers(hold)[faces.indexOf(move[0])] + move.slice(1)
 
+// Where to look from, instead of the front right. The hold stays the same.
+const views = { left: [0, 1.16], back: [0, 2.85] } satisfies Record<string, [number, number]>
 type Step = {
   move: string
   title: string
   text?: string // instead of the plain words for the turn
   note?: string
-  left?: boolean // look from the other side, to see the left
+  view?: keyof typeof views
+  mark?: string // another edge than the one this case is about
 }
 type Case = {
   hold: string
@@ -34,8 +37,10 @@ type Case = {
   at: string // the places of its two colors in this hold
   steps: Step[]
   done: string
+  view?: Step['view'] // once it is done
 }
 const tilt = 'Tilt your cube a little to see the red center on the left.'
+const peek = 'Peek at the back left of your cube.'
 // The cases the user has shown us so far, not yet a general method.
 const cases: Case[] = [
   {
@@ -66,17 +71,45 @@ const cases: Case[] = [
         title: 'Turn the top until the red side is over the red center',
         text: 'Either direction is fine. Here it takes two turns.',
         note: tilt,
-        left: true,
+        view: 'left',
       },
       {
         move: 'L2',
         title: 'Now turn the red side halfway around',
         text: 'White goes down, next to the white center.',
         note: tilt,
-        left: true,
+        view: 'left',
       },
     ],
     done: 'Red matches its center, so white is in the right place too.',
+    view: 'left',
+  },
+  {
+    hold: 'DF',
+    placed: ['UF', 'UR'],
+    edge: 'UB',
+    at: 'LU',
+    // Seen from the back, left and right swap and "toward you" points away.
+    // Say where the edge goes instead.
+    steps: [
+      {
+        move: "L'",
+        title: 'Connect the white-blue edge to the blue center',
+        text: 'Turn the left side so the white-blue edge goes to the back.',
+        note: `${peek} White-red moves out for a moment. You’ll put it back in two turns.`,
+        view: 'back',
+      },
+      {
+        move: 'B',
+        title: 'Connected! Now turn the blue side so white goes down',
+        text: 'Turn the back side so the white-blue edge goes to the bottom.',
+        note: peek,
+        view: 'back',
+      },
+      { move: 'L', title: 'Now put the white-red edge back', view: 'left', mark: 'UR' },
+    ],
+    done: 'Blue matches its center, and red is back too.',
+    view: 'back',
   },
 ]
 
@@ -172,18 +205,18 @@ export class PlaceEdge {
   }
   options(): CubeOptions {
     const { known } = this
-    const center = known?.edge[1]
-    const local = known?.steps[this.step]?.move
-    const left = (known?.steps[this.step] ?? known?.steps.at(-1))?.left
+    const step = known?.steps[this.step]
+    const view = step ? step.view : known?.view
+    const edge = step?.mark ?? known?.edge
     return {
       steady: true,
       move: this.move,
       duration: this.doing ? this.duration : undefined,
       once: true,
-      twice: local === 'U2', // the top goes step by step, until it fits
-      look: left ? [0, 1.16] : undefined,
-      marks: known && center ? [{ piece: known.edge }, { piece: center, tone: 'place' }] : [],
-      only: [...pieces, 'D', ...(known && center ? [center, ...known.placed.map((edge) => edge[1])] : [])],
+      twice: step?.move === 'U2', // the top goes step by step, until it fits
+      look: view && views[view],
+      marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : [],
+      only: [...pieces, 'D', ...(known ? [known.edge, ...known.placed].map((e) => e[1]) : [])],
     }
   }
 }
