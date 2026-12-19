@@ -93,7 +93,7 @@ export function evidence(frame: Frame, pose: Pose) {
           if (similar(c, sample(x, y + d))) votes++
         }
         if (votes >= 3) even++
-        if (i === n >> 1 && j === n >> 1 && votes >= 3) centers.push({ face: s.face, label })
+        if (i === n >> 1 && j === n >> 1 && votes >= 3 && cosine > 0.18) centers.push({ face: s.face, label })
         for (const step of [1, n]) {
           const k = j * n + i - step
           if ((step === 1 ? !i : !j) || labels[k] < 0 || labels[k] === label) continue

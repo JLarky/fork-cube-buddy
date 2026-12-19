@@ -55,6 +55,41 @@ function search(image: ImageData, [x, y]: Pixel, [a, b]: Pixel, radius: number, 
   return [x + offset * a, y + offset * b] as Pixel
 }
 
+// At low resolution the front grid alone barely constrains tilt. Measure
+// the colored strips extending past it to estimate each adjacent face's
+// projected width. Use the longest bounded run to see past fingers.
+function correctSmallTilt({ camera, image }: Frame, pose: Pose) {
+  const toward = pose.t.clone().normalize().negate()
+  const side = sides.find((s) => s.out.clone().applyQuaternion(pose.q).dot(toward) > 0.94)
+  if (!side) return
+  const scale = -camera.focal / pose.t.z
+  for (const swap of [true, false]) {
+    const old = side.out.clone().applyQuaternion(pose.q)
+    const axis = (swap ? side.up : side.right).clone().applyQuaternion(pose.q)
+    const widths = []
+    for (const sign of [-1, 1]) {
+      const w = []
+      for (let i = -8; i <= 8; i++) {
+        const p = swap ? side.at(i * 0.11, -sign) : side.at(sign, i * 0.11)
+        const [x, y] = project(pose, p, camera)
+        let d = 2
+        for (; d < scale * 0.8; d++) {
+          const c = read(image, [x + sign * d * axis.x, y - sign * d * axis.y])
+          if (!c || Math.max(...c) < 95 || (Math.min(...c) > 0.46 * Math.max(...c) && Math.min(...c) < 175)) break
+        }
+        w.push(d >= scale * 0.8 ? 0 : d - 2)
+      }
+      widths.push(Math.max(...w))
+    }
+    const delta = widths[1] - widths[0]
+    const target = Math.abs(delta) < 2 ? 0 : Math.sign(delta) * (Math.max(...widths) / (2 * scale) + 1 / -pose.t.z)
+    const change = target - axis.dot(toward)
+    if (Math.abs(change) < 0.4)
+      pose.q.premultiply(pose.q.clone().setFromAxisAngle(axis.cross(toward).normalize(), change * 0.86))
+    pose.t.add(old).sub(side.out.clone().applyQuaternion(pose.q))
+  }
+}
+
 export class Edges {
   private colors: (RGB | undefined)[] = []
   private last?: Estimate
@@ -82,7 +117,11 @@ export class Edges {
       pose.q.slerp(prior.q, -0.6)
       pose.t.lerp(prior.t, -0.6)
     }
-    const tracked = refine(frame, pose, last, this.colors)
+    let tracked = refine(frame, pose, last, this.colors)
+    if (!tracked && anchor && -frame.camera.focal / anchor.t.z < 50)
+      tracked = { ...anchor, q: anchor.q.clone(), t: anchor.t.clone() }
+
+    if (tracked && -frame.camera.focal / tracked.t.z < 50) correctSmallTilt(frame, tracked)
     if (!tracked) this.last = undefined
     return this.remember(frame, tracked ?? anchor)
   }
