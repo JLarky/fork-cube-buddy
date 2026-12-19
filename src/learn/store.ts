@@ -16,7 +16,7 @@ export type Cube = {
   hold: string // the centers on top and in front, such as UF
   found?: string[] // in the first lesson
   from?: string // the hold before turning the cube over for the cross
-  edgeFrom?: number // how many turns were made before the first white edge
+  edges?: number[] // how many turns were made before each white edge so far
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -97,7 +97,7 @@ function isCube(engine: Engine, v: any): v is Cube {
     list(v.turns, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m)) &&
     isHold(v.hold) &&
     optional(v.from, isHold) &&
-    optional(v.edgeFrom, (n) => Number.isInteger(n) && n >= 0) &&
+    optional(v.edges, (e) => e.length > 0 && list(e, (n) => Number.isInteger(n) && n >= 0)) &&
     optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )

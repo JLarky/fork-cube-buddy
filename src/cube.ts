@@ -10,6 +10,7 @@ export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
   once?: boolean // show the move one time, then rest before it
+  twice?: boolean // a half turn in two steps
   duration?: number // a single timed move instead of a repeating lesson preview
   piece?: string
   view?: string
@@ -476,6 +477,7 @@ export class Cube {
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
   private once = false
+  private twice = false
   private interactive = false
   private picker?: {
     state: string
@@ -515,6 +517,7 @@ export class Cube {
       move,
       duration,
       once = false,
+      twice = false,
       piece,
       view = 'F',
       orientation = 'UF',
@@ -552,6 +555,7 @@ export class Cube {
 
     this.steady = steady
     this.once = once
+    this.twice = twice
     this.orientation = held(orientation, view)
     this.carried = carry ? held(carry, view) : undefined
     if (this.carried) this.aimWhole(this.carried)
@@ -777,7 +781,9 @@ export class Cube {
       const elapsed = Math.max(0, now - this.start)
       const over = this.once && delay > 0 && elapsed >= duration + 2 * delay
       const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
-      const fraction = T.MathUtils.smoothstep(t, delay, duration + delay)
+      const part = (from: number, to: number) =>
+        T.MathUtils.smoothstep(t, delay + from * duration, delay + to * duration)
+      const fraction = this.twice ? (part(0, 0.42) + part(0.58, 1)) / 2 : part(0, 1)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
       progress = fraction
       if (t >= delay && t < duration + delay) this.request()

@@ -4,7 +4,7 @@ import { colorName, btn, next } from '../ui'
 import { pieces } from './cross'
 import { now, type Cube } from './store'
 
-// The first white edge, straight into the cross around white on the bottom.
+// The white edges, one by one, straight into the cross around white on the bottom.
 // Turns are saved by center (D'), and listed and told as the learner sees
 // them in their hold (U', the top layer).
 const colorOf = (v: string) => colorName(v).toLowerCase()
@@ -20,20 +20,70 @@ function centers(hold: string) {
 const placeOf = (hold: string, face: string) => faces[centers(hold).indexOf(face)]
 const byCenter = (hold: string, move: string) => centers(hold)[faces.indexOf(move[0])] + move.slice(1)
 
-// The cases the user has shown us so far, not yet a general method.
+type Step = {
+  move: string
+  title: string
+  text?: string // instead of the plain words for the turn
+  note?: string
+  left?: boolean // look from the other side, to see the left
+}
 type Case = {
   hold: string
+  placed: string[] // edges that are home already
   edge: string // white first
   at: string // the places of its two colors in this hold
-  connect: string[] // side color to its center
-  insert: string[] // white down
+  steps: Step[]
+  done: string
 }
-const cases: Case[] = [{ hold: 'DF', edge: 'UF', at: 'FU', connect: ["U'", "R'"], insert: ['F'] }]
+const tilt = 'Tilt your cube a little to see the red center on the left.'
+// The cases the user has shown us so far, not yet a general method.
+const cases: Case[] = [
+  {
+    hold: 'DF',
+    placed: [],
+    edge: 'UF',
+    at: 'FU',
+    steps: [
+      { move: "U'", title: 'Connect the white-green edge to the green center' },
+      { move: "R'", title: 'Connect the white-green edge to the green center' },
+      { move: 'F', title: 'Connected! Now turn the green side so white goes down' },
+    ],
+    done: 'Green matches its center, so white is in the right place too.',
+  },
+  {
+    hold: 'DF',
+    placed: ['UF'],
+    edge: 'UR',
+    at: 'FR',
+    steps: [
+      {
+        move: 'R',
+        title: 'Bring the white-red edge up to the top',
+        note: 'From there it goes over the red center, then down into place.',
+      },
+      {
+        move: 'U2',
+        title: 'Turn the top until the red side is over the red center',
+        text: 'Either direction is fine. Here it takes two turns.',
+        note: tilt,
+        left: true,
+      },
+      {
+        move: 'L2',
+        title: 'Now turn the red side halfway around',
+        text: 'White goes down, next to the white center.',
+        note: tilt,
+        left: true,
+      },
+    ],
+    done: 'Red matches its center, so white is in the right place too.',
+  },
+]
 
 const findCase = (state: string, hold: string) =>
   cases.find((c) => {
     const at = [...pieceLocation(state, c.edge)].map((f) => placeOf(hold, f)).join('')
-    return c.hold === hold && c.at === at
+    return c.hold === hold && c.at === at && c.placed.every((edge) => pieceLocation(state, edge) === edge)
   })
 
 // Which layer and which way, as the learner sees it.
@@ -51,13 +101,14 @@ function say(local: string) {
   return `Turn the ${layer} ${local.endsWith("'") ? back : way}.`
 }
 
-export class FirstEdge {
+export class PlaceEdge {
   readonly back = 'edge-back'
   private known?: Case
   private moves: string[] // by center
   private from: number
   private step: number
   private doing = false
+  private more: boolean // the next edge is a known case, too
 
   constructor(
     engine: Engine,
@@ -69,12 +120,13 @@ export class FirstEdge {
     const look = (from: number) => {
       this.from = from
       this.known = findCase(now(engine, { start, hold, turns: turns.slice(0, from) }), hold)
-      return [...(this.known?.connect ?? []), ...(this.known?.insert ?? [])].map((m) => byCenter(hold, m))
+      return this.known?.steps.map(({ move }) => byCenter(hold, move)) ?? []
     }
     this.from = 0
-    this.moves = look(Math.min(cube.edgeFrom!, turns.length))
+    this.moves = look(Math.min(cube.edges!.at(-1)!, turns.length))
     if (turns.slice(this.from).some((m, i) => m !== this.moves[i])) this.moves = look(turns.length)
     this.step = turns.length - this.from
+    this.more = !!findCase(now(engine, cube), hold)
   }
   private get move(): string | undefined {
     return this.moves[this.step]
@@ -82,16 +134,23 @@ export class FirstEdge {
 
   action(action: string) {
     const { turns } = this.cube
+    const earlier = this.cube.edges!.slice(0, -1)
+    const edges = [...earlier, this.from]
     if (this.doing) return
     if (action === 'edge-again') this.change({})
     if (action === 'edge-back')
-      this.change(this.step ? { turns: turns.slice(0, -1), edgeFrom: this.from } : { edgeFrom: undefined })
+      this.change(this.step ? { turns: turns.slice(0, -1), edges } : { edges: earlier.length ? earlier : undefined })
+    if (action === 'edge-next' && this.more) this.change({ edges: [...edges, turns.length] })
     if (action === 'edge-did' && this.move) {
       const made = [...turns, this.move]
       this.doing = true
       this.change({}, false)
-      setTimeout(() => this.change({ turns: made, edgeFrom: this.from }), 800)
+      setTimeout(() => this.change({ turns: made, edges }), this.duration + 100)
     }
+  }
+
+  private get duration() {
+    return this.move?.endsWith('2') ? 1300 : 700
   }
 
   render() {
@@ -102,28 +161,29 @@ export class FirstEdge {
     const edge = `${colorOf('U')}-${color}`
     if (!move)
       return `<h2>The ${edge} edge is in place!</h2>
-        <p>${color[0].toUpperCase() + color.slice(1)} matches its center, so white is in the right place too.</p>
+        <p>${known.done}</p>
         ${stage}${next('edge-next')}`
-    const local = [...known.connect, ...known.insert][step]
-    const title =
-      step < known.connect.length
-        ? `Connect the ${edge} edge to the ${color} center`
-        : `Connected! Now turn the ${color} side so white goes down`
+    const { move: local, title, text, note } = known.steps[step]
     return `<h2>${title}</h2>
-      <p>${say(local)} <small class="letter">${local}</small></p>
+      <p>${text ?? say(local)} <small class="letter">${local}</small></p>
+      ${note ? `<small>${note}</small>` : ''}
       ${stage}
       <div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it', this.doing)}</div>`
   }
   options(): CubeOptions {
     const { known } = this
     const center = known?.edge[1]
+    const local = known?.steps[this.step]?.move
+    const left = (known?.steps[this.step] ?? known?.steps.at(-1))?.left
     return {
       steady: true,
       move: this.move,
-      duration: this.doing ? 700 : undefined,
+      duration: this.doing ? this.duration : undefined,
       once: true,
+      twice: local === 'U2', // the top goes step by step, until it fits
+      look: left ? [0, 1.16] : undefined,
       marks: known && center ? [{ piece: known.edge }, { piece: center, tone: 'place' }] : [],
-      only: [...pieces, 'D', ...(center ? [center] : [])],
+      only: [...pieces, 'D', ...(known && center ? [center, ...known.placed.map((edge) => edge[1])] : [])],
     }
   }
 }

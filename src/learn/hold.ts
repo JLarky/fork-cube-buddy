@@ -21,7 +21,7 @@ export class TurnOver {
   action(action: string) {
     const { from = 'UF' } = this.cube
     if (action === 'hold-again') this.change({})
-    if (action === 'hold-next') this.change({ edgeFrom: this.cube.turns.length })
+    if (action === 'hold-next') this.change({ edges: [this.cube.turns.length] })
     if (action === 'hold-done') this.change({ hold: crossHold })
     if (action === 'hold-back') this.change(this.held ? { hold: from, from } : { from: undefined })
   }

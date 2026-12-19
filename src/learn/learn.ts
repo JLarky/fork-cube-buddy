@@ -8,7 +8,7 @@ import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
-import { FirstEdge } from './edge'
+import { PlaceEdge } from './edge'
 import { crossHold, TurnOver } from './hold'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
@@ -25,7 +25,8 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
-  private lesson?: FindCross | TurnOver | FirstEdge
+  private lesson?: FindCross | TurnOver | PlaceEdge
+  private shown?: string // the hold last on screen
   private savedAt = 0
   private sides = 0
 
@@ -78,9 +79,9 @@ export class Learn {
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
-  private screen(cube: Cube): FindCross | TurnOver | FirstEdge {
-    if (cube.hold === crossHold && cube.edgeFrom !== undefined) {
-      const lesson: FirstEdge = new FirstEdge(this.engine, cube, (changes, leave) => {
+  private screen(cube: Cube): FindCross | TurnOver | PlaceEdge {
+    if (cube.hold === crossHold && cube.edges) {
+      const lesson: PlaceEdge = new PlaceEdge(this.engine, cube, (changes, leave) => {
         // A turn may end after its screen was left.
         if (this.lesson === lesson) this.change(changes, leave)
       })
@@ -170,7 +171,7 @@ export class Learn {
     } else if (action === 'learn-change') {
       save(this.engine, { draft: undefined })
       this.go('review')
-    } else if (action === 'learn-restart') this.change({ found: [], from: undefined, edgeFrom: undefined, hold: 'UF' })
+    } else if (action === 'learn-restart') this.change({ found: [], from: undefined, edges: undefined, hold: 'UF' })
     else if (this.lesson) this.lesson.action(action)
     else this.setup?.action(action)
   }
@@ -188,7 +189,9 @@ export class Learn {
         <div class="row">${restart ? btn('learn-restart', 'Start over', 'RotateCcw', 'link') : ''}
         ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}</div>
       </section>`
-      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...lesson.options() })
+      const glide = lesson instanceof PlaceEdge && this.shown === this.cube.hold
+      this.shown = this.cube.hold
+      return show(now(this.engine, this.cube), { orientation: this.cube.hold, glide, ...lesson.options() })
     }
     const { cube, draft } = load(this.engine)
     usePalette(cube?.palette)
