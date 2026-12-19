@@ -1,4 +1,5 @@
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { gradeBig } from './big-grade'
 import { isSolved, traceBig } from './big-moves'
 import { searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
@@ -28,6 +29,24 @@ function randomCube(solved: string, n: 5 | 7) {
     return pick(layers) + pick(['', "'", '2'])
   })
   return traceBig(solved, moves).at(-1)!
+}
+
+function scrambleGrade(state: string, n: 5 | 7) {
+  const { grade, neighbors, edges, centers, well } = gradeBig(state, n)
+  const labels = {
+    solved: t('Solved', 'Gelöst'),
+    near: t('Almost solved', 'Fast gelöst'),
+    poor: t('Poorly scrambled', 'Schlecht gemischt'),
+    almost: t('Almost scrambled', 'Fast gut gemischt'),
+    well: t('Well scrambled', 'Gut gemischt'),
+  }
+  const limit = (k: number) => t(`up to ${k}`, `bis ${k}`)
+  return `<span class="scramble-grade" tabindex="0" aria-describedby="grade-details">${labels[grade]}
+    <span id="grade-details" role="tooltip">
+      ${t('Same-color neighbors', 'Gleichfarbige Nachbarn')}: <b>${neighbors}</b> (${labels.well}: ${limit(well.neighbors)})<br>
+      ${t('Matching edge pairs', 'Passende Kantenpaare')}: <b>${edges}</b> (${limit(well.edges)})<br>
+      ${t('Centers on their side', 'Mittelsteine auf ihrer Seite')}: <b>${centers}</b> (${limit(well.centers)})
+    </span></span>`
 }
 
 export type BigCallbacks = {
@@ -247,6 +266,7 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
+      ${problems.length ? '' : scrambleGrade(this.state, this.n)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${
