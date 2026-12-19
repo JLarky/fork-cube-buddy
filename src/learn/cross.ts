@@ -33,8 +33,10 @@ export class FindCross {
       this.changed(this.found)
     }
     if (action !== 'cross-show') return
+    // Asking again takes the piece we just showed, then shows the next one.
+    if (this.hint) this.found = [...this.found, this.hint]
     this.hint = this.face = pieces.find((p) => !this.found.includes(p))
-    this.note = 'Here is one! Tap it.'
+    this.note = this.hint ? 'Here is one! Tap it.' : ''
     this.changed(this.found)
   }
   private tap(piece: string) {

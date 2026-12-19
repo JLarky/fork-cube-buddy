@@ -1157,6 +1157,16 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) button.click()
     return
   }
+  if (section instanceof Learn) {
+    // Every screen has one way forward. The camera or review pages don't.
+    const button = main.querySelector<HTMLButtonElement>(
+      e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary, .learn [data-action=cross-show]',
+    )
+    if (!button) return
+    e.preventDefault()
+    if (!e.repeat) button.click()
+    return
+  }
 
   // Follow the visible controls, including the return action in a preview.
   const prev = e.key === 'ArrowLeft'
@@ -1187,8 +1197,12 @@ document.addEventListener('change', (e) => {
   }
 })
 document.addEventListener('click', (e) => {
-  const action = (e.target as Element).closest<HTMLElement>('[data-action]')?.dataset.action
+  const control = (e.target as Element).closest<HTMLElement>('[data-action]')
+  const action = control?.dataset.action
   if (!action) return
+  // After a mouse click, Space goes on with the lesson instead of pressing
+  // the same button again. Keyboard users keep their focus.
+  if (section instanceof Learn && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)

@@ -93,6 +93,7 @@ export function lessonScene({ at, undo, active, finished, hold }: Here, ended: b
 export class PlaceEdge {
   readonly back = 'edge-back'
   doing = false
+  private timer?: number
 
   constructor(
     readonly scene: Scene,
@@ -102,15 +103,20 @@ export class PlaceEdge {
 
   action(action: string) {
     const { move } = this.scene
-    if (this.doing) return
+    // Going on during the animation finishes the turn right away.
+    if (this.doing) return action === 'edge-did' ? this.finish() : undefined
     if (action === 'edge-again') this.act.redraw()
     if (action === 'edge-back') this.act.back()
     if (action === 'edge-next') this.act.next()
     if (action === 'edge-did' && move) {
       this.doing = true
       this.act.redraw()
-      setTimeout(() => this.act.did(byCenter(this.hold, move)), this.duration + 100)
+      this.timer = window.setTimeout(() => this.finish(), this.duration + 100)
     }
+  }
+  private finish() {
+    clearTimeout(this.timer)
+    this.act.did(byCenter(this.hold, this.scene.move!))
   }
   private get duration() {
     return this.scene.move?.endsWith('2') ? 1300 : 700
@@ -122,7 +128,7 @@ export class PlaceEdge {
       ${text ? `<p>${text}</p>` : ''}
       ${why ? `<small class="why">${icon('Lightbulb', 16)}<span>${why}</span></small>` : ''}
       ${above}${cubes}
-      ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it', this.doing)}</div>` : ''}
+      ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${more ? next('edge-next') : ''}`
   }
   options(): CubeOptions {
