@@ -1,6 +1,6 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
-import type { Case } from './cases'
+import { placeOf, type Case } from './cases'
 import { pieces } from './cross'
 import type { Cube } from './store'
 
@@ -38,10 +38,12 @@ export class Regrasp {
     if (action === 'grasp-back') this.act.back()
   }
   render(above: string) {
-    const { hold, edge } = this.known
+    const { hold, why = '' } = this.known
+    const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
+    const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
     return `<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
-      <p>Now you can see the ${edgeName(edge)} edge and its center.</p>
-      <small>Turn it halfway around. Yellow stays on top, and no layer turns.</small>
+      <p>${why}</p>
+      <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
   }

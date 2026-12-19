@@ -18,7 +18,6 @@ export const byCenter = (hold: string, move: string) => centers(hold)[faces.inde
 export type Step = {
   move: string
   title: string
-  text?: string // instead of the plain words for the turn
   note?: string
   mark?: string // another edge than the one this case is about
 }
@@ -27,6 +26,7 @@ export type Case = {
   placed: string[] // edges that are home already
   edge: string // white first
   at: string // the places of its two colors in this hold
+  why?: string // turn the whole cube to this hold first
   steps: Step[]
   done: string
 }
@@ -45,34 +45,28 @@ export const cases: Case[] = [
     done: 'Green matches its center, so white is in the right place too.',
   },
   {
-    hold: 'DF',
+    hold: 'DR', // green is on the right
     placed: ['UF'],
     edge: 'UR',
-    at: 'FR',
+    at: 'RB',
+    why: 'Now you can see the red center.',
     steps: [
       {
-        move: 'R',
-        title: 'Bring the white-red edge up to the top',
-        note: 'From there it goes over the red center, then down into place.',
+        move: 'R2',
+        title: 'Connect the white-red edge to the red center',
+        note: 'White-green moves out for a moment. You’ll put it back in two turns.',
       },
-      {
-        move: 'U2',
-        title: 'Turn the top until the red side is over the red center',
-        text: 'Either direction is fine. Here it takes two turns.',
-      },
-      {
-        move: 'L2',
-        title: 'Now turn the red side halfway around',
-        text: 'White goes down, next to the white center.',
-      },
+      { move: 'F', title: 'Connected! Now turn the red side so white goes down' },
+      { move: 'R2', title: 'Now put the white-green edge back', mark: 'UF' },
     ],
-    done: 'Red matches its center, so white is in the right place too.',
+    done: 'Red matches its center, and green is back too.',
   },
   {
-    hold: 'DB', // from green in front, blue faces away
+    hold: 'DB', // red is on the right
     placed: ['UF', 'UR'],
     edge: 'UB',
     at: 'RU',
+    why: 'Now you can see the white-blue edge and its center.',
     steps: [
       {
         move: "R'",
@@ -83,6 +77,15 @@ export const cases: Case[] = [
       { move: 'R', title: 'Now put the white-red edge back', mark: 'UR' },
     ],
     done: 'Blue matches its center, and red is back too.',
+  },
+  {
+    hold: 'DB',
+    placed: ['UF', 'UR'],
+    edge: 'UB',
+    at: 'RF', // where the red case leaves it
+    why: 'Now you can see the white-blue edge and its center.',
+    steps: [{ move: 'F', title: 'It’s already connected. Turn the blue side so white goes down' }],
+    done: 'Blue matches its center, so white is in the right place too.',
   },
 ]
 

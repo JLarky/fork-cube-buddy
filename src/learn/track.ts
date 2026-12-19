@@ -6,7 +6,7 @@ import { now, type Cube } from './store'
 
 // Where a cube is in the lesson. Only the white edges of the known cases
 // count, so follow just their places: white's first, then the other color's.
-const edges = cases.map(({ edge }) => edge)
+const edges = [...new Set(cases.map(({ edge }) => edge))]
 type Places = string[]
 const home = (at: Places) => at.filter((place, i) => place === edges[i]).length
 
@@ -69,7 +69,8 @@ export function history(engine: Engine, cube: Cube) {
     const ends = before?.ends ?? []
     const here = planned || home(at) >= floor ? points.filter((p) => matches(p, at)) : []
     // Each edge is finished once, however often it comes and goes after that.
-    const finished = before && here.filter((p) => isEnd(p) && !ends.includes(p)).at(-1)
+    const ended = here.filter((p) => isEnd(p) && !ends.some((e) => e.known.edge === p.known.edge))
+    const finished = before && (ended.find((p) => planned && p.known === known) ?? ended.at(-1))
     const next = planned && here.find((p) => p.known === known && p.step === step! + 1 && !isEnd(p))
     const active = next || here.filter((p) => !isEnd(p)).at(-1)
     const done = [...ends, ...points.filter((p) => isEnd(p) && matches(p, at))]

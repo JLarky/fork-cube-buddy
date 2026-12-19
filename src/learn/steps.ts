@@ -9,7 +9,7 @@ import { follows, history, holdAfter, type Spot } from './track'
 // The steps of the lesson, by their names in the address. An edge goes by its
 // center; a cube at no known case finds its way back at `cross`.
 const names: Record<string, string> = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
-const edgeCenters = cases.map(({ edge }) => edge[1])
+const edgeCenters = [...new Set(cases.map(({ edge }) => edge[1]))]
 export const stepOf = ({ known }: Spot) => names[known.edge[1]]
 const steps = ['find', 'yellow', ...edgeCenters.map((center) => names[center])]
 
@@ -76,7 +76,9 @@ const startOf = (path: ReturnType<typeof history>, step: string) =>
 export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
   if (step === 'find' || step === 'yellow') return { step, hold: 'UF', made: [] }
   const { made } = cube.reached!
-  return { step, hold: crossHold, made: made.slice(0, startOf(history(engine, { ...cube, made }), step)) }
+  const path = history(engine, { ...cube, made })
+  const start = startOf(path, step)
+  return { step, hold: holdAfter(path.slice(0, start)) ?? crossHold, made: made.slice(0, start) }
 }
 
 // The cross from its start: no turns made yet, and no edge reached.
