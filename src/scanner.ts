@@ -1,5 +1,5 @@
 import type { Cue } from './lines'
-import { Camera, liveSize, photo, size } from './camera'
+import { bigPhoto, Camera, liveSize, photo, size } from './camera'
 import { displayCorrection, hex, scanPreview } from './palette'
 import { type Detection, type Engine, type RGB } from './engine'
 import { centerOf, outline } from './tracker'
@@ -108,7 +108,7 @@ export class Scanner {
       for (const file of files) {
         let detections: Detection[] = []
         try {
-          detections = big ? engine.detectBig(await photo(file, liveSize), big) : engine.detectAll(await photo(file))
+          detections = big ? await bigPhoto(file, engine, big) : engine.detectAll(await photo(file))
         } catch {
           /* skip unreadable images */
         }
@@ -133,12 +133,11 @@ export class Scanner {
     $('.status').textContent = text
     this.holdUntil = performance.now() + duration
   }
-  // Why is there no side of a big cube? Below about 20 pixels a tile is hard
-  // to read.
+  // Why is there no side of a big cube?
   private advice() {
-    const { tile } = this.camera
-    if (!tile) return t('Hold one side flat to the camera.', 'Halte eine Seite gerade vor die Kamera.')
-    return tile < 20 / liveSize
+    const cube = this.camera.zoom?.cube
+    if (!cube) return t('Hold one side flat to the camera.', 'Halte eine Seite gerade vor die Kamera.')
+    return cube === 'far'
       ? t('Move closer.', 'Komm näher.')
       : t('Show one whole side. Keep fingers off the colors.', 'Zeig eine ganze Seite. Lass die Farben frei.')
   }

@@ -136,8 +136,8 @@ export class BigSetup {
     usePalette(centers)
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
-      'Show one side at a time, close enough to fill most of the picture. Turn slowly.',
-      'Zeig eine Seite nach der anderen, so nah, dass sie fast das ganze Bild füllt. Dreh langsam.',
+      'Show one side at a time, flat to the camera. Turn slowly.',
+      'Zeig eine Seite nach der anderen, gerade vor der Kamera. Dreh langsam.',
     )
     let target = ''
     let cues: Cue[] = ['scan']

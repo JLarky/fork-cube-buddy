@@ -1,15 +1,16 @@
 import { createEngine } from './engine'
+import { scanBig, type Look } from './locate'
 
 const ready = createEngine()
 
-type Sample = { frame: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number }
+type Sample = { frame: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look }
 
-self.onmessage = async ({ data: { frame, live, detail, corners, big } }: MessageEvent<Sample>) => {
+self.onmessage = async ({ data: { frame, live, detail, corners, big, look } }: MessageEvent<Sample>) => {
   const engine = await ready
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
-    const full = engine.detectBig(frame, big)
-    return self.postMessage({ full, tile: full.length ? undefined : engine.tileSize(frame) })
+    const seen = scanBig(engine, frame, big, look ?? {})
+    return self.postMessage({ full: seen.full, seen })
   }
   const full = engine.detectAll(frame, live)
   // Even two good grids can be mostly covered or miscolored. Let Live

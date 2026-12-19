@@ -1,19 +1,22 @@
-import type { Corner, Detection } from './engine'
+import type { Corner, Detection, Engine } from './engine'
+import { scanBig, Zoom, type Area, type Seen } from './locate'
 
 export const size = 360
 export const liveSize = 480
 const maxLiveAge = 300
 const canvas = document.createElement('canvas')
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size, scale = 1) {
+const sizeOf = (image: HTMLVideoElement | ImageBitmap) =>
+  image instanceof HTMLVideoElement ? [image.videoWidth, image.videoHeight] : [image.width, image.height]
+function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size, area: Area = { x: 0.5, y: 0.5, side: 1 }) {
   if (canvas.width !== side) canvas.width = canvas.height = side
-  const w = image instanceof HTMLVideoElement ? image.videoWidth : image.width
-  const h = image instanceof HTMLVideoElement ? image.videoHeight : image.height
+  const [w, h] = sizeOf(image)
   // Match object-fit:cover in the scanner and contain for live mode and photos.
-  const s = (contain ? Math.max(w, h) : Math.min(w, h)) * scale
+  const all = contain ? Math.max(w, h) : Math.min(w, h)
+  const s = all * area.side
   ctx.fillStyle = '#171a20'
   ctx.fillRect(0, 0, side, side)
-  ctx.drawImage(image, (w - s) / 2, (h - s) / 2, s, s, 0, 0, side, side)
+  ctx.drawImage(image, (w - s) / 2 + (area.x - 0.5) * all, (h - s) / 2 + (area.y - 0.5) * all, s, s, 0, 0, side, side)
   return ctx.getImageData(0, 0, side, side)
 }
 
@@ -21,6 +24,23 @@ export async function photo(file: File, side = size) {
   const bitmap = await createImageBitmap(file)
   try {
     return crop(bitmap, true, side)
+  } finally {
+    bitmap.close()
+  }
+}
+
+// A photo of a big cube: first whole, then closer to the cube.
+export async function bigPhoto(file: File, engine: Engine, n: number) {
+  const bitmap = await createImageBitmap(file)
+  try {
+    const zoom = new Zoom(n)
+    for (let i = 0; i < 3; i++) {
+      const seen = scanBig(engine, crop(bitmap, true, liveSize, zoom.look.area), n, zoom.look)
+      if (seen.full.length) return seen.full
+      zoom.update(seen, Math.max(...sizeOf(bitmap)))
+      if (!zoom.look.area) break
+    }
+    return []
   } finally {
     bitmap.close()
   }
@@ -47,8 +67,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   private device = localStorage.device || ''
   private latest: T[] = []
   private latestAt = 0
-  // Big cubes without a whole side: the tile size seen (see Engine.tileSize).
-  tile = 0
+  zoom?: Zoom
 
   constructor(
     private preview: (
@@ -62,10 +81,11 @@ export class Camera<T extends Detection | Corner = Detection> {
     // A Live turn supplies a unique token. Outside a turn only show video.
     private liveTurn?: () => object | undefined,
     private corners = false,
-    // A big cube (5x5, 7x7) is read side by side like a 3x3, at the
-    // larger crop: its tiles are small.
+    // A big cube (5x5, 7x7) is read side by side like a 3x3. Its tiles are
+    // small: take the larger crop, and zoom in on a cube further away.
     private big = 0,
   ) {
+    if (big) this.zoom = new Zoom(big)
     this.video.playsInline = true
     this.video.muted = true
   }
@@ -107,8 +127,9 @@ export class Camera<T extends Detection | Corner = Detection> {
     }
     try {
       const video = device ? { deviceId: { exact: device } } : { facingMode: { ideal: facing } }
+      const sharpest = this.big ? { width: { ideal: 1920 }, height: { ideal: 1440 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { ...video, width: { ideal: 1280 }, height: { ideal: 960 } },
+        video: { ...video, ...sharpest },
         audio: false,
       })
       if (id !== this.request) {
@@ -153,14 +174,17 @@ export class Camera<T extends Detection | Corner = Detection> {
     let capturedAt = -Infinity
     let lastFrame = -1
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; tile?: number }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen }>) => {
       busy = false
       // A seek or preview can replace the turn while the worker is busy.
       if (id !== this.request || turn !== this.liveTurn?.()) return
       if (live && performance.now() - capturedAt > maxLiveAge) return
-      this.latest = data.full
-      this.latestAt = capturedAt
-      this.tile = data.tile ?? 0
+      // Looking near and far in turn, keep a side for Capture a little longer.
+      if (data.full.length || !this.zoom || capturedAt - this.latestAt > 400) {
+        this.latest = data.full
+        this.latestAt = capturedAt
+      }
+      if (data.seen) this.zoom?.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
       this.preview(data.full, false, capturedAt, data.detail)
     }
     const sample = (frameId = video.currentTime) => {
@@ -173,13 +197,14 @@ export class Camera<T extends Detection | Corner = Detection> {
       lastFrame = frameId
       try {
         const { corners, big } = this
-        const frame = crop(video, live, live || corners || big ? liveSize : size)
+        const look = this.zoom?.look
+        const frame = crop(video, live, live || corners || big ? liveSize : size, look?.area)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
-        const detail = live && !corners ? crop(video, true, liveSize, 0.5) : undefined
+        const detail = live && !corners ? crop(video, true, liveSize, { x: 0.5, y: 0.5, side: 0.5 }) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
-        worker.postMessage({ frame, live, detail, corners, big }, transfer)
+        worker.postMessage({ frame, live, detail, corners, big, look }, transfer)
       } catch {
         fail()
       }
