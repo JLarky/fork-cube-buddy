@@ -9,6 +9,7 @@ export function watch(
   read: (rows: Reading[]) => void,
   selected?: Name[],
   palette?: RGB[],
+  state?: () => string | undefined,
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   let stalled: number | undefined
@@ -35,7 +36,11 @@ export function watch(
     try {
       const bitmap = await createImageBitmap(video)
       if (done) bitmap.close()
-      else worker.postMessage({ bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette }, [bitmap])
+      else
+        worker.postMessage(
+          { bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette, state: state?.() },
+          [bitmap],
+        )
     } catch {
       busy = false
       read([])
@@ -64,11 +69,13 @@ export class View {
   lost() {
     this.last = undefined
   }
-  pair(q: Quaternion) {
-    this.last = q
-    if (this.target) {
-      this.lineUp(this.target)
-      this.target = undefined
+  pair(q: Quaternion, trusted = true) {
+    if (trusted) {
+      this.last = q
+      if (this.target) {
+        this.lineUp(this.target)
+        this.target = undefined
+      }
     }
     const near = q.clone()
     if (this.offset) near.premultiply(this.offset)
@@ -111,12 +118,14 @@ export const pairMarkup = `<div class="pose-pair">${['Your side', 'Far side']
 
 export function display(pair: HTMLElement, n: number, row: Reading | undefined, view: View, colors = row?.colors) {
   pair.dataset.camera = view.rear ? 'near' : 'far'
-  pair.classList.toggle('lost', !row?.q)
-  if (!row?.q) view.lost()
+  pair.classList.toggle('lost', !row?.q || !!row.dim)
+  if (!row?.q || row.dim) view.lost()
   if (!row?.q && pair.dataset.drawn) return
   if (row?.q) pair.dataset.drawn = 'true'
   const near = standard('UF')
-  const rotations = row?.q ? view.pair(new Quaternion().fromArray(row.q)) : [near, near.clone().premultiply(opposite)]
+  const rotations = row?.q
+    ? view.pair(new Quaternion().fromArray(row.q), !row.dim)
+    : [near, near.clone().premultiply(opposite)]
   pair.querySelectorAll('canvas').forEach((canvas, i) => {
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)

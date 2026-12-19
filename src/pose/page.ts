@@ -84,7 +84,11 @@ export class PosePage {
       if (row?.q) times.push(now)
       this.rates.set(name, times)
       card.querySelector('output')!.textContent =
-        times.length + '/s · ' + (row?.ms ?? 0).toFixed(1) + ' ms · ' + (row?.q ? 'tracking' : 'lost')
+        times.length +
+        '/s · ' +
+        (row?.ms ?? 0).toFixed(1) +
+        ' ms · ' +
+        (row?.dim ? 'checking' : row?.q ? 'tracking' : 'lost')
       display(card.querySelector('.pose-pair')!, this.n, row, this.views.get(name) ?? new View(this.rear))
       if (row?.q && row.t)
         draw(
@@ -102,7 +106,11 @@ export class PosePage {
     const status = this.root.querySelector('[role=status]')!
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 960 }, facingMode: this.rear ? 'environment' : 'user' },
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+          facingMode: this.rear ? 'environment' : 'user',
+        },
       })
       if (gen !== this.generation) return stream.getTracks().forEach((t) => t.stop())
       this.stream = stream

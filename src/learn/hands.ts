@@ -10,6 +10,7 @@ export class Hands {
   private pair: HTMLElement
   private view = new View(false)
   private stop?: () => void
+  private state?: string
   private colors: RGB[] = []
 
   constructor(
@@ -37,10 +38,12 @@ export class Hands {
       ([row]) => display(this.pair, 3, row, this.view, this.colors),
       [tracker],
       this.palette,
+      () => this.state,
     )
   }
 
   show(container: Element, state: string) {
+    this.state = state
     this.colors = [...state].map((c) => this.palette[faces.indexOf(c)])
     container.append(this.figure)
     if (!this.stop) display(this.pair, 3, undefined, this.view, this.colors)

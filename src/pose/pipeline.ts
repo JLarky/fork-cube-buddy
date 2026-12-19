@@ -6,10 +6,20 @@ import { Flow } from './flow'
 import type { Engine, RGB } from '../engine'
 import { camera, project, sides, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
 import { Grid } from './grid'
+import { balance } from './light'
+import { Orientation } from './orientation'
 
 export const names = ['Grid', 'Flow', 'Edges', 'Combined'] as const
 export type Name = (typeof names)[number]
-export type Reading = { name: Name; ms: number; confidence: number; q?: number[]; t?: number[]; colors?: RGB[] }
+export type Reading = {
+  name: Name
+  ms: number
+  confidence: number
+  dim?: boolean // tracking, but not sure which side is which
+  q?: number[]
+  t?: number[]
+  colors?: RGB[]
+}
 
 export class Pipeline {
   private locate = new Locate()
@@ -17,6 +27,8 @@ export class Pipeline {
   private lesson: boolean
   private previous = camera(480)
   private grid: Grid
+  private orientation: Orientation
+  private choice?: number
   private combined = new Combined()
   private trackingEdges = false
   private lastAt = -Infinity
@@ -28,12 +40,21 @@ export class Pipeline {
     private engine: Engine,
     private selected: readonly Name[] = names,
   ) {
+    this.orientation = new Orientation(engine)
     this.lesson = selected.length === 1 && selected[0] === 'Edges'
     this.grid = new Grid(engine, this.lesson)
     for (const name of selected) this.smooth.set(name, new Smooth())
   }
 
-  run(image: ImageData, n: number, at: number, palette?: RGB[], model = camera(image.width), full?: ImageData) {
+  run(
+    image: ImageData,
+    n: number,
+    at: number,
+    palette?: RGB[],
+    model = camera(image.width),
+    full?: ImageData,
+    state?: string,
+  ) {
     const input: Frame = { image, n, at, palette, camera: model }
     if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy) {
       this.trackers.Flow = new Flow()
@@ -57,7 +78,7 @@ export class Pipeline {
     const detection = performance.now() - start
     this.lastAt = at
     return this.selected.map((name): Reading => {
-      const frame = name === 'Combined' && full ? { ...input, image: full, camera: camera(full.width) } : input
+      let frame = name === 'Combined' && full ? { ...input, image: full, camera: camera(full.width) } : input
       const before = performance.now()
       const running = this.labels.has(name)
       const elapsed = () =>
@@ -68,11 +89,21 @@ export class Pipeline {
         const locator = name === 'Flow' ? this.flowStart : this.locate
         // Only a fresh tracker may take a model-based initialization.
         // During tracking, Flow sees sticker PnP and Edges sees no anchor.
+        let dim = false
         let pose: Estimate | undefined
         if (name === 'Combined') {
           // Use current detections without Grid's historical orientation veto.
-          const seed = new Grid(this.engine).update(frame, full ? undefined : this.grid.detections)
+          frame = balance(frame)
+          const seed = new Grid(this.engine).update(frame, frame === input ? this.grid.detections : undefined)
           pose = this.combined.update(frame, seed)
+          if (pose) {
+            const result = this.orientation.update(frame, pose, state)
+            pose = { ...pose, q: result.q }
+            dim = result.dim
+            if (result.choice !== this.choice) this.tiles.delete(name)
+            this.choice = result.choice
+            if (result.astray) this.combined = new Combined()
+          }
         } else if (name === 'Grid') pose = grid
         else {
           let seed = this.lesson ? lessonSeed : name === 'Flow' ? grid : undefined
@@ -120,7 +151,15 @@ export class Pipeline {
             }
           }
           const { q, t } = this.smooth.get(name)!.update(pose, at)
-          return { name, q: q.toArray(), t: t.toArray(), colors, confidence: pose.confidence, ms: elapsed() }
+          return {
+            name,
+            dim,
+            q: q.toArray(),
+            t: t.toArray(),
+            colors,
+            confidence: pose.confidence,
+            ms: elapsed(),
+          }
         }
       } catch (error) {
         console.warn(name, error)
