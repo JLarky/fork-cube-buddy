@@ -23,6 +23,12 @@ export class FindCross {
   }
 
   action(action: string) {
+    if (action === 'cross-reset') {
+      this.found = []
+      this.hint = undefined
+      this.note = ''
+      return this.changed(this.found)
+    }
     if (action !== 'cross-show') return
     this.hint = this.face = pieces.find((p) => !this.found.includes(p))
     this.note = 'Here is one! Tap it.'
@@ -39,18 +45,16 @@ export class FindCross {
   }
   private wrong(piece: string) {
     if (this.found.includes(piece)) return 'You already found that one.'
-    const white = piece.includes('U')
-    if (!this.found.includes('U')) {
-      if (piece === 'U') return ''
-      if (piece.length === 1) return `That’s the ${name(piece)} center. We need the white one.`
-      if (piece.length === 3) return 'That’s a corner, it has three colors. A center has one.'
-      return white
-        ? 'Good eye, that one comes next! First find the white center.'
-        : 'That’s an edge, it has two colors. First find the white center.'
-    }
-    if (piece.length === 1) return 'That’s a center, it has one color. Edges have two.'
-    if (piece.length === 3) return 'That’s a corner, it has three colors. Edges have two.'
-    return white ? '' : `That edge is ${name(piece)}. We need one with white.`
+    if (pieces.includes(piece)) return ''
+    const center = !this.found.includes('U')
+    const edges = this.found.length < (center ? 4 : 5)
+    if (piece.length === 1)
+      return center
+        ? `That’s the ${name(piece)} center. We need the white one.`
+        : 'That’s a center, it has one color. Edges have two.'
+    if (piece.length === 3)
+      return `That’s a corner, it has three colors. ${edges ? 'Edges have two.' : 'The white center has one.'}`
+    return `That edge is ${name(piece)}. ${edges ? 'We need one with white.' : 'Only the white center is missing.'}`
   }
 
   render() {
@@ -65,7 +69,8 @@ export class FindCross {
       <ol class="slots">${slots.join('')}</ol>
       <div class="stage"><div id="model"></div></div>
       <p class="note" role="status">${this.note}</p>
-      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}`
+      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}
+      ${this.found.length ? btn('cross-reset', 'Start over', 'RotateCcw', 'link') : ''}`
   }
   options(): CubeOptions {
     const marks: Mark[] = this.found.map((piece) => ({ piece }))
