@@ -2,6 +2,7 @@ import { pieceLocation, type CubeOptions } from '../cube'
 import { faces, type Engine } from '../engine'
 import { colorName, btn, next } from '../ui'
 import { pieces } from './cross'
+import { crossHold } from './hold'
 import { now, type Cube } from './store'
 
 // The white edges, one by one, straight into the cross around white on the bottom.
@@ -119,6 +120,46 @@ const findCase = (state: string, hold: string) =>
     return c.hold === hold && c.at === at && c.placed.every((edge) => pieceLocation(state, edge) === edge)
   })
 
+// Follow the turns made in the lesson, edge by edge. The last one is still to
+// be finished, and there is none if the cube is at no known case.
+export type Edge = { known: Case; from: number; moves: string[]; made: number }
+export const isDone = ({ moves, made }: Edge) => made === moves.length
+export function walk(engine: Engine, cube: Cube): Edge[] {
+  const { made } = cube
+  const edges: Edge[] = []
+  for (let from = 0; ; ) {
+    const known = findCase(now(engine, { ...cube, made: made.slice(0, from) }), crossHold)
+    if (!known) return edges
+    const moves = known.steps.map(({ move }) => byCenter(crossHold, move))
+    const other = moves.findIndex((m, i) => m !== made[from + i])
+    const edge = { known, from, moves, made: other < 0 ? moves.length : other }
+    edges.push(edge)
+    if (!isDone(edge)) return edges
+    from += moves.length
+  }
+}
+// The centers of the edges we can teach, in order.
+export const edgeCenters = cases.map(({ edge }) => edge[1])
+
+// Turns that take a cube from one list of turns to another, in this hold.
+export function between(from: string[], to: string[], hold: string) {
+  let same = 0
+  while (same < from.length && from[same] === to[same]) same++
+  const undo = from
+    .slice(same)
+    .reverse()
+    .map((m) => (m.endsWith('2') ? m : m.endsWith("'") ? m[0] : `${m}'`))
+  const turns: [face: string, quarters: number][] = []
+  for (const move of [...undo, ...to.slice(same)]) {
+    const quarters = move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1
+    const last = turns.at(-1)
+    if (last?.[0] !== move[0]) turns.push([move[0], quarters])
+    else if ((last[1] + quarters) % 4) last[1] = (last[1] + quarters) % 4
+    else turns.pop()
+  }
+  return turns.map(([face, quarters]) => placeOf(hold, face) + ['', '', '2', "'"][quarters]).join(' ')
+}
+
 // Which layer and which way, as the learner sees it.
 const words: Record<string, [layer: string, way: string, back: string]> = {
   U: ['top layer', 'to the left', 'to the right'],
@@ -137,48 +178,35 @@ function say(local: string) {
 export class PlaceEdge {
   readonly back = 'edge-back'
   private known?: Case
-  private moves: string[] // by center
-  private from: number
+  private moves: string[]
   private step: number
   private doing = false
-  private more: boolean // the next edge is a known case, too
 
   constructor(
-    engine: Engine,
     private cube: Cube,
+    edge: Edge | undefined, // none if the cube is at no known case
     private change: (changes: Partial<Cube>, leave?: boolean) => void,
+    private leave: (by: 1 | -1) => void,
   ) {
-    // Follow the turns really made. If they are others, look again from here.
-    const { start, hold, turns } = cube
-    const look = (from: number) => {
-      this.from = from
-      this.known = findCase(now(engine, { start, hold, turns: turns.slice(0, from) }), hold)
-      return this.known?.steps.map(({ move }) => byCenter(hold, move)) ?? []
-    }
-    this.from = 0
-    this.moves = look(Math.min(cube.edges!.at(-1)!, turns.length))
-    if (turns.slice(this.from).some((m, i) => m !== this.moves[i])) this.moves = look(turns.length)
-    this.step = turns.length - this.from
-    this.more = !!findCase(now(engine, cube), hold)
+    this.known = edge?.known
+    this.moves = edge?.moves ?? []
+    this.step = edge?.made ?? 0
   }
   private get move(): string | undefined {
     return this.moves[this.step]
   }
 
   action(action: string) {
-    const { turns } = this.cube
-    const earlier = this.cube.edges!.slice(0, -1)
-    const edges = [...earlier, this.from]
+    const { made } = this.cube
     if (this.doing) return
     if (action === 'edge-again') this.change({})
-    if (action === 'edge-back')
-      this.change(this.step ? { turns: turns.slice(0, -1), edges } : { edges: earlier.length ? earlier : undefined })
-    if (action === 'edge-next' && this.more) this.change({ edges: [...edges, turns.length] })
+    if (action === 'edge-back') this.step ? this.change({ made: made.slice(0, -1) }) : this.leave(-1)
+    if (action === 'edge-next') this.leave(1)
     if (action === 'edge-did' && this.move) {
-      const made = [...turns, this.move]
+      const now = [...made, this.move]
       this.doing = true
       this.change({}, false)
-      setTimeout(() => this.change({ turns: made, edges }), this.duration + 100)
+      setTimeout(() => this.change({ made: now, real: now }), this.duration + 100)
     }
   }
 
@@ -186,9 +214,9 @@ export class PlaceEdge {
     return this.move?.endsWith('2') ? 1300 : 700
   }
 
-  render() {
+  render(above: string) {
     const { known, move, step } = this
-    const stage = '<div class="stage"><div id="model"></div></div>'
+    const stage = `${above}<div class="stage"><div id="model"></div></div>`
     if (!known) return `<h2>This case isn’t covered yet.</h2>${stage}`
     const color = colorOf(known.edge[1])
     const edge = `${colorOf('U')}-${color}`

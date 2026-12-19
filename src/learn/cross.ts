@@ -20,15 +20,18 @@ export class FindCross {
   ) {
     this.found = pieces.filter((p) => found.includes(p))
   }
-  get started() {
-    return this.found.length > 0
-  }
   private get done() {
     return this.found.length === pieces.length
   }
 
   action(action: string) {
     if (action === 'cross-next') return this.leave()
+    if (action === 'cross-clear') {
+      this.found = []
+      this.hint = undefined
+      this.note = ''
+      this.changed(this.found)
+    }
     if (action !== 'cross-show') return
     this.hint = this.face = pieces.find((p) => !this.found.includes(p))
     this.note = 'Here is one! Tap it.'
@@ -57,7 +60,7 @@ export class FindCross {
     return `That edge is ${name(piece)}. ${edges ? 'We need one with white.' : 'Only the white center is missing.'}`
   }
 
-  render() {
+  render(above: string) {
     const slots = pieces.map((piece) => {
       const found = this.found.includes(piece)
       const label = `${name(piece)}${found ? ', found' : ''}`
@@ -67,9 +70,10 @@ export class FindCross {
     return `<h2>${this.done ? 'You found them all!' : 'Find five pieces'}</h2>
       <p>${this.done ? 'These five make the white cross.' : 'Find these 5 pieces on your cube, then tap them here.'}</p>
       <ol class="slots">${slots.join('')}</ol>
-      <div class="stage"><div id="model"></div></div>
+      ${above}<div class="stage"><div id="model"></div></div>
       <p class="note" role="status">${this.note}</p>
-      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}`
+      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}
+      ${this.found.length ? btn('cross-clear', 'Clear', 'RotateCcw', 'link') : ''}`
   }
   options(): CubeOptions {
     const marks: Mark[] = this.found.map((piece) => ({ piece }))

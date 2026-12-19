@@ -13,21 +13,21 @@ export class TurnOver {
   constructor(
     private cube: Cube,
     private change: (changes: Partial<Cube>) => void,
+    private leave: () => void,
   ) {}
   private get held() {
     return this.cube.hold === crossHold
   }
 
   action(action: string) {
-    const { from = 'UF' } = this.cube
     if (action === 'hold-again') this.change({})
-    if (action === 'hold-next') this.change({ edges: [this.cube.turns.length] })
+    if (action === 'hold-next') this.leave()
     if (action === 'hold-done') this.change({ hold: crossHold })
-    if (action === 'hold-back') this.change(this.held ? { hold: from, from } : { from: undefined })
+    if (action === 'hold-back') this.change(this.held ? { hold: 'UF' } : { step: 'find' })
   }
 
-  render() {
-    const stage = '<div class="stage"><div id="model"></div></div>'
+  render(above: string) {
+    const stage = `${above}<div class="stage"><div id="model"></div></div>`
     if (this.held)
       return `<h2>Yellow on top, green in front</h2>
         <p>Great, this is how you’ll hold it for the next part.</p>

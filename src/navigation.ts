@@ -48,9 +48,7 @@ export class Navigation {
     const replace =
       !current ||
       /^(\dx\d\/|learn\/)?(search|scan)$/.test(current.name) ||
-      (this.restoring && current.name.startsWith('learn')) ||
-      // The same page after a turn: its address holds the whole cube.
-      (current.name.startsWith('learn/cube/') && name.startsWith('learn/cube/'))
+      (this.restoring && current.name.startsWith('learn'))
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
     const url = location.pathname + location.search + (name ? '#' + name : '')
     if (replace) history.replaceState({ buddy: id }, '', url)

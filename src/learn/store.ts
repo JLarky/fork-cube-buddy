@@ -3,20 +3,21 @@ import type { Draft } from '../setup'
 import type { Tracked } from '../tracker'
 
 // What Learn v2 remembers, apart from the `progress` of the other modes.
-// The address names the cube and wins over anything stored. sessionStorage
-// adds what belongs to this tab; localStorage only offers the last confirmed
-// cube to a new tab. All record the real cube and never a place in a planned solution, so new
-// lessons can't make a saved cube wrong.
+// The address holds the cube and the exact place in the lesson, and wins over
+// anything stored. sessionStorage adds what belongs to this tab; localStorage
+// only offers the last confirmed cube to a new tab.
 const key = 'learn'
 const version = 1
 
 export type Cube = {
   start: string // as confirmed on the review page
-  turns: string[] // really done since then: R, U', F2, named by center (U is white)
+  before: string[] // turns from then to the lesson: R, U', F2, named by center (U is white)
+  made: string[] // turns made in the lesson
+  step: string // of the lesson, as the address calls it: see steps.ts
   hold: string // the centers on top and in front, such as UF
   found?: string[] // in the first lesson
-  from?: string // the hold before turning the cube over for the cross
-  edges?: number[] // how many turns were made before each white edge so far
+  reached?: { step: string; made: string[] } // the furthest place, to jump back to
+  real?: string[] // `made` on the real cube, as far as we know
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -32,7 +33,8 @@ let unsaved: string | undefined
 export function load(engine: Engine): Saved {
   try {
     const saved = JSON.parse(unsaved ?? sessionStorage.getItem(key) ?? 'null')
-    const { cube, draft } = saved?.version === version ? saved : {}
+    const { cube: old, draft } = saved?.version === version ? saved : {}
+    const cube = old && upgrade(old)
     return {
       cube: isCube(engine, cube)
         ? { ...cube, setup: isDraft(cube.setup) ? cube.setup : undefined }
@@ -56,29 +58,37 @@ export function save(engine: Engine, changes: Saved) {
 }
 function lastCube(engine: Engine): Cube | undefined {
   const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
-  if (saved?.version !== version || !isCube(engine, saved.cube)) return
-  const { start, turns, hold } = saved.cube
-  return { start, turns, hold }
+  const cube = saved?.version === version && saved.cube && upgrade(saved.cube)
+  if (!isCube(engine, cube)) return
+  const { start, before, made, hold, step } = cube
+  return { start, before, made, hold, step }
 }
-export function offer({ start, turns, hold }: Cube) {
+// Before lessons had steps, all turns were in one list.
+const upgrade = ({ turns, ...cube }: any) => ({ before: turns ?? [], made: [], step: 'find', ...cube })
+export function offer({ start, before, made, hold, step }: Cube) {
   try {
-    localStorage.setItem(key, JSON.stringify({ version, cube: { start, turns, hold } }))
+    localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step } }))
   } catch {
     // The address still has it.
   }
 }
 
-// cube/<hold>/<54 letters>/<turns>, such as cube/UF/UUU…BBB/RU'F2
-export const address = ({ start, turns, hold }: Cube) =>
-  ['cube', hold, start, ...(turns.length ? [turns.join('')] : [])].join('/')
+// cube/<hold>/<54 letters>/<turns before>/<step>/<turns made>, such as
+// cube/DF/UUU…BBB/RU'F2/green/D'L', with - for no turns before. Without a
+// step, the lesson starts here.
+export const address = ({ start, before, made, hold, step }: Cube) =>
+  ['cube', hold, start, before.join('') || '-', step, ...(made.length ? [made.join('')] : [])].join('/')
 export function fromAddress(engine: Engine, path: string): Cube | undefined {
-  const [, hold, start, moves = ''] = path.replaceAll('%27', "'").split('/')
-  const turns: string[] = moves.match(/[URFDLB]['2]?/g) ?? []
-  const cube = { start, turns, hold }
-  return turns.join('') === moves && isCube(engine, cube) ? cube : undefined
+  const [, hold, start, first = '', step = 'find', then = ''] = path.replaceAll('%27', "'").split('/')
+  const read = (moves: string): string[] => moves.match(/[URFDLB]['2]?/g) ?? []
+  const cube = { start, before: read(first), made: read(then), hold, step }
+  const whole = cube.before.join('') === first.replace(/^-$/, '') && cube.made.join('') === then
+  return whole && isCube(engine, cube) ? cube : undefined
 }
-export const now = (engine: Engine, cube: Cube) =>
-  cube.turns.length ? engine.apply(cube.start, cube.turns.join(' ')) : cube.start
+export function now(engine: Engine, { start, before, made }: Cube) {
+  const turns = [...before, ...made]
+  return turns.length ? engine.apply(start, turns.join(' ')) : start
+}
 
 // Saved data may be damaged or edited. Check all of it before using any.
 const list = (v: unknown, ok: (item: any) => boolean, length?: number): boolean =>
@@ -87,6 +97,7 @@ const isRGB = (v: unknown) => list(v, (n) => Number.isInteger(n) && n >= 0 && n 
 const isFace = (v: unknown) => typeof v === 'string' && v.length === 1 && faces.includes(v)
 const optional = (v: unknown, ok: (v: any) => boolean) => v === undefined || ok(v)
 const isHold = (v: unknown) => typeof v === 'string' && /^([UD][RFLB]|[RL][UFDB]|[FB][URDL])$/.test(v)
+const isTurns = (v: unknown) => list(v, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m))
 const isState = (v: unknown) =>
   typeof v === 'string' && /^[URFDLB?]{54}$/.test(v) && [...faces].every((f, i) => v[i * 9 + 4] === f)
 
@@ -94,10 +105,12 @@ function isCube(engine: Engine, v: any): v is Cube {
   return (
     isState(v?.start) &&
     engine.valid(v.start) &&
-    list(v.turns, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m)) &&
+    isTurns(v.before) &&
+    isTurns(v.made) &&
+    typeof v.step === 'string' &&
     isHold(v.hold) &&
-    optional(v.from, isHold) &&
-    optional(v.edges, (e) => e.length > 0 && list(e, (n) => Number.isInteger(n) && n >= 0)) &&
+    optional(v.real, isTurns) &&
+    optional(v.reached, (r) => typeof r?.step === 'string' && isTurns(r.made)) &&
     optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )
