@@ -21,6 +21,8 @@ export type CubeOptions = {
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
   onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
+  carry?: string // the grip we come from: show the whole cube turning from it, once
+  steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   face?: string // while picking: turn the cube to show this piece
 }
@@ -359,29 +361,33 @@ function core() {
 
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
-function arrow() {
+function arrow(whole = false) {
   const group = new T.Group()
+  // Around one layer, or a longer and wider band around the entire cube.
+  const { radius, height, from, length, band, head, tip } = whole
+    ? { radius: 2.26, height: 0, from: -1.15, length: 1.85, band: 0.15, head: 0.34, tip: 0.36 }
+    : { radius: 2.19, height: 1, from: -0.5, length: 0.79, band: 0.074, head: 0.22, tip: 0.22 }
   for (const outline of [true, false]) {
     const geometry = new T.BufferGeometry()
     const vertices: number[] = [],
       indices: number[] = []
     function strip(t: number, width: number) {
-      const x = Math.sin(t) * 2.19,
-        z = Math.cos(t) * 2.19
+      const x = Math.sin(t) * radius,
+        z = Math.cos(t) * radius
       const i = vertices.length / 3
-      vertices.push(x, 1 - width, z, x, 1 + width, z)
+      vertices.push(x, height - width, z, x, height + width, z)
       if (i) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
     }
     const pad = outline ? 0.04 : 0
-    for (let i = 0; i <= 24; i++) strip(-0.5 - pad / 2 + (i * 0.79) / 24, 0.074 + pad)
-    strip(0.29 - pad / 2, 0.22 + 1.5 * pad)
-    strip(0.51 + pad, 0)
+    for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * length) / 24, band + pad)
+    strip(from + length - pad / 2, head + 1.5 * pad)
+    strip(from + length + tip + pad, 0)
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geometry.setIndex(indices)
     const mesh = new T.Mesh(
       geometry,
       new T.MeshBasicMaterial({
-        color: outline ? '#ffffff' : '#17213c',
+        color: whole ? (outline ? '#17213c' : '#ffda32') : outline ? '#ffffff' : '#17213c',
         side: T.DoubleSide,
         depthWrite: false,
       }),
@@ -428,6 +434,19 @@ function placeMarker() {
   return group
 }
 
+// Hold the cube first, then look at it from the requested view. Turns and
+// their arrows stay in the original, canonical cube coordinates.
+function held(orientation: string, view = 'F') {
+  const { right, up, out } = basis(Object.hasOwn(normal, view) ? view : 'F')
+  const rotation = new T.Matrix4().makeBasis(right, up, out).transpose()
+  const top = normal[orientation[0]]
+  const front = normal[orientation[1]]
+  if (top && front && top.dot(front) === 0) {
+    rotation.multiply(new T.Matrix4().makeBasis(top.clone().cross(front), top, front).transpose())
+  }
+  return new T.Quaternion().setFromRotationMatrix(rotation)
+}
+
 export class Cube {
   private renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   private canvas = this.renderer.domElement
@@ -439,6 +458,10 @@ export class Cube {
   private hub = mechanism()
   private core = core()
   private guide = arrow()
+  private whole = arrow(true)
+  private air = new T.Group() // turns with the camera, not with the cube
+  private carried?: T.Quaternion // where a turn of the whole cube starts
+  private steady = false
   private place = placeMarker()
   private placeHome?: T.Vector3
   private placeRides = false // the spot travels with its layer instead of waiting for a piece
@@ -473,7 +496,8 @@ export class Cube {
     this.camera.position.z = 13
     this.configureHub(style)
     this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.place)
-    this.scene.add(this.pivot)
+    this.air.add(this.whole)
+    this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
     el.addEventListener('pointerdown', this.down)
@@ -499,6 +523,8 @@ export class Cube {
       look = [0, 0],
       glide = false,
       onTap,
+      carry,
+      steady = false,
       only,
       face,
     }: CubeOptions = {},
@@ -521,16 +547,10 @@ export class Cube {
     this.canvas.style.cursor = this.interactive ? 'grab' : ''
     this.canvas.style.touchAction = this.interactive ? 'none' : ''
 
-    // Hold the cube first, then look at it from the requested view. Turns
-    // and their arrows stay in the original, canonical cube coordinates.
-    const { right, up, out } = basis(Object.hasOwn(normal, view) ? view : 'F')
-    const rotation = new T.Matrix4().makeBasis(right, up, out).transpose()
-    const top = normal[orientation[0]]
-    const front = normal[orientation[1]]
-    if (top && front && top.dot(front) === 0) {
-      rotation.multiply(new T.Matrix4().makeBasis(top.clone().cross(front), top, front).transpose())
-    }
-    this.orientation.setFromRotationMatrix(rotation)
+    this.steady = steady
+    this.orientation = held(orientation, view)
+    this.carried = carry ? held(carry, view) : undefined
+    if (this.carried) this.aimWhole(this.carried)
     // A change of top color needs a whole-cube flip, not a yaw. Interpolate
     // the grip separately from the learner's camera angle and any face turn.
     this.regrip = from && from.angleTo(this.orientation) > 0.001 ? from : undefined
@@ -627,6 +647,19 @@ export class Cube {
     this.heading = { pitch, yaw }
   }
 
+  // The same for the whole cube. This arrow stays put while the cube turns.
+  private aimWhole(from: T.Quaternion) {
+    const turn = this.orientation.clone().multiply(from.clone().invert())
+    if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w)
+    const axis = new T.Vector3(turn.x, turn.y, turn.z).normalize()
+    this.orient(0, 0)
+    const near = normal.F.clone()
+      .applyQuaternion(this.air.quaternion.clone().invert())
+      .projectOnPlane(axis)
+      .normalize()
+    this.whole.setRotationFromMatrix(new T.Matrix4().makeBasis(axis.clone().cross(near), axis, near))
+  }
+
   // Wrap the arrow around a turn axis, with its middle nearest the viewer.
   private aim(axis: T.Vector3, sign: number) {
     this.orient(0, 0)
@@ -679,8 +712,8 @@ export class Cube {
   }
 
   private orient(pitch: number, yaw: number, grip = this.orientation) {
-    this.pivot.rotation.set(0.44 + this.look[0] + pitch, -0.58 + this.look[1] + yaw, 0)
-    this.pivot.quaternion.multiply(grip)
+    this.air.rotation.set(0.44 + this.look[0] + pitch, -0.58 + this.look[1] + yaw, 0)
+    this.pivot.quaternion.copy(this.air.quaternion).multiply(grip)
   }
 
   private request = () => {
@@ -708,7 +741,13 @@ export class Cube {
     }
     this.last = now
     let grip = this.orientation
-    if (this.regrip) {
+    if (this.carried) {
+      // Show the old grip for a moment, then turn the cube over slowly.
+      const fraction = T.MathUtils.smoothstep(now - this.start, 900, 3300)
+      grip = this.carried.clone().slerp(this.orientation, fraction)
+      if (fraction === 1) this.carried = undefined
+      this.request()
+    } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)
       if (fraction < 1) this.request()
@@ -717,7 +756,9 @@ export class Cube {
     this.orient(this.pitch, this.yaw, grip)
     // Recenter the perspective projection when at rest; leave room for corners
     // to swing out when dragging or showing a move.
-    const offset = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
+    const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
+    const offset = this.steady ? 1 : away
+    this.whole.visible = !!this.carried && away < 0.3
     this.guide.visible = !!this.turn && !this.turn.duration && offset < 0.3
     const aspect = this.camera.aspect
     const span = (this.turn ? 5.34 : 4.93 + 0.41 * offset) / Math.min(1, aspect)

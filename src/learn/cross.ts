@@ -4,10 +4,11 @@ import { btn, colorName, icon, next } from '../ui'
 
 // The first lesson: find the white center and the four white edges. Pieces
 // are named by their colors in the order the 3D cube reports them.
-const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
+export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
 const name = (piece: string) => [...piece].reverse().map((c) => colorName(c).toLowerCase()).join(' and ')
 
 export class FindCross {
+  readonly back = 'learn'
   private note = ''
   private hint?: string
   private face?: string // turn the cube to this piece, once
@@ -15,20 +16,19 @@ export class FindCross {
   constructor(
     private found: string[],
     private changed: (found: string[]) => void,
+    private leave: () => void,
   ) {
     this.found = pieces.filter((p) => found.includes(p))
+  }
+  get started() {
+    return this.found.length > 0
   }
   private get done() {
     return this.found.length === pieces.length
   }
 
   action(action: string) {
-    if (action === 'cross-reset') {
-      this.found = []
-      this.hint = undefined
-      this.note = ''
-      return this.changed(this.found)
-    }
+    if (action === 'cross-next') return this.leave()
     if (action !== 'cross-show') return
     this.hint = this.face = pieces.find((p) => !this.found.includes(p))
     this.note = 'Here is one! Tap it.'
@@ -69,8 +69,7 @@ export class FindCross {
       <ol class="slots">${slots.join('')}</ol>
       <div class="stage"><div id="model"></div></div>
       <p class="note" role="status">${this.note}</p>
-      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}
-      ${this.found.length ? btn('cross-reset', 'Start over', 'RotateCcw', 'link') : ''}`
+      ${this.done ? next('cross-next') : btn('cross-show', 'Show me one', 'Lightbulb')}`
   }
   options(): CubeOptions {
     const marks: Mark[] = this.found.map((piece) => ({ piece }))

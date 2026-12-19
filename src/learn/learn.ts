@@ -8,6 +8,7 @@ import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
+import { daisyHold, TurnOver } from './hold'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
 type Callbacks = {
@@ -23,7 +24,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
-  private lesson?: FindCross
+  private lesson?: FindCross | TurnOver
   private savedAt = 0
   private sides = 0
 
@@ -65,11 +66,7 @@ export class Learn {
       this.cube = linked && (cube?.start === linked.start ? { ...cube, ...linked } : linked)
       if (!this.cube) return
       save(this.engine, { cube: this.cube })
-      this.lesson = new FindCross(this.cube.found ?? [], (found) => {
-        this.cube = { ...this.cube!, found }
-        save(this.engine, { cube: this.cube })
-        this.cb.redraw()
-      })
+      this.lesson = this.screen(this.cube)
       return
     }
     const entered = draft?.setup ?? (cube && review(cube))
@@ -78,6 +75,21 @@ export class Learn {
     this.setup = this.entry(aimed.source)
     this.setup.restore(aimed)
     this.before = draft?.before
+  }
+  // Which screen follows from the cube, so a reload opens the same one.
+  private screen(cube: Cube) {
+    if (cube.hold === daisyHold || cube.from) return new TurnOver(cube, (changes) => this.change(changes))
+    return new FindCross(
+      cube.found ?? [],
+      (found) => this.change({ found }, false),
+      () => this.change({ from: cube.hold }),
+    )
+  }
+  private change(changes: Partial<Cube>, leave = true) {
+    this.cube = { ...this.cube!, ...changes }
+    save(this.engine, { cube: this.cube })
+    if (leave) this.lesson = this.screen(this.cube)
+    this.cb.redraw()
   }
   private close() {
     if (this.setup?.page === 'scan') this.keep()
@@ -150,7 +162,8 @@ export class Learn {
     } else if (action === 'learn-change') {
       save(this.engine, { draft: undefined })
       this.go('review')
-    } else if (this.lesson) this.lesson.action(action)
+    } else if (action === 'learn-restart') this.change({ found: [], from: undefined, hold: 'UF' })
+    else if (this.lesson) this.lesson.action(action)
     else this.setup?.action(action)
   }
 
@@ -158,13 +171,16 @@ export class Learn {
     if (this.setup) return this.setup.render()
     const main = document.querySelector('main')!
     if (this.cube) {
+      const lesson = this.lesson!
+      const restart = lesson instanceof TurnOver || lesson.started
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
-        ${back('learn')}
-        ${this.lesson!.render()}
-        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
+        ${back(lesson.back)}
+        ${lesson.render()}
+        <div class="row">${restart ? btn('learn-restart', 'Start over', 'RotateCcw', 'link') : ''}
+        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}</div>
       </section>`
-      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...this.lesson!.options() })
+      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...lesson.options() })
     }
     const { cube, draft } = load(this.engine)
     usePalette(cube?.palette)

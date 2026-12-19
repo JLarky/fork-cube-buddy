@@ -15,6 +15,7 @@ export type Cube = {
   turns: string[] // really done since then: R, U', F2, named by center (U is white)
   hold: string // the centers on top and in front, such as UF
   found?: string[] // in the first lesson
+  from?: string // the hold before turning the cube over for the daisy
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -84,6 +85,7 @@ const list = (v: unknown, ok: (item: any) => boolean, length?: number): boolean 
 const isRGB = (v: unknown) => list(v, (n) => Number.isInteger(n) && n >= 0 && n < 256, 3)
 const isFace = (v: unknown) => typeof v === 'string' && v.length === 1 && faces.includes(v)
 const optional = (v: unknown, ok: (v: any) => boolean) => v === undefined || ok(v)
+const isHold = (v: unknown) => typeof v === 'string' && /^([UD][RFLB]|[RL][UFDB]|[FB][URDL])$/.test(v)
 const isState = (v: unknown) =>
   typeof v === 'string' && /^[URFDLB?]{54}$/.test(v) && [...faces].every((f, i) => v[i * 9 + 4] === f)
 
@@ -92,7 +94,8 @@ function isCube(engine: Engine, v: any): v is Cube {
     isState(v?.start) &&
     engine.valid(v.start) &&
     list(v.turns, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m)) &&
-    /^([UD][RFLB]|[RL][UFDB]|[FB][URDL])$/.test(v.hold) &&
+    isHold(v.hold) &&
+    optional(v.from, isHold) &&
     optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )
