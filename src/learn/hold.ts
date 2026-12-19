@@ -9,12 +9,18 @@ export const crossHold = 'DF' // yellow on top, green in front
 export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
 const centers = [...faces]
 
-// The big cube, and a small one that shows its other three sides.
+// Two small views beside the lesson cube.
 export const cubes = `<div class="cubes">
   <div class="stage"><div id="model"></div></div>
-  <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
+  <div class="small-views">
+    <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
+    <figure class="cross-progress"><canvas></canvas><figcaption>White cross progress</figcaption></figure>
+  </div>
 </div>`
-export const behind = () => document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined
+export const smallViews = () => ({
+  behind: document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined,
+  progress: document.querySelector<HTMLCanvasElement>('.cross-progress canvas') ?? undefined,
+})
 
 export const color = (face: string) => colorName(face).toLowerCase()
 export const edgeName = (edge: string) => [...edge].map(color).join('-')
@@ -88,7 +94,7 @@ export class Regrasp {
       orientation: hold,
       carry: this.from,
       steady: true,
-      behind: behind(),
+      ...smallViews(),
       marks: [{ piece: edge }, { piece: edge[1], tone: 'place' }],
       only: [...pieces, ...centers, ...placed],
     }

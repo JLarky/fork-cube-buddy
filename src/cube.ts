@@ -27,6 +27,7 @@ export type CubeOptions = {
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   face?: string // while picking: turn the cube to show this piece
+  progress?: HTMLCanvasElement
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -470,6 +471,108 @@ export function halfway(from: string, to: string) {
   return start.clone().slerp(held(to), 0.5).multiply(start.invert())
 }
 
+// Keep a stationary set of pieces apart from the lesson's moving layers and
+// annotations. Only the viewing angle changes between turns.
+class CrossProgress {
+  private blocks = body('simplified', sized(3))
+  private camera = new T.PerspectiveCamera(23, 1, 1, 30)
+  private grip = held('DF')
+  private target = new T.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: T.SRGBColorSpace })
+  private image = new ImageData(1, 1)
+  private motion = matchMedia('(prefers-reduced-motion: reduce)')
+  private frame = 0
+  private last = -Infinity
+  private busy = false
+  private visible = false
+  private canvas?: HTMLCanvasElement
+  private observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.target === this.canvas) this.visible = entry.isIntersecting
+    }
+    this.request()
+  })
+  private resize = new ResizeObserver(() => this.request())
+
+  constructor(private renderer: T.WebGLRenderer) {
+    this.camera.position.z = 13
+    this.blocks.material.uniforms.shine.value = glare(-1)
+    pieces.forEach(({ home, center }, i) => {
+      this.blocks.geometry.attributes.home.setXYZ(i, home.x, home.y, home.z)
+      this.blocks.setMatrixAt(i, new T.Matrix4().makeTranslation(center))
+    })
+    this.motion.addEventListener('change', this.request)
+    document.addEventListener('visibilitychange', this.request)
+  }
+
+  show(canvas: HTMLCanvasElement | undefined, state: string) {
+    this.observer.disconnect()
+    this.resize.disconnect()
+    this.visible = false
+    this.canvas = canvas
+    if (!canvas) return
+    const { paintX, paintY, paintZ } = this.blocks.geometry.attributes
+    const paints = [paintX, paintY, paintZ]
+    pieces.forEach(({ at, stickers }, i) => {
+      const center = stickers.length === 1 && at.y !== -1
+      const placed = stickers.length === 2 && at.y === 1 &&
+        stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)])
+      for (const { axis, index } of stickers) {
+        const color = new T.Color(COLORS[center || placed ? state[index] : '?'])
+        paints[axis].setXYZ(i, color.r, color.g, color.b)
+      }
+    })
+    for (const paint of paints) paint.needsUpdate = true
+    this.observer.observe(canvas)
+    this.resize.observe(canvas)
+  }
+
+  private request = () => {
+    if (this.visible && !document.hidden && !this.frame) this.frame = requestAnimationFrame(this.draw)
+  }
+
+  private draw = async (now: number) => {
+    this.frame = 0
+    const canvas = this.canvas
+    if (!canvas?.isConnected || !this.visible || document.hidden) return
+    const size = Math.round(canvas.clientWidth * this.renderer.getPixelRatio())
+    if (!size) return
+    if (!this.motion.matches) this.request()
+    if (this.busy || now - this.last < 32) return this.request()
+    this.last = now
+    if (size !== this.image.width) {
+      this.target.setSize(size, size)
+      this.image = new ImageData(size, size)
+    }
+    const yaw = this.motion.matches ? -Math.PI / 4 : now * Math.PI / 6000
+    this.blocks.rotation.set(-0.56, yaw, 0)
+    this.blocks.quaternion.multiply(this.grip)
+    this.renderer.setRenderTarget(this.target)
+    this.renderer.render(this.blocks, this.camera)
+    this.renderer.setRenderTarget(null)
+    this.busy = true
+    try {
+      await this.renderer.readRenderTargetPixelsAsync(this.target, 0, 0, size, size, new Uint8Array(this.image.data.buffer))
+      if (canvas !== this.canvas) return
+      if (canvas.width !== size) canvas.width = canvas.height = size
+      canvas.getContext('2d')!.putImageData(this.image, 0, 0)
+    } finally {
+      this.busy = false
+    }
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame)
+    this.motion.removeEventListener('change', this.request)
+    document.removeEventListener('visibilitychange', this.request)
+    this.observer.disconnect()
+    this.resize.disconnect()
+    this.target.dispose()
+    this.blocks.dispose()
+    this.blocks.geometry.dispose()
+    this.blocks.material.dispose()
+  }
+}
+
 export class Cube {
   private renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   private canvas = this.renderer.domElement
@@ -485,6 +588,7 @@ export class Cube {
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: T.Quaternion // where a turn of the whole cube starts
   private steady = false
+  private progress?: CrossProgress
   private behind?: HTMLCanvasElement
   private place = placeMarker()
   private placeHome?: T.Vector3
@@ -556,6 +660,7 @@ export class Cube {
       only,
       face,
       behind,
+      progress,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -578,6 +683,8 @@ export class Cube {
 
     this.steady = steady
     this.behind = behind
+    if (progress) this.progress ??= new CrossProgress(this.renderer)
+    this.progress?.show(progress, state)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
@@ -985,6 +1092,7 @@ export class Cube {
         obj.material.dispose()
       }
     })
+    this.progress?.dispose()
     this.renderer.dispose()
   }
 }

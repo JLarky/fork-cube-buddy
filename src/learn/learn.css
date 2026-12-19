@@ -14,12 +14,19 @@ main:has(.learn) { justify-content:start }
 .lesson-steps .restart svg { color:inherit }
 .learn .match { display:block; color:var(--accent) }
 .cubes { position:relative; display:flex; justify-content:center; align-items:center; gap:8px; width:100% }
-.behind { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); bottom:0; width:min(17svh,180px); margin:0; text-align:center }
-.behind canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
-.behind figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
+.small-views { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); bottom:0; width:min(34svh + 8px,368px,50% - min(41svh,460px)/2 - 14px); display:grid; grid-template-columns:repeat(2,1fr); gap:8px; pointer-events:none; text-align:center }
+.small-views figure { min-width:0; margin:0 }
+.cross-progress canvas { transform:scaleY(-1) } /* WebGL reads from the bottom row up. */
+.small-views canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
+.small-views figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
 @media (max-width:820px) {
   .cubes .stage { flex:0 1 auto; min-width:0 }
-  .behind { position:static; flex:0 0 clamp(90px,29%,150px) }
+  .small-views { position:static; flex:0 0 min(40%,300px) }
+}
+@media (max-width:550px) {
+  .small-views { grid-template-columns:1fr; flex-basis:clamp(90px,29%,120px); gap:4px }
+  .small-views canvas { max-width:calc(100% - 6px); margin:auto }
+  .small-views figcaption { font-size:11px; margin-top:0 }
 }
 .learn .plan { max-width:760px; color:var(--text); font-size:19px; font-weight:600; line-height:1.35; text-wrap:balance }
 .plan [aria-current] { color:var(--accent); font-weight:800 }
@@ -49,7 +56,7 @@ main:has(.learn) { justify-content:start }
   .learn .cubes:has(.live-panel) { justify-content:center }
   .learn .live-panel { position:static; width:min(40%,240px); flex:none; order:-1 }
   .learn .cubes:has(.live-panel) .stage { width:min(41svh,55%) }
-  .learn .cubes:has(.live-panel) .behind { position:static; flex:0 1 14%; min-width:0 }
+  .learn .cubes:has(.live-panel) .small-views { position:static; flex:0 1 14%; min-width:0 }
 }
 @media (max-width:650px) {
   .work.learn:has(.live-panel) { gap:7px }
@@ -62,28 +69,31 @@ main:has(.learn) { justify-content:start }
   .learn .live-tools { padding:2px; gap:2px }
   .learn .live-status { min-height:46px; font-size:13px }
   .learn [data-action=learn-log] { font-size:12px }
-  .learn .cubes:has(.live-panel) .behind { position:absolute; width:15%; left:auto; right:0; bottom:0 }
-  .learn .cubes:has(.live-panel) .behind figcaption { font-size:10px }
+  .learn .cubes:has(.live-panel) .small-views { position:absolute; width:15%; left:auto; right:0; bottom:0 }
+  .learn .cubes:has(.live-panel) .small-views figcaption { font-size:10px }
   .learn .cubes:has(.live-panel) .stage { align-self:start; width:47% }
 }
 
-/* Keep both live projections together above the fixed rear view. */
+/* Keep both live projections together above the small views. */
 .learn .hands { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); top:0; width:min(30svh,29%); margin:0; text-align:center; background:#ffffff08; border-radius:12px; padding-bottom:5px }
 .hands canvas { display:block; width:100%; aspect-ratio:1; transition:opacity .15s }
 .hands figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
 .hands .pose-pair { grid-template-columns:1.5fr 1fr; align-items:end }
 .hands { transition:box-shadow .15s }
 .hands.right { box-shadow:inset 0 0 0 2px #35c98a99 }
+@media (min-width:651px) {
+  .cubes:not(.holding) .hands canvas { width:min(100%,20svh - 46px); margin:auto }
+}
 /* A screen about the hold: the real cube next to the wanted one. */
 .holding .hands.right { box-shadow:inset 0 0 0 5px #35c98a }
 .learn .holding .hands { width:min(39svh,430px,50% - min(41svh,460px)/2 - 14px) }
 .holding .hands .pose-pair { grid-template-columns:1fr }
-.holding .hands .pose-pair > :last-child,.learn .holding .behind { display:none }
+.holding .hands .pose-pair > :last-child,.learn .holding .small-views { display:none }
 body:has(.learn .hands) main { padding-bottom:4px }
 body:has(.learn .hands) header { padding:12px 0 6px }
 @media (max-width:1000px) {
   .learn .cubes:has(.hands) { padding-right:26% }
-  .learn .cubes:has(.hands) :is(.behind,.hands) { position:absolute; left:auto; right:0; width:min(16%,16svh) }
+  .learn .cubes:has(.hands) :is(.small-views,.hands) { position:absolute; left:auto; right:0; width:min(26%,30svh) }
   .learn .cubes:has(.hands) .hands { width:26% }
   .learn .cubes.holding:has(.hands) { padding-right:34%; min-height:calc(32vw + 44px) }
   .learn .cubes.holding:has(.hands) .hands { width:32% }
@@ -92,9 +102,10 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .learn .cubes:has(.hands) { display:grid; grid-template-columns:40% 39% 1fr; gap:3px; padding:0 }
   .learn .cubes:has(.hands) .live-panel { grid-row:1/3; grid-column:1; width:100% }
   .learn .cubes:has(.hands) .stage { grid-column:2; grid-row:1; width:100%; justify-self:center }
-  .learn .cubes:has(.hands) .behind { position:static; width:100%; grid-row:1; grid-column:3 }
+  .learn .cubes:has(.hands) .behind { display:none }
+  .learn .cubes:has(.hands) .small-views { grid-template-columns:1fr; position:static; width:100%; grid-row:1; grid-column:3 }
   .learn .cubes:has(.hands) .hands { position:static; width:100%; grid-row:2; grid-column:2/4 }
-  .learn .cubes:has(.hands) :is(.behind,.hands) canvas { width:min(100%,9svh); margin:auto }
+  .learn .cubes:has(.hands) :is(.small-views,.hands) canvas { width:min(100%,9svh); margin:auto }
   .learn .cubes.holding:has(.hands) { padding:0; min-height:0 }
   .learn .cubes.holding:has(.hands) .hands { width:100% }
   .learn .cubes.holding:has(.hands) .hands canvas { width:min(100%,24svh) }

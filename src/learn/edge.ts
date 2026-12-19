@@ -1,7 +1,7 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, icon, next } from '../ui'
 import { byCenter, local, placeOf, sides, type Places, type Plan } from './method'
-import { behind, color, cubes, edgeName, pieces, planLine } from './hold'
+import { color, cubes, edgeName, pieces, planLine, smallViews } from './hold'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -138,7 +138,7 @@ export class PlaceEdge {
       duration: this.doing ? this.duration : undefined,
       once: true,
       twice: move === 'U2', // the top goes step by step, until it fits
-      behind: behind(),
+      ...smallViews(),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),
       only: [...pieces, 'D', ...[edge ?? '', ...placed].map((e) => e[1] ?? '')],
     }
