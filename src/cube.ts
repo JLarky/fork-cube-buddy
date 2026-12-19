@@ -475,8 +475,7 @@ export function halfway(from: string, to: string) {
 // annotations. Only the viewing angle changes between turns.
 class CrossProgress {
   private blocks = body('simplified', sized(3))
-  private camera = new T.PerspectiveCamera(23, 1, 1, 30)
-  private grip = held('DF')
+  private camera = new T.PerspectiveCamera(T.MathUtils.radToDeg(2 * Math.atan(5.34 / 26)), 1, 1, 30)
   private target = new T.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: T.SRGBColorSpace })
   private image = new ImageData(1, 1)
   private motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -495,7 +494,7 @@ class CrossProgress {
 
   constructor(private renderer: T.WebGLRenderer) {
     this.camera.position.z = 13
-    this.blocks.material.uniforms.shine.value = glare(-1)
+    // The canonical cube already has white on top and green in front.
     pieces.forEach(({ home, center }, i) => {
       this.blocks.geometry.attributes.home.setXYZ(i, home.x, home.y, home.z)
       this.blocks.setMatrixAt(i, new T.Matrix4().makeTranslation(center))
@@ -543,9 +542,8 @@ class CrossProgress {
       this.target.setSize(size, size)
       this.image = new ImageData(size, size)
     }
-    const yaw = this.motion.matches ? -Math.PI / 4 : now * Math.PI / 6000
-    this.blocks.rotation.set(-0.56, yaw, 0)
-    this.blocks.quaternion.multiply(this.grip)
+    const yaw = this.motion.matches ? -0.58 : now * Math.PI / 6000
+    this.blocks.rotation.set(0.44, yaw, 0)
     this.renderer.setRenderTarget(this.target)
     this.renderer.render(this.blocks, this.camera)
     this.renderer.setRenderTarget(null)
