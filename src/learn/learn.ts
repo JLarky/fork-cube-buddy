@@ -8,7 +8,8 @@ import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
-import { daisyHold, TurnOver } from './hold'
+import { FirstEdge } from './edge'
+import { crossHold, TurnOver } from './hold'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
 type Callbacks = {
@@ -24,7 +25,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
-  private lesson?: FindCross | TurnOver
+  private lesson?: FindCross | TurnOver | FirstEdge
   private savedAt = 0
   private sides = 0
 
@@ -77,8 +78,15 @@ export class Learn {
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
-  private screen(cube: Cube) {
-    if (cube.hold === daisyHold || cube.from) return new TurnOver(cube, (changes) => this.change(changes))
+  private screen(cube: Cube): FindCross | TurnOver | FirstEdge {
+    if (cube.hold === crossHold && cube.edgeFrom !== undefined) {
+      const lesson: FirstEdge = new FirstEdge(this.engine, cube, (changes, leave) => {
+        // A turn may end after its screen was left.
+        if (this.lesson === lesson) this.change(changes, leave)
+      })
+      return lesson
+    }
+    if (cube.hold === crossHold || cube.from) return new TurnOver(cube, (changes) => this.change(changes))
     return new FindCross(
       cube.found ?? [],
       (found) => this.change({ found }, false),
@@ -162,7 +170,7 @@ export class Learn {
     } else if (action === 'learn-change') {
       save(this.engine, { draft: undefined })
       this.go('review')
-    } else if (action === 'learn-restart') this.change({ found: [], from: undefined, hold: 'UF' })
+    } else if (action === 'learn-restart') this.change({ found: [], from: undefined, edgeFrom: undefined, hold: 'UF' })
     else if (this.lesson) this.lesson.action(action)
     else this.setup?.action(action)
   }
@@ -172,7 +180,7 @@ export class Learn {
     const main = document.querySelector('main')!
     if (this.cube) {
       const lesson = this.lesson!
-      const restart = lesson instanceof TurnOver || lesson.started
+      const restart = !(lesson instanceof FindCross) || lesson.started
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
         ${back(lesson.back)}

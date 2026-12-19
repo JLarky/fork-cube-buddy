@@ -9,6 +9,7 @@ import { COLORS } from './palette'
 export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
+  once?: boolean // show the move one time, then rest before it
   duration?: number // a single timed move instead of a repeating lesson preview
   piece?: string
   view?: string
@@ -474,6 +475,7 @@ export class Cube {
   private wake = 0
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
+  private once = false
   private interactive = false
   private picker?: {
     state: string
@@ -512,6 +514,7 @@ export class Cube {
     {
       move,
       duration,
+      once = false,
       piece,
       view = 'F',
       orientation = 'UF',
@@ -548,6 +551,7 @@ export class Cube {
     this.canvas.style.touchAction = this.interactive ? 'none' : ''
 
     this.steady = steady
+    this.once = once
     this.orientation = held(orientation, view)
     this.carried = carry ? held(carry, view) : undefined
     if (this.carried) this.aimWhole(this.carried)
@@ -759,7 +763,7 @@ export class Cube {
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
     this.whole.visible = !!this.carried && away < 0.3
-    this.guide.visible = !!this.turn && !this.turn.duration && offset < 0.3
+    this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
     const aspect = this.camera.aspect
     const span = (this.turn ? 5.34 : 4.93 + 0.41 * offset) / Math.min(1, aspect)
     this.camera.fov = T.MathUtils.radToDeg(2 * Math.atan(span / (2 * this.camera.position.z)))
@@ -771,12 +775,13 @@ export class Cube {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
       const elapsed = Math.max(0, now - this.start)
-      const t = delay ? elapsed % (duration + 2 * delay) : elapsed
+      const over = this.once && delay > 0 && elapsed >= duration + 2 * delay
+      const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
       const fraction = T.MathUtils.smoothstep(t, delay, duration + delay)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
       progress = fraction
       if (t >= delay && t < duration + delay) this.request()
-      else if (delay && !this.frame)
+      else if (delay && !over && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
     const { n, pieces } = this.size

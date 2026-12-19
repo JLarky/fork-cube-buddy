@@ -11,3 +11,4 @@ main:has(.learn) { justify-content:start }
 .slots .found i { opacity:1 }
 .slots svg { position:absolute; right:-9px; bottom:-9px; padding:2px; border-radius:50%; color:var(--on-accent); background:var(--accent) }
 .learn .note { min-height:1.4em; color:var(--text) }
+.learn .letter { display:inline; margin-left:6px; font:700 15px "Space Mono",monospace }
