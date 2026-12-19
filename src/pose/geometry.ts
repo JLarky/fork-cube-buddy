@@ -7,8 +7,8 @@ export type Pixel = [number, number]
 export type Match = { p: V; pixel: Pixel; normal?: Pixel; weight?: number }
 export type Estimate = Pose & { confidence: number }
 export type Frame = { image: ImageData; at: number; n: number; camera: CameraModel; palette?: RGB[] }
-export type CameraModel = { center: number; focal: number }
-export const camera = (width: number) => ({ center: width / 2, focal: width * 1.1 })
+export type CameraModel = { cx: number; cy: number; focal: number }
+export const camera = (width: number) => ({ cx: width / 2, cy: width / 2, focal: width * 1.1 })
 export type Tracker = { update(frame: Frame, anchor?: Estimate): Estimate | undefined }
 export const normal = [new V(0, 1, 0), new V(1, 0, 0), new V(0, 0, 1)]
 normal.push(...normal.map((v) => v.clone().negate()))
@@ -27,9 +27,9 @@ export function standard(hold: string) {
   return new Q().setFromEuler(new Euler(0.44, -0.58, 0)).multiply(basis(up.clone().cross(front), up).invert())
 }
 export const visible = ({ q, t }: Pose, s: Side) => -s.out.clone().applyQuaternion(q).dot(t) > 1
-export function project(pose: Pose, p: V, { center, focal }: CameraModel): Pixel {
+export function project(pose: Pose, p: V, { cx, cy, focal }: CameraModel): Pixel {
   const { x, y, z } = p.clone().applyQuaternion(pose.q).add(pose.t)
-  return [center - (focal * x) / z, center + (focal * y) / z]
+  return [cx - (focal * x) / z, cy + (focal * y) / z]
 }
 export const distance = (a: Pixel, b: Pixel) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
@@ -75,8 +75,8 @@ export function fit(initial: Pose, points: Match[], cam: CameraModel, rounds = 5
       const f = cam.focal / depth
       const x = (r.x + t.x) / depth,
         y = (r.y + t.y) / depth
-      const dx = pixel[0] - cam.center - cam.focal * x
-      const dy = pixel[1] - cam.center + cam.focal * y
+      const dx = pixel[0] - cam.cx - cam.focal * x
+      const dy = pixel[1] - cam.cy + cam.focal * y
       const residual = normal ? dx * normal[0] + dy * normal[1] : Math.hypot(dx, dy)
       const w = weight / (1 + (residual / scale) ** 2)
       function add(u: number, v: number) {

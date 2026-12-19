@@ -1,3 +1,5 @@
+import { Locate } from './locate'
+import { evidence, supported, pigment } from './evidence'
 import { Edges } from './edges'
 import { Flow } from './flow'
 import type { Engine, RGB } from '../engine'
@@ -9,11 +11,14 @@ export type Name = (typeof names)[number]
 export type Reading = { name: Name; ms: number; confidence: number; q?: number[]; t?: number[]; colors?: RGB[] }
 
 export class Pipeline {
+  private locate = new Locate()
+  private previous = camera(480)
   private grid: Tracker
   private trackingEdges = false
   private lastAt = -Infinity
   private trackers: Partial<Record<Name, Tracker>> = { Flow: new Flow(), Edges: new Edges() }
   private smooth = new Map<Name, Smooth>()
+  private labels = new Map<Name, number[]>()
   private tiles = new Map<Name, RGB[]>()
   constructor(
     engine: Engine,
@@ -23,12 +28,15 @@ export class Pipeline {
     for (const name of selected) this.smooth.set(name, new Smooth())
   }
 
-  run(image: ImageData, n: number, at: number, palette?: RGB[]) {
-    const frame: Frame = { image, n, at, palette, camera: camera(image.width) }
+  run(image: ImageData, n: number, at: number, palette?: RGB[], model = camera(image.width)) {
+    const frame: Frame = { image, n, at, palette, camera: model }
+    if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy)
+      this.trackers.Flow = new Flow()
+    this.previous = model
     const start = performance.now()
     let anchor: Estimate | undefined
     try {
-      if (!this.trackingEdges || at - this.lastAt > 500) anchor = this.grid.update(frame)
+      if (!this.trackingEdges || at - this.lastAt > 500) anchor = this.locate.update(frame, this.grid.update(frame))
     } catch (error) {
       console.warn('Grid', error)
     }
@@ -38,9 +46,18 @@ export class Pipeline {
       const before = performance.now()
       const elapsed = () => detection + performance.now() - before
       try {
-        const pose = this.trackers[name] ? this.trackers[name].update(frame, anchor) : anchor
+        let pose = this.trackers[name] ? this.trackers[name].update(frame, anchor) : anchor
+        let check = pose && evidence(frame, pose)
+        if (check && pose !== anchor && !supported(check, this.labels.get(name))) {
+          this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
+          pose = anchor
+          check = anchor && evidence(frame, anchor)
+        }
+        if (pose && check) this.labels.set(name, check.tiles)
+        else this.labels.delete(name)
         // The lesson runs Edges alone. Save detector cycles for turn recognition.
         this.trackingEdges = this.selected.length === 1 && name === 'Edges' && !!pose
+        if (this.trackingEdges && pose && check) this.locate.remember(pose, check.tiles)
         if (pose) {
           const colors = this.tiles.get(name) ?? Array(6 * n * n).fill(null)
           this.tiles.set(name, colors)
@@ -50,7 +67,14 @@ export class Pipeline {
               const p = s.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)
               const [x, y] = project(pose, p, frame.camera).map(Math.round)
               const j = 4 * (y * image.width + x)
-              if (x >= 0 && y >= 0 && x < image.width && y < image.height && image.data[j + 3])
+              if (
+                x >= 0 &&
+                y >= 0 &&
+                x < image.width &&
+                y < image.height &&
+                image.data[j + 3] &&
+                pigment([image.data[j], image.data[j + 1], image.data[j + 2]], palette) >= 0
+              )
                 colors[s.face * n * n + i] = [image.data[j], image.data[j + 1], image.data[j + 2]]
             }
           }

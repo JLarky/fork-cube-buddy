@@ -31,8 +31,8 @@ function seeds(d: Detection, side: Side, { camera, n }: Frame) {
   d.points.forEach(([u, v], i) => {
     const x = (2 * (i % n) + 1) / n - 1
     const y = 1 - (2 * Math.floor(i / n) + 1) / n
-    const a = (u - camera.center) / camera.focal,
-      b = (camera.center - v) / camera.focal
+    const a = (u - camera.cx) / camera.focal,
+      b = (camera.cy - v) / camera.focal
     ls.add([x, y, 1, 0, 0, 0, -a * x, -a * y], a)
     ls.add([0, 0, 0, x, y, 1, -b * x, -b * y], b)
   })

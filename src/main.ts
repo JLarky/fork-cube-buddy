@@ -159,7 +159,7 @@ function leavePage(withinGuide = false) {
 }
 
 // Only these entry points are meaningful without the originating lesson.
-// Never let an external link start the camera or change saved progress.
+// The pose lab requests camera access on entry. Lesson links stay manual.
 function openAnchor(name: string) {
   leavePage()
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare

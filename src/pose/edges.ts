@@ -1,7 +1,7 @@
 import type { RGB } from '../engine'
-import { fit, project, sides, visible, type Frame, type Estimate, type Match, type Pixel, type Pose } from './geometry'
+import { fit, project, sides, type Frame, type Estimate, type Match, type Pixel, type Pose } from './geometry'
 
-function read(image: ImageData, [x, y]: Pixel): RGB | undefined {
+export function read(image: ImageData, [x, y]: Pixel): RGB | undefined {
   const k = 4 * (Math.round(y) * image.width + Math.round(x))
   if (x >= 0 && x < image.width && image.data[k + 3]) return [image.data[k], image.data[k + 1], image.data[k + 2]]
 }
@@ -36,7 +36,23 @@ function search(image: ImageData, [x, y]: Pixel, [a, b]: Pixel, radius: number, 
       offset = d
     }
   }
-  if (best > 35) return [x + offset * a, y + offset * b] as Pixel
+  if (best <= 35) return
+  // Average the gradient across the transition. Taking just the strongest
+  // sample biases an oblique or blurred border to one end of the plateau.
+  let sum = 0,
+    total = 0
+  for (let d = offset - step; d <= offset + step; d++) {
+    const lo = 4 * (Math.round(x + (d - 0.5) * a) + w * Math.round(y + (d - 0.5) * b))
+    const hi = 4 * (Math.round(x + (d + 0.5) * a) + w * Math.round(y + (d + 0.5) * b))
+    const m =
+      Math.abs(data[lo] - data[hi]) + Math.abs(data[lo + 1] - data[hi + 1]) + Math.abs(data[lo + 2] - data[hi + 2])
+    if (m > 30) {
+      sum += d * m
+      total += m
+    }
+  }
+  if (total) offset = sum / total
+  return [x + offset * a, y + offset * b] as Pixel
 }
 
 export class Edges {
@@ -59,7 +75,6 @@ export class Edges {
     return pose
   }
   update(frame: Frame, anchor?: Estimate): Estimate | undefined {
-    const { n, camera, image } = frame
     const { last, prior } = this
     if (!last) return this.remember(frame, anchor)
     let pose: Pose = { q: last.q.clone(), t: last.t.clone() }
@@ -67,51 +82,60 @@ export class Edges {
       pose.q.slerp(prior.q, -0.6)
       pose.t.lerp(prior.t, -0.6)
     }
-    let confidence = 0
-    for (const radius of [10, 5, 3]) {
-      const matches: Match[] = []
-      let expected = 0
-      for (const s of sides) {
-        if (!visible(pose, s)) continue
-        for (const swap of [false, true]) {
-          const point = (x: number, y: number) => (swap ? s.at(y, x) : s.at(x, y))
-          const color = (x: number, y: number) =>
-            x < 0 || x >= n ? undefined : this.colors[s.face * n * n + (swap ? x * n + y : y * n + x)]
-          for (let k = 0; k <= n; k++) {
-            const u = (2 * k) / n - 1
-            const start = project(pose, point(u, -1), camera),
-              end = project(pose, point(u, 1), camera)
-            const dx = end[0] - start[0],
-              dy = end[1] - start[1],
-              length = Math.hypot(dx, dy)
-            if (length < n * 6) continue
-            const nx = dy / length,
-              ny = -dx / length
-            const plus = project(pose, point(u + 0.1, 0), camera)
-            const sign = Math.sign((plus[0] - start[0]) * nx + (plus[1] - start[1]) * ny)
-            const normal: Pixel = [sign * nx, sign * ny]
-            for (let j = 0; j < n; j++) {
-              const left = color(k - 1, j),
-                right = color(k, j)
-              if ((!left && !right) || (left && right && diff(left, right) < 60)) continue
-              for (const pos of [0.28, 0.72]) {
-                expected++
-                const p = point(u, (2 * (j + pos)) / n - 1)
-                const pixel = search(image, project(pose, p, camera), normal, radius, left, right)
-                if (pixel) matches.push({ p, pixel, normal })
-              }
+    const tracked = refine(frame, pose, last, this.colors)
+    if (!tracked) this.last = undefined
+    return this.remember(frame, tracked ?? anchor)
+  }
+}
+
+export function refine(
+  { n, camera, image }: Frame,
+  pose: Pose,
+  last: Pose,
+  colors: (RGB | undefined)[],
+): Estimate | undefined {
+  let confidence = 0
+  for (const radius of [10, 5, 3]) {
+    const matches: Match[] = []
+    let expected = 0
+    for (const s of sides) {
+      if (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.065 * pose.t.z) continue
+      for (const swap of [false, true]) {
+        const point = (x: number, y: number) => (swap ? s.at(y, x) : s.at(x, y))
+        const color = (x: number, y: number) =>
+          x < 0 || x >= n ? undefined : colors[s.face * n * n + (swap ? x * n + y : y * n + x)]
+        for (let k = 0; k <= n; k++) {
+          const u = (2 * k) / n - 1
+          const start = project(pose, point(u, -1), camera),
+            end = project(pose, point(u, 1), camera)
+          const dx = end[0] - start[0],
+            dy = end[1] - start[1],
+            length = Math.hypot(dx, dy)
+          if (length < n * 3) continue
+          const nx = dy / length,
+            ny = -dx / length
+          const plus = project(pose, point(u + 0.1, 0), camera)
+          const sign = Math.sign((plus[0] - start[0]) * nx + (plus[1] - start[1]) * ny)
+          const normal: Pixel = [sign * nx, sign * ny]
+          for (let j = 0; j < n; j++) {
+            const left = color(k - 1, j),
+              right = color(k, j)
+            if ((!left && !right) || (left && right && diff(left, right) < 60)) continue
+            for (const pos of n === 3 ? [0.2, 0.4, 0.6, 0.8] : [0.28, 0.72]) {
+              expected++
+              const p = point(u, (2 * (j + pos)) / n - 1)
+              const pixel = search(image, project(pose, p, camera), normal, radius, left, right)
+              if (pixel) matches.push({ p, pixel, normal })
             }
           }
         }
       }
-      confidence = matches.length / Math.max(1, expected)
-      if (matches.length < 14 || confidence < 0.41 || pose.q.angleTo(last.q) > 0.25) {
-        this.prior = undefined
-        this.last = undefined
-        return this.remember(frame, anchor)
-      }
-      pose = fit(pose, matches, camera, 3, radius * 0.55)
     }
-    return this.remember(frame, { ...pose, confidence })
+    confidence = matches.length / Math.max(1, expected)
+    if (matches.length < 14 || confidence < 0.41 || pose.q.angleTo(last.q) > 0.25) {
+      return
+    }
+    pose = fit(pose, matches, camera, 3, radius * 0.55)
   }
+  return { ...pose, confidence }
 }

@@ -1,6 +1,6 @@
 // node scripts/replay-pose.mjs pose-5-....webm [size] [fps] > readings.jsonl
 import { readFile } from 'node:fs/promises'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { runnerImport } from 'vite'
 import { pathToFileURL } from 'node:url'
 
@@ -17,7 +17,46 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     n = Number(process.argv[3] ?? file?.match(/pose-([357])-/)?.[1]),
     fps = Number(process.argv[4] ?? 30)
   if (![3, 5, 7].includes(n) || !(fps > 0)) throw Error('Pass a recording, size (3,5,7) and optional frame rate')
+  const { Focus } = await load('pose/focus')
+  const focus = new Focus()
   const pipeline = new Pipeline(engine)
+  const metadata = JSON.parse(
+    execFileSync('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=width,height',
+      '-of',
+      'json',
+      file,
+    ]),
+  )
+  const { width, height } = metadata.streams[0]
+  const size = Math.max(width, height)
+  // Decode at native resolution so the worker's moving crop is reproducible.
+  const pixels = new Uint8ClampedArray(480 * 480 * 4)
+  function crop(source) {
+    const { cx, cy, focal } = focus.model
+    const scale = (size * 1.1) / focal
+    for (let y = 0, j = 0; y < 480; y++) {
+      const row = Math.floor(size / 2 + (y + 0.5 - cy) * scale)
+      for (let x = 0; x < 480; x++, j += 4) {
+        const col = Math.floor(size / 2 + (x + 0.5 - cx) * scale)
+        if (row < 0 || col < 0 || row >= size || col >= size) {
+          pixels.fill(0, j, j + 4)
+          continue
+        }
+        const i = 4 * (row * size + col)
+        pixels[j] = source[i]
+        pixels[j + 1] = source[i + 1]
+        pixels[j + 2] = source[i + 2]
+        pixels[j + 3] = source[i + 3]
+      }
+    }
+    return { width: 480, height: 480, data: pixels }
+  }
   const ffmpeg = spawn(
     'ffmpeg',
     [
@@ -26,7 +65,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       '-i',
       file,
       '-vf',
-      'fps=' + fps + ',scale=480:480:force_original_aspect_ratio=decrease,pad=480:480:(ow-iw)/2:(oh-ih)/2',
+      'fps=' + fps + ',pad=' + size + ':' + size + ':(ow-iw)/2:(oh-ih)/2',
       '-pix_fmt',
       'rgba',
       '-f',
@@ -38,16 +77,23 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   ffmpeg.on('exit', (code) => {
     if (code) process.exitCode = code
   })
-  let bytes = Buffer.alloc(0),
+  let filled = 0,
     index = 0
-  const length = 480 * 480 * 4
+  const length = size * size * 4
+  const data = new Uint8ClampedArray(length)
   for await (const chunk of ffmpeg.stdout) {
-    bytes = Buffer.concat([bytes, chunk])
-    while (bytes.length >= length) {
-      const data = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, length)
+    let from = 0
+    while (from < chunk.length) {
+      const take = Math.min(chunk.length - from, length - filled)
+      data.set(chunk.subarray(from, from + take), filled)
+      filled += take
+      from += take
+      if (filled < length) continue
+      filled = 0
       const at = (1000 * index++) / fps
-      console.log(JSON.stringify({ at, results: pipeline.run({ width: 480, height: 480, data }, n, at) }))
-      bytes = bytes.subarray(length)
+      const results = pipeline.run(crop(data), n, at, undefined, focus.model)
+      focus.update(results, size)
+      console.log(JSON.stringify({ at, results }))
     }
   }
 }
