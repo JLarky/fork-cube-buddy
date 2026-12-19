@@ -6,9 +6,11 @@ import type { Cue } from '../lines'
 import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
-import { back, btn, next, t } from '../ui'
+import { back, btn, icon, next, t } from '../ui'
 import { FindCross } from './cross'
-import { between } from './method'
+import { between, byCenter } from './method'
+import { LearnLive } from './live'
+import type { Decision, Screen } from './follow-camera'
 import { lessonScene, PlaceEdge } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { edgeStep, jump, reach, restart, settle, stepBar, stepOf } from './steps'
@@ -31,6 +33,7 @@ let latest: Run = {}
 // teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
 // address and what is saved, so a reload and browser Back work the same way.
 export class Learn {
+  private live?: LearnLive
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
@@ -153,7 +156,13 @@ export class Learn {
     if (leave) this.lesson = this.screen(this.cube)
     redraw()
   }
+  private stopLive() {
+    this.live?.dispose()
+    this.live = undefined
+  }
+
   private close() {
+    this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
     this.setup = this.before = this.cube = this.lesson = undefined
@@ -209,7 +218,38 @@ export class Learn {
     save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
   }
 
+  private observed({ moves, confirm }: Decision) {
+    const cube = this.cube!
+    const lesson = this.lesson
+    if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
+      const made = [...cube.made, ...moves]
+      const step = edgeStep(this.engine, { ...cube, made }, cube.step)
+      this.change({ made, step, real: made, grip: cube.hold })
+    } else if (confirm) {
+      if (lesson instanceof Regrasp) lesson.action('grasp-done')
+      if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
+      if (lesson instanceof PlaceEdge) lesson.action('edge-next')
+    }
+  }
+
   action(action: string) {
+    if (action === 'learn-live') {
+      if (this.live) this.stopLive()
+      else this.live = new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), () => {
+        this.stopLive()
+        this.cb.redraw()
+      })
+      return this.cb.redraw()
+    }
+    if (action === 'learn-log') return this.live?.save()
+    if (action === 'learn-flip') {
+      this.live?.flip()
+      return this.cb.redraw()
+    }
+    if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
+    if (action === 'hold-done') this.live?.confirm(crossHold)
+    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
+
     if (action === 'scan' || action === 'manual') {
       const current = this.setup?.save() ?? load(this.engine).draft?.setup
       this.close()
@@ -242,14 +282,41 @@ export class Learn {
       const { real, made, hold, grip } = this.cube
       const turns = between(real ?? made, made, hold)
       const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
+      const state = now(this.engine, this.cube)
+      if (lesson instanceof FindCross) this.stopLive()
+      const toggle = lesson instanceof FindCross ? '' :
+        `<button class="btn link learn-live" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
-        ${back(lesson.back)}
+        ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
         ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
         ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
       </section>`
-      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...lesson.options() })
+      if (this.live) {
+        const screen: Screen = { state, hold, phase: 'done', anchor: !!turns }
+        if (lesson instanceof PlaceEdge) {
+          if (lesson.scene.move) {
+            screen.phase = 'turn'
+            screen.move = byCenter(hold, lesson.scene.move)
+          } else if (lesson.scene.next) screen.phase = 'placed'
+        } else if (lesson instanceof Regrasp) {
+          screen.phase = 'grasp'
+          screen.target = lesson.plan.hold
+        } else if (lesson instanceof TurnOver) {
+          screen.phase = 'yellow'
+          if (hold !== crossHold) screen.target = crossHold
+        }
+        const stage = main.querySelector('.stage')!
+        if (!stage.parentElement!.classList.contains('cubes')) {
+          const row = document.createElement('div')
+          row.className = 'cubes'
+          stage.replaceWith(row)
+          row.append(stage)
+        }
+        this.live.show(stage.parentElement!, screen, lesson instanceof PlaceEdge && lesson.doing)
+      }
+      return show(state, { orientation: hold, ...lesson.options() })
     }
     const { cube, draft } = load(this.engine)
     usePalette(cube?.palette)

@@ -42,3 +42,37 @@ main:has(.learn) { justify-content:start }
   .work.learn:has(.cubes) { padding-top:8px }
   .work.learn:has(.plan) { gap:9px }
 }
+
+.learn .learn-live { position:absolute; top:0; right:0; color:var(--muted) }
+.learn .learn-live[aria-pressed=true] { color:#78d2b4 }
+.learn .live-panel {
+  position:absolute; right:calc(50% + min(41svh,460px)/2 + 18px);
+  width:min(28%,28svh,300px); max-width:none;
+}
+.learn .live-window { aspect-ratio:4/3; background:#171a20 }
+.learn .live-tools { gap:4px; padding:4px 8px; flex-wrap:nowrap }
+.learn .live-tools .tool { width:34px; height:34px; min-height:34px; border-radius:6px }
+.learn [data-action=learn-log] { margin-right:auto; font-size:14px; color:var(--text); font-weight:700; min-height:34px }
+.learn .live-status { min-height:54px; font-size:15px }
+.learn .live-panel[data-phase=lost] .live-status { color:#eac091; background:#2c2307 }
+@media (max-width:1000px) {
+  .learn .cubes:has(.live-panel) { justify-content:center }
+  .learn .live-panel { position:static; width:min(40%,240px); flex:none; order:-1 }
+  .learn .cubes:has(.live-panel) .stage { width:min(41svh,55%) }
+  .learn .cubes:has(.live-panel) .behind { position:static; flex:0 1 14%; min-width:0 }
+}
+@media (max-width:650px) {
+  .work.learn:has(.live-panel) { gap:7px }
+  .learn:has(.live-panel) .lesson-steps { gap:2px }
+  .learn:has(.live-panel) .lesson-steps button { min-height:34px; padding:0 6px; gap:4px; font-size:14px }
+  .learn:has(.live-panel) .plan { font-size:16px }
+  .learn:has(.live-panel) h2 { font-size:24px }
+  .learn:has(.live-panel) p:not(.plan) { font-size:16px; line-height:1.25 }
+  .learn .live-panel { width:43% }
+  .learn .live-tools { padding:2px; gap:2px }
+  .learn .live-status { min-height:46px; font-size:13px }
+  .learn [data-action=learn-log] { font-size:12px }
+  .learn .cubes:has(.live-panel) .behind { position:absolute; width:15%; left:auto; right:0; bottom:0 }
+  .learn .cubes:has(.live-panel) .behind figcaption { font-size:10px }
+  .learn .cubes:has(.live-panel) .stage { align-self:start; width:47% }
+}

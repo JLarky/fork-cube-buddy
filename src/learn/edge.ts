@@ -92,10 +92,10 @@ export function lessonScene({ at, undo, active, finished, hold }: Here, ended: b
 
 export class PlaceEdge {
   readonly back = 'edge-back'
-  private doing = false
+  doing = false
 
   constructor(
-    private scene: Scene,
+    readonly scene: Scene,
     private hold: string,
     private act: { redraw: () => void; did: (move: string) => void; back: () => void; next: () => void },
   ) {}

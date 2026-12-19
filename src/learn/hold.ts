@@ -58,7 +58,7 @@ export class Regrasp {
   readonly back = 'grasp-back'
 
   constructor(
-    private plan: Plan,
+    readonly plan: Plan,
     private from: string,
     private act: { redraw: () => void; done: (hold: string) => void; back: () => void },
   ) {}
