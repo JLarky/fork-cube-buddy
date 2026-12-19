@@ -2,7 +2,6 @@ import { Quaternion, Vector3 } from 'three'
 import { normal, standard } from './geometry'
 import { faces } from '../engine'
 
-const right = new Vector3(1, 0, 0)
 const radians = Math.PI / 180
 // People look at their cube from a little above.
 const height = 27
@@ -15,6 +14,8 @@ const halfway = (vertical: Vector3) => new Quaternion().setFromAxisAngle(vertica
 // A webcam looks at the learner's cube from its far side: level with the eyes
 // (then the top leans away from it), or down into the lap (then it sees the top).
 // We only estimate that one angle, slowly. A quick tilt of the cube is a tilt.
+// A phone's rear camera sees about what the eyes see: only a confirmed hold
+// changes that view.
 export class Eyes {
   turn?: Quaternion // from the camera to the eyes, as shown
   private exact?: Quaternion // from a confirmed hold
@@ -51,7 +52,7 @@ export class Eyes {
       const lasting = leans.filter((l) => (l - this.base) * Math.sign(off) > 15).length > 0.85 * leans.length
       if (at - this.recent[0].at > 700 && Math.abs(off) > 22 && lasting) {
         this.moving ??= at
-        this.exact = undefined
+        if (!this.rear) this.exact = undefined
       }
       // Follow until the cube has come to rest in its new position.
       const spread = leans[Math.floor(leans.length * 0.9)] - leans[Math.floor(leans.length * 0.1)]
@@ -60,7 +61,7 @@ export class Eyes {
       if (this.moving !== undefined) this.base = middle
       else if (!this.exact) this.base += (off * dt) / 8000
     }
-    const goal = this.exact ?? this.estimate()
+    const goal = this.exact ?? (this.rear ? new Quaternion() : this.estimate())
     if (!this.turn) this.turn = goal.clone()
     else {
       const angle = this.turn.angleTo(goal)
@@ -79,7 +80,6 @@ export class Eyes {
   }
 
   private estimate() {
-    if (this.rear) return new Quaternion().setFromAxisAngle(right, (height - this.base) * -radians)
     // Halfway around the true vertical, with the eyes as high as the camera.
     return halfway(leaning((height + this.base) / 2))
   }
