@@ -71,12 +71,22 @@ main:has(.learn) { justify-content:start }
 .learn .hands { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); top:0; width:min(30svh,29%); margin:0; text-align:center; background:#ffffff08; border-radius:12px; padding-bottom:5px }
 .hands canvas { display:block; width:100%; aspect-ratio:1; transition:opacity .15s }
 .hands figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
+.hands .pose-pair { grid-template-columns:1.5fr 1fr; align-items:end }
+.hands { transition:box-shadow .15s }
+.hands.right { box-shadow:inset 0 0 0 2px #35c98a99 }
+/* A screen about the hold: the real cube next to the wanted one. */
+.holding .hands.right { box-shadow:inset 0 0 0 5px #35c98a }
+.learn .holding .hands { width:min(39svh,430px,50% - min(41svh,460px)/2 - 14px) }
+.holding .hands .pose-pair { grid-template-columns:1fr }
+.holding .hands .pose-pair > :last-child,.learn .holding .behind { display:none }
 body:has(.learn .hands) main { padding-bottom:4px }
 body:has(.learn .hands) header { padding:12px 0 6px }
 @media (max-width:1000px) {
   .learn .cubes:has(.hands) { padding-right:26% }
   .learn .cubes:has(.hands) :is(.behind,.hands) { position:absolute; left:auto; right:0; width:min(16%,16svh) }
   .learn .cubes:has(.hands) .hands { width:26% }
+  .learn .cubes.holding:has(.hands) { padding-right:34%; min-height:calc(32vw + 44px) }
+  .learn .cubes.holding:has(.hands) .hands { width:32% }
 }
 @media (max-width:650px) {
   .learn .cubes:has(.hands) { display:grid; grid-template-columns:40% 39% 1fr; gap:3px; padding:0 }
@@ -85,6 +95,11 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .learn .cubes:has(.hands) .behind { position:static; width:100%; grid-row:1; grid-column:3 }
   .learn .cubes:has(.hands) .hands { position:static; width:100%; grid-row:2; grid-column:2/4 }
   .learn .cubes:has(.hands) :is(.behind,.hands) canvas { width:min(100%,9svh); margin:auto }
+  .learn .cubes.holding:has(.hands) { padding:0; min-height:0 }
+  .learn .cubes.holding:has(.hands) .hands { width:100% }
+  .learn .cubes.holding:has(.hands) .hands canvas { width:min(100%,24svh) }
+  .learn:has(.plan) .cubes.holding:has(.hands) .hands canvas { width:min(100%,19svh) }
+  .holding .hands figcaption { display:none }
   .learn .cubes:has(.hands) .pose-pair { font-size:11px }
   .learn .cubes:has(.hands) figcaption { font-size:10px; margin:0 }
   .work.learn:has(.hands) { gap:5px; padding-top:38px }

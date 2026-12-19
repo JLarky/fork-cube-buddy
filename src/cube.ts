@@ -464,6 +464,12 @@ function held(orientation: string, view = 'F') {
   return new T.Quaternion().setFromRotationMatrix(rotation)
 }
 
+// The way the big cube turns over between two holds, halfway through.
+export function halfway(from: string, to: string) {
+  const start = held(from)
+  return start.clone().slerp(held(to), 0.5).multiply(start.invert())
+}
+
 export class Cube {
   private renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   private canvas = this.renderer.domElement

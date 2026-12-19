@@ -62,15 +62,16 @@ const opposite = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI
 // The cube as the learner sees it, and from the far side.
 export class View {
   private eyes: Eyes
-  private target?: string
+  private target?: [hold: string, pose?: Quaternion]
   private last?: Quaternion
 
   constructor(readonly rear: boolean) {
     this.eyes = new Eyes(rear)
   }
-  lineUp(hold: string) {
-    if (this.last) this.eyes.confirm(hold, this.last)
-    else this.target = hold
+  // `pose` is what they see, if we know better than to expect the picture.
+  lineUp(hold: string, pose?: Quaternion) {
+    if (this.last) this.eyes.confirm(hold, this.last, pose)
+    else this.target = [hold]
   }
   lost() {
     this.last = undefined
@@ -79,7 +80,7 @@ export class View {
     if (trusted) {
       this.last = q
       if (this.target) {
-        this.lineUp(this.target)
+        this.lineUp(...this.target)
         this.target = undefined
       }
       this.eyes.update(q, at)
@@ -104,7 +105,7 @@ export function draw(
     if (!visible(pose, s)) continue
     const point = (x: number, y: number) => project(pose, s.at((x * 2) / n - 1, (y * 2) / n - 1), cam)
     ctx.strokeStyle = wire ?? '#242830'
-    ctx.lineWidth = wire ? 2 : 3
+    ctx.lineWidth = wire ? 2 : ctx.canvas.width / 120
     ctx.lineJoin = 'round'
     for (let y = 0; y < n; y++)
       for (let x = 0; x < n; x++) {
@@ -130,7 +131,19 @@ export const pairMarkup = `<div class="pose-pair">${['Your side', 'Far side']
   .map((label) => `<div><canvas width="360" height="360"></canvas><span>${label}${badge}</span></div>`)
   .join('')}</div>`
 
-export function display(pair: HTMLElement, n: number, row: Reading | undefined, view: View, colors = row?.colors) {
+// Draws something around the cube on "Your side": first what is behind it.
+export type Around = (
+  near: Quaternion,
+) => ((ctx: CanvasRenderingContext2D, distance: number, front: boolean) => void) | undefined
+
+export function display(
+  pair: HTMLElement,
+  n: number,
+  row: Reading | undefined,
+  view: View,
+  colors = row?.colors,
+  around?: Around,
+) {
   pair.dataset.camera = view.rear ? 'near' : 'far'
   pair.classList.toggle('lost', !row?.q || !!row.dim)
   if (!row?.q || row.dim) view.lost()
@@ -140,9 +153,13 @@ export function display(pair: HTMLElement, n: number, row: Reading | undefined, 
   const rotations = row?.q
     ? view.pair(new Quaternion().fromArray(row.q), !row.dim)
     : [near, near.clone().premultiply(opposite)]
+  const extra = row?.q && !row.dim ? around?.(rotations[0]) : undefined
   pair.querySelectorAll('canvas').forEach((canvas, i) => {
+    const distance = around ? 5.8 : 4.4
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    draw(ctx, n, { q: rotations[i], t: new Vector3(0, 0, -4.4) }, colors, undefined, row?.outer)
+    if (!i) extra?.(ctx, distance, false)
+    draw(ctx, n, { q: rotations[i], t: new Vector3(0, 0, -distance) }, colors, undefined, row?.outer)
+    if (!i) extra?.(ctx, distance, true)
   })
 }

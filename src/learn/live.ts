@@ -1,3 +1,4 @@
+import type { Quaternion } from 'three'
 import { Hands } from './hands'
 import '../live.css'
 import { Camera } from '../camera'
@@ -14,6 +15,7 @@ const messages = {
   confirm: 'Confirm the hold once so I can learn your view.',
   failed: 'No camera. You can still use the buttons.',
 }
+const asksHold = ({ phase }: Screen) => phase === 'grasp' || phase === 'yellow'
 type Entry = Frame & { id: number; screen: Screen; place?: string; decision: Decision }
 
 // The video belongs to this session. Only the matcher and its evidence
@@ -59,7 +61,7 @@ export class LearnLive {
       () => this.coach,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.panel.querySelector('[data-action=mirror]')!)
-    this.hands = new Hands(this.panel.querySelector('video')!, palette)
+    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held())
     document.addEventListener('visibilitychange', this.visibility)
   }
 
@@ -77,15 +79,27 @@ export class LearnLive {
     const coach = this.coach
     if (!coach || document.hidden || this.failed) return
     const place = coach.place
-    const decision = coach.read(frame)
+    const { right } = this.hands
+    const decision = coach.read(frame, right === false)
     this.log.push({ ...frame, screen: coach.screen, id: this.id, place, decision })
     this.trim(frame.at)
-    this.message(frame.at < this.feedbackUntil && decision.status === 'watching' ? 'got' : decision.status)
+    // Once we see how the cube is held, nobody has to confirm it.
+    const status = decision.status === 'confirm' && right !== undefined ? (right ? 'checking' : 'hold') : decision.status
+    this.message(frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
     if (!decision.moves && !decision.confirm) return
     if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
     this.advance(decision)
+  }
+
+  // On a screen about the hold, a steady right one goes on by itself.
+  private held() {
+    const screen = this.coach?.screen
+    if (!screen || document.hidden || !asksHold(screen)) return
+    this.confirm(screen.target ?? screen.hold)
+    this.feedbackUntil = performance.now() + 650
+    this.advance({ status: 'got', confirm: true })
   }
 
   private trim(at: number) {
@@ -117,9 +131,11 @@ export class LearnLive {
     this.coach = undefined
   }
 
-  show(container: Element, screen: Screen, paused: boolean) {
+  // `half` is the way the big cube turns over on a screen about the hold.
+  show(container: Element, screen: Screen, paused: boolean, half?: Quaternion) {
     container.append(this.panel)
-    this.hands.show(container, screen.state)
+    const hold = paused || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
+    this.hands.show(container, screen.state, hold, asksHold(screen), half)
     clearTimeout(this.timer)
     if (paused) {
       this.coach = undefined

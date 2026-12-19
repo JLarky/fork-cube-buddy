@@ -83,7 +83,8 @@ export class FollowCamera {
     return this.place
   }
 
-  read({ at, full, detail }: Frame): Decision {
+  // `wrong`: we can see that the cube is held differently.
+  read({ at, full, detail }: Frame, wrong = false): Decision {
     const { state, hold, move, phase, target } = this.screen
     if (this.done || phase === 'done') return { status: 'got' }
     const match = this.matcher.track(full, move ?? '', at, detail)
@@ -115,6 +116,10 @@ export class FollowCamera {
     if (phase === 'grasp' || phase === 'yellow') {
       if (target && !this.place) return { status: 'confirm' }
       const facing = target ? face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
+      if (wrong) {
+        this.candidate.see('', at)
+        return { status: 'hold' }
+      }
       // The learner may already have started the next turn. Confirm
       // the hold by its center, then let the new screen check the turn.
       const duration = this.candidate.see(facing && (phase === 'grasp' || same) ? face ?? '' : '', at)

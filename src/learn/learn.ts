@@ -1,6 +1,6 @@
 import './learn.css'
 import { solved, startOf, type Engine } from '../engine'
-import type { CubeOptions } from '../cube'
+import { halfway, type CubeOptions } from '../cube'
 import { hero } from '../home'
 import type { Cue } from '../lines'
 import { usePalette } from '../palette'
@@ -305,7 +305,8 @@ export class Learn {
           stage.replaceWith(row)
           row.append(stage)
         }
-        this.live.show(stage.parentElement!, screen, lesson instanceof PlaceEdge && lesson.doing)
+        const half = screen.target ? halfway(hold, screen.target) : undefined
+        this.live.show(stage.parentElement!, screen, lesson instanceof PlaceEdge && lesson.doing, half)
       }
       return show(state, { orientation: hold, ...lesson.options() })
     }

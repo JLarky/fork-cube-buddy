@@ -24,11 +24,12 @@ export class Eyes {
   private recent: { at: number; lean: number }[] = []
   private since?: number
   private moving?: number
+  private path: { at: number; q: Quaternion }[] = []
 
   constructor(private rear: boolean) {}
 
-  confirm(hold: string, q: Quaternion) {
-    this.exact = standard(hold).multiply(q.clone().invert())
+  confirm(hold: string, q: Quaternion, pose = standard(hold)) {
+    this.exact = pose.clone().multiply(q.clone().invert())
     this.turn ??= this.exact.clone()
     this.top = faces.indexOf(hold[0])
     this.base = lean(normal[this.top].clone().applyQuaternion(q))
@@ -37,6 +38,14 @@ export class Eyes {
   }
 
   update(q: Quaternion, at: number) {
+    // While the cube is being turned around, which side points up says
+    // nothing about where we look from. Wait for it to come to rest.
+    this.path = this.path.filter((p) => p.at > at - 300 && p.at <= at)
+    this.path.push({ at, q: q.clone() })
+    if (this.turn && this.path[0].q.angleTo(q) > 14 * radians) {
+      this.recent = []
+      return
+    }
     const before = this.recent.at(-1)?.at ?? at
     const dt = Math.max(0, Math.min(100, at - before))
     this.since ??= at
