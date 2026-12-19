@@ -63,8 +63,11 @@ after(async () => {
 for (const n of [5, 7])
   test(`a ${n}x${n} scans side by side to the exact cube`, async () => {
     await page.goto(server.resolvedUrls.local[0])
-    await click(`big-${n}`)
+    await click(`size-${n}`)
     assert.match(page.url(), new RegExp(`#${n}x${n}$`))
+    await click('solver')
+    await click('scan')
+    assert.match(page.url(), new RegExp(`#${n}x${n}/scan$`))
     await page.waitForSelector('.big-scan .feed video')
     const truth = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
     // The order of a person turning the cube around, then up and down.
@@ -105,12 +108,41 @@ test('fixing a tile in the review re-checks the cube', async () => {
   assert.equal(await page.locator('.big-state').innerText(), before)
 })
 
-test('the home size switch offers the big cubes without breaking the 3x3', async () => {
+test('big cubes start on the same two pages as the 2x2', async () => {
+  const pressed = (n) => button(`size-${n}`).getAttribute('aria-pressed')
+  await page.evaluate(() => localStorage.clear())
   await page.goto(server.resolvedUrls.local[0])
+  await page.reload()
   assert.equal(await page.locator('.size-modes button').count(), 4)
   assert.equal(await page.locator('.destination').count(), 4)
-  await page.goto(server.resolvedUrls.local[0] + '#7x7')
-  await page.waitForSelector('.big-scan')
-  await click('cancel')
+  assert.equal(await page.locator('[data-action=resume]').count(), 0, 'nothing is saved')
+  for (const n of [5, 7]) {
+    await click(`size-${n}`)
+    assert.match(page.url(), new RegExp(`#${n}x${n}$`))
+    assert.equal(await pressed(n), 'true')
+    assert.equal(await page.locator('.destination').count(), 1)
+    assert.equal(await page.locator('.destination svg rect').count(), 3 * n * n)
+    // A link and a reload open it too, without starting the camera.
+    await page.reload()
+    assert.equal(await pressed(n), 'true')
+    await click('solver')
+    assert.match(page.url(), new RegExp(`#${n}x${n}/solver$`))
+    assert.ok(await page.locator('#model canvas').isVisible())
+    assert.equal(await page.locator('.feed').count(), 0)
+    await click('scan')
+    await page.waitForSelector('.big-scan')
+    await click('cancel')
+    assert.match(page.url(), new RegExp(`#${n}x${n}/solver$`))
+    await click('manual')
+    assert.equal(await page.locator('.big-state').innerText(), [...'URFDLB'].map((f) => f.repeat(n * n)).join(''))
+    await click('cancel')
+    await click('home')
+    assert.match(page.url(), new RegExp(`#${n}x${n}$`))
+  }
+  // Back brings back the cube of the page, not just its address.
+  await page.goBack()
+  await page.waitForFunction(() => location.hash === '#5x5')
+  assert.equal(await pressed(5), 'true')
+  await click('size-3')
   assert.equal(await page.locator('.destination').count(), 4)
 })

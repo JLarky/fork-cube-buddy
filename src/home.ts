@@ -1,8 +1,9 @@
 import './home.css'
-import { type Engine, solved, solved2 } from './engine'
+import { traceBig } from './big-moves'
+import { type Engine, faces, solved, solved2 } from './engine'
 import { cases, frames, yellowUp } from './pll'
 import { patterns, patterns2, preview } from './patterns'
-import { small } from './size'
+import { bigSize, size, sizes, small, type Big } from './size'
 import { longDemo } from './practice'
 import { back, btn, next, t } from './ui'
 
@@ -20,13 +21,44 @@ function destination(number: number, action: string, title: string, subtitle: st
   </button>`
 }
 
-// 5x5 and 7x7 only scan for now: they open the scanner straight away.
-function sizes() {
-  const choice = (n: 2 | 3) =>
-    `<button data-action="size-${n}" aria-pressed="${small() === (n === 2)}">${n}×${n}</button>`
-  const big = (n: 5 | 7) =>
-    `<button data-action="big-${n}" aria-pressed="false" title="${t('Scan only (beta)', 'Nur scannen (Beta)')}">${n}×${n}</button>`
-  return `<div class="pattern-modes size-modes" role="group" aria-label="${t('Which cube?', 'Welcher Würfel?')}">${choice(3)}${choice(2)}${big(5)}${big(7)}</div>`
+function sizeSwitch() {
+  const choices = sizes.map(
+    (n) => `<button data-action="size-${n}" aria-pressed="${n === size()}">${n}×${n}</button>`,
+  )
+  return `<div class="pattern-modes size-modes" role="group" aria-label="${t('Which cube?', 'Welcher Würfel?')}">${choices.join('')}</div>`
+}
+
+// Big cubes, so far: solving a 5x5, and a look at a 7x7.
+export const bigMix = (n: Big) =>
+  traceBig([...faces].map((f) => f.repeat(n * n)).join(''), bigScramble).at(-1)!
+const bigScramble = "R Uw2 F' Rw U Fw' D2 Lw B' Uw R2 Fw L' Dw F Rw2 U' Bw R".split(' ')
+function bigHome(n: Big, resume: boolean) {
+  return `<section class="welcome">
+    <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
+    <p class="fine">${n === 5 ? t('Over 10<sup>74</sup> combinations · one buddy', 'Über 10<sup>74</sup> Kombinationen · ein Buddy') : t('Over 10<sup>160</sup> combinations · one buddy', 'Über 10<sup>160</sup> Kombinationen · ein Buddy')}</p>
+    ${sizeSwitch()}
+    <div class="destinations one">
+      ${
+        n === 5
+          ? destination(
+              1,
+              'solver',
+              t('Solve my cube', 'Würfel lösen'),
+              t('Find a short solution', 'Schnell zum Ziel'),
+              bigMix(n),
+            )
+          : destination(
+              1,
+              'solver',
+              t('Scan my cube', 'Würfel scannen'),
+              t('See it in 3D', 'In 3D ansehen'),
+              bigMix(n),
+            )
+      }
+    </div>
+    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
+    ${footer}
+  </section>`
 }
 
 // The 2x2 has no centers to teach with: just solving and patterns.
@@ -35,7 +67,7 @@ function small2(engine: Engine, resume: boolean) {
   return `<section class="welcome">
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${t('About 3.7 million combinations · one buddy', 'Rund 3,7 Millionen Kombinationen · ein Buddy')}</p>
-    ${sizes()}
+    ${sizeSwitch()}
     <div class="destinations two">
       ${destination(
         1,
@@ -59,11 +91,13 @@ function small2(engine: Engine, resume: boolean) {
 
 export function home(engine: Engine, resume: boolean) {
   if (small()) return small2(engine, resume)
+  const n = bigSize()
+  if (n) return bigHome(n, resume)
   const checker = patterns.find((p) => p.id === 'checkerboard')!
   return `<section class="welcome">
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${t('Over 43 quintillion combinations · one buddy', 'Über 43 Trillionen Kombinationen · ein Buddy')}</p>
-    ${sizes()}
+    ${sizeSwitch()}
     <div class="destinations">
       ${destination(
         1,
@@ -99,11 +133,23 @@ export function home(engine: Engine, resume: boolean) {
   </section>`
 }
 
+// What can be done with the scanned cube.
+const promise = () =>
+  size() === 7
+    ? t(
+        'Scan your cube or enter the colors. I’ll show it in 3D. Solving a 7×7 is still to come.',
+        'Scanne deinen Würfel oder gib die Farben ein. Ich zeige ihn in 3D. Lösen kann ich den 7×7 noch nicht.',
+      )
+    : t(
+        'Scan your cube or enter the colors. I’ll find a short solution.',
+        'Scanne deinen Würfel oder gib die Farben ein. Ich finde einen kurzen Lösungsweg.',
+      )
+
 export const startPage = (learn: boolean) => `<section class="hero">
   ${back('home')}
   <div class="title">
-    <h1>${learn ? t('Learn to<br>', 'Lösen<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : t('cube!', 'lösen!')}</em></h1>
-    <p>${learn ? t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.') : t('Scan your cube or enter the colors. I’ll find a short solution.', 'Scanne deinen Würfel oder gib die Farben ein. Ich finde einen kurzen Lösungsweg.')}</p>
+    <h1>${learn ? t('Learn to<br>', 'Lösen<br>') : size() === 7 ? t('Scan my<br>', 'Würfel<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : size() === 7 ? t('cube!', 'scannen!') : t('cube!', 'lösen!')}</em></h1>
+    <p>${learn ? t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.') : promise()}</p>
   </div>
   <div class="art">
     <svg class="doodles" viewBox="0 0 540 500" aria-hidden="true">

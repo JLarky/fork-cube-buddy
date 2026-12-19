@@ -1,6 +1,7 @@
 import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from './engine'
 import { colorName, t } from './ui'
-import { lines, type Move, type Cue } from './lines'
+import { turnBig } from './big-moves'
+import { phrase, type Move, type Cue, type Wide } from './lines'
 import type { Drill } from './practice'
 import { findPattern } from './patterns'
 import { pieceLocation } from './cube'
@@ -12,8 +13,8 @@ export type Turn = {
   stage: number
   goal: string
   piece: string
-  move: Move // canonical for simulation, rendering and live matching
-  local: Move // relative to the centers the child is holding up and in front
+  move: Move | Wide // canonical for simulation, rendering and live matching
+  local: Move | Wide // relative to the centers the child is holding up and in front
   trick?: Trick
   guided?: Trick // explanation only; never change the guide’s grip or route
   beat?: Beat
@@ -25,13 +26,22 @@ export type Progress = {
   palette?: RGB[]
   lessons?: Lesson[]
   choosing?: boolean
-  route?: { moves: string; target: string; pattern?: string; optimal?: boolean }
+  // A big cube's route turns it into a 3x3 first: that takes `split` turns.
+  route?: { moves: string; target: string; pattern?: string; optimal?: boolean; split?: number }
 }
+export const isBig = (state: string) => state.length > 54
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress
   const drill = typeof practice === 'object' ? practice : undefined
   const preparing = practice === 'pll' || (!!drill && route?.target !== solved)
-  const lessons: Lesson[] | null = route
+  const big = isBig(progress.start)
+  const all = route?.moves.split(' ') ?? []
+  const lessons: Lesson[] | null = route && big
+    ? [
+        { stage: 7, goal: 'reduce', piece: '', moves: all.slice(0, route.split).join(' ') },
+        { stage: 8, goal: 'like3', piece: '', moves: all.slice(route.split).join(' ') },
+      ]
+    : route
     ? [
         {
           stage: 7,
@@ -47,9 +57,10 @@ export function plan(engine: Engine, progress: Progress) {
   for (const { moves, stage, goal, piece, trick } of lessons) {
     if (!moves) continue
     const group = moves.split(' ')
-    if (group.some((move) => !/^[URFDLB]['2]?$/.test(move))) throw Error('Invalid move')
+    if (group.some((move) => !(big ? /^[URFDLB]w?['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
     const start = timeline.length - 1
-    for (const move of group) timeline.push(engine.apply(timeline.at(-1)!, move))
+    for (const move of group)
+      timeline.push(big ? turnBig(timeline.at(-1)!, move) : engine.apply(timeline.at(-1)!, move))
     const beats = route || trick ? [] : coaching(goal, group, piece, timeline.slice(start))
     const guided = beats.length
       ? (engine.guided(timeline[start], goal, piece, moves) ?? undefined)
@@ -127,6 +138,8 @@ export function stageName(stage: number, goal?: string) {
   if (goal === 'pll') return t('PLL setup', 'PLL vorbereiten')
   if (goal === 'mix') return t('Mix your cube', 'Würfel mischen')
   if (goal === 'answer') return t('Solve it', 'Würfel lösen')
+  if (goal === 'reduce') return t('Make it a 3×3', 'Mach einen 3×3 daraus')
+  if (goal === 'like3') return t('Finish like a 3×3', 'Fertig wie beim 3×3')
   if (stage === 7) return findPattern(goal)?.name() ?? t('Fast solve', 'Schnell lösen')
   const u = colorName('U'),
     d = colorName('D')
@@ -249,12 +262,17 @@ export function explain(turn: Turn, before: string, after: string) {
   throw Error('Unknown lesson')
 }
 
-export function instruction(move: Move) {
-  const [en, de] = lines[move]
+export function instruction(move: Move | Wide) {
+  const [en, de] = phrase(move)
   return t(en, de)
 }
 
 export function milestone(stage: number) {
+  if (stage === 7)
+    return t(
+      'Every center is one color and the edges are paired. From now on it turns like a 3×3: only the outer layers.',
+      'Jede Mitte hat eine Farbe und die Kanten sind gepaart. Ab jetzt ist es ein 3×3: Nur die äußeren Ebenen drehen sich.',
+    )
   const u = colorName('U'),
     d = colorName('D')
   return [

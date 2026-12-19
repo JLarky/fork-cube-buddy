@@ -9,6 +9,7 @@ mod tests;
 pub mod tricks;
 pub mod two;
 pub mod big;
+pub mod big_solve;
 
 pub use fast::fast;
 pub use lessons::{solve, Lesson};

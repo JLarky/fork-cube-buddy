@@ -29,6 +29,12 @@ export type Trick = {
   loses: number[]
 }
 export type Lesson = { stage: number; goal: string; moves: string; piece: string; trick?: Trick }
+// One step of a 5x5 search: the best route so far, in stages.
+export type BigStep = {
+  more: boolean
+  progress: number
+  stages: { kind: 'reduce' | 'finish'; moves: string[] }[] | null
+}
 interface Exports {
   memory: WebAssembly.Memory
   input(): number
@@ -63,6 +69,8 @@ export async function createEngine() {
     // Why a 5x5 or 7x7 state can't be a real cube: 'outline' (corners,
     // middle edges), 'wings', 'centers' or 'size'. Empty when it can.
     bigProblems: (state: string): string[] => command('big_problems', state),
+    // Moves on any n×n state in WCA notation (Rw, 3Rw, 3R), null on a bad one.
+    bigApply: (state: string, moves: string): string | null => command('big_apply', state, moves),
     fast: (start: string, goal: string, limit: number): string | null =>
       command('fast', start, goal, String(limit)),
     optimal: (start: string, goal: string, limit: number): string | null =>
@@ -75,6 +83,11 @@ export async function createEngine() {
     apply: (state: string, moves: string): string => command('apply', state, moves),
     // 2x2: optimal U/R/F turns to the goal, held any way (null if impossible).
     two: (start: string, goal = solved2): string | null => command('two', start, goal),
+    // 5x5: start a search (false if no real cube looks like this), then step
+    // until there is no `more`. Building its tables takes up to 100 MB, so use
+    // an engine of its own.
+    bigStart: (state: string): boolean => command('big_start', state),
+    bigStep: (): BigStep => command('big_step', ''),
     rotations: (state: string): string[] => command('rotations', state),
     assemble(samples: RGB[], up: string): Assembly {
       if (samples.length !== 54 || up.length !== 6) throw Error('Expected six faces')

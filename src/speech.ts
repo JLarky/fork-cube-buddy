@@ -1,4 +1,4 @@
-import { lines, type Cue } from './lines'
+import { lines, phrase, type Cue, type Wide } from './lines'
 import { $, german, t } from './ui'
 import en from './voices/en.bin?url'
 import de from './voices/de.bin?url'
@@ -53,12 +53,12 @@ async function play(url: string, cues: Cue[], signal: AbortSignal) {
 
 // Only use a system voice when the recordings aren't playable. Safari may
 // populate the voice list asynchronously, and may ignore lang without voice.
-function fallback(cues: Cue[]) {
+function fallback(cues: (Cue | Wide)[]) {
   const unavailable = () => {
     $('#voice-status').textContent = t('No English voice available.', 'Keine deutsche Stimme verfügbar.')
   }
   if (!window.speechSynthesis) return unavailable()
-  const text = cues.map((key) => lines[key][german ? 1 : 0]).join(' ')
+  const text = cues.map((key) => phrase(key)[german ? 1 : 0]).join(' ')
   const locale = t('en-US', 'de-DE')
   const request = (pending = new AbortController())
   function tryVoice() {
@@ -88,12 +88,14 @@ function fallback(cues: Cue[]) {
   request.signal.addEventListener('abort', () => clearTimeout(timer))
 }
 
-export function narrate(cues: Cue[]) {
+export function narrate(cues: (Cue | Wide)[]) {
   pending?.abort()
   window.speechSynthesis?.cancel()
   $('#voice-status').textContent = ''
   if (!cues.length) return
-  if (!window.AudioContext) return fallback(cues)
+  // Wide turns aren't recorded.
+  const recorded = cues.filter((key): key is Cue => key in lines)
+  if (!window.AudioContext || recorded.length < cues.length) return fallback(cues)
   const request = (pending = new AbortController())
   const fail = () => {
     if (request.signal.aborted) return
@@ -102,5 +104,5 @@ export function narrate(cues: Cue[]) {
   }
   const timer = window.setTimeout(fail, 4000)
   request.signal.addEventListener('abort', () => clearTimeout(timer))
-  play(german ? de : en, cues, request.signal).then(() => clearTimeout(timer), fail)
+  play(german ? de : en, recorded, request.signal).then(() => clearTimeout(timer), fail)
 }

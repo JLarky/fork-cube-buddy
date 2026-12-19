@@ -66,11 +66,12 @@ export function preview(state: string) {
   const face = (f: string, matrix: string) =>
     `<g transform="matrix(${matrix})">${[...side(state, f)]
       .map((c, i, all) => {
-        const n = all.length === 4 ? 2 : 3
+        const n = Math.sqrt(all.length)
+        const gap = n > 3 ? 1.4 : 2
         const cell = 60 / n
-        const x = cell * (i % n) + 1
-        const y = cell * Math.floor(i / n) + 1
-        return `<rect x="${x}" y="${y}" width="${cell - 2}" height="${cell - 2}" rx="${n === 2 ? 4 : 3}" fill="${COLORS[c]}"/>`
+        const x = cell * (i % n) + gap / 2
+        const y = cell * Math.floor(i / n) + gap / 2
+        return `<rect x="${x}" y="${y}" width="${cell - gap}" height="${cell - gap}" rx="${{ 2: 4, 3: 3, 5: 2 }[n] ?? 1.4}" fill="${COLORS[c]}"/>`
       })
       .join('')}</g>`
   return `<svg viewBox="0 0 112 130" aria-hidden="true">

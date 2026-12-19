@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { parse, sizeOf } from './big-moves'
 import { COLORS } from './palette'
 
 // A teacher points at more than one thing at a time. Pieces are named by
@@ -39,33 +40,39 @@ function basis(face: string) {
   return { out, up, right: up.clone().cross(out) }
 }
 
-function facelets(p: T.Vector3) {
+function facelets(p: T.Vector3, n: number) {
   return [...faces].flatMap((f, i) => {
     const { out, up, right } = basis(f)
-    if (p.dot(out) !== 1) return []
+    if (p.dot(out) !== (n - 1) / 2) return []
     const axis = out.x ? 0 : out.y ? 1 : 2
-    return [{ axis, index: 9 * i + 4 - 3 * p.dot(up) + p.dot(right) }]
+    return [{ axis, index: n * n * i + (n * n - 1) / 2 - n * p.dot(up) + p.dot(right) }]
   })
 }
 
-type Piece = { home: T.Vector3; stickers: ReturnType<typeof facelets> }
-const pieces = [] as Piece[]
-for (let i = 0; i < 27; i++) {
-  const home = new T.Vector3((i % 3) - 1, (Math.floor(i / 3) % 3) - 1, Math.floor(i / 9) - 1)
-  if (home.lengthSq()) pieces.push({ home, stickers: facelets(home) })
+// `at` is the center of a piece in cubies from the middle of the cube, and
+// `home` the way it faces: 1 or -1 along every axis on which it shows a side.
+type Piece = { at: T.Vector3; home: T.Vector3; stickers: ReturnType<typeof facelets> }
+type Size = { n: number; pieces: Piece[]; scale: number }
+const sizes = new Map<number, Size>()
+// Every size takes up the room of a 3x3. Pieces you can't see aren't drawn.
+function sized(n: number): Size {
+  const known = sizes.get(n)
+  if (known) return known
+  const h = (n - 1) / 2
+  const outward = (x: number) => (Math.abs(x) === h ? Math.sign(x) : 0)
+  const pieces: Piece[] = []
+  for (let i = 0; i < n ** 3; i++) {
+    const at = new T.Vector3((i % n) - h, (Math.floor(i / n) % n) - h, Math.floor(i / n ** 2) - h)
+    const home = new T.Vector3(outward(at.x), outward(at.y), outward(at.z))
+    if (home.lengthSq()) pieces.push({ at, home, stickers: facelets(at, n) })
+  }
+  const size = { n, pieces, scale: 3 / n }
+  sizes.set(n, size)
+  return size
 }
-// The 2x2 reuses the 3x3 corners, drawn closer together and larger. Its
-// four stickers per face keep the same reading order.
-const corners: Piece[] = pieces
-  .filter(({ stickers }) => stickers.length === 3)
-  .map(({ home, stickers }) => ({
-    home,
-    stickers: stickers.map(({ axis, index }) => {
-      const k = index % 9
-      return { axis, index: Math.floor(index / 9) * 4 + (k >= 6 ? 2 : 0) + (k % 3 === 2 ? 1 : 0) }
-    }),
-  }))
-const smallScale = 1.5
+const { pieces } = sized(3)
+// Counted from the turning face, so 0 is the outer layer.
+const depthOf = (at: T.Vector3, axis: T.Vector3, n: number) => Math.round((n - 1) / 2 - at.dot(axis))
 
 // Colors of the piece at a position, one for each of the given faces.
 export function pieceAt(state: string, position: string) {
@@ -96,15 +103,25 @@ export function pieceLocation(state: string, colors: string) {
 
 export type CubeStyle = 'simplified' | 'classic' | 'speed'
 
-// One instanced mesh for all 26 pieces. The detailed models add a rounded
+// A big cube has many more pieces, each of them smaller on screen. Coarser
+// curves keep a whole 7x7 within twice the triangles of a 3x3.
+const detail = (n: number) =>
+  n <= 3
+    ? { plain: 5, body: 5, steps: 8, bevels: 4, lean: 0 }
+    : n <= 5
+      ? { plain: 4, body: 2, steps: 4, bevels: 2, lean: 0.02 }
+      : { plain: 3, body: 1, steps: 3, bevels: 2, lean: 0.02 }
+
+// One instanced mesh for all pieces. The detailed models add a rounded
 // tile to each face of the body; only the outward tiles are drawn.
-function cubieGeometry(style: CubeStyle) {
+function cubieGeometry(style: CubeStyle, n: number) {
+  const { plain, body, steps, bevels, lean } = detail(n)
   const { size, radius } = {
     simplified: { size: 0.989, radius: 0.108 },
     classic: { size: 0.984, radius: 0.066 },
     speed: { size: 0.964, radius: 0.177 },
   }[style]
-  const geometry = new RoundedBoxGeometry(size, size, size, 5, radius)
+  const geometry = new RoundedBoxGeometry(size, size, size, style === 'simplified' ? plain : body, radius)
   const side = new T.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3)
   for (const { start, count, materialIndex } of geometry.groups) {
     const n = normal['RLUDFB'[materialIndex!]]
@@ -131,12 +148,11 @@ function cubieGeometry(style: CubeStyle) {
     caps.push(0, 0, 0, 1)
     // Sweep a quarter-circle bevel around a rounded square, then extend
     // its walls into the cubie. Each ring has four 90-degree corner arcs.
-    const steps = 8
     const ring = 4 * (steps + 1)
-    for (let row = 0; row <= 6; row++) {
-      const angle = (Math.min(row, 4) * Math.PI) / 8
+    for (let row = 0; row <= bevels + 2; row++) {
+      const angle = (Math.min(row, bevels) * Math.PI) / (2 * bevels)
       const width = corner - bevel + bevel * Math.sin(angle)
-      const z = row >= 5 ? base : top - bevel + bevel * Math.cos(angle)
+      const z = row > bevels ? base : top - bevel + bevel * Math.cos(angle)
       const start = positions.length / 3
       for (let i = 0; i < ring; i++) {
         const quadrant = Math.floor(i / (steps + 1))
@@ -152,7 +168,8 @@ function cubieGeometry(style: CubeStyle) {
           .addScaledVector(diagonal, half - corner)
           .addScaledVector(radial, width)
         // Return the lip underneath the cap so the gap stays closed mid-turn.
-        if (row === 6) p.multiplyScalar(0.82)
+        if (row === bevels + 2) p.multiplyScalar(0.82)
+        else if (row > bevels) p.addScaledVector(diagonal, -lean)
         const n = out.clone().multiplyScalar(Math.cos(angle)).addScaledVector(radial, Math.sin(angle))
         positions.push(...p.toArray())
         normals.push(...n.toArray())
@@ -176,21 +193,20 @@ function cubieGeometry(style: CubeStyle) {
   return geometry
 }
 
-function body(style: CubeStyle) {
-  const geometry = cubieGeometry(style)
-  geometry.setAttribute(
-    'home',
-    new T.InstancedBufferAttribute(new Float32Array(pieces.flatMap((p) => p.home.toArray())), 3),
-  )
-  geometry.setAttribute('border', new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
-  geometry.setAttribute('tone', new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
-  for (const name of ['paintX', 'paintY', 'paintZ']) {
+function body(style: CubeStyle, { n, pieces }: Size, material = plastic(style)) {
+  const geometry = cubieGeometry(style, n)
+  for (const name of ['border', 'tone'])
+    geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
+  for (const name of ['home', 'paintX', 'paintY', 'paintZ']) {
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length * 3), 3))
   }
+  return new T.InstancedMesh(geometry, material, pieces.length)
+}
 
+function plastic(style: CubeStyle) {
   // Analytic softboxes in camera space. Occlusion increases as normals turn
   // into a seam, but the exposed outside corners still catch the lights.
-  const material = new T.ShaderMaterial({
+  return new T.ShaderMaterial({
     defines: { [style.toUpperCase()]: 1 },
     uniforms: { shine: { value: 1 } },
     vertexShader: `
@@ -309,7 +325,6 @@ function body(style: CubeStyle) {
         #include <colorspace_fragment>
       }`,
   })
-  return new T.InstancedMesh(geometry, material, pieces.length)
 }
 
 // Three intersecting spools approximate the fixed hub and the circular tracks
@@ -330,6 +345,14 @@ function mechanism() {
   hub.setMatrixAt(1, new T.Matrix4().makeRotationX(Math.PI / 2))
   hub.setMatrixAt(2, new T.Matrix4().makeRotationZ(Math.PI / 2))
   return hub
+}
+
+// A big cube is hollow, and has too many seams for spools. A ball that just
+// fits inside fills them instead: whatever layer turns, it stays inside it.
+function core() {
+  const ball = new T.Mesh(new T.SphereGeometry(1, 48, 32), new T.MeshMatcapMaterial())
+  ball.visible = false
+  return ball
 }
 
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
@@ -409,8 +432,10 @@ export class Cube {
   private camera = new T.PerspectiveCamera(20, 1, 1, 30)
   private scene = new T.Scene()
   private pivot = new T.Group()
+  private size = sized(3)
   private blocks: ReturnType<typeof body>
   private hub = mechanism()
+  private core = core()
   private guide = arrow()
   private place = placeMarker()
   private placeHome?: T.Vector3
@@ -434,17 +459,17 @@ export class Cube {
   private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
-  private pieces = pieces
   private style: CubeStyle = 'simplified'
 
   constructor(container: HTMLElement, style: CubeStyle = 'simplified') {
-    this.blocks = body(style)
+    this.blocks = body(style, this.size)
+    this.face()
     const el = this.canvas
     el.style.cssText = 'display:block;width:100%;height:100%'
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.guide, this.place)
+    this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.place)
     this.scene.add(this.pivot)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -474,8 +499,8 @@ export class Cube {
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
-    this.resize2(state.length === 24)
-    const pieces = this.pieces
+    const { n } = this.setSize(sizeOf(state))
+    const { pieces } = this.size
     const picking = !!selectable || !!onTap
     const from = glide ? this.orientation.clone() : undefined
     if (from) {
@@ -539,7 +564,8 @@ export class Cube {
     borders.needsUpdate = true
     inks.needsUpdate = true
     for (const a of paints) a.needsUpdate = true
-    const outward = [...(spot?.at ?? '')].map((f) => normal[f]).filter(Boolean)
+    // Places are named by the faces they touch, which only a 3x3 does uniquely.
+    const outward = [...((n <= 3 && spot?.at) || '')].map((f) => normal[f]).filter(Boolean)
     const home = outward.reduce((sum, n) => sum.add(n), new T.Vector3())
     this.place.visible = outward.length > 0
     this.place.rotation.set(0, 0, 0)
@@ -553,38 +579,71 @@ export class Cube {
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
     this.turn = undefined
-    if (move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
+    const big = move && n > 3 ? parse(move, n) : undefined
+    if (big) {
+      const { face, depths, quarters } = big
+      const sign = quarters === 3 ? 1 : -1
+      this.aim(normal[face], sign)
+      // The arrow runs along the middle of the layers that turn.
+      const middle = (n - 1) / 2 - depths.reduce((a, b) => a + b) / depths.length
+      if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * this.size.scale - 1)
+      const layers = depths.length < n ? depths : undefined
+      this.turn = { axis: normal[face], layers, duration, angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2) }
+    } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
       // its face along, and x/y/z rotate all layers like R/U/F.
       const face = move[0]
       const whole = 'xyz'.indexOf(face)
       const slice = 'MES'.indexOf(face)
       const axis = normal[whole >= 0 ? 'RUF'[whole] : slice >= 0 ? 'LDF'[slice] : face.toUpperCase()]
-      const layers = whole >= 0 ? undefined : slice >= 0 ? [0] : face === face.toUpperCase() ? [1] : [1, 0]
+      const inner = n === 3 ? [1] : [] // a 2x2 has no slice between its faces
+      const layers = whole >= 0 ? undefined : slice >= 0 ? inner : face === face.toUpperCase() ? [0] : [0, ...inner]
       const sign = move.endsWith("'") ? 1 : -1
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
-      this.orient(0, 0)
-      const near = normal.F.clone()
-        .applyQuaternion(this.pivot.quaternion.clone().invert())
-        .projectOnPlane(axis)
-        .normalize()
-      this.guide.setRotationFromMatrix(new T.Matrix4().makeBasis(axis.clone().cross(near), axis, near))
-      this.guide.scale.x = sign
+      this.aim(axis, sign)
     }
     this.start = performance.now()
     this.resize()
   }
 
-  // Switch between the 3x3 and the 2x2 (its eight corners at half spacing).
-  private resize2(small: boolean) {
-    if ((this.pieces === corners) === small) return
-    this.pieces = small ? corners : pieces
+  // Wrap the arrow around a turn axis, with its middle nearest the viewer.
+  private aim(axis: T.Vector3, sign: number) {
+    this.orient(0, 0)
+    const near = normal.F.clone()
+      .applyQuaternion(this.pivot.quaternion.clone().invert())
+      .projectOnPlane(axis)
+      .normalize()
+    this.guide.setRotationFromMatrix(new T.Matrix4().makeBasis(axis.clone().cross(near), axis, near))
+    this.guide.position.set(0, 0, 0)
+    this.guide.scale.x = sign
+  }
+
+  // The 2x2 borrows eight of the 3x3's pieces. Big cubes get their own mesh,
+  // painted by the same material.
+  private setSize(n: number) {
+    const before = this.size
+    if (before.n === n) return before
+    this.size = sized(n)
+    if (n > 3 || before.n > 3) {
+      const old = this.blocks
+      this.blocks = body(this.style, n > 3 ? this.size : sized(3), old.material)
+      this.pivot.remove(old).add(this.blocks)
+      old.geometry.dispose()
+      old.dispose()
+    }
+    this.face()
+    this.configureHub(this.style)
+    return this.size
+  }
+
+  // Tell each piece which way it faces.
+  private face() {
+    const { pieces, scale } = this.size
     const homes = this.blocks.geometry.attributes.home
-    this.pieces.forEach(({ home }, i) => homes.setXYZ(i, home.x, home.y, home.z))
+    pieces.forEach(({ home }, i) => homes.setXYZ(i, home.x, home.y, home.z))
     homes.needsUpdate = true
-    this.blocks.count = this.pieces.length
-    this.blocks.scale.setScalar(small ? smallScale : 1)
-    this.hub.visible = !small && this.style !== 'simplified'
+    this.blocks.count = pieces.length
+    this.blocks.scale.setScalar(scale)
   }
 
   private resize() {
@@ -650,10 +709,10 @@ export class Cube {
       else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
-    const spacing = this.pieces === corners ? 0.5 : 1
-    this.pieces.forEach(({ home }, i) => {
-      matrix.makeTranslation(home.clone().multiplyScalar(spacing))
-      if (this.turn && (!this.turn.layers || this.turn.layers.includes(Math.round(home.dot(this.turn.axis)))))
+    const { n, pieces } = this.size
+    pieces.forEach(({ at }, i) => {
+      matrix.makeTranslation(at)
+      if (this.turn && (!this.turn.layers || this.turn.layers.includes(depthOf(at, this.turn.axis, n))))
         matrix.premultiply(rotation)
       this.blocks.setMatrixAt(i, matrix)
     })
@@ -662,7 +721,7 @@ export class Cube {
     // through it. A frame left hanging over a turning layer looks broken:
     // show it at rest, before the turn and again once a piece has arrived.
     const within =
-      this.turn && this.placeHome && this.turn.layers?.includes(Math.round(this.placeHome.dot(this.turn.axis)))
+      this.turn && this.placeHome && this.turn.layers?.includes(depthOf(this.placeHome, this.turn.axis, 3))
     if (within && this.placeRides) this.place.setRotationFromMatrix(rotation)
     else this.place.rotation.set(0, 0, 0)
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
@@ -673,14 +732,18 @@ export class Cube {
 
   private configureHub(style: CubeStyle) {
     this.style = style
-    this.hub.visible = style !== 'simplified' && this.pieces !== corners
+    const { n, scale } = this.size
+    this.hub.visible = style !== 'simplified' && n === 3
     this.hub.material.color.set(style === 'classic' ? '#18181d' : '#a1977c')
+    this.core.visible = n > 3
+    this.core.scale.setScalar((n / 2 - 0.1) * scale)
+    this.core.material.color.set({ simplified: '#0b0d18', classic: '#18181d', speed: '#a1977c' }[style])
   }
 
   setStyle(style: CubeStyle) {
     this.configureHub(style)
     const { geometry, material } = this.blocks
-    const next = cubieGeometry(style)
+    const next = cubieGeometry(style, this.size.n)
     // Keep the live palette and lesson outlines, even halfway through a turn.
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
       if (attribute instanceof T.InstancedBufferAttribute) next.setAttribute(name, attribute)

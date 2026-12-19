@@ -1,13 +1,19 @@
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { isSolved, traceBig } from './big-moves'
+import { searchBig, solvable, type BigRoute } from './big-search'
+import type { CubeOptions } from './cube'
+import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
 import { Tracker, centerOf, ring, rotate } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from './ui'
 
-// Scan a 5x5 or 7x7 and check the result. There is no solver or 3D model
-// for big cubes yet: the scan ends in a review of all six sides, where any
-// tile can be fixed, and the state as text (URFDLB, row by row).
+// Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
+// cube and its six sides, where any tile can be fixed, with the state as text
+// (URFDLB, row by row). From there a solution can be found, which is then
+// walked through on the same screen as a 3x3's. A check in the middle of one
+// scans the cube again to find the place.
 
 const order = 'FRBLUD'
 
@@ -15,10 +21,17 @@ export type BigCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
   cancel: () => void
+  show: (state: string, options?: CubeOptions) => void
+  begin: (progress: Progress) => void
+  jump: (index: number) => void
 }
+export type BigCheck = { timeline: string[]; current: number }
+
+// A route belongs to the cube it was found for. Fixing a tile outdates it.
+type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?: boolean }
 
 export class BigSetup {
-  private mode: 'scan' | 'review' | 'edit' = 'scan'
+  private mode: 'scan' | 'review' | 'edit' | 'solve' = 'scan'
   private tracker = new Tracker()
   private scanner?: Scanner
   private samples: Record<string, RGB[]> = {}
@@ -31,16 +44,30 @@ export class BigSetup {
   private copied = false
   private lastAttempt = ''
   private nextAttempt = 0
+  private solution?: Solution
+  private cancelSearch?: () => void
+  private progress = 0
 
   constructor(
     private engine: Engine,
     private cb: BigCallbacks,
     readonly n: 5 | 7,
-  ) {}
+    private check?: BigCheck,
+    manual = false,
+  ) {
+    // Start from a solved cube and paint it, side by side.
+    if (manual) this.toReview(this.solved)
+  }
+  private toReview(state: string) {
+    this.state = state
+    this.centers = undefined
+    this.flagged = ''
+    this.mode = 'review'
+  }
 
   get page() {
     const name = `${this.n}x${this.n}`
-    return this.mode === 'scan' ? name : `${name}/${this.mode}`
+    return `${name}/${this.mode === 'solve' ? 'search' : this.mode}`
   }
   private get count() {
     return this.n * this.n
@@ -51,27 +78,35 @@ export class BigSetup {
 
   // Copy the result, never the camera. A scanner gets a fresh tracker.
   snapshot() {
-    return Object.assign(new BigSetup(this.engine, this.cb, this.n), {
+    return Object.assign(new BigSetup(this.engine, this.cb, this.n, this.check), {
       mode: this.mode === 'scan' ? 'scan' : this.mode,
       state: this.state,
       centers: this.centers,
       flagged: this.flagged,
       face: this.face,
       paint: this.paint,
+      solution: this.solution && { ...this.solution },
     })
   }
   dispose() {
+    this.rest()
+    this.cancelSearch?.()
+    this.cancelSearch = undefined
+  }
+  // Stop the camera, but let a search go on.
+  private rest() {
     this.scanner?.dispose()
     this.scanner = undefined
   }
   render() {
-    this.dispose()
+    this.rest()
     usePalette(this.centers)
     if (this.mode === 'scan') {
       this.scanner = new Scanner(this.engine, this.cb.speak, (views, snapshot) => this.observe(views, snapshot), this.n)
       this.prompt()
     } else if (this.mode === 'review') this.review()
-    else this.editor()
+    else if (this.mode === 'edit') this.editor()
+    else this.solving()
     this.cb.changed()
   }
 
@@ -166,6 +201,7 @@ export class BigSetup {
     this.centers = measuredPalette(this.state, this.samples)
     this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
     this.draft = undefined
+    this.solution = undefined
     this.mode = 'review'
     this.render()
   }
@@ -186,20 +222,46 @@ export class BigSetup {
       : this.flagged
         ? t('A legal cube. Double-check the marked sides.', 'Ein gültiger Würfel. Prüf die markierten Seiten noch mal.')
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
+    const size = `${this.n}×${this.n}`
+    const found = problems.length ? -1 : this.place
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}
-      <h2>${t(`Your ${this.n}×${this.n}`, `Dein ${this.n}×${this.n}`)}</h2>
-      <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
+      <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
+      <div class="split"><div class="big-model">
+        <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
+        ${
+          found >= 0
+            ? `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', t('Keep solving', 'Weitermachen'))}`
+            : solvable(this.n)
+            ? btn('big-solve', t('Solve it', 'Lösen') + icon('ArrowRight'), undefined, 'primary', !!problems.length)
+            : `<p class="muted">${t('I can only solve a 5×5 for now. The 7×7 is still to come.', 'Lösen kann ich bisher nur den 5×5. Der 7×7 kommt noch.')}</p>`
+        }</div>
+      <div class="big-sides">
+        <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
+        <div class="faces">${[...order]
+          .map(
+            (f) =>
+              `<button class="${this.flagged.includes(f) ? 'unsure' : ''}" data-action="big-edit-${f}" aria-label="${t(`Fix the ${colorName(f).toLowerCase()} side`, `Seite ${colorName(f)} korrigieren`)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon(this.flagged.includes(f) ? 'RotateCcw' : 'Pencil', 15)}</span></button>`,
+          )
+          .join('')}</div></div></div>
       <div class="row counts">${counts.map(([c, k]) => `<b>${dot(c)} ${k}/${this.count}</b>`).join('')}</div>
-      <div class="faces">${[...order]
-        .map(
-          (f) =>
-            `<button class="${this.flagged.includes(f) ? 'unsure' : ''}" data-action="big-edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon(this.flagged.includes(f) ? 'RotateCcw' : 'Pencil', 15)}</span></button>`,
-        )
-        .join('')}</div>
-      <div class="row">${btn('big-copy', this.copied ? t('Copied!', 'Kopiert!') : t('Copy as text', 'Als Text kopieren'), this.copied ? 'Check' : 'Copy')}</div>
+      <div class="row">${this.copyButton()}</div>
       <div class="big-state" aria-label="${t('Cube state', 'Würfelzustand')}">${this.state}</div>
       <div class="row extras">${btn('big-rescan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
+    this.cb.show(this.state)
+  }
+  // Where this cube is in the solve we came from, as near as possible to
+  // where the person thought they were. -1 if it is nowhere.
+  private get place() {
+    const { timeline, current } = this.check ?? { timeline: [], current: 0 }
+    return timeline.reduce(
+      (best, state, i) =>
+        state === this.state && (best < 0 || Math.abs(i - current) < Math.abs(best - current)) ? i : best,
+      -1,
+    )
+  }
+  private copyButton() {
+    return btn('big-copy', this.copied ? t('Copied!', 'Kopiert!') : t('Copy as text', 'Als Text kopieren'), this.copied ? 'Check' : 'Copy')
   }
 
   // Paint the tiles of one side. The center stays put: it names the side.
@@ -226,6 +288,107 @@ export class BigSetup {
       ${next('big-review', t('Done', 'Fertig'))}</section>`
   }
 
+  private search() {
+    const solution = this.solution!
+    let over = false
+    this.progress = 0
+    const cancel = searchBig(this.state, this.n, {
+      progress: (fraction) => {
+        this.progress = Math.max(this.progress, Math.min(1, fraction))
+        this.creep()
+      },
+      found: (route, final) => {
+        if (final) {
+          over = true
+          this.cancelSearch = undefined
+        }
+        solution.route = (route && follow(solution.state, route)) || solution.route
+        if (!final) return this.offer()
+        if (solution.route) return this.begin()
+        solution.failed = true
+        this.render()
+      },
+    })
+    if (!over) this.cancelSearch = cancel
+  }
+  private begin() {
+    this.cb.begin({
+      start: this.state,
+      index: 0,
+      practice: false,
+      palette: this.centers,
+      route: this.solution!.route,
+    })
+  }
+  // A first route is ready while the search for a shorter one goes on.
+  private offer() {
+    const { route } = this.solution!
+    const place = document.querySelector('.big-offer')
+    if (!route || !place) return
+    const n = route.moves.split(' ').length
+    place.innerHTML = `<p role="status">${t(`Found one with ${n} turns. Looking for a shorter one…`, `Eine mit ${n} Zügen habe ich. Ich suche noch eine kürzere…`)}</p>
+      ${next('big-begin', t('Start now', 'Jetzt starten'))}`
+  }
+  private get percent() {
+    return Math.round(100 * this.progress)
+  }
+  // Some steps of the search take seconds without a word. Let the bar glide
+  // on slowly from each report, so it never looks stuck and never goes back.
+  private creep() {
+    const bar = document.querySelector<HTMLElement>('.big-solve .progress')
+    if (!bar) return
+    bar.setAttribute('aria-valuenow', String(this.percent))
+    const fill = bar.querySelector('i')!
+    const shown = (100 * fill.offsetWidth) / (bar.offsetWidth || 1)
+    const from = Math.max(shown, this.percent)
+    fill.getAnimations().forEach((a) => a.cancel())
+    fill.style.width = `${from}%`
+    const ahead = Math.min(97, Math.max(from, this.percent + 35))
+    fill.animate(
+      [
+        { width: `${shown}%`, easing: 'ease-out' },
+        { width: `${from}%`, offset: 0.02, easing: 'cubic-bezier(.2,.6,.4,1)' },
+        { width: `${Math.max(from, ahead)}%` },
+      ],
+      { duration: 20_000, fill: 'forwards' },
+    )
+  }
+
+  private solving() {
+    const solution = this.solution!
+    const { failed, state } = solution
+    const done = isSolved(state)
+    if (!done && !failed && !this.cancelSearch) {
+      this.search()
+      // Already answered: that has drawn the screen.
+      if (!this.cancelSearch) return
+    }
+    const screen = (title: string, under: string) => {
+      $('main').innerHTML = `<section class="work big-solve">${back('big-review')}
+        <h2 role="status">${title}</h2>
+        <div class="big-alone"><div class="pll-view"><div class="stage"><div id="model"></div></div>${under}</div></div></section>`
+      this.cb.show(state)
+    }
+    if (done)
+      return screen(
+        t('Already solved!', 'Schon gelöst!'),
+        `<p>${t('Every side has one color. Nothing to do here.', 'Jede Seite hat eine Farbe. Hier gibt es nichts zu tun.')}</p>${next('cancel', t('Done', 'Fertig'))}`,
+      )
+    if (failed)
+      return screen(
+        t('I couldn’t find a solution.', 'Ich habe keine Lösung gefunden.'),
+        `<p>${t('Check the sides once more, or let me try again.', 'Prüf die Seiten noch mal oder lass es mich noch mal versuchen.')}</p>
+        <div class="row">${btn('big-review', t('Check the sides', 'Seiten prüfen'), 'Pencil', 'primary')}${btn('big-solve', t('Try again', 'Noch mal'), 'RotateCcw')}</div>`,
+      )
+    screen(
+      t('Looking for a solution…', 'Ich suche eine Lösung…'),
+      `<div class="progress" role="progressbar" aria-label="${t('Search progress', 'Fortschritt der Suche')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${this.percent}"><i style="width:${this.percent}%"></i></div>
+      <div class="big-offer"><p class="muted">${t('A big cube takes a moment.', 'Ein großer Würfel braucht einen Moment.')}</p></div>`,
+    )
+    this.creep()
+    this.offer()
+  }
+
   action(a: string) {
     if (a === 'cancel') return this.cb.cancel()
     if (a === 'flip') void this.scanner?.camera.flip()
@@ -239,11 +402,7 @@ export class BigSetup {
       return this.prompt()
     }
     if (a === 'switch-manual') {
-      // Start from a solved cube and paint it, side by side.
-      this.state = this.solved
-      this.centers = undefined
-      this.flagged = ''
-      this.mode = 'review'
+      this.toReview(this.solved)
       return this.render()
     }
     if (a === 'big-rescan') {
@@ -258,7 +417,8 @@ export class BigSetup {
     if (a === 'big-copy') {
       void navigator.clipboard?.writeText(this.state).then(() => {
         this.copied = true
-        if (this.mode === 'review') this.review()
+        // Only the button changes: drawing it all again would turn the cube back.
+        if (this.mode === 'review') $('[data-action=big-copy]').outerHTML = this.copyButton()
       })
       return
     }
@@ -278,9 +438,31 @@ export class BigSetup {
       this.copied = false
       return this.editor()
     }
+    if (a === 'big-solve') {
+      if (this.solution?.state !== this.state || this.solution.failed) this.solution = { state: this.state }
+      if (this.solution.route) return this.begin()
+      this.mode = 'solve'
+      return this.render()
+    }
+    if (a === 'big-begin' && this.solution?.route) return this.begin()
+    if (a === 'big-go-on' && this.place >= 0) return this.cb.jump(this.place)
     if (a === 'big-review') {
+      this.cancelSearch?.()
+      this.cancelSearch = undefined
       this.mode = 'review'
       return this.render()
     }
+  }
+}
+
+// Follow a route to the end. One that doesn't solve the cube is no route.
+function follow(state: string, { stages }: BigRoute): Solution['route'] {
+  const moves = stages.flatMap((stage) => stage.moves)
+  const split = stages.filter((stage) => stage.kind === 'reduce').flatMap((stage) => stage.moves).length
+  try {
+    const target = traceBig(state, moves).at(-1)!
+    if (isSolved(target)) return { moves: moves.join(' '), target, split }
+  } catch {
+    // A turn this cube doesn't have.
   }
 }
