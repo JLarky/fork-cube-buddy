@@ -27,7 +27,12 @@ export type CubeOptions = {
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   face?: string // while picking: turn the cube to show this piece
+  behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
+// From the front right and above to the back left and below. Together the two
+// looks show every sticker.
+const opposite: [pitch: number, yaw: number] = [-0.88, Math.PI]
+const glare = (pitch: number) => 1 + 0.87 * Math.min(0, pitch)
 const tapDistance = 6
 const faces = 'URFDLB'
 const normal: Record<string, T.Vector3> = {
@@ -464,6 +469,7 @@ export class Cube {
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: T.Quaternion // where a turn of the whole cube starts
   private steady = false
+  private behind?: HTMLCanvasElement
   private place = placeMarker()
   private placeHome?: T.Vector3
   private placeRides = false // the spot travels with its layer instead of waiting for a piece
@@ -533,6 +539,7 @@ export class Cube {
       steady = false,
       only,
       face,
+      behind,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -548,12 +555,13 @@ export class Cube {
     } else if (!picking || this.picker?.state !== state) this.pitch = this.yaw = 0
     this.look = look
     this.heading = undefined
-    this.blocks.material.uniforms.shine.value = 1 + 0.87 * Math.min(0, look[0])
+    this.blocks.material.uniforms.shine.value = glare(look[0])
     this.interactive = interactive || picking
     this.canvas.style.cursor = this.interactive ? 'grab' : ''
     this.canvas.style.touchAction = this.interactive ? 'none' : ''
 
     this.steady = steady
+    this.behind = behind
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
@@ -768,10 +776,6 @@ export class Cube {
     const offset = this.steady ? 1 : away
     this.whole.visible = !!this.carried && away < 0.3
     this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
-    const aspect = this.camera.aspect
-    const span = (this.turn ? 5.34 : 4.93 + 0.41 * offset) / Math.min(1, aspect)
-    this.camera.fov = T.MathUtils.radToDeg(2 * Math.atan(span / (2 * this.camera.position.z)))
-    this.camera.setViewOffset(aspect, 1, 0, (0.195 * (1 - offset)) / span, aspect, 1)
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
     let progress = 0
@@ -808,7 +812,46 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
+    if (this.behind) this.drawBehind(this.behind, grip)
+    this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
+  }
+
+  private zoom(aspect: number, width: number, lift: number) {
+    const span = width / Math.min(1, aspect)
+    this.camera.aspect = aspect
+    this.camera.fov = T.MathUtils.radToDeg(2 * Math.atan(span / (2 * this.camera.position.z)))
+    this.camera.setViewOffset(aspect, 1, 0, lift / span, aspect, 1)
+  }
+
+  // The same cube in the same frame, so the two can't get out of step. Draw it
+  // in a corner of our own canvas and copy it over, without a second context.
+  private drawBehind(canvas: HTMLCanvasElement, grip: T.Quaternion) {
+    const ratio = this.renderer.getPixelRatio()
+    const size = Math.min(Math.round(canvas.clientWidth * ratio), this.canvas.width, this.canvas.height)
+    if (!size) return
+    if (canvas.width !== size) canvas.width = canvas.height = size
+    const { aspect } = this.camera
+    const { shine } = this.blocks.material.uniforms
+    const before = { shine: shine.value, guide: this.guide.visible, whole: this.whole.visible }
+    const rotation = this.pivot.quaternion.clone()
+    const viewport = this.renderer.getViewport(new T.Vector4())
+    const [pitch, yaw] = opposite
+    this.pivot.quaternion.setFromEuler(new T.Euler(0.44 + pitch, -0.58 + yaw, 0)).multiply(grip)
+    shine.value = glare(pitch)
+    this.guide.visible = this.whole.visible = false
+    this.zoom(1, 5.34, 0)
+    this.renderer.setViewport(0, 0, size / ratio, size / ratio)
+    this.renderer.render(this.scene, this.camera)
+    const pen = canvas.getContext('2d')!
+    pen.clearRect(0, 0, size, size)
+    pen.drawImage(this.canvas, 0, this.canvas.height - size, size, size, 0, 0, size, size)
+    this.renderer.setViewport(viewport)
+    this.pivot.quaternion.copy(rotation)
+    this.guide.visible = before.guide
+    this.whole.visible = before.whole
+    shine.value = before.shine
+    this.camera.aspect = aspect
   }
 
   private configureHub(style: CubeStyle) {

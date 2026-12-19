@@ -20,3 +20,11 @@ main:has(.learn) { justify-content:start }
 .lesson-steps i { width:14px; height:14px; border-radius:3px; background:var(--c) }
 .lesson-steps svg { color:var(--accent) }
 .learn .match { display:block; color:var(--accent) }
+.cubes { position:relative; display:flex; justify-content:center; align-items:center; gap:8px; width:100% }
+.behind { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); bottom:0; width:min(17svh,180px); margin:0; text-align:center }
+.behind canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
+.behind figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
+@media (max-width:820px) {
+  .cubes .stage { flex:0 1 auto; min-width:0 }
+  .behind { position:static; flex:0 0 clamp(90px,29%,150px) }
+}

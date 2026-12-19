@@ -29,7 +29,6 @@ export class Learn {
   private before?: Draft
   private cube?: Cube
   private lesson?: FindCross | TurnOver | PlaceEdge
-  private shown?: string // the hold last on screen
   private savedAt = 0
   private sides = 0
 
@@ -222,9 +221,7 @@ export class Learn {
         ${lesson.render(match && `<small class="match">To match on your cube, turn: <b>${match}</b></small>`)}
         ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
       </section>`
-      const glide = lesson instanceof PlaceEdge && this.shown === this.cube.hold
-      this.shown = this.cube.hold
-      return show(now(this.engine, this.cube), { orientation: this.cube.hold, glide, ...lesson.options() })
+      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...lesson.options() })
     }
     const { cube, draft } = load(this.engine)
     usePalette(cube?.palette)
