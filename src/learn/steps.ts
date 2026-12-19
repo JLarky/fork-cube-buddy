@@ -10,9 +10,29 @@ import type { Cube } from './store'
 const names: Record<string, string> = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
 export const edgeStep = (center: string) => names[center]
 const steps = ['find', 'yellow', ...edgeCenters.map(edgeStep)]
-const place = (step: string) => (step === 'cross' ? 2 : steps.indexOf(step))
+const place = (step: string) => (step === 'cross' ? steps.length : steps.indexOf(step))
 
 const starts = (list: string[], with_: string[]) => with_.every((m, i) => m === list[i])
+
+// The turns decide where an address leads; its step and hold only choose
+// between screens that fit them.
+export function settle(engine: Engine, cube: Cube): Cube {
+  const known = steps.includes(cube.step) || cube.step === 'cross'
+  if (!known && !cube.made.length) {
+    // Without a step, the lesson's turns may be glued to the earlier ones.
+    for (const i of cube.before.keys()) {
+      const split = { ...cube, before: cube.before.slice(0, i), made: cube.before.slice(i) }
+      if (fitting(engine, split).length) return settle(engine, split)
+    }
+    return { ...cube, step: 'find' }
+  }
+  if (!cube.made.length && place(cube.step) < 2) return cube
+  const fits = fitting(engine, cube).map(({ known }) => edgeStep(known.edge[1]))
+  return { ...cube, hold: crossHold, step: fits.includes(cube.step) ? cube.step : (fits[0] ?? 'cross') }
+}
+// The edges whose turns end where the cube is: one just finished, the next.
+const fitting = (engine: Engine, cube: Cube) =>
+  walk(engine, cube).filter(({ from, made }) => from + made === cube.made.length)
 
 // Remember the furthest place, until a turn differs from the way there.
 export function reach(cube: Cube): Cube {

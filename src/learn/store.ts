@@ -74,12 +74,12 @@ export function offer({ start, before, made, hold, step }: Cube) {
 }
 
 // cube/<hold>/<54 letters>/<turns before>/<step>/<turns made>, such as
-// cube/DF/UUU…BBB/RU'F2/green/D'L', with - for no turns before. Without a
-// step, the lesson starts here.
+// cube/DF/UUU…BBB/RU'F2/green/D'L', with - for no turns before. People
+// edit this by hand: settle() in steps.ts makes the rest fit the turns.
 export const address = ({ start, before, made, hold, step }: Cube) =>
   ['cube', hold, start, before.join('') || '-', step, ...(made.length ? [made.join('')] : [])].join('/')
 export function fromAddress(engine: Engine, path: string): Cube | undefined {
-  const [, hold, start, first = '', step = 'find', then = ''] = path.replaceAll('%27', "'").split('/')
+  const [, hold, start, first = '', step = '', then = ''] = path.replaceAll('%27', "'").split('/')
   const read = (moves: string): string[] => moves.match(/[URFDLB]['2]?/g) ?? []
   const cube = { start, before: read(first), made: read(then), hold, step }
   const whole = cube.before.join('') === first.replace(/^-$/, '') && cube.made.join('') === then

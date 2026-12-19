@@ -10,7 +10,7 @@ import { back, btn, next, t } from '../ui'
 import { FindCross } from './cross'
 import { between, PlaceEdge, walk, type Edge } from './edge'
 import { TurnOver } from './hold'
-import { edgeStep, jump, reach, stepBar } from './steps'
+import { edgeStep, jump, reach, settle, stepBar } from './steps'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
 type Callbacks = {
@@ -64,12 +64,16 @@ export class Learn {
     }
     if (!path) return
     if (path.startsWith('cube/')) {
-      const linked = fromAddress(this.engine, path)
-      if (!linked) return
+      const typed = fromAddress(this.engine, path)
+      if (!typed) return
+      const linked = settle(this.engine, typed)
       // The same cube keeps its colors, review and progress from this tab.
       const same = cube?.start === linked.start
       const mine = same && cube.before.join('') === linked.before.join('')
-      const { reached, real = linked.made } = mine ? cube : {}
+      const reached = mine ? cube.reached : undefined
+      // An address someone typed says what the cube is like. Only our own
+      // pages, with a state from navigation.ts, can have undone turns.
+      const real = (mine && history.state?.buddy && cube.real) || linked.made
       this.cube = reach({ ...(same ? cube : {}), ...linked, reached, real })
       save(this.engine, { cube: this.cube })
       this.lesson = this.screen(this.cube)
@@ -108,7 +112,10 @@ export class Learn {
       },
       (by) => {
         if (edges[index + by]) goTo(edges[index + by])
-        else if (by < 0) this.change({ step: 'yellow' })
+        else if (by < 0) {
+          const last = cube.step === 'cross' && edges.at(-1)
+          this.change(last ? jump(this.engine, cube, edgeStep(last.known.edge[1])) : { step: 'yellow', made: [] })
+        }
       },
     )
     return lesson
