@@ -4,7 +4,7 @@
   padding: 12px;
   text-align: center;
 }
-.pose-lab header,
+.pose-lab nav,
 .pose-tools,
 .pose-cards {
   display: flex;
@@ -33,7 +33,7 @@
   opacity: 0.5;
 }
 .pose-camera {
-  width: min(100%, 50svh);
+  width: min(100%, 42svh);
   aspect-ratio: 1;
   margin: auto;
   position: relative;
@@ -56,7 +56,7 @@
   flex-wrap: nowrap;
 }
 .pose-cards article {
-  width: min(30%, 24svh);
+  width: min(30%, 21svh);
   font-weight: 700;
 }
 .pose-cards canvas {
@@ -66,4 +66,39 @@
 .pose-cards output {
   font-size: clamp(12px, 1.6vw, 15px);
   font-weight: 500;
+}
+body:has(.pose-lab) main {
+  padding-bottom: 6px;
+}
+body:has(.pose-lab) header {
+  padding: 12px 0 6px;
+}
+.pose-lab nav {
+  margin-bottom: 8px;
+}
+.pose-lab p {
+  margin: 10px auto;
+  font-size: 16px;
+}
+.pose-cards label {
+  cursor: pointer;
+}
+@media (max-width: 650px) {
+  .pose-lab {
+    padding: 2px;
+  }
+  .pose-tools,
+  .pose-cards {
+    gap: 6px;
+  }
+  .pose-tools button {
+    font-size: 14px;
+    padding: 8px;
+  }
+  .pose-lab p {
+    font-size: 14px;
+  }
+  .pose-camera {
+    width: min(100%, 39svh);
+  }
 }

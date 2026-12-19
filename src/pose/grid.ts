@@ -62,7 +62,7 @@ function seeds(d: Detection, side: Side, { camera, n }: Frame) {
   return poses
 }
 
-export function detect(engine: Engine, image: ImageData, n: number) {
+function detect(engine: Engine, image: ImageData, n: number) {
   if (n !== 3) return engine.detectBig(image, n)
   const grids = engine.detectAll(image, true)
   return grids.length ? grids : engine.detectAll(image)
@@ -70,9 +70,13 @@ export function detect(engine: Engine, image: ImageData, n: number) {
 
 export class Grid {
   private last?: Estimate
+  private recovery?: Estimate
   private lost = 0
 
-  update(frame: Frame, detected: Detection[]): Estimate | undefined {
+  constructor(private engine: Engine) {}
+
+  update(frame: Frame): Estimate | undefined {
+    const detected = detect(this.engine, frame.image, frame.n)
     const { n, camera, palette = defaultPalette } = frame
     const grids = detected
       .filter((d) => d.points.length === n * n && d.confidence >= 0.5)
@@ -112,10 +116,13 @@ export class Grid {
     }
     this.lost++
     if (!best) {
-      const recovery = outline(frame, this.lost > 6 ? undefined : last)
-      if (recovery && (!last || last.q.angleTo(recovery.q) < 0.6)) {
+      const recovery = outline(frame, last, this.lost > 6)
+      const stable = recovery && this.recovery && this.recovery.q.angleTo(recovery.q) < 0.08
+      this.recovery = recovery
+      if (recovery && (!last || last.q.angleTo(recovery.q) < 0.6 || (this.lost > 7 && stable))) {
         this.last = recovery
         this.lost = 0
+        this.recovery = undefined
         return recovery
       }
       return
@@ -130,6 +137,7 @@ export class Grid {
     // turn. Require neighboring centers to relocalize after a long gap.
     if (last && pose.q.angleTo(last.q) > 0.63 && (this.lost < 5 || best.support < 2)) return
     this.lost = 0
+    this.recovery = undefined
     return (this.last = { ...pose, confidence: Math.min(1, 0.6 + best.support * 0.16 - relative * 6) })
   }
 }

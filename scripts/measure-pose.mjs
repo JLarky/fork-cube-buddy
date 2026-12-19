@@ -1,4 +1,4 @@
-// node scripts/measure-pose.mjs [frames] [focal scale]
+// node scripts/measure-pose.mjs [frames] [focal scale] [--sweep]
 import { Euler, Quaternion, Vector3 } from 'three'
 import { Pipeline, engine, load, names } from './replay-pose.mjs'
 const { sides, visible } = await load('pose/geometry')
@@ -20,7 +20,9 @@ function truth(i) {
   const yaw =
     -0.56 + 0.61 * clamp((k - 30) / 36) - 0.56 * clamp((k - 95) / 30) + 0.055 * Math.sin(Math.max(0, k - 152) * 0.2)
   return {
-    q: new Quaternion().setFromEuler(new Euler(tilt, yaw, 0.04)),
+    q: new Quaternion().setFromEuler(
+      new Euler(tilt, yaw - (process.argv.includes('--sweep') ? Math.PI * clamp((k - 30) / 120) : 0), 0.04),
+    ),
     t: new Vector3(0.17 * Math.sin(Math.max(0, k - 30) * 0.045), 0, -5.7),
   }
 }
@@ -117,6 +119,7 @@ for (const n of [3, 5, 7]) {
       delay: quantile(delay, 0.5),
       lost: count - errors.length,
       jumps,
+      wrong: errors.filter((e) => e > 45).length,
       ms: quantile(
         rows.map((r) => r.ms),
         0.5,

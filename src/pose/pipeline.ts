@@ -2,21 +2,24 @@ import { Edges } from './edges'
 import { Flow } from './flow'
 import type { Engine, RGB } from '../engine'
 import { camera, project, sides, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
-import { detect, Grid } from './grid'
+import { Grid } from './grid'
 
 export const names = ['Grid', 'Flow', 'Edges'] as const
 export type Name = (typeof names)[number]
 export type Reading = { name: Name; ms: number; confidence: number; q?: number[]; t?: number[]; colors?: RGB[] }
 
 export class Pipeline {
-  private grid = new Grid()
+  private grid: Tracker
+  private trackingEdges = false
+  private lastAt = -Infinity
   private trackers: Partial<Record<Name, Tracker>> = { Flow: new Flow(), Edges: new Edges() }
   private smooth = new Map<Name, Smooth>()
   private tiles = new Map<Name, RGB[]>()
   constructor(
-    private engine: Engine,
+    engine: Engine,
     private selected: readonly Name[] = names,
   ) {
+    this.grid = new Grid(engine)
     for (const name of selected) this.smooth.set(name, new Smooth())
   }
 
@@ -25,16 +28,19 @@ export class Pipeline {
     const start = performance.now()
     let anchor: Estimate | undefined
     try {
-      anchor = this.grid.update(frame, detect(this.engine, image, n))
+      if (!this.trackingEdges || at - this.lastAt > 500) anchor = this.grid.update(frame)
     } catch (error) {
       console.warn('Grid', error)
     }
     const detection = performance.now() - start
+    this.lastAt = at
     return this.selected.map((name): Reading => {
       const before = performance.now()
       const elapsed = () => detection + performance.now() - before
       try {
         const pose = this.trackers[name] ? this.trackers[name].update(frame, anchor) : anchor
+        // The lesson runs Edges alone. Save detector cycles for turn recognition.
+        this.trackingEdges = this.selected.length === 1 && name === 'Edges' && !!pose
         if (pose) {
           const colors = this.tiles.get(name) ?? Array(6 * n * n).fill(null)
           this.tiles.set(name, colors)

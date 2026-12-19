@@ -11,6 +11,7 @@ export function watch(
   palette?: RGB[],
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  let stalled: number | undefined
   let busy = false,
     done = false,
     previous = -1,
@@ -18,10 +19,16 @@ export function watch(
   worker.onmessage = ({ data }) => {
     busy = false
     read(data)
+    clearTimeout(stalled)
+    stalled = window.setTimeout(() => read([]), 600)
   }
   worker.onerror = () => read([])
+  const videoFrames = typeof video.requestVideoFrameCallback === 'function'
+  function schedule() {
+    id = videoFrames ? video.requestVideoFrameCallback(next) : requestAnimationFrame(next)
+  }
   async function next(at: number) {
-    id = requestAnimationFrame(next)
+    schedule()
     if (busy || video.readyState < 2 || previous === video.currentTime) return
     previous = video.currentTime
     busy = true
@@ -34,10 +41,12 @@ export function watch(
       read([])
     }
   }
-  id = requestAnimationFrame(next)
+  schedule()
   return () => {
     done = true
-    cancelAnimationFrame(id)
+    clearTimeout(stalled)
+    if (videoFrames) video.cancelVideoFrameCallback(id)
+    else cancelAnimationFrame(id)
     worker.terminate()
   }
 }
@@ -50,6 +59,9 @@ export class View {
   lineUp(hold: string) {
     if (this.last) this.offset = standard(hold).multiply(this.last.clone().invert())
     else this.target = hold
+  }
+  lost() {
+    this.last = undefined
   }
   rotation(q: Quaternion, raw = false) {
     this.last = q
@@ -97,6 +109,7 @@ export function display(
   colors = row?.colors,
 ) {
   canvas.style.opacity = row?.q ? '1' : '.35'
+  if (!row?.q) view.lost()
   if (!row?.q && canvas.dataset.drawn) return
   if (row?.q) canvas.dataset.drawn = 'true'
   const ctx = canvas.getContext('2d')!

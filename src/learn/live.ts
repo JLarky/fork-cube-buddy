@@ -1,3 +1,4 @@
+import { Hands } from './hands'
 import '../live.css'
 import { Camera } from '../camera'
 import type { Engine, RGB } from '../engine'
@@ -19,6 +20,7 @@ type Entry = Frame & { id: number; screen: Screen; place?: string; decision: Dec
 // belong to an individual screen.
 export class LearnLive {
   private camera: Camera
+  private hands: Hands
   private coach?: FollowCamera
   private panel = document.createElement('aside')
   private status = document.createElement('div')
@@ -57,6 +59,7 @@ export class LearnLive {
       () => this.coach,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.panel.querySelector('[data-action=mirror]')!)
+    this.hands = new Hands(this.panel.querySelector('video')!, palette)
     document.addEventListener('visibilitychange', this.visibility)
   }
 
@@ -79,6 +82,7 @@ export class LearnLive {
     this.trim(frame.at)
     this.message(frame.at < this.feedbackUntil && decision.status === 'watching' ? 'got' : decision.status)
     if (!decision.moves && !decision.confirm) return
+    if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
     this.advance(decision)
@@ -99,6 +103,7 @@ export class LearnLive {
   }
 
   flip() {
+    this.hands.reset()
     this.place = undefined
     this.failed = false
     this.coach = undefined
@@ -106,6 +111,7 @@ export class LearnLive {
   }
 
   confirm(hold: string) {
+    this.hands.lineUp(hold)
     this.place = this.coach?.teach(hold, performance.now()) ?? this.place
     this.manual = true
     this.coach = undefined
@@ -113,6 +119,7 @@ export class LearnLive {
 
   show(container: Element, screen: Screen, paused: boolean) {
     container.append(this.panel)
+    this.hands.show(container, screen.state)
     clearTimeout(this.timer)
     if (paused) {
       this.coach = undefined
@@ -135,6 +142,7 @@ export class LearnLive {
   dispose() {
     clearTimeout(this.timer)
     document.removeEventListener('visibilitychange', this.visibility)
+    this.hands.dispose()
     this.camera.dispose()
     this.coach = undefined
   }

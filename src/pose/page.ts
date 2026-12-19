@@ -31,8 +31,8 @@ export class PosePage {
   mount(main: HTMLElement) {
     if (this.root?.isConnected && main.contains(this.root)) return
     main.innerHTML = `<section class="pose-lab">
-      <header><a href="#">Cube Buddy</a><h2>Pose lab</h2>
-      ${[3, 5, 7].map((n) => `<a href="#pose/${n}" aria-current="${n === this.n}">${n}×${n}</a>`).join('')}</header>
+      <nav aria-label="Pose lab"><strong>Pose lab</strong>
+      ${[3, 5, 7].map((n) => `<a href="#pose/${n}" aria-current="${n === this.n}">${n}×${n}</a>`).join('')}</nav>
       <div class="pose-tools">
       <button data-action="pose-start">Start camera</button>
       <button data-action="pose-flip">Flip camera</button>

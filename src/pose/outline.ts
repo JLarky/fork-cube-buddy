@@ -12,7 +12,7 @@ const directions: Pixel[] = Array.from({ length: 48 }, (_, i) => [
 // For merged tiles on a plain background use the silhouette. Measure
 // the support function of the foreground, then fit the extreme cube
 // vertices to the observed tangent lines. No internal seams required.
-export function outline(frame: Frame, previous?: Pose) {
+export function outline(frame: Frame, previous?: Pose, restart = false) {
   const {
     image: { width: w, data },
     camera,
@@ -49,7 +49,7 @@ export function outline(frame: Frame, previous?: Pose) {
     -depth,
   )
   const seeds: Pose[] = previous ? [previous] : []
-  if (!previous || Math.abs(previous.t.z + depth) > 1.5)
+  if (restart || !previous || Math.abs(previous.t.z + depth) > 1.5)
     for (const x of [0.42, -0.42])
       for (const y of [-0.54, 0.54]) seeds.push({ q: new Quaternion().setFromEuler(new Euler(x, y, 0)), t: center })
   let best: Pose | undefined,
@@ -98,6 +98,6 @@ export function outline(frame: Frame, previous?: Pose) {
     .map((r) => best!.q.clone().multiply(r))
   const ref = previous?.q ?? new Quaternion().setFromEuler(new Euler(0.44, -0.58, 0))
   options.sort((a, b) => ref.angleTo(a) - ref.angleTo(b))
-  if (!options.length || (previous && ref.angleTo(options[0]) > 0.52)) return
+  if (!options.length || (previous && ref.angleTo(options[0]) > 0.52 && (!restart || centers.length < 2))) return
   return { q: options[0], t: best.t, confidence: 0.55 }
 }
