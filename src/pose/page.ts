@@ -5,6 +5,11 @@ import { display, draw, pairMarkup, View, watch } from './view'
 import './pose.css'
 
 const inks = ['#38e8ff', '#ff80cb', '#fada41']
+const descriptions = {
+  Grid: 'Finds the stickers in each picture',
+  Flow: 'Follows points from picture to picture',
+  Edges: 'Fits a cube model to the color borders',
+}
 export class PosePage {
   private stream?: MediaStream
   private stop?: () => void
@@ -40,11 +45,11 @@ export class PosePage {
       <button data-action="pose-record" disabled>Record 10 s</button>
       <button data-action="pose-align">Line up</button></div>
       <p role="status">Starting camera…</p>
-      <div class="pose-camera"><video autoplay muted playsinline></video><canvas width="480" height="480"></canvas></div>
       <div class="pose-cards">${names
         .map(
           (name, i) => `<article class="pose-${name}">
-      <label><input type="checkbox" checked style="accent-color:${inks[i]}"> ${name}</label>
+      <strong style="color:${inks[i]}">${name}</strong><small>${descriptions[name]}</small>
+      <div class="pose-camera"><video autoplay muted playsinline></video><canvas width="480" height="480"></canvas></div>
       ${pairMarkup}<output>0/s · 0 ms · lost</output></article>`,
         )
         .join('')}</div></section>`
@@ -53,16 +58,7 @@ export class PosePage {
     void this.start()
   }
   private render(rows: Reading[]) {
-    const ctx = this.root.querySelector('canvas')!.getContext('2d')!
-    ctx.clearRect(0, 0, 480, 480)
-    const lost = !rows.find((r) => r.name === 'Edges')?.q
-    if (lost) {
-      ctx.save()
-      ctx.globalAlpha = 0.48
-      ctx.setLineDash([7, 5])
-      draw(ctx, 1, { q: standard('UF'), t: new Vector3(0, 0, -7.6) }, undefined, '#ffffff')
-      ctx.restore()
-    }
+    const lost = !rows.some((row) => row.q)
     if (this.stream) {
       const status = this.root.querySelector('[role=status]')!
       const message = lost
@@ -72,6 +68,15 @@ export class PosePage {
     }
     names.forEach((name, i) => {
       const card = this.root.querySelector('.pose-' + name)!
+      const ctx = card.querySelector('canvas')!.getContext('2d')!
+      ctx.clearRect(0, 0, 480, 480)
+      if (lost) {
+        ctx.save()
+        ctx.globalAlpha = 0.48
+        ctx.setLineDash([7, 5])
+        draw(ctx, 1, { q: standard('UF'), t: new Vector3(0, 0, -7.6) }, undefined, inks[i])
+        ctx.restore()
+      }
       const row = rows.find((r) => r.name === name)
       const now = performance.now()
       const times = (this.rates.get(name) ?? []).filter((t) => now - t < 1000)
@@ -80,7 +85,7 @@ export class PosePage {
       card.querySelector('output')!.textContent =
         times.length + '/s · ' + (row?.ms ?? 0).toFixed(1) + ' ms · ' + (row?.q ? 'tracking' : 'lost')
       display(card.querySelector('.pose-pair')!, this.n, row, this.views.get(name) ?? new View(this.rear))
-      if (row?.q && row.t && card.querySelector('input')!.checked)
+      if (row?.q && row.t)
         draw(
           ctx,
           this.n,
@@ -100,15 +105,19 @@ export class PosePage {
       })
       if (gen !== this.generation) return stream.getTracks().forEach((t) => t.stop())
       this.stream = stream
-      const video = this.root.querySelector('video')!
-      video.srcObject = stream
-      await video.play()
+      const videos = Array.from(this.root.querySelectorAll('video'))
+      await Promise.all(
+        videos.map((video) => {
+          video.srcObject = stream
+          return video.play()
+        }),
+      )
       if (gen !== this.generation) return
       const facing = stream.getVideoTracks()[0].getSettings().facingMode
       if (facing) this.rear = facing === 'environment'
-      this.root.querySelector('.pose-camera')!.classList.toggle('pose-mirrored', !this.rear)
+      this.root.classList.toggle('pose-mirrored', !this.rear)
       for (const name of names) this.views.set(name, new View(this.rear))
-      this.stop = watch(video, this.n, (rows) => this.render(rows))
+      this.stop = watch(videos[0], this.n, (rows) => this.render(rows))
       this.root.querySelector<HTMLButtonElement>('[data-action=pose-record]')!.disabled = !window.MediaRecorder
       this.render([])
     } catch {
@@ -118,7 +127,7 @@ export class PosePage {
   action(action: string) {
     if (action === 'pose-flip') this.rear = !this.rear
     if (action === 'pose-flip' || action === 'pose-start') return void this.start()
-    if (action === 'pose-mirror') this.root.querySelector('.pose-camera')!.classList.toggle('pose-mirrored')
+    if (action === 'pose-mirror') this.root.classList.toggle('pose-mirrored')
     if (action === 'pose-align') this.views.forEach((v) => v.lineUp('UF'))
     if (action === 'pose-record' && this.stream) {
       const recorder = (this.recorder = new MediaRecorder(this.stream))

@@ -73,7 +73,10 @@ export class Grid {
   private recovery?: Estimate
   private lost = 0
 
-  constructor(private engine: Engine) {}
+  constructor(
+    private engine: Engine,
+    private lessonRecovery = false,
+  ) {}
 
   update(frame: Frame): Estimate | undefined {
     const detected = detect(this.engine, frame.image, frame.n)
@@ -116,6 +119,7 @@ export class Grid {
     }
     this.lost++
     if (!best) {
+      if (!this.lessonRecovery) return
       const recovery = outline(frame, last, this.lost > 6)
       const stable = recovery && this.recovery && this.recovery.q.angleTo(recovery.q) < 0.08
       this.recovery = recovery

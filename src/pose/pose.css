@@ -1,5 +1,5 @@
 .pose-lab {
-  width: min(100%, 980px);
+  width: min(100%, 1140px);
   margin: auto;
   padding: 12px;
   text-align: center;
@@ -48,15 +48,17 @@
   height: 100%;
   object-fit: contain;
 }
-.pose-camera.pose-mirrored {
+.pose-mirrored .pose-camera {
   transform: scaleX(-1);
 }
 .pose-cards {
+  align-items: start;
   margin-top: 12px;
   flex-wrap: nowrap;
 }
 .pose-cards article {
-  width: min(32%, 36svh);
+  width: min(32%, 39svh);
+  min-width: 0;
   font-weight: 700;
 }
 .pose-cards canvas {
@@ -80,8 +82,30 @@ body:has(.pose-lab) header {
   margin: 10px auto;
   font-size: 16px;
 }
-.pose-cards label {
-  cursor: pointer;
+.pose-cards strong {
+  font-size: 21px;
+}
+.pose-cards small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 4px 0 10px;
+  color: var(--muted);
+}
+.pose-cards output {
+  display: block;
+  margin-top: 6px;
+}
+.pose-cards .pose-pair {
+  margin-top: 6px;
+}
+.pose-cards .pose-camera {
+  width: 100%;
+}
+@media (min-width: 651px) and (max-width: 1000px) {
+  .pose-cards small {
+    min-height: 36px;
+  }
 }
 @media (max-width: 650px) {
   .pose-lab {
@@ -124,24 +148,29 @@ body:has(.pose-lab) header {
 @media (max-width: 650px) {
   .pose-cards {
     flex-direction: column;
+    align-items: center;
+    gap: 14px;
   }
   .pose-cards article {
-    width: min(100%, 360px);
+    width: 100%;
     display: grid;
-    grid-template-columns: 37% 1fr;
-    align-items: end;
+    grid-template-columns: 43% minmax(0, 1fr);
+    column-gap: 6px;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
   }
-  .pose-cards output {
-    align-self: start;
-    padding: 4px;
+  .pose-cards :is(strong, small, output) {
+    grid-column: 1/-1;
   }
   .pose-cards .pose-pair {
-    grid-column: 2;
-    grid-row: 1/3;
     font-size: 12px;
+    margin: 0;
   }
-  .pose-cards canvas {
-    width: min(100%, 10svh);
-    margin: auto;
+  .pose-cards .pose-pair span {
+    gap: 2px;
+  }
+  .pose-cards small {
+    margin-bottom: 6px;
   }
 }

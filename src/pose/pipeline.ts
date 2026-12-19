@@ -12,6 +12,8 @@ export type Reading = { name: Name; ms: number; confidence: number; q?: number[]
 
 export class Pipeline {
   private locate = new Locate()
+  private flowStart = new Locate()
+  private lesson: boolean
   private previous = camera(480)
   private grid: Tracker
   private trackingEdges = false
@@ -24,19 +26,29 @@ export class Pipeline {
     engine: Engine,
     private selected: readonly Name[] = names,
   ) {
-    this.grid = new Grid(engine)
+    this.lesson = selected.length === 1 && selected[0] === 'Edges'
+    this.grid = new Grid(engine, this.lesson)
     for (const name of selected) this.smooth.set(name, new Smooth())
   }
 
   run(image: ImageData, n: number, at: number, palette?: RGB[], model = camera(image.width)) {
     const frame: Frame = { image, n, at, palette, camera: model }
-    if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy)
+    if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy) {
       this.trackers.Flow = new Flow()
+      this.labels.delete('Flow')
+    }
     this.previous = model
     const start = performance.now()
-    let anchor: Estimate | undefined
+    let grid: Estimate | undefined, lessonSeed: Estimate | undefined
     try {
-      if (!this.trackingEdges || at - this.lastAt > 500) anchor = this.locate.update(frame, this.grid.update(frame))
+      if (this.lesson) {
+        // Keep Learn's fast path, including recovery after a camera stall.
+        if (!this.trackingEdges || at - this.lastAt > 500)
+          lessonSeed = this.locate.update(frame, this.grid.update(frame))
+      } else {
+        const detected = this.grid.update(frame)
+        if (detected && supported(evidence(frame, detected), this.labels.get('Grid'))) grid = detected
+      }
     } catch (error) {
       console.warn('Grid', error)
     }
@@ -44,20 +56,34 @@ export class Pipeline {
     this.lastAt = at
     return this.selected.map((name): Reading => {
       const before = performance.now()
-      const elapsed = () => detection + performance.now() - before
+      const running = this.labels.has(name)
+      const elapsed = () => (name === 'Edges' && running && !this.lesson ? 0 : detection) + performance.now() - before
       try {
-        let pose = this.trackers[name] ? this.trackers[name].update(frame, anchor) : anchor
-        let check = pose && evidence(frame, pose)
-        if (check && pose !== anchor && !supported(check, this.labels.get(name))) {
-          this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
-          pose = anchor
-          check = anchor && evidence(frame, anchor)
+        const locator = name === 'Flow' ? this.flowStart : this.locate
+        // Only a fresh tracker may take a model-based initialization.
+        // During tracking, Flow sees sticker PnP and Edges sees no anchor.
+        let pose: Estimate | undefined
+        if (name === 'Grid') pose = grid
+        else {
+          let seed = this.lesson ? lessonSeed : name === 'Flow' ? grid : undefined
+          if (!this.lesson && !running && !seed) seed = locator.update(frame, grid)
+          pose = this.trackers[name]!.update(frame, seed)
         }
-        if (pose && check) this.labels.set(name, check.tiles)
-        else this.labels.delete(name)
-        // The lesson runs Edges alone. Save detector cycles for turn recognition.
-        this.trackingEdges = this.selected.length === 1 && name === 'Edges' && !!pose
-        if (this.trackingEdges && pose && check) this.locate.remember(pose, check.tiles)
+        let check = pose && evidence(frame, pose)
+        if (check && name !== 'Grid' && pose !== lessonSeed && !supported(check, this.labels.get(name))) {
+          pose = lessonSeed
+          check = pose && evidence(frame, pose)
+          this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
+        }
+        if (pose && check) {
+          this.labels.set(name, check.tiles)
+          if (name !== 'Grid') locator.remember(pose, check.tiles)
+        } else {
+          this.labels.delete(name)
+          if (!this.lesson && running && name !== 'Grid')
+            this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
+        }
+        this.trackingEdges = this.lesson && !!pose
         if (pose) {
           const colors = this.tiles.get(name) ?? Array(6 * n * n).fill(null)
           this.tiles.set(name, colors)
