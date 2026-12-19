@@ -8,6 +8,10 @@ export type Turn = { face: string; depths: number[]; quarters: 1 | 2 | 3 } // de
 
 export const sizeOf = (state: string) => Math.round(Math.sqrt(state.length / 6))
 
+// On real cubes from 6x6 up the outer rows are wider than the inner ones, so
+// that the edges hold together. Smaller ones have even rows.
+export const outerRow = (n: number) => (n >= 6 ? 1.5 : 1)
+
 export function parse(move: string, n: number): Turn | undefined {
   const [, count, letter, wide, tail] = /^(\d*)([URFDLBxyz])(w?)('|2'?)?$/.exec(move) ?? []
   if (!letter) return

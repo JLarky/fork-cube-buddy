@@ -1,7 +1,8 @@
+import { outerRow } from '../big-moves'
 import type { Detection } from '../engine'
 import type { Frame, Pose } from './geometry'
 
-const likely = [1.5, 1, 1.25]
+const likely = [outerRow(7), 1, 1.25]
 
 // How wide are the outer rows of this cube, in inner ones? The detector
 // measures it whenever it finds a whole side. Until then try likely widths
@@ -14,7 +15,7 @@ export class Outer {
   private gains = new Map<number, number[]>()
 
   constructor(n: number) {
-    if (n >= 6) this.width = likely[0]
+    this.width = outerRow(n)
   }
 
   // True if the width is new.

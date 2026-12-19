@@ -37,6 +37,7 @@ import {
   ChartColumn,
   Copy,
 } from 'lucide'
+import { outerRow } from './big-moves'
 import { COLORS, hex, paintName } from './palette'
 import type { CubeStyle } from './cube'
 import type { RGB } from './engine'
@@ -126,6 +127,8 @@ export const mirrorTool = () =>
 export const back = (action: string) => btn(action, t('Back', 'Zurück'), 'ChevronLeft', 'link back')
 export const next = (action: string, label = t('Next', 'Weiter'), disabled = false) =>
   btn(action, label + icon('ArrowRight'), undefined, 'primary', disabled)
+// The rows of a big side for .big: how many inner ones, and how wide the outer.
+export const rows = (n: number) => `--inner:${n - 2};--outer:${outerRow(n)}fr`
 // Any n×n side. Big cubes (5x5, 7x7) mark their centre with .mid: the
 // 3x3 styles single out the fifth tile.
 export const grid = (colors: string | (RGB | undefined)[]) => {
@@ -137,7 +140,7 @@ export const grid = (colors: string | (RGB | undefined)[]) => {
       ? `<i class="unread${mid}">${big ? '' : '?'}</i>`
       : `<i${mid ? ' class="mid"' : ''} style="--c:${typeof c === 'string' ? COLORS[c] : hex(c)}"></i>`
   })
-  return `<div class="grid${n === 2 ? ' two' : big ? ' big' : ''}"${big ? ` style="--n:${n}"` : ''}>${cells.join('')}</div>`
+  return `<div class="grid${n === 2 ? ' two' : big ? ' big' : ''}"${big ? ` style="${rows(n)}"` : ''}>${cells.join('')}</div>`
 }
 
 export function cubeStyle(): CubeStyle {

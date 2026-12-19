@@ -7,7 +7,7 @@ import type { Cue } from './lines'
 import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
 import { Tracker, centerOf, ring, rotate } from './tracker'
-import { $, back, btn, colorName, dot, grid, icon, next, t } from './ui'
+import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
 // cube and its six sides, where any tile can be fixed, with the state as text
@@ -297,7 +297,7 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work editor big-edit">${back('big-review')}${this.randomize()}
       <h2>${t(`Fix the ${colorName(f).toLowerCase()} side`, `Seite ${colorName(f)} korrigieren`)}</h2>
       <p class="muted">${t(`Hold it with the ${colorName(above).toLowerCase()} center on top. Pick a color, then tap tiles.`, `Halte ihn mit der Mitte ${colorName(above)} oben. Wähl eine Farbe und tipp auf Felder.`)}</p>
-      <div class="board big" style="--n:${this.n}">${cells
+      <div class="board big" style="${rows(this.n)}">${cells
         .map(
           (c, k) =>
             `<button ${k === middle ? 'class="mid" disabled' : `data-action="big-cell-${k}"`} style="--c:${COLORS[c]}" aria-label="${colorName(c)}"></button>`,

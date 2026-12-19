@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { parse, sizeOf } from './big-moves'
+import { outerRow, parse, sizeOf } from './big-moves'
 import { COLORS } from './palette'
 
 // A teacher points at more than one thing at a time. Pieces are named by
@@ -60,24 +60,27 @@ function facelets(p: T.Vector3, n: number) {
   })
 }
 
-// `at` is the center of a piece in cubies from the middle of the cube, and
-// `home` the way it faces: 1 or -1 along every axis on which it shows a side.
-type Piece = { at: T.Vector3; home: T.Vector3; stickers: ReturnType<typeof facelets> }
-type Size = { n: number; pieces: Piece[]; scale: number }
+// `at` counts pieces from the middle of the cube, and `home` is the way a
+// piece faces: 1 or -1 along every axis on which it shows a side. `center` is
+// where it is drawn: wider outer rows reach `extra` further on both sides.
+type Piece = { at: T.Vector3; home: T.Vector3; center: T.Vector3; stickers: ReturnType<typeof facelets> }
+type Size = { n: number; pieces: Piece[]; extra: number; scale: number }
 const sizes = new Map<number, Size>()
 // Every size takes up the room of a 3x3. Pieces you can't see aren't drawn.
 function sized(n: number): Size {
   const known = sizes.get(n)
   if (known) return known
   const h = (n - 1) / 2
+  const extra = (outerRow(n) - 1) / 2
   const outward = (x: number) => (Math.abs(x) === h ? Math.sign(x) : 0)
   const pieces: Piece[] = []
   for (let i = 0; i < n ** 3; i++) {
     const at = new T.Vector3((i % n) - h, (Math.floor(i / n) % n) - h, Math.floor(i / n ** 2) - h)
     const home = new T.Vector3(outward(at.x), outward(at.y), outward(at.z))
-    if (home.lengthSq()) pieces.push({ at, home, stickers: facelets(at, n) })
+    const center = at.clone().addScaledVector(home, extra)
+    if (home.lengthSq()) pieces.push({ at, home, center, stickers: facelets(at, n) })
   }
-  const size = { n, pieces, scale: 3 / n }
+  const size = { n, pieces, extra, scale: 3 / (n + 4 * extra) }
   sizes.set(n, size)
   return size
 }
@@ -219,7 +222,7 @@ function plastic(style: CubeStyle) {
   // into a seam, but the exposed outside corners still catch the lights.
   return new T.ShaderMaterial({
     defines: { [style.toUpperCase()]: 1 },
-    uniforms: { shine: { value: 1 } },
+    uniforms: { shine: { value: 1 }, extra: { value: 0 } },
     vertexShader: `
       #ifndef SIMPLIFIED
         attribute vec4 cap;
@@ -227,7 +230,9 @@ function plastic(style: CubeStyle) {
       #endif
       attribute vec3 side, home, paintX, paintY, paintZ;
       attribute float border, tone;
+      uniform float extra;
       varying vec3 paint, N, eye, sticker;
+      varying vec2 wider;
       varying float ao, ink;
       void main() {
         ink = tone;
@@ -249,8 +254,7 @@ function plastic(style: CubeStyle) {
             // the outer silhouette square, even on the same piece.
             float faceCount = dot(home, home);
             if (dot(sign(p), home) <= 2. - faceCount) {
-              float extra = .24 - .086 * (faceCount - 1.);
-              p += cap.xyz * extra;
+              p += cap.xyz * (.24 - .086 * (faceCount - 1.));
             }
           #endif
           if (tile > .5 && dot(home, side) < .5) p = vec3(0.);
@@ -263,7 +267,12 @@ function plastic(style: CubeStyle) {
           #endif
         #endif
         N = normalMatrix * mat3(instanceMatrix) * (normal + .145 * p);
-        vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.);
+        // A wider piece is pulled apart in the middle. Its corners, gaps and
+        // outline stay as they are.
+        vec3 grow = extra * abs(home);
+        wider = abs(side.x) > .5 ? grow.zy : abs(side.y) > .5 ? grow.xz : grow.xy;
+        sticker.xy += sign(sticker.xy) * wider;
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(p + sign(p) * grow, 1.);
         eye = -mv.xyz;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -272,6 +281,7 @@ function plastic(style: CubeStyle) {
         varying float tile, depth;
       #endif
       varying vec3 paint, N, eye, sticker;
+      varying vec2 wider;
       varying float ao, ink;
       uniform float shine;
       void main() {
@@ -320,9 +330,9 @@ function plastic(style: CubeStyle) {
         float width = sticker.z;
         if (width > 0.) {
           #ifdef CLASSIC
-            float d = length(max(abs(sticker.xy) - .27, 0.)) - .07;
+            float d = length(max(abs(sticker.xy) - .27 - wider, 0.)) - .07;
           #else
-            float d = length(max(abs(sticker.xy) - .27, 0.)) - .11;
+            float d = length(max(abs(sticker.xy) - .27 - wider, 0.)) - .11;
           #endif
           float aa = clamp(.5 * fwidth(d), .001, .05);
           // The piece keeps its white and navy ring. A second piece is pink,
@@ -629,8 +639,10 @@ export class Cube {
       const sign = quarters === 3 ? 1 : -1
       this.aim(normal[face], sign)
       // The arrow runs along the middle of the layers that turn.
-      const middle = (n - 1) / 2 - depths.reduce((a, b) => a + b) / depths.length
-      if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * this.size.scale - 1)
+      const { extra, scale } = this.size
+      const seam = (k: number) => n / 2 - k + (k === 0 ? 2 * extra : k === n ? -2 * extra : 0)
+      const middle = (seam(depths[0]) + seam(depths.at(-1)! + 1)) / 2
+      if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * scale - 1)
       const layers = depths.length < n ? depths : undefined
       this.turn = { axis: normal[face], layers, duration, angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2) }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
@@ -708,7 +720,8 @@ export class Cube {
 
   // Tell each piece which way it faces.
   private face() {
-    const { pieces, scale } = this.size
+    const { pieces, extra, scale } = this.size
+    this.blocks.material.uniforms.extra.value = extra
     const homes = this.blocks.geometry.attributes.home
     pieces.forEach(({ home }, i) => homes.setXYZ(i, home.x, home.y, home.z))
     homes.needsUpdate = true
@@ -795,8 +808,8 @@ export class Cube {
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
     const { n, pieces } = this.size
-    pieces.forEach(({ at }, i) => {
-      matrix.makeTranslation(at)
+    pieces.forEach(({ at, center }, i) => {
+      matrix.makeTranslation(center)
       if (this.turn && (!this.turn.layers || this.turn.layers.includes(depthOf(at, this.turn.axis, n))))
         matrix.premultiply(rotation)
       this.blocks.setMatrixAt(i, matrix)
@@ -856,11 +869,11 @@ export class Cube {
 
   private configureHub(style: CubeStyle) {
     this.style = style
-    const { n, scale } = this.size
+    const { n, extra, scale } = this.size
     this.hub.visible = style !== 'simplified' && n === 3
     this.hub.material.color.set(style === 'classic' ? '#18181d' : '#a1977c')
     this.core.visible = n > 3
-    this.core.scale.setScalar((n / 2 - 0.1) * scale)
+    this.core.scale.setScalar((n / 2 + 2 * extra - 0.1) * scale)
     this.core.material.color.set({ simplified: '#0b0d18', classic: '#18181d', speed: '#a1977c' }[style])
   }
 
@@ -930,6 +943,18 @@ export class Cube {
     )
     const ray = new T.Raycaster()
     ray.setFromCamera(point, this.camera)
+    // The shader widens the outer pieces. Do the same for the ray; the next
+    // frame, already requested, puts the pieces back.
+    const { pieces, extra } = this.size
+    if (extra) {
+      const matrix = new T.Matrix4()
+      pieces.forEach(({ home: { x, y, z } }, i) => {
+        this.blocks.getMatrixAt(i, matrix)
+        const width = (a: number) => 1 + 2 * extra * Math.abs(a)
+        this.blocks.setMatrixAt(i, matrix.scale(new T.Vector3(width(x), width(y), width(z))))
+      })
+      this.blocks.boundingSphere = null
+    }
     // Only the closest cubie counts. An ineligible piece blocks those behind it.
     const hit = ray.intersectObject(this.blocks, false)[0]?.instanceId
     const piece = hit !== undefined && this.picker.ids[hit]
