@@ -3,7 +3,9 @@ import type { Draft } from '../setup'
 import type { Tracked } from '../tracker'
 
 // What Learn v2 remembers, apart from the `progress` of the other modes.
-// It records the real cube and never a place in a planned solution, so new
+// The address names the cube and wins over anything stored. sessionStorage
+// adds what belongs to this tab; localStorage only offers the last confirmed
+// cube to a new tab. All record the real cube and never a place in a planned solution, so new
 // lessons can't make a saved cube wrong.
 const key = 'learn'
 const version = 1
@@ -12,7 +14,6 @@ export type Cube = {
   start: string // as confirmed on the review page
   turns: string[] // really done since then: R, U', F2, named by center (U is white)
   hold: string // the centers on top and in front, such as UF
-  page: string // under #learn/, where to continue
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -22,16 +23,17 @@ export type Saved = {
   draft?: { setup: Draft; before?: Draft } // `before` comes back if this one is cancelled
 }
 
-// Used when the browser won't store anything: then a reload starts over.
+// Used when the browser won't store anything: then a reload only keeps the address.
 let unsaved: string | undefined
 
 export function load(engine: Engine): Saved {
   try {
-    const saved = JSON.parse(unsaved ?? localStorage.getItem(key) ?? 'null')
-    if (saved?.version !== version) return {}
-    const { cube, draft } = saved
+    const saved = JSON.parse(unsaved ?? sessionStorage.getItem(key) ?? 'null')
+    const { cube, draft } = saved?.version === version ? saved : {}
     return {
-      cube: isCube(engine, cube) ? { ...cube, setup: isDraft(cube.setup) ? cube.setup : undefined } : undefined,
+      cube: isCube(engine, cube)
+        ? { ...cube, setup: isDraft(cube.setup) ? cube.setup : undefined }
+        : lastCube(engine),
       draft: isDraft(draft?.setup)
         ? { setup: draft.setup, before: isDraft(draft.before) ? draft.before : undefined }
         : undefined,
@@ -43,11 +45,34 @@ export function load(engine: Engine): Saved {
 export function save(engine: Engine, changes: Saved) {
   const text = JSON.stringify({ version, ...load(engine), ...changes })
   try {
-    localStorage.setItem(key, text)
+    sessionStorage.setItem(key, text)
     unsaved = undefined
   } catch {
     unsaved = text
   }
+}
+function lastCube(engine: Engine): Cube | undefined {
+  const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+  if (saved?.version !== version || !isCube(engine, saved.cube)) return
+  const { start, turns, hold } = saved.cube
+  return { start, turns, hold }
+}
+export function offer({ start, turns, hold }: Cube) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ version, cube: { start, turns, hold } }))
+  } catch {
+    // The address still has it.
+  }
+}
+
+// cube/<hold>/<54 letters>/<turns>, such as cube/UF/UUU…BBB/RU'F2
+export const address = ({ start, turns, hold }: Cube) =>
+  ['cube', hold, start, ...(turns.length ? [turns.join('')] : [])].join('/')
+export function fromAddress(engine: Engine, path: string): Cube | undefined {
+  const [, hold, start, moves = ''] = path.replaceAll('%27', "'").split('/')
+  const turns: string[] = moves.match(/[URFDLB]['2]?/g) ?? []
+  const cube = { start, turns, hold }
+  return turns.join('') === moves && isCube(engine, cube) ? cube : undefined
 }
 export const now = (engine: Engine, cube: Cube) =>
   cube.turns.length ? engine.apply(cube.start, cube.turns.join(' ')) : cube.start
@@ -67,7 +92,6 @@ function isCube(engine: Engine, v: any): v is Cube {
     engine.valid(v.start) &&
     list(v.turns, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m)) &&
     /^([UD][RFLB]|[RL][UFDB]|[FB][URDL])$/.test(v.hold) &&
-    typeof v.page === 'string' &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )
 }

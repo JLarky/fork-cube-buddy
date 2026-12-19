@@ -6,7 +6,7 @@ import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
-import { load, now, save, type Cube } from './store'
+import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -43,7 +43,7 @@ export class Learn {
   }
   private get path(): string {
     if (this.wanted !== undefined) this.open(this.wanted)
-    return this.setup?.page ?? (this.cube ? this.cube.page : '')
+    return this.setup?.page ?? (this.cube ? address(this.cube) : '')
   }
 
   private open(path: string) {
@@ -56,8 +56,11 @@ export class Learn {
       save(this.engine, { draft })
     }
     if (!path) return
-    if (path === 'cube') {
-      this.cube = cube && { ...cube, page: 'cube' }
+    if (path.startsWith('cube/')) {
+      const linked = fromAddress(this.engine, path)
+      // The same cube keeps its colors and review from this tab.
+      this.cube = linked && (cube?.start === linked.start ? { ...cube, ...linked } : linked)
+      if (this.cube) save(this.engine, { cube: this.cube })
       return
     }
     const entered = draft?.setup ?? (cube && review(cube))
@@ -95,11 +98,12 @@ export class Learn {
         cancel: () => this.go(this.setup?.page === 'scan' && this.before?.mode === 'review' ? 'review' : ''),
         begin: (start, palette) => {
           if (!this.engine.valid(start)) return
-          const cube = { start, turns: [], hold: 'UF', page: 'cube', palette, setup: this.setup!.save() }
+          const cube = { start, turns: [], hold: 'UF', palette, setup: this.setup!.save() }
           save(this.engine, { cube, draft: undefined })
+          offer(cube)
           this.setup!.dispose()
           this.setup = undefined
-          this.go(cube.page)
+          this.go(address(cube))
         },
         jump: () => {}, // only for checks against a plan
       },
@@ -128,8 +132,10 @@ export class Learn {
       this.before = current && started(current) ? current : undefined
       this.setup = this.entry(action)
       this.cb.redraw()
-    } else if (action === 'learn-cube') this.go(load(this.engine).cube?.page ?? '')
-    else if (action === 'learn-draft') {
+    } else if (action === 'learn-cube') {
+      const { cube } = load(this.engine)
+      this.go(cube ? address(cube) : '')
+    } else if (action === 'learn-draft') {
       const draft = load(this.engine).draft
       this.go(draft ? pageOf(draft.setup) : '')
     } else if (action === 'learn-change') {
@@ -181,7 +187,7 @@ const started = (d: Draft) =>
   d.mode === 'scan' && !d.retaking ? !!d.tracker?.tracks.length : d.state !== blank
 // Leaving a new scan for the review it started from, or before any input.
 const abandoned = (d: Draft, path: string) =>
-  path === 'review' ? d.mode === 'scan' && !d.retaking : (!path || path === 'cube') && !started(d)
+  path === 'review' ? d.mode === 'scan' && !d.retaking : (!path || path.startsWith('cube/')) && !started(d)
 
 const review = (cube: Cube): Draft =>
   cube.setup ?? {
