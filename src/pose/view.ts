@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import type { RGB } from '../engine'
 import { camera, project, sides, standard, visible, type Pose } from './geometry'
+import { Eyes } from './eyes'
 import type { Name, Reading } from './pipeline'
 
 export function watch(
@@ -57,30 +58,36 @@ export function watch(
 }
 
 const opposite = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI)
+
+// The cube as the learner sees it, and from the far side.
 export class View {
-  private offset?: Quaternion
+  private eyes: Eyes
   private target?: string
   private last?: Quaternion
-  constructor(readonly rear: boolean) {}
+
+  constructor(readonly rear: boolean) {
+    this.eyes = new Eyes(rear)
+  }
   lineUp(hold: string) {
-    if (this.last) this.offset = standard(hold).multiply(this.last.clone().invert())
+    if (this.last) this.eyes.confirm(hold, this.last)
     else this.target = hold
   }
   lost() {
     this.last = undefined
   }
-  pair(q: Quaternion, trusted = true) {
+  pair(q: Quaternion, trusted = true, at = performance.now()) {
     if (trusted) {
       this.last = q
       if (this.target) {
         this.lineUp(this.target)
         this.target = undefined
       }
+      this.eyes.update(q, at)
     }
     const near = q.clone()
-    if (this.offset) near.premultiply(this.offset)
+    if (this.eyes.turn) near.premultiply(this.eyes.turn)
     else if (!this.rear) near.premultiply(opposite)
-    return [near, near.clone().premultiply(opposite)]
+    return [near, this.eyes.opposite(near)]
   }
 }
 
