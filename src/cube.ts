@@ -21,6 +21,8 @@ export type CubeOptions = {
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
   onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
+  only?: string[] // the pieces that keep their colors, all others turn gray
+  face?: string // while picking: turn the cube to show this piece
 }
 const tapDistance = 6
 const faces = 'URFDLB'
@@ -459,6 +461,7 @@ export class Cube {
   private drag?: { id: number; x: number; y: number; moved: boolean }
   private pitch = 0
   private yaw = 0
+  private heading?: { pitch: number; yaw: number }
   private style: CubeStyle = 'simplified'
 
   constructor(container: HTMLElement, style: CubeStyle = 'simplified') {
@@ -496,6 +499,8 @@ export class Cube {
       look = [0, 0],
       glide = false,
       onTap,
+      only,
+      face,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -510,6 +515,7 @@ export class Cube {
       this.yaw += this.look[1] - look[1]
     } else if (!picking || this.picker?.state !== state) this.pitch = this.yaw = 0
     this.look = look
+    this.heading = undefined
     this.blocks.material.uniforms.shine.value = 1 + 0.87 * Math.min(0, look[0])
     this.interactive = interactive || picking
     this.canvas.style.cursor = this.interactive ? 'grab' : ''
@@ -547,6 +553,8 @@ export class Cube {
     const tones = new Map(
       marks.map(({ piece, tone }) => [key(piece), tone === 'arm' ? 1 : tone === 'place' ? 2 : 0]),
     )
+    const kept = only && new Set(only.map(key))
+    if (face) this.head(pieces[ids.indexOf(key(face))].home)
     const borders = this.blocks.geometry.attributes.border
     const inks = this.blocks.geometry.attributes.tone
     pieces.forEach(({ stickers }, i) => {
@@ -557,7 +565,7 @@ export class Cube {
       borders.setX(i, marked ? 0.05 : matchingCenter ? 0.018 : 0)
       inks.setX(i, tone ?? 0)
       for (const { axis, index } of stickers) {
-        const color = new T.Color(COLORS[state[index]] ?? COLORS['?'])
+        const color = new T.Color((!kept || kept.has(ids[i]) ? COLORS[state[index]] : undefined) ?? COLORS['?'])
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
@@ -604,6 +612,19 @@ export class Cube {
     }
     this.start = performance.now()
     this.resize()
+  }
+
+  // Swing around until a piece is in front, with all its stickers in sight.
+  private head(home: T.Vector3) {
+    const { x, y, z } = home.clone().applyQuaternion(this.orientation)
+    const across = Math.hypot(x, z)
+    const pitch = (y ? 0.8 * Math.atan2(y, across) : 0.35) - 0.44 - this.look[0]
+    let yaw = this.yaw
+    if (across) {
+      const turn = (y ? -0.25 : 0) - Math.atan2(x, z) + 0.58 - this.look[1] - this.yaw
+      yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) // the short way round
+    }
+    this.heading = { pitch, yaw }
   }
 
   // Wrap the arrow around a turn axis, with its middle nearest the viewer.
@@ -675,6 +696,14 @@ export class Cube {
       this.pitch *= decay
       this.yaw *= decay
       if (Math.abs(this.pitch) + Math.abs(this.yaw) < 0.001) this.pitch = this.yaw = 0
+      else this.request()
+    }
+    if (this.heading) {
+      const rest = Math.exp(-Math.min(50, now - this.last) / 160)
+      const { pitch, yaw } = this.heading
+      this.pitch = pitch + (this.pitch - pitch) * rest
+      this.yaw = yaw + (this.yaw - yaw) * rest
+      if (Math.abs(this.pitch - pitch) + Math.abs(this.yaw - yaw) < 0.001) this.heading = undefined
       else this.request()
     }
     this.last = now
@@ -773,6 +802,7 @@ export class Cube {
     if (!this.interactive || this.drag || e.button !== 0) return
     this.canvas.setPointerCapture(e.pointerId)
     this.canvas.style.cursor = 'grabbing'
+    this.heading = undefined
     this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
   }
   private move = (e: PointerEvent) => {

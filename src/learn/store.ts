@@ -14,6 +14,7 @@ export type Cube = {
   start: string // as confirmed on the review page
   turns: string[] // really done since then: R, U', F2, named by center (U is white)
   hold: string // the centers on top and in front, such as UF
+  found?: string[] // in the first lesson
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
@@ -92,6 +93,7 @@ function isCube(engine: Engine, v: any): v is Cube {
     engine.valid(v.start) &&
     list(v.turns, (m) => typeof m === 'string' && /^[URFDLB]['2]?$/.test(m)) &&
     /^([UD][RFLB]|[RL][UFDB]|[FB][URDL])$/.test(v.hold) &&
+    optional(v.found, (f) => list(f, (p) => typeof p === 'string')) &&
     optional(v.palette, (p) => list(p, isRGB, 6))
   )
 }

@@ -1,11 +1,13 @@
 import './learn.css'
 import { solved, startOf, type Engine } from '../engine'
+import type { CubeOptions } from '../cube'
 import { hero } from '../home'
 import type { Cue } from '../lines'
 import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, next, t } from '../ui'
+import { FindCross } from './cross'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 
 type Callbacks = {
@@ -21,6 +23,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
+  private lesson?: FindCross
   private savedAt = 0
   private sides = 0
 
@@ -60,7 +63,13 @@ export class Learn {
       const linked = fromAddress(this.engine, path)
       // The same cube keeps its colors and review from this tab.
       this.cube = linked && (cube?.start === linked.start ? { ...cube, ...linked } : linked)
-      if (this.cube) save(this.engine, { cube: this.cube })
+      if (!this.cube) return
+      save(this.engine, { cube: this.cube })
+      this.lesson = new FindCross(this.cube.found ?? [], (found) => {
+        this.cube = { ...this.cube!, found }
+        save(this.engine, { cube: this.cube })
+        this.cb.redraw()
+      })
       return
     }
     const entered = draft?.setup ?? (cube && review(cube))
@@ -73,7 +82,7 @@ export class Learn {
   private close() {
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
-    this.setup = this.before = this.cube = undefined
+    this.setup = this.before = this.cube = this.lesson = undefined
   }
   private go(path: string) {
     this.open(path)
@@ -141,21 +150,21 @@ export class Learn {
     } else if (action === 'learn-change') {
       save(this.engine, { draft: undefined })
       this.go('review')
-    } else this.setup?.action(action)
+    } else if (this.lesson) this.lesson.action(action)
+    else this.setup?.action(action)
   }
 
-  mount(show: (state: string) => void) {
+  mount(show: (state: string, options?: CubeOptions) => void) {
     if (this.setup) return this.setup.render()
     const main = document.querySelector('main')!
     if (this.cube) {
       usePalette(this.cube.palette)
       main.innerHTML = `<section class="work learn">
         ${back('learn')}
-        <h2>${t('Your cube', 'Dein Würfel')}</h2>
-        <div class="stage"><div id="model"></div></div>
-        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil')}
+        ${this.lesson!.render()}
+        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
       </section>`
-      return show(now(this.engine, this.cube))
+      return show(now(this.engine, this.cube), { orientation: this.cube.hold, ...this.lesson!.options() })
     }
     const { cube, draft } = load(this.engine)
     usePalette(cube?.palette)
