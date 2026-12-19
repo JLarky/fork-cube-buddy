@@ -11,7 +11,7 @@ import { FindCross } from './cross'
 import { between } from './cases'
 import { detourScene, lessonScene, PlaceEdge } from './edge'
 import { TurnOver } from './hold'
-import { edgeStep, jump, reach, settle, stepBar, stepOf } from './steps'
+import { edgeStep, jump, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
 import { detour, history } from './track'
 
@@ -19,7 +19,13 @@ type Callbacks = {
   changed: () => void // the page or what is on it
   speak: (cues: Cue[]) => void
   redraw: () => void
+  restarted: () => void // redraw, as a new stop for browser Back
 }
+
+// One go at the cross, shared by its pages. Restart begins another, so going
+// back to a page from before brings back how far we were then.
+type Run = { cube?: Cube }
+let latest: Run = {}
 
 // The new lessons, built from scratch next to the old ones (lessons.ts and
 // teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
@@ -37,10 +43,11 @@ export class Learn {
     private engine: Engine,
     private cb: Callbacks,
     private wanted?: string,
+    private run = latest,
   ) {}
 
   snapshot() {
-    return new Learn(this.engine, this.cb, this.path)
+    return new Learn(this.engine, this.cb, this.path, this.run)
   }
   dispose() {
     this.wanted = this.path
@@ -57,6 +64,7 @@ export class Learn {
   private open(path: string) {
     this.wanted = undefined
     this.close()
+    latest = this.run
     const { cube, draft } = load(this.engine)
     if (draft?.before && abandoned(draft.setup, path)) {
       draft.setup = draft.before
@@ -71,11 +79,13 @@ export class Learn {
       // The same cube keeps its colors, review and progress from this tab.
       const same = cube?.start === linked.start
       const mine = same && cube.before.join('') === linked.before.join('')
-      const reached = mine ? cube.reached : undefined
+      const past = this.run.cube?.start === linked.start ? this.run.cube : same ? cube : undefined
+      const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
       // An address someone typed says what the cube is like. Only our own
       // pages, with a state from navigation.ts, can have undone turns.
       const real = (mine && window.history.state?.buddy && cube.real) || linked.made
-      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, reached, real })
+      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, found: past?.found, reached, real })
+      this.run.cube = this.cube
       save(this.engine, { cube: this.cube })
       this.lesson = this.screen(this.cube)
       return
@@ -124,11 +134,11 @@ export class Learn {
     })
     return lesson
   }
-  private change(changes: Partial<Cube>, leave = true) {
-    this.cube = reach(this.engine, { ...this.cube!, ...changes })
+  private change(changes: Partial<Cube>, leave = true, redraw = this.cb.redraw) {
+    this.cube = this.run.cube = reach(this.engine, { ...this.cube!, ...changes })
     save(this.engine, { cube: this.cube })
     if (leave) this.lesson = this.screen(this.cube)
-    this.cb.redraw()
+    redraw()
   }
   private close() {
     if (this.setup?.page === 'scan') this.keep()
@@ -161,6 +171,7 @@ export class Learn {
           const cube = { start, before: [], made: [], hold: 'UF', step: 'find', palette, setup: this.setup!.save() }
           save(this.engine, { cube, draft: undefined })
           offer(cube)
+          this.run = latest = {}
           this.setup!.dispose()
           this.setup = undefined
           this.go(address(cube))
@@ -201,6 +212,9 @@ export class Learn {
     } else if (action === 'learn-change') {
       save(this.engine, { draft: undefined })
       this.go('review')
+    } else if (action === 'learn-restart') {
+      this.run = latest = {}
+      this.change(restart(this.engine, this.cube!), true, this.cb.restarted)
     } else if (action.startsWith('learn-step-'))
       this.change(jump(this.engine, this.cube!, action.slice('learn-step-'.length)))
     else if (this.lesson) this.lesson.action(action)

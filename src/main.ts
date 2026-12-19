@@ -179,7 +179,7 @@ function openAnchor(name: string) {
   detail = 'play'
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
-  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render }, path.join('/'))
+  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -275,6 +275,11 @@ function rememberPage() {
     if (saved.retry) return saved.retry()
     render()
   })
+}
+
+function restarted() {
+  navigation.startOver()
+  render()
 }
 
 function speak(cues: (Cue | Wide)[]) {

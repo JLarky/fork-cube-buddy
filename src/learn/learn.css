@@ -12,13 +12,16 @@ main:has(.learn) { justify-content:start }
 .slots svg { position:absolute; right:-9px; bottom:-9px; padding:2px; border-radius:50%; color:var(--on-accent); background:var(--accent) }
 .learn .note { min-height:1.4em; color:var(--text) }
 .learn .letter { display:inline; margin-left:6px; font:700 15px "Space Mono",monospace }
-.lesson-steps { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 6px; list-style:none; margin:0; padding:0 }
+.lesson-steps { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 6px }
+.lesson-steps ol { display:contents; list-style:none }
 .lesson-steps button { display:flex; align-items:center; gap:6px; min-height:38px; padding:0 12px; border-radius:6px; color:var(--text); font-size:15px; font-weight:800 }
 .lesson-steps button:disabled { color:var(--muted); opacity:.5; cursor:default }
 .lesson-steps button:not(:disabled):hover { background:var(--panel) }
 .lesson-steps [aria-current] { background:var(--panel); box-shadow:inset 0 -3px var(--accent) }
 .lesson-steps i { width:14px; height:14px; border-radius:3px; background:var(--c) }
 .lesson-steps svg { color:var(--accent) }
+.lesson-steps .restart { color:var(--muted); font-size:14px; font-weight:600 }
+.lesson-steps .restart svg { color:inherit }
 .learn .match { display:block; color:var(--accent) }
 .cubes { position:relative; display:flex; justify-content:center; align-items:center; gap:8px; width:100% }
 .behind { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); bottom:0; width:min(17svh,180px); margin:0; text-align:center }

@@ -72,18 +72,28 @@ export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
   return { step, hold: crossHold, made: made.slice(0, startOf(history(engine, { ...cube, made }), step)) }
 }
 
+// The cross from its start: no turns made yet, and no edge reached.
+export function restart(engine: Engine, cube: Cube): Partial<Cube> {
+  return { made: [], hold: crossHold, reached: undefined, step: edgeStep(engine, { ...cube, made: [] }) }
+}
+
 export function stepBar(engine: Engine, cube: Cube) {
   const { step, made } = cube.reached!
   const path = history(engine, { ...cube, made })
+  const { at } = history(engine, cube).at(-1)!
   const furthest = steps.indexOf(step)
   const items = steps.map((name, i) => {
     const center = edgeCenters[i - 2]
     const open = i <= furthest && (!center || startOf(path, name) >= 0)
     const current = name === cube.step
-    const done = center ? path.some(({ finished }) => finished && stepOf(finished) === name) : i < furthest
+    // An edge is checked while it is solved on the cube we show. The steps
+    // before the edges are done once we got past them.
+    const solved = !!center && at[i - 2] === 'U' + center
+    const passed = !center && !current && (i < furthest || !['find', 'yellow'].includes(cube.step))
     const label = center ? colorName(center) : i ? 'Yellow on top' : 'Find the pieces'
     return `<li><button data-action="learn-step-${name}" ${open ? '' : 'disabled'} ${current ? 'aria-current="step"' : ''}>
-      ${done && !current ? icon('Check', 16) : ''}${center ? `<i style="--c:${COLORS[center]}"></i>` : ''}${label}</button></li>`
+      ${solved || passed ? icon('Check', 16) : ''}${center ? `<i style="--c:${COLORS[center]}"></i>` : ''}${label}</button></li>`
   })
-  return `<ol class="lesson-steps" aria-label="Steps">${items.join('')}</ol>`
+  const again = `<button data-action="learn-restart" class="restart">${icon('RotateCcw', 15)}Restart</button>`
+  return `<div class="lesson-steps"><ol aria-label="Steps">${items.join('')}</ol>${made.length ? again : ''}</div>`
 }
