@@ -17,10 +17,9 @@ export const byCenter = (hold: string, move: string) => centers(hold)[faces.inde
 
 export type Step = {
   move: string
-  title: string
-  text?: string // instead of the plain words for the turn
-  note?: string
-  mark?: string // another edge than the one this case is about
+  title?: string // instead of the plain words for the turn
+  text?: string
+  mark?: string // another edge than the one this case is about, which this turn puts back
 }
 export type Case = {
   hold: string
@@ -28,9 +27,14 @@ export type Case = {
   edge: string // white first
   at: string // the places of its two colors in this hold
   why?: string // turn the whole cube to this hold first
+  plan: string[] // one sentence, with a part for that and for each step
   steps: Step[]
   done: string
+  // A side that stays turned, unlike one that gets put back: which step turned
+  // it, and at which one to say so.
+  skip?: { turn: number; at: number }
 }
+const movesOut = (edge: string) => `${edge} moves out for a moment. You’ll put it back in two turns.`
 // The cases the user has shown us so far, not yet a general method.
 export const cases: Case[] = [
   {
@@ -38,12 +42,14 @@ export const cases: Case[] = [
     placed: [],
     edge: 'UF',
     at: 'FU',
-    steps: [
-      { move: "U'", title: 'Connect the white-green edge to the green center' },
-      { move: "R'", title: 'Connect the white-green edge to the green center' },
-      { move: 'F', title: 'Connected! Now turn the green side so white goes down' },
+    plan: [
+      'Move the edge to the right,',
+      'bring it next to the green center,',
+      'then turn the green side so white goes down.',
     ],
+    steps: [{ move: "U'" }, { move: "R'" }, { move: 'F' }],
     done: 'Green matches its center, so white is in the right place too.',
+    skip: { turn: 1, at: 3 },
   },
   {
     hold: 'DR', // green is on the right
@@ -51,24 +57,23 @@ export const cases: Case[] = [
     edge: 'UR',
     at: 'RB',
     why: 'Now you can see the red center.',
+    plan: [
+      'Turn the cube to see red,',
+      'lift the edge to the top,',
+      'bring it over the red center,',
+      'then turn the red side to bring it down.',
+    ],
     steps: [
       {
         move: 'B',
-        title: 'Bring the white-red edge up to the top',
-        text: 'Turn the back side so the edge goes from the right side up to the top, at the back.',
+        title: 'Turn the back side so the edge goes up',
+        text: 'It goes from the right side up to the top, at the back.',
       },
-      {
-        move: 'U2',
-        title: 'Turn the top until the red side is over the red center',
-        text: 'Either direction is fine. Here it takes two turns.',
-      },
-      {
-        move: 'F2',
-        title: 'Now turn the red side halfway around',
-        text: 'White goes down, next to the white center.',
-      },
+      { move: 'U2', text: 'Either direction is fine. Here it takes two turns.' },
+      { move: 'F2' },
     ],
     done: 'Red matches its center, so white is in the right place too.',
+    skip: { turn: 0, at: 2 },
   },
   {
     hold: 'DB', // red is on the right
@@ -76,15 +81,13 @@ export const cases: Case[] = [
     edge: 'UB',
     at: 'RU',
     why: 'Now you can see the white-blue edge and its center.',
-    steps: [
-      {
-        move: "R'",
-        title: 'Connect the white-blue edge to the blue center',
-        note: 'White-red moves out for a moment. You’ll put it back in two turns.',
-      },
-      { move: 'F', title: 'Connected! Now turn the blue side so white goes down' },
-      { move: 'R', title: 'Now put the white-red edge back', mark: 'UR' },
+    plan: [
+      'Turn the cube to see blue,',
+      'bring the edge next to the blue center,',
+      'turn the blue side so white goes down,',
+      'then put red back.',
     ],
+    steps: [{ move: "R'", text: movesOut('White-red') }, { move: 'F' }, { move: 'R', mark: 'UR' }],
     done: 'Blue matches its center, and red is back too.',
   },
   {
@@ -93,7 +96,8 @@ export const cases: Case[] = [
     edge: 'UB',
     at: 'RF',
     why: 'Now you can see the white-blue edge and its center.',
-    steps: [{ move: 'F', title: 'It’s already connected. Turn the blue side so white goes down' }],
+    plan: ['Turn the cube to see blue,', 'then turn the blue side so white goes down.'],
+    steps: [{ move: 'F', text: 'The edge is already connected to the blue center.' }],
     done: 'Blue matches its center, so white is in the right place too.',
   },
   {
@@ -102,20 +106,14 @@ export const cases: Case[] = [
     edge: 'UL',
     at: 'RF',
     why: 'Now you can see the white-orange edge, with the orange center next to it.',
-    steps: [
-      {
-        move: "F'",
-        title: 'Bring the white-orange edge up to the top',
-        note: 'White-green moves out for a moment. You’ll put it back in two turns.',
-      },
-      { move: "U'", title: 'Turn the top until the orange side is over the orange center' },
-      { move: 'F', title: 'Now put the white-green edge back', mark: 'UF' },
-      {
-        move: 'R2',
-        title: 'Now turn the orange side halfway around',
-        text: 'White goes down, next to the white center.',
-      },
+    plan: [
+      'Turn the cube to see orange,',
+      'lift the edge to the top,',
+      'bring it over the orange center,',
+      'put green back,',
+      'then turn the orange side to bring it down.',
     ],
+    steps: [{ move: "F'", text: movesOut('White-green') }, { move: "U'" }, { move: 'F', mark: 'UF' }, { move: 'R2' }],
     done: 'All four edges match their centers.',
   },
 ]

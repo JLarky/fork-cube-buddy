@@ -135,7 +135,7 @@ export class Learn {
       })
     // The hold before this case, if it began with another one.
     const old = spot === active && !holdAfter(path) ? (holdAfter(path.slice(0, -1)) ?? crossHold) : hold
-    const scene = spot ? lessonScene(spot) : detourScene(detour(engine, cube), hold)
+    const scene = spot ? lessonScene(spot, path) : detourScene(detour(engine, cube), hold)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
       did: (move) => {

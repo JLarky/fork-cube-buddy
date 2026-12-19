@@ -63,6 +63,10 @@ function trail(engine: Engine, cube: Cube) {
 // neither, the cube is on a detour. A detour may pass by a case on its way:
 // that only counts with at least the edges that were home when it began.
 export type Here = { at: Places; finished?: Spot; active?: Spot; floor: number; ends: Spot[] }
+export function isPlaced({ at }: Here, edge: string) {
+  return at[edges.indexOf(edge)] === edge
+}
+
 export function history(engine: Engine, cube: Cube) {
   const path: Here[] = []
   trail(engine, cube).forEach((at, i) => {

@@ -22,6 +22,17 @@ export function regrip(from: string, to: string) {
   return `hold it with ${from[0] === to[0] ? '' : `${color(to[0])} on top and `}${color(to[1])} in front`
 }
 
+// How this edge goes in, and how far we are with it. Step -1 turns the cube.
+export function planLine({ plan, steps }: Case, step: number) {
+  const current = step + plan.length - steps.length
+  if (current < 0) return ''
+  const parts = plan.map((part, i) => {
+    const state = i === current ? 'aria-current="step"' : i < current ? 'class="past"' : ''
+    return `<span ${state}>${part}</span>`
+  })
+  return `<p class="plan">${parts.join(' ')}</p>`
+}
+
 // Turn the whole cube around, yellow still on top, to see the next edge.
 export class Regrasp {
   readonly back = 'grasp-back'
@@ -41,7 +52,7 @@ export class Regrasp {
     const { hold, why = '' } = this.known
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
-    return `<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
+    return `${planLine(this.known, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
       <p>${why}</p>
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes}
