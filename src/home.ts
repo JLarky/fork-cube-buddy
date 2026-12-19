@@ -155,11 +155,25 @@ const promise = () =>
         'Scanne deinen Würfel oder gib die Farben ein. Ich finde einen kurzen Lösungsweg.',
       )
 
-export const startPage = (learn: boolean) => `<section class="hero">
+export const startPage = (learn: boolean) =>
+  hero(
+    `${learn ? t('Learn to<br>', 'Lösen<br>') : size() === 7 ? t('Scan my<br>', 'Würfel<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : size() === 7 ? t('cube!', 'scannen!') : t('cube!', 'lösen!')}</em>`,
+    learn ? t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.') : promise(),
+    learn
+      ? `<div class="row study-links">
+      ${btn('demo', t('Demo', 'Demo'), 'CirclePlay', 'link')}
+      ${btn('library', t('Tricks', 'Tricks'), 'BookOpen', 'link')}
+      ${btn('practice', t('Practice', 'Üben'), 'Shuffle', 'link')}
+    </div>`
+      : '',
+  )
+
+// The page that asks for a cube. `first` replaces scanning as the main button.
+export const hero = (title: string, line: string, more = '', first = '') => `<section class="hero">
   ${back('home')}
   <div class="title">
-    <h1>${learn ? t('Learn to<br>', 'Lösen<br>') : size() === 7 ? t('Scan my<br>', 'Würfel<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : size() === 7 ? t('cube!', 'scannen!') : t('cube!', 'lösen!')}</em></h1>
-    <p>${learn ? t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.') : promise()}</p>
+    <h1>${title}</h1>
+    <p>${line}</p>
   </div>
   <div class="art">
     <svg class="doodles" viewBox="0 0 540 500" aria-hidden="true">
@@ -169,16 +183,9 @@ export const startPage = (learn: boolean) => `<section class="hero">
     <div class="spin">${t('Drag to spin!', 'Dreh mich!')}<svg viewBox="0 0 89 60" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M3 51C63 59 90 2 44 14C27 20 57 59 81 6M66 12 82 4 84 20"/></svg></div>
   </div>
   <div class="actions">
-    <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', 'primary')}
+    ${first}
+    <div class="row start">${btn('scan', t('Scan my cube', 'Würfel scannen'), 'Camera', first ? 'secondary' : 'primary')}
       ${btn('manual', t('Enter colors', 'Farben wählen'), 'Palette', 'secondary')}</div>
-    ${
-      learn
-        ? `<div class="row study-links">
-      ${btn('demo', t('Demo', 'Demo'), 'CirclePlay', 'link')}
-      ${btn('library', t('Tricks', 'Tricks'), 'BookOpen', 'link')}
-      ${btn('practice', t('Practice', 'Üben'), 'Shuffle', 'link')}
-    </div>`
-        : ''
-    }
+    ${more}
   </div>
 </section>`

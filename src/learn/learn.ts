@@ -1,22 +1,226 @@
 import './learn.css'
-import { back, t } from '../ui'
+import { solved, startOf, type Engine } from '../engine'
+import { hero } from '../home'
+import type { Cue } from '../lines'
+import { usePalette } from '../palette'
+import { longDemo } from '../practice'
+import { blank, order, Setup, type Draft } from '../setup'
+import { back, btn, next, t } from '../ui'
+import { load, now, save, type Cube } from './store'
+
+type Callbacks = {
+  changed: () => void // the page or what is on it
+  speak: (cues: Cue[]) => void
+  redraw: () => void
+}
 
 // The new lessons, built from scratch next to the old ones (lessons.ts and
-// teach.ts). So far only the empty page at #learn.
+// teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
+// address and what is saved, so a reload and browser Back work the same way.
 export class Learn {
-  readonly page = 'learn'
+  private setup?: Setup
+  private before?: Draft
+  private cube?: Cube
+  private savedAt = 0
+  private sides = 0
 
-  snapshot(): Learn {
-    return Object.assign(Object.create(Learn.prototype), this)
+  // `wanted` is the address under #learn/ to open when it is first needed.
+  constructor(
+    private engine: Engine,
+    private cb: Callbacks,
+    private wanted?: string,
+  ) {}
+
+  snapshot() {
+    return new Learn(this.engine, this.cb, this.path)
+  }
+  dispose() {
+    this.wanted = this.path
+    this.close()
+  }
+  get page() {
+    return this.path ? `learn/${this.path}` : 'learn'
+  }
+  private get path(): string {
+    if (this.wanted !== undefined) this.open(this.wanted)
+    return this.setup?.page ?? (this.cube ? this.cube.page : '')
   }
 
-  action(_action: string) {}
-
-  render() {
-    return `<section class="work learn">
-      ${back('home')}
-      <h2>Learn v2</h2>
-      <p>${t('The new lessons are being built here.', 'Hier entstehen die neuen Lektionen.')}</p>
-    </section>`
+  private open(path: string) {
+    this.wanted = undefined
+    this.close()
+    const { cube, draft } = load(this.engine)
+    if (draft?.before && abandoned(draft.setup, path)) {
+      draft.setup = draft.before
+      draft.before = undefined
+      save(this.engine, { draft })
+    }
+    if (!path) return
+    if (path === 'cube') {
+      this.cube = cube && { ...cube, page: 'cube' }
+      return
+    }
+    const entered = draft?.setup ?? (cube && review(cube))
+    const aimed = entered && aim(entered, path)
+    if (!aimed) return
+    this.setup = this.entry(aimed.source)
+    this.setup.restore(aimed)
+    this.before = draft?.before
   }
+  private close() {
+    if (this.setup?.page === 'scan') this.keep()
+    this.setup?.dispose()
+    this.setup = this.before = this.cube = undefined
+  }
+  private go(path: string) {
+    this.open(path)
+    this.cb.redraw()
+  }
+
+  // The scanner, color editor and review of the other modes.
+  private entry(source: string) {
+    return new Setup(
+      this.engine,
+      {
+        speak: this.cb.speak,
+        changed: () => {
+          this.keep()
+          this.cb.changed()
+        },
+        captured: () => {
+          // A new side at once, better pictures of the known ones now and then.
+          const sides = this.setup?.save().tracker?.tracks.length ?? 0
+          if (sides !== this.sides || performance.now() - this.savedAt > 1000) this.keep()
+        },
+        cancel: () => this.go(this.setup?.page === 'scan' && this.before?.mode === 'review' ? 'review' : ''),
+        begin: (start, palette) => {
+          if (!this.engine.valid(start)) return
+          const cube = { start, turns: [], hold: 'UF', page: 'cube', palette, setup: this.setup!.save() }
+          save(this.engine, { cube, draft: undefined })
+          this.setup!.dispose()
+          this.setup = undefined
+          this.go(cube.page)
+        },
+        jump: () => {}, // only for checks against a plan
+      },
+      source,
+      undefined,
+      false,
+      undefined,
+      t('Use this cube', 'Diesen Würfel nehmen'),
+    )
+  }
+  private keep() {
+    const setup = this.setup!.save()
+    this.savedAt = performance.now()
+    this.sides = setup.tracker?.tracks.length ?? 0
+    if (started(setup) && setup.mode !== 'scan') this.before = undefined
+    // Just looking at the saved cube again is not a new one.
+    const { cube } = load(this.engine)
+    const same = cube?.setup && JSON.stringify(cube.setup) === JSON.stringify(setup)
+    save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
+  }
+
+  action(action: string) {
+    if (action === 'scan' || action === 'manual') {
+      const current = this.setup?.save() ?? load(this.engine).draft?.setup
+      this.close()
+      this.before = current && started(current) ? current : undefined
+      this.setup = this.entry(action)
+      this.cb.redraw()
+    } else if (action === 'learn-cube') this.go(load(this.engine).cube?.page ?? '')
+    else if (action === 'learn-draft') {
+      const draft = load(this.engine).draft
+      this.go(draft ? pageOf(draft.setup) : '')
+    } else if (action === 'learn-change') {
+      save(this.engine, { draft: undefined })
+      this.go('review')
+    } else this.setup?.action(action)
+  }
+
+  mount(show: (state: string) => void) {
+    if (this.setup) return this.setup.render()
+    const main = document.querySelector('main')!
+    if (this.cube) {
+      usePalette(this.cube.palette)
+      main.innerHTML = `<section class="work learn">
+        ${back('learn')}
+        <h2>${t('Your cube', 'Dein Würfel')}</h2>
+        <div class="stage"><div id="model"></div></div>
+        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil')}
+      </section>`
+      return show(now(this.engine, this.cube))
+    }
+    const { cube, draft } = load(this.engine)
+    usePalette(cube?.palette)
+    const unfinished = draft && started(draft.setup) ? draft.setup.mode : undefined
+    main.innerHTML = hero(
+      'Learn <br><em>v2</em>',
+      t(
+        'Show me your cube first. I’ll remember it, even when you close this page.',
+        'Zeig mir zuerst deinen Würfel. Ich merke ihn mir, auch wenn du die Seite schließt.',
+      ),
+      unfinished &&
+        btn(
+          'learn-draft',
+          unfinished === 'scan'
+            ? t('Finish scanning', 'Fertig scannen')
+            : unfinished === 'paint'
+              ? t('Finish entering colors', 'Farben fertig eingeben')
+              : t('Check the cube you entered', 'Eingegebenen Würfel prüfen'),
+          'Pencil',
+          'link',
+        ),
+      cube && next('learn-cube', t('Continue with this cube', 'Mit diesem Würfel weiter')),
+    )
+    show(cube ? now(this.engine, cube) : this.engine.apply(solved, longDemo))
+  }
+}
+
+const started = (d: Draft) =>
+  d.mode === 'scan' && !d.retaking ? !!d.tracker?.tracks.length : d.state !== blank
+// Leaving a new scan for the review it started from, or before any input.
+const abandoned = (d: Draft, path: string) =>
+  path === 'review' ? d.mode === 'scan' && !d.retaking : (!path || path === 'cube') && !started(d)
+
+const review = (cube: Cube): Draft =>
+  cube.setup ?? {
+    source: 'manual',
+    mode: 'review',
+    editing: false,
+    state: cube.start,
+    face: 'F',
+    paint: 'F',
+    history: [],
+    samples: {},
+    centers: cube.palette,
+    retaking: false,
+    lowConfidence: false,
+  }
+// The same addresses as Setup gives its pages.
+function pageOf(d: Draft) {
+  if (d.mode !== 'paint') return d.mode
+  if (d.editing) return 'edit'
+  const index = order.indexOf(d.face)
+  return index ? `colors/${index + 1}` : 'colors'
+}
+
+// The draft as the page at `path` shows it, which is usually where it was
+// left. Never open the camera or an unfinished review from a mere address.
+function aim(d: Draft, path: string): Draft | undefined {
+  if (path === 'scan') return d.mode === 'scan' ? d : aim(d, pageOf(d))
+  if (d.mode === 'scan' && !d.retaking) return
+  if (path === pageOf(d) && (d.mode === 'paint' || !d.state.includes('?'))) return d
+  // Back from editing one side drops its changes, like the button does.
+  if (d.mode === 'paint' && d.editing && path !== 'edit' && d.history.length) d = { ...d, state: d.history[0] }
+  const colors = /^colors(?:\/([2-6]))?$/.exec(path)
+  if (colors && d.beforeRandom) d = { ...d, ...d.beforeRandom, beforeRandom: undefined }
+  d = { ...d, retaking: false, editing: path === 'edit', history: [] }
+  const incomplete = [...order].findIndex((f) => d.state.slice(startOf(f), startOf(f) + 9).includes('?'))
+  if (incomplete < 0 && (path === 'review' || (colors && d.centers))) return { ...d, mode: 'review' }
+  if (incomplete < 0 && path === 'edit') return { ...d, mode: 'paint', paint: d.face }
+  if (path !== 'review' && path !== 'edit' && !colors) return
+  const wanted = colors ? Number(colors[1] ?? 1) - 1 : 5
+  const face = order[incomplete < 0 ? wanted : Math.min(wanted, incomplete)]
+  return { ...d, mode: 'paint', editing: false, face, paint: face }
 }

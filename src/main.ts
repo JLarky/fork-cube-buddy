@@ -143,9 +143,13 @@ const scramble2 = engine.apply(solved2, "R U2 F' R U' F2 R' U R2 F")
 
 const navigation = new Navigation(openAnchor)
 
+function closeSection() {
+  if (!(section instanceof Library)) section?.dispose()
+  section = undefined
+}
 function leavePage(withinGuide = false) {
-  if (section instanceof Speed) section.dispose()
-  section = pllSetup = undefined
+  closeSection()
+  pllSetup = undefined
   if (withinGuide) live?.reset()
   else stopLive()
   closeSetup()
@@ -175,7 +179,7 @@ function openAnchor(name: string) {
   detail = 'play'
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
-  if (name === 'learn') section = new Learn()
+  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -582,8 +586,7 @@ function openSetup(mode: string) {
   render()
 }
 function go(to: typeof view) {
-  if (section instanceof Speed) section.dispose()
-  section = undefined
+  closeSection()
   searching?.cancel()
   searching = undefined
   choices = undefined
@@ -688,11 +691,11 @@ function render() {
   }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
+  if (section instanceof Learn) return section.mount(show)
   if (section) {
     main.innerHTML = section.render()
     if (section instanceof Speed)
       return section.mount(show)
-    if (section instanceof Learn) return
     const example = section.example
     if (example) {
       show(example.state, { move: example.move, piece: example.piece, orientation: example.hold })
@@ -1413,7 +1416,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => {
-  if (section instanceof Speed) section.dispose()
+  if (!(section instanceof Library)) section?.dispose()
   stopLive()
   closeSetup()
   speak([])

@@ -6,6 +6,7 @@ type Page = { id: string; name: string; restore: () => void }
 export class Navigation {
   private pages: Page[] = []
   private index = -1
+  private restoring = false
 
   constructor(open: (name: string) => void) {
     const visit = () => {
@@ -18,7 +19,9 @@ export class Navigation {
         open(name)
       } else if (index !== this.index) {
         this.index = index
+        this.restoring = true
         this.pages[index].restore()
+        this.restoring = false
       }
     }
     window.addEventListener('popstate', visit)
@@ -40,8 +43,12 @@ export class Navigation {
       history.back()
       return
     }
-    // Don't revisit a running search or reopen the camera after a scan.
-    const replace = !current || /^(\dx\d\/)?(search|scan)$/.test(current.name)
+    // Don't revisit a running search or reopen the camera after a scan. Learn
+    // reopens its pages from what is saved, which may lead to another one.
+    const replace =
+      !current ||
+      /^(\dx\d\/|learn\/)?(search|scan)$/.test(current.name) ||
+      (this.restoring && current.name.startsWith('learn'))
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
     const url = location.pathname + location.search + (name ? '#' + name : '')
     if (replace) history.replaceState({ buddy: id }, '', url)
@@ -54,7 +61,7 @@ export class Navigation {
     }
     // Keep inline previews, pattern tabs and successive paint faces in
     // place even when a small phone had to scroll to the controls.
-    if (current && !['preview', 'outcome', 'patterns/undo'].includes(name) && !name.startsWith('colors/')) {
+    if (current && !['preview', 'outcome', 'patterns/undo'].includes(name) && !/^(learn\/)?colors\//.test(name)) {
       window.scrollTo(0, 0)
     }
   }
