@@ -64,7 +64,7 @@ export class LeastSquares {
 
 // IRLS with a Cauchy loss. For contour matches only constrain motion
 // perpendicular to the contour (sliding along it is unobservable).
-export function fit(initial: Pose, points: Match[], cam: CameraModel, rounds = 5, scale = 4): Pose {
+export function fit(initial: Pose, points: Match[], cam: CameraModel, rounds = 5, scale = 4, damping = 1): Pose {
   const q = initial.q.clone(),
     t = initial.t.clone()
   for (let iter = 0; iter < rounds; iter++) {
@@ -90,7 +90,7 @@ export function fit(initial: Pose, points: Match[], cam: CameraModel, rounds = 5
         add(0, 1)
       }
     }
-    const [a, b, c, x, y, z] = ls.solve(1)
+    const [a, b, c, x, y, z] = ls.solve(damping)
     const axis = new V(a, b, c)
     const angle = axis.length()
     if (!Number.isFinite(angle) || angle > 1 || Math.abs(z) > 3) break

@@ -1,7 +1,7 @@
 import { distance, fit, project, sides, visible, type Estimate, type Frame, type Match, type Pixel } from './geometry'
 
 type Level = { data: Float32Array; w: number }
-function pyramid(image: ImageData) {
+export function pyramid(image: ImageData) {
   let w = image.width,
     data = new Float32Array(w * w)
   for (let i = 0, j = 0; i < data.length; i++, j += 4)
@@ -30,7 +30,7 @@ function sample({ data, w }: Level, x: number, y: number) {
 
 // Inverse compositional Lucas-Kanade. Reuse the template gradient
 // and structure tensor for every refinement of the same patch.
-function follow(from: Level[], to: Level[], pixel: Pixel, patch: Float32Array): Pixel | undefined {
+export function follow(from: Level[], to: Level[], pixel: Pixel, patch: Float32Array): Pixel | undefined {
   let u = 0,
     v = 0
   for (let level = 0; level < 3; level++) {

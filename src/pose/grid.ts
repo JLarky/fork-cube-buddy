@@ -69,6 +69,7 @@ function detect(engine: Engine, image: ImageData, n: number) {
 }
 
 export class Grid {
+  detections?: Detection[]
   private last?: Estimate
   private recovery?: Estimate
   private lost = 0
@@ -78,8 +79,8 @@ export class Grid {
     private lessonRecovery = false,
   ) {}
 
-  update(frame: Frame): Estimate | undefined {
-    const detected = detect(this.engine, frame.image, frame.n)
+  update(frame: Frame, detected = detect(this.engine, frame.image, frame.n)): Estimate | undefined {
+    this.detections = detected
     const { n, camera, palette = defaultPalette } = frame
     const grids = detected
       .filter((d) => d.points.length === n * n && d.confidence >= 0.5)

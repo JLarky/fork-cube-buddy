@@ -27,18 +27,19 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       '-select_streams',
       'v:0',
       '-show_entries',
-      'stream=width,height',
+      'stream=width,height:frame=best_effort_timestamp_time',
       '-of',
       'json',
       file,
     ]),
   )
   const { width, height } = metadata.streams[0]
+  const times = metadata.frames.map((f) => Number(f.best_effort_timestamp_time))
+  let sourceIndex = 0
   const size = Math.max(width, height)
   // Decode at native resolution so the worker's moving crop is reproducible.
-  const pixels = new Uint8ClampedArray(480 * 480 * 4)
-  function crop(source) {
-    const { cx, cy, focal } = focus.model
+  const buffer = new Uint8ClampedArray(480 * 480 * 4)
+  function crop(source, { cx, cy, focal } = focus.model, pixels = buffer) {
     const scale = (size * 1.1) / focal
     for (let y = 0, j = 0; y < 480; y++) {
       const row = Math.floor(size / 2 + (y + 0.5 - cy) * scale)
@@ -57,6 +58,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     }
     return { width: 480, height: 480, data: pixels }
   }
+  const fullBuffer = buffer.slice()
   const ffmpeg = spawn(
     'ffmpeg',
     [
@@ -90,10 +92,14 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       from += take
       if (filled < length) continue
       filled = 0
-      const at = (1000 * index++) / fps
-      const results = pipeline.run(crop(data), n, at, undefined, focus.model)
+      // ffmpeg's fps filter selects the last input rounded to each output slot.
+      while (sourceIndex + 1 < times.length && Math.round(times[sourceIndex + 1] * fps) <= index) sourceIndex++
+      const at = times[sourceIndex] * 1000 || (1000 * index) / fps
+      index++
+      const full = focus.model.focal === 528 ? undefined : crop(data, { cx: 240, cy: 240, focal: 528 }, fullBuffer)
+      const results = pipeline.run(crop(data), n, at, undefined, focus.model, full)
       focus.update(results, size)
-      console.log(JSON.stringify({ at, results }))
+      console.log(JSON.stringify({ at, sourceIndex, results }))
     }
   }
 }

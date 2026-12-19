@@ -27,7 +27,7 @@ export function watch(
   function schedule() {
     id = videoFrames ? video.requestVideoFrameCallback(next) : requestAnimationFrame(next)
   }
-  async function next(at: number) {
+  async function next(at: number, metadata?: VideoFrameCallbackMetadata) {
     schedule()
     if (busy || video.readyState < 2 || previous === video.currentTime) return
     previous = video.currentTime
@@ -35,7 +35,7 @@ export function watch(
     try {
       const bitmap = await createImageBitmap(video)
       if (done) bitmap.close()
-      else worker.postMessage({ bitmap, n, at, selected, palette }, [bitmap])
+      else worker.postMessage({ bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette }, [bitmap])
     } catch {
       busy = false
       read([])

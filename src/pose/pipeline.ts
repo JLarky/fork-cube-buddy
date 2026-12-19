@@ -1,3 +1,4 @@
+import { Combined } from './combined'
 import { Locate } from './locate'
 import { evidence, supported, pigment } from './evidence'
 import { Edges } from './edges'
@@ -6,7 +7,7 @@ import type { Engine, RGB } from '../engine'
 import { camera, project, sides, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
 import { Grid } from './grid'
 
-export const names = ['Grid', 'Flow', 'Edges'] as const
+export const names = ['Grid', 'Flow', 'Edges', 'Combined'] as const
 export type Name = (typeof names)[number]
 export type Reading = { name: Name; ms: number; confidence: number; q?: number[]; t?: number[]; colors?: RGB[] }
 
@@ -15,7 +16,8 @@ export class Pipeline {
   private flowStart = new Locate()
   private lesson: boolean
   private previous = camera(480)
-  private grid: Tracker
+  private grid: Grid
+  private combined = new Combined()
   private trackingEdges = false
   private lastAt = -Infinity
   private trackers: Partial<Record<Name, Tracker>> = { Flow: new Flow(), Edges: new Edges() }
@@ -23,7 +25,7 @@ export class Pipeline {
   private labels = new Map<Name, number[]>()
   private tiles = new Map<Name, RGB[]>()
   constructor(
-    engine: Engine,
+    private engine: Engine,
     private selected: readonly Name[] = names,
   ) {
     this.lesson = selected.length === 1 && selected[0] === 'Edges'
@@ -31,8 +33,8 @@ export class Pipeline {
     for (const name of selected) this.smooth.set(name, new Smooth())
   }
 
-  run(image: ImageData, n: number, at: number, palette?: RGB[], model = camera(image.width)) {
-    const frame: Frame = { image, n, at, palette, camera: model }
+  run(image: ImageData, n: number, at: number, palette?: RGB[], model = camera(image.width), full?: ImageData) {
+    const input: Frame = { image, n, at, palette, camera: model }
     if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy) {
       this.trackers.Flow = new Flow()
       this.labels.delete('Flow')
@@ -44,10 +46,10 @@ export class Pipeline {
       if (this.lesson) {
         // Keep Learn's fast path, including recovery after a camera stall.
         if (!this.trackingEdges || at - this.lastAt > 500)
-          lessonSeed = this.locate.update(frame, this.grid.update(frame))
-      } else {
-        const detected = this.grid.update(frame)
-        if (detected && supported(evidence(frame, detected), this.labels.get('Grid'))) grid = detected
+          lessonSeed = this.locate.update(input, this.grid.update(input))
+      } else if (this.selected.some((name) => name !== 'Combined')) {
+        const detected = this.grid.update(input)
+        if (detected && supported(evidence(input, detected), this.labels.get('Grid'))) grid = detected
       }
     } catch (error) {
       console.warn('Grid', error)
@@ -55,36 +57,47 @@ export class Pipeline {
     const detection = performance.now() - start
     this.lastAt = at
     return this.selected.map((name): Reading => {
+      const frame = name === 'Combined' && full ? { ...input, image: full, camera: camera(full.width) } : input
       const before = performance.now()
       const running = this.labels.has(name)
-      const elapsed = () => (name === 'Edges' && running && !this.lesson ? 0 : detection) + performance.now() - before
+      const elapsed = () =>
+        ((name === 'Combined' && full) || (name === 'Edges' && running && !this.lesson) ? 0 : detection) +
+        performance.now() -
+        before
       try {
         const locator = name === 'Flow' ? this.flowStart : this.locate
         // Only a fresh tracker may take a model-based initialization.
         // During tracking, Flow sees sticker PnP and Edges sees no anchor.
         let pose: Estimate | undefined
-        if (name === 'Grid') pose = grid
+        if (name === 'Combined') {
+          // Use current detections without Grid's historical orientation veto.
+          const seed = new Grid(this.engine).update(frame, full ? undefined : this.grid.detections)
+          pose = this.combined.update(frame, seed)
+        } else if (name === 'Grid') pose = grid
         else {
           let seed = this.lesson ? lessonSeed : name === 'Flow' ? grid : undefined
           if (!this.lesson && !running && !seed) seed = locator.update(frame, grid)
           pose = this.trackers[name]!.update(frame, seed)
         }
-        let check = pose && evidence(frame, pose)
-        if (check && name !== 'Grid' && pose !== lessonSeed && !supported(check, this.labels.get(name))) {
-          pose = lessonSeed
-          check = pose && evidence(frame, pose)
-          this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
-        }
-        if (pose && check) {
-          this.labels.set(name, check.tiles)
-          if (name !== 'Grid') locator.remember(pose, check.tiles)
-        } else {
-          this.labels.delete(name)
-          if (!this.lesson && running && name !== 'Grid')
+        if (name !== 'Combined') {
+          let check = pose && evidence(frame, pose)
+          if (check && name !== 'Grid' && pose !== lessonSeed && !supported(check, this.labels.get(name))) {
+            pose = lessonSeed
+            check = pose && evidence(frame, pose)
             this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
+          }
+          if (pose && check) {
+            this.labels.set(name, check.tiles)
+            if (name !== 'Grid') locator.remember(pose, check.tiles)
+          } else {
+            this.labels.delete(name)
+            if (!this.lesson && running && name !== 'Grid')
+              this.trackers[name] = name === 'Flow' ? new Flow() : new Edges()
+          }
+          this.trackingEdges = this.lesson && !!pose
         }
-        this.trackingEdges = this.lesson && !!pose
         if (pose) {
+          const image = frame.image
           const colors = this.tiles.get(name) ?? Array(6 * n * n).fill(null)
           this.tiles.set(name, colors)
           for (const s of sides) {
@@ -99,7 +112,9 @@ export class Pipeline {
                 x < image.width &&
                 y < image.height &&
                 image.data[j + 3] &&
-                pigment([image.data[j], image.data[j + 1], image.data[j + 2]], palette) >= 0
+                (name === 'Combined'
+                  ? this.combined.paint.get(x, y) < 6
+                  : pigment([image.data[j], image.data[j + 1], image.data[j + 2]], palette) >= 0)
               )
                 colors[s.face * n * n + i] = [image.data[j], image.data[j + 1], image.data[j + 2]]
             }

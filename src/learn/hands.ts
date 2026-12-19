@@ -3,7 +3,7 @@ import { defaultPalette } from '../palette'
 import type { Name } from '../pose/pipeline'
 import { display, pairMarkup, View, watch } from '../pose/view'
 
-const tracker: Name = 'Edges'
+const tracker: Name = 'Combined'
 
 export class Hands {
   private figure = document.createElement('figure')

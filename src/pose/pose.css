@@ -57,7 +57,7 @@
   flex-wrap: nowrap;
 }
 .pose-cards article {
-  width: min(32%, 39svh);
+  width: min(24%, 39svh);
   min-width: 0;
   font-weight: 700;
 }
@@ -102,7 +102,7 @@ body:has(.pose-lab) header {
 .pose-cards .pose-camera {
   width: 100%;
 }
-@media (min-width: 651px) and (max-width: 1000px) {
+@media (min-width: 651px) and (max-width: 1300px) {
   .pose-cards small {
     min-height: 36px;
   }
@@ -172,5 +172,15 @@ body:has(.pose-lab) header {
   }
   .pose-cards small {
     margin-bottom: 6px;
+  }
+}
+
+@media (min-width: 651px) and (max-width: 890px) {
+  .pose-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pose-cards article {
+    width: 100%;
   }
 }

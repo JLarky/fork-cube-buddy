@@ -4,8 +4,9 @@ import { names, type Name, type Reading } from './pipeline'
 import { display, draw, pairMarkup, View, watch } from './view'
 import './pose.css'
 
-const inks = ['#38e8ff', '#ff80cb', '#fada41']
+const inks = ['#38e8ff', '#ff80cb', '#fada41', '#82ed95']
 const descriptions = {
+  Combined: 'Checks motion against remembered colors',
   Grid: 'Finds the stickers in each picture',
   Flow: 'Follows points from picture to picture',
   Edges: 'Fits a cube model to the color borders',

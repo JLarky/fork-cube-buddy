@@ -1,5 +1,5 @@
 // node scripts/measure-pose.mjs [frames] [focal scale] [--sweep]
-// MODE=both|hands|room|plain DIST=5.7 VARIANT=0..4 SIZE=5 node scripts/measure-pose.mjs 120
+// MODE=real|both|hands|room|plain DIST=5.7 VARIANT=0..4 SIZE=5 node scripts/measure-pose.mjs 120
 // --empty removes the cube, --recover hides it briefly before a second start.
 import { Euler, Quaternion, Vector3 } from 'three'
 import { Pipeline, engine, load, names } from './replay-pose.mjs'
@@ -19,7 +19,8 @@ function random() {
 const clamp = (x) => Math.max(0, Math.min(1, x))
 const MODE = process.env.MODE ?? 'plain',
   DIST = Number(process.env.DIST ?? 5.7)
-const height = Number(process.env.HEIGHT ?? 0) // percent of 4:3 image height
+const realistic = MODE === 'real'
+const height = Number(process.env.HEIGHT ?? (realistic ? 26 : 0)) // percent of 4:3 image height
 const jump = process.argv.includes('--jump')
 const empty = process.argv.includes('--empty')
 const recover = process.argv.includes('--recover')
@@ -55,9 +56,11 @@ function truth(i) {
         ),
       )
       .multiply(grip),
-    t: new Vector3(0.17 * Math.sin(Math.max(0, k - 30) * 0.045), 0, -depth).add(
-      new Vector3(xShift * 2.7 + (shifted ? 0.77 : 0), yShift * 2.7, 0),
-    ),
+    t: new Vector3(
+      (realistic ? 2.5 + 2.1 * Math.sin(0.041 * k) : 0) + 0.17 * Math.sin(Math.max(0, k - 30) * 0.045),
+      0,
+      -depth,
+    ).add(new Vector3(xShift * 2.7 + (shifted ? 0.77 : 0), yShift * 2.7, 0)),
   }
 }
 const cam = camera(width)
@@ -80,7 +83,7 @@ function back(x, y, i) {
   // person: head and striped shirt
   if (((x - 250) / 62) ** 2 + ((y - 85) / 80) ** 2 < 1) return y < 45 ? [60, 42, 32] : [205, 160, 135]
   if (y > 165 + Math.abs(x - 250) * 0.25 && Math.abs(x - 250) < 190)
-    return Math.floor(y / 22) % 2 ? [70, 85, 120] : [225, 225, 225]
+    return realistic ? [219, 139, 46] : Math.floor(y / 22) % 2 ? [70, 85, 120] : [225, 225, 225]
   for (const [a, b, w, h, c] of boxes) if (x >= a && x < a + w && y >= b && y < b + h) return c
   return [165 - x * 0.08, 158 - x * 0.07, 148 - y * 0.05]
 }
@@ -91,6 +94,10 @@ function hand(x, y, p) {
     c = 240 + p.t.x * r
   const u = (x - c) / r,
     v = (y - 240) / r + p.t.y
+  if (realistic) {
+    if (((u - 0.52) / 0.43) ** 2 + ((v + 1.26) / 0.57) ** 2 < 1) return [202, 146, 119]
+    if (u < 0) return
+  }
   for (const s of [-1, 1]) {
     const a = u * s
     if (((a - 1.95) / 0.62) ** 2 + ((v - 0.5) / 0.95) ** 2 < 1) return [196, 146, 120]
@@ -112,7 +119,7 @@ function render(n, colors, i, model) {
           const [out, right, up] = [s.out, s.right, s.up].map((v) => v.clone().applyQuaternion(pose.q))
           return { out, right, up, d: 1 + pose.t.dot(out), face: s.face }
         })
-  const gain = k < 60 ? 1 : k < 120 ? 0.76 : 1.06
+  const gain = realistic ? 0.91 + 0.11 * Math.cos(k * 0.063) : k < 60 ? 1 : k < 120 ? 0.76 : 1.06
   for (let y = 0, j = 0; y < width; y++)
     for (let x = 0; x < width; x++, j += 4) {
       const sx = 240 + (x - model.cx) / zoom,
@@ -130,15 +137,28 @@ function render(n, colors, i, model) {
         const v = Math.floor((n / 2) * (1 - X * up.x - Y * up.y - Z * up.z))
         if (u >= 0 && v >= 0 && u < n && v < n) {
           rgb = colors[face * n * n + v * n + u]
+          if (realistic) {
+            const dx = Math.abs((n / 2) * (1 + X * right.x + Y * right.y + Z * right.z) - u - 0.5)
+            const dy = Math.abs((n / 2) * (1 - X * up.x - Y * up.y - Z * up.z) - v - 0.5)
+            const inset = Math.hypot(Math.max(0, dx - 0.36), Math.max(0, dy - 0.36))
+            if (inset > 0.107) rgb = rgb.map((c) => c * Math.max(0.18, 1 - 16 * (inset - 0.107)))
+            if (face === 0 && u === n >> 1 && v === n >> 1 && dx < 0.15 && dy < 0.13) rgb = [35, 115, 126]
+          }
           break
         }
       }
       rgb = hand(sx, sy, pose) ?? rgb
       if (k > 108 && k < 123 && ((sx - 145) / 56) ** 2 + ((sy - 290) / 72) ** 2 < 1) rgb = [179, 115, 95]
-      for (let c = 0; c < 3; c++) data[j + c] = rgb[c] * gain * (0.93 + (0.12 * sx) / width) + (random() - 0.5) * 10
+      for (let c = 0; c < 3; c++)
+        data[j + c] =
+          rgb[c] *
+            gain *
+            (realistic ? 1 + (0.5 - c) * 0.09 * (1 + Math.sin(k * 0.082)) : 1) *
+            (0.93 + (0.12 * sx) / width) +
+          (random() - 0.5) * 10
       data[j + 3] = 255
     }
-  if (k >= 35 && k < 75) {
+  if ((k >= 35 && k < 75) || (realistic && k >= 103 && k < 120)) {
     const src = data.slice()
     for (let j = 8; j < data.length - 8; j++) data[j] = (src[j - 8] + src[j - 4] + src[j] + src[j + 4] + src[j + 8]) / 5
   }
@@ -158,14 +178,28 @@ for (const n of process.env.SIZE ? [Number(process.env.SIZE)] : [3, 5, 7]) {
             moves +
             extra,
         )
-  const colors = [...state].map((c) => defaultPalette[letters.indexOf(c)])
+  const palette = realistic
+    ? [
+        [195, 184, 175],
+        [183, 20, 39],
+        [20, 141, 55],
+        [197, 185, 44],
+        [232, 78, 45],
+        [7, 62, 108],
+      ]
+    : defaultPalette
+  const colors = [...state].map((c) => palette[letters.indexOf(c)])
   const selected = process.env.ONLY ? [process.env.ONLY] : names
   const pipeline = new Pipeline(engine, selected)
   const focus = new Focus()
   const readings = selected.map(() => [])
   for (let i = 0; i < Number(process.env.LIMIT ?? count); i++) {
     const frame = render(n, colors, i, focus.model)
-    const rows = pipeline.run(frame, n, (i * 1000) / 30, undefined, focus.model)
+    const savedSeed = seed
+    const full =
+      focus.model.focal === cam.focal || !selected.includes('Combined') ? undefined : render(n, colors, i, cam)
+    seed = savedSeed
+    const rows = pipeline.run(frame, n, (i * 1000) / 30, undefined, focus.model, full)
     if (height) focus.update(rows, Number(process.env.WIDTH ?? 1280))
     rows.forEach((row, j) => readings[j].push({ ...row, q: row.q && new Quaternion().fromArray(row.q) }))
     if (process.env.DEBUG_POSE)

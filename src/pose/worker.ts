@@ -18,7 +18,17 @@ self.onmessage = async ({ data: { bitmap, n, at, palette, selected } }) => {
       h = scale * bitmap.height
     ctx.clearRect(0, 0, size, size)
     ctx.drawImage(bitmap, cx - w / 2, cy - h / 2, w, h)
-    const rows = pipeline.run(ctx.getImageData(0, 0, size, size), n, at, palette, focus.model)
+    const image = ctx.getImageData(0, 0, size, size)
+    // Optical flow needs a stable pixel coordinate system across crop changes.
+    let full
+    if (focal !== size * 1.1 && (!selected || selected.includes('Combined'))) {
+      const w = (size * bitmap.width) / longSide,
+        h = (size * bitmap.height) / longSide
+      ctx.clearRect(0, 0, size, size)
+      ctx.drawImage(bitmap, (size - w) / 2, (size - h) / 2, w, h)
+      full = ctx.getImageData(0, 0, size, size)
+    }
+    const rows = pipeline.run(image, n, at, palette, focus.model, full)
     focus.update(rows, longSide)
     self.postMessage(rows)
   } catch (error) {
