@@ -1,3 +1,4 @@
+import { PosePage } from './pose/page'
 import '@fontsource-variable/chivo/wght.css'
 import '@fontsource-variable/chivo/wght-italic.css'
 import '@fontsource/bowlby-one/latin-400.css'
@@ -115,7 +116,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | Speed | Learn | undefined
+let section: Library | Speed | Learn | PosePage | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
 let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
@@ -179,6 +180,7 @@ function openAnchor(name: string) {
   detail = 'play'
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
+  if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
   if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
@@ -696,6 +698,7 @@ function render() {
   }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
+  if (section instanceof PosePage) return section.mount(main)
   if (section instanceof Learn) return section.mount(show)
   if (section) {
     main.innerHTML = section.render()

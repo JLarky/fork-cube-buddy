@@ -1,0 +1,69 @@
+.pose-lab {
+  width: min(100%, 980px);
+  margin: auto;
+  padding: 12px;
+  text-align: center;
+}
+.pose-lab header,
+.pose-tools,
+.pose-cards {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pose-lab a {
+  color: inherit;
+  padding: 5px;
+}
+.pose-lab [aria-current='true'] {
+  font-weight: 800;
+  text-decoration-thickness: 3px;
+}
+.pose-tools button {
+  background: #23425a;
+  color: white;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.pose-tools :disabled {
+  opacity: 0.5;
+}
+.pose-camera {
+  width: min(100%, 50svh);
+  aspect-ratio: 1;
+  margin: auto;
+  position: relative;
+  background: #161920;
+  border-radius: 15px;
+  overflow: hidden;
+}
+.pose-camera > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pose-camera.mirrored {
+  transform: scaleX(-1);
+}
+.pose-cards {
+  margin-top: 12px;
+  flex-wrap: nowrap;
+}
+.pose-cards article {
+  width: min(30%, 24svh);
+  font-weight: 700;
+}
+.pose-cards canvas {
+  width: 100%;
+  display: block;
+}
+.pose-cards output {
+  font-size: clamp(12px, 1.6vw, 15px);
+  font-weight: 500;
+}
