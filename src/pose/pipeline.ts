@@ -4,10 +4,11 @@ import { evidence, supported, pigment } from './evidence'
 import { Edges } from './edges'
 import { Flow } from './flow'
 import type { Engine, RGB } from '../engine'
-import { camera, project, sides, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
+import { camera, project, rows, Smooth, visible, type Estimate, type Frame, type Tracker } from './geometry'
 import { Grid } from './grid'
 import { balance } from './light'
 import { Orientation } from './orientation'
+import { Outer } from './outer'
 
 export const names = ['Grid', 'Flow', 'Edges', 'Combined'] as const
 export type Name = (typeof names)[number]
@@ -16,6 +17,7 @@ export type Reading = {
   ms: number
   confidence: number
   dim?: boolean // tracking, but not sure which side is which
+  outer?: number // width of the outer rows, in inner ones
   q?: number[]
   t?: number[]
   colors?: RGB[]
@@ -32,6 +34,7 @@ export class Pipeline {
   private combined = new Combined()
   private trackingEdges = false
   private lastAt = -Infinity
+  private outer?: Outer
   private trackers: Partial<Record<Name, Tracker>> = { Flow: new Flow(), Edges: new Edges() }
   private smooth = new Map<Name, Smooth>()
   private labels = new Map<Name, number[]>()
@@ -55,7 +58,8 @@ export class Pipeline {
     full?: ImageData,
     state?: string,
   ) {
-    const input: Frame = { image, n, at, palette, camera: model }
+    this.outer ??= new Outer(n)
+    const input: Frame = { image, n, at, outer: this.outer?.width, palette, camera: model }
     if (model.focal !== this.previous.focal || model.cx !== this.previous.cx || model.cy !== this.previous.cy) {
       this.trackers.Flow = new Flow()
       this.labels.delete('Flow')
@@ -94,8 +98,14 @@ export class Pipeline {
         if (name === 'Combined') {
           // Use current detections without Grid's historical orientation veto.
           frame = balance(frame)
-          const seed = new Grid(this.engine).update(frame, frame === input ? this.grid.detections : undefined)
+          const grid = new Grid(this.engine)
+          const seed = grid.update(frame, frame === input ? this.grid.detections : undefined)
+          if (this.outer!.detected(grid.detections)) frame.outer = this.outer!.width
           pose = this.combined.update(frame, seed)
+          this.outer!.tracked(frame, pose, (frame, pose) => {
+            const { border, score } = this.combined.sample(frame, pose)
+            return border + score
+          })
           if (pose) {
             const result = this.orientation.update(frame, pose, state)
             pose = { ...pose, q: result.q }
@@ -131,7 +141,7 @@ export class Pipeline {
           const image = frame.image
           const colors = this.tiles.get(name) ?? Array(6 * n * n).fill(null)
           this.tiles.set(name, colors)
-          for (const s of sides) {
+          for (const s of rows(frame)) {
             if (!visible(pose, s) || -s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.2 * pose.t.z) continue
             for (let i = 0; i < n * n; i++) {
               const p = s.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)
@@ -157,6 +167,7 @@ export class Pipeline {
             q: q.toArray(),
             t: t.toArray(),
             colors,
+            outer: frame.outer,
             confidence: pose.confidence,
             ms: elapsed(),
           }

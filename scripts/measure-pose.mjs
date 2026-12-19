@@ -1,4 +1,5 @@
 // node scripts/measure-pose.mjs [frames] [focal scale] [--sweep]
+// OUTER=1.5 for wider outer rows.
 // MODE=real|both|hands|room|plain DIST=5.7 VARIANT=0..4 SIZE=5 node scripts/measure-pose.mjs 120
 // --empty removes the cube, --recover hides it briefly before a second start.
 import { Euler, Quaternion, Vector3 } from 'three'
@@ -20,6 +21,13 @@ const clamp = (x) => Math.max(0, Math.min(1, x))
 const MODE = process.env.MODE ?? 'plain',
   DIST = Number(process.env.DIST ?? 5.7)
 const realistic = MODE === 'real'
+const outer = Number(process.env.OUTER ?? 1)
+// From the center of a side, -1 to 1, to rows 0 to n.
+function row(x, n) {
+  const total = n - 2 + 2 * outer,
+    a = ((1 + x) / 2) * total
+  return a < outer ? a / outer : a > total - outer ? n - (total - a) / outer : a - outer + 1
+}
 const height = Number(process.env.HEIGHT ?? (realistic ? 26 : 0)) // percent of 4:3 image height
 const jump = process.argv.includes('--jump')
 const empty = process.argv.includes('--empty')
@@ -133,13 +141,15 @@ function render(n, colors, i, model) {
         const X = a * z - pose.t.x,
           Y = b * z - pose.t.y,
           Z = -z - pose.t.z
-        const u = Math.floor((n / 2) * (1 + X * right.x + Y * right.y + Z * right.z))
-        const v = Math.floor((n / 2) * (1 - X * up.x - Y * up.y - Z * up.z))
+        const column = row(X * right.x + Y * right.y + Z * right.z, n),
+          line = row(-X * up.x - Y * up.y - Z * up.z, n)
+        const u = Math.floor(column),
+          v = Math.floor(line)
         if (u >= 0 && v >= 0 && u < n && v < n) {
           rgb = colors[face * n * n + v * n + u]
           if (realistic) {
-            const dx = Math.abs((n / 2) * (1 + X * right.x + Y * right.y + Z * right.z) - u - 0.5)
-            const dy = Math.abs((n / 2) * (1 - X * up.x - Y * up.y - Z * up.z) - v - 0.5)
+            const dx = Math.abs(column - u - 0.5)
+            const dy = Math.abs(line - v - 0.5)
             const inset = Math.hypot(Math.max(0, dx - 0.36), Math.max(0, dy - 0.36))
             if (inset > 0.107) rgb = rgb.map((c) => c * Math.max(0.18, 1 - 16 * (inset - 0.107)))
             if (face === 0 && u === n >> 1 && v === n >> 1 && dx < 0.15 && dy < 0.13) rgb = [35, 115, 126]

@@ -1,6 +1,6 @@
 import type { RGB } from '../engine'
 import { defaultPalette, difference } from '../palette'
-import { normal, project, sides, type Frame, type Pose, type Pixel } from './geometry'
+import { normal, project, rows, sides, type Frame, type Pose, type Pixel } from './geometry'
 import { turns } from './outline'
 import { read } from './edges'
 
@@ -63,7 +63,7 @@ export function evidence(frame: Frame, pose: Pose) {
     area = 0,
     good = 0,
     faces = 0
-  for (const s of sides) {
+  for (const s of rows(frame)) {
     const cosine = (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) - 1) / -pose.t.z
     if (cosine < 0.075) continue
     area += cosine

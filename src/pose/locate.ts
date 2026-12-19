@@ -1,13 +1,13 @@
 import { Quaternion } from 'three'
 import { cluster, evidence, oriented, supported } from './evidence'
 import { fitHull } from './outline'
-import { normal, project, sides, type Frame, type Pose, type Estimate } from './geometry'
+import { normal, project, rows, type Frame, type Pose, type Estimate } from './geometry'
 import { read, refine } from './edges'
 
 function improve(frame: Frame, pose: Pose) {
   const { n, image, camera } = frame
   const colors = []
-  for (const s of sides) {
+  for (const s of rows(frame)) {
     if (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.06 * pose.t.z) continue
     for (let i = 0; i < n * n; i++) {
       const p = s.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)

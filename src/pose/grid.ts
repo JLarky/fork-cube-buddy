@@ -9,6 +9,7 @@ import {
   fit,
   LeastSquares,
   project,
+  rows,
   sides,
   standard,
   visible,
@@ -26,11 +27,11 @@ function color(rgb: RGB, palette: RGB[]) {
 
 // Map a unit face to normalized sensor coordinates. The first two
 // columns of the homography are the camera-space sticker axes up to scale.
-function seeds(d: Detection, side: Side, { camera, n }: Frame) {
+function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
   const ls = new LeastSquares(8)
   d.points.forEach(([u, v], i) => {
-    const x = (2 * (i % n) + 1) / n - 1
-    const y = 1 - (2 * Math.floor(i / n) + 1) / n
+    const x = points[i].dot(side.right),
+      y = points[i].dot(side.up)
     const a = (u - camera.cx) / camera.focal,
       b = (camera.cy - v) / camera.focal
     ls.add([x, y, 1, 0, 0, 0, -a * x, -a * y], a)
@@ -86,14 +87,15 @@ export class Grid {
       .filter((d) => d.points.length === n * n && d.confidence >= 0.5)
       .map((d) => {
         const side = sides[color(d.colors[(n * n - 1) / 2], palette)]
-        const points = d.points.map((_, i) => side.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1))
+        const { at } = rows({ n, outer: d.outer })[side.face]
+        const points = d.points.map((_, i) => at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1))
         const rolls = [0, 1, 2, 3].map((k) => rotate(d.points, k))
         return { d, side, points, rolls }
       })
     const last = this.last
     const prior = last?.q ?? standard('UF')
     let best: { score: number; pose: Pose; points: Match[]; support: number } | undefined
-    const candidates = grids.flatMap(({ d, side }) => seeds(d, side, frame))
+    const candidates = grids.flatMap(({ d, points, side }) => seeds(d, points, side, frame))
     if (last) candidates.push(last)
     for (const pose of candidates) {
       if (!(pose.t.z < -2 && pose.t.z > -50)) continue

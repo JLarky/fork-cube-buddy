@@ -1,4 +1,4 @@
-import { distance, fit, project, sides, visible, type Estimate, type Frame, type Match, type Pixel } from './geometry'
+import { distance, fit, project, rows, visible, type Estimate, type Frame, type Match, type Pixel } from './geometry'
 
 type Level = { data: Float32Array; w: number }
 export function pyramid(image: ImageData) {
@@ -90,13 +90,14 @@ export class Flow {
   private previous?: Level[]
   private pose?: Estimate
   private patch = new Float32Array(147)
-  update({ image, n, camera }: Frame, anchor?: Estimate) {
+  update(frame: Frame, anchor?: Estimate) {
+    const { image, n, camera } = frame
     const before = this.previous,
       current = (this.previous = pyramid(image))
     const old = this.pose
     if (!before || !old) return (this.pose = anchor)
     const matches: Match[] = []
-    for (const s of sides) {
+    for (const s of rows(frame)) {
       if (!visible(old, s)) continue
       for (let y = 0; y <= n; y++)
         for (let x = 0; x <= n; x++) {

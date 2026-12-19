@@ -1,16 +1,20 @@
 import type { Quaternion } from 'three'
 import { faces, type Engine, type RGB } from '../engine'
 import { defaultPalette, hue } from '../palette'
-import { project, sides, type Frame, type Pose } from './geometry'
+import { project, rows, sides, type Frame, type Pose } from './geometry'
 import { turns } from './outline'
 
 // The trackers follow the cube's shape. Which of its 24 orientations that is,
 // only the stickers tell. Index them in the tracker's local coordinates:
 // right-multiplying by a symmetry changes the labels, but not the outline.
-function layout(n: number) {
+function layout(frame: { n: number; outer?: number }) {
+  const { n } = frame,
+    real = rows(frame)
   return sides.flatMap((side) =>
     Array.from({ length: n * n }, (_, i) => {
-      const p = side.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)
+      const u = (2 * (i % n) + 1) / n - 1,
+        v = (2 * Math.floor(i / n) + 1) / n - 1
+      const p = side.at(u, v)
       const indices = turns.map((turn) => {
         const back = turn.clone().invert()
         const out = side.out.clone().applyQuaternion(back),
@@ -20,7 +24,7 @@ function layout(n: number) {
         const column = Math.round(((1 + at.dot(s.right)) * n - 1) / 2)
         return (s.face * n + row) * n + column
       })
-      return { side, p, indices, center: i === (n * n) >> 1 }
+      return { side, p: real[side.face].at(u, v), indices, center: i === (n * n) >> 1 }
     }),
   )
 }
@@ -95,6 +99,7 @@ const penalties = [0, 0.04, 0.09]
 
 export class Orientation {
   private tiles: Tile[] = []
+  private outer?: number
   private state?: string
   private patterns: { state: string; colors: number[]; behind: number }[] = []
   private choice = identity
@@ -113,7 +118,8 @@ export class Orientation {
   // itself must have it wrong, and should start over.
   update(frame: Frame, pose: Pose, state?: string) {
     const { at, n } = frame
-    if (!this.tiles.length) this.tiles = layout(n)
+    if (!this.tiles.length || this.outer !== frame.outer) this.tiles = layout(frame)
+    this.outer = frame.outer
     if (state !== this.state) {
       // A turn doesn't change how the cube is held, but another cube may.
       const related = this.patterns.some((p) => p.state === state)

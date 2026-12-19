@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import type { RGB } from '../engine'
-import { camera, project, sides, standard, visible, type Pose } from './geometry'
+import { camera, project, rows, standard, visible, type Pose } from './geometry'
 import { Eyes } from './eyes'
 import type { Name, Reading } from './pipeline'
 
@@ -91,9 +91,16 @@ export class View {
   }
 }
 
-export function draw(ctx: CanvasRenderingContext2D, n: number, pose: Pose, colors?: RGB[], wire?: string) {
+export function draw(
+  ctx: CanvasRenderingContext2D,
+  n: number,
+  pose: Pose,
+  colors?: RGB[],
+  wire?: string,
+  outer?: number,
+) {
   const cam = camera(ctx.canvas.width)
-  for (const s of sides) {
+  for (const s of rows({ n, outer })) {
     if (!visible(pose, s)) continue
     const point = (x: number, y: number) => project(pose, s.at((x * 2) / n - 1, (y * 2) / n - 1), cam)
     ctx.strokeStyle = wire ?? '#242830'
@@ -136,6 +143,6 @@ export function display(pair: HTMLElement, n: number, row: Reading | undefined, 
   pair.querySelectorAll('canvas').forEach((canvas, i) => {
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    draw(ctx, n, { q: rotations[i], t: new Vector3(0, 0, -4.4) }, colors)
+    draw(ctx, n, { q: rotations[i], t: new Vector3(0, 0, -4.4) }, colors, undefined, row?.outer)
   })
 }

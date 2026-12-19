@@ -1,5 +1,5 @@
 import type { RGB } from '../engine'
-import { fit, project, sides, type Frame, type Estimate, type Match, type Pixel, type Pose } from './geometry'
+import { fit, project, rows, sides, type Frame, type Estimate, type Match, type Pixel, type Pose } from './geometry'
 
 export function read(image: ImageData, [x, y]: Pixel): RGB | undefined {
   const k = 4 * (Math.round(y) * image.width + Math.round(x))
@@ -99,7 +99,7 @@ export class Edges {
     this.last = pose
     if (!pose) return
     const { n, camera, image } = frame
-    for (const s of sides) {
+    for (const s of rows(frame)) {
       if (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.15 * pose.t.z) continue
       for (let i = 0; i < n * n; i++) {
         const p = s.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)
@@ -127,17 +127,13 @@ export class Edges {
   }
 }
 
-export function refine(
-  { n, camera, image }: Frame,
-  pose: Pose,
-  last: Pose,
-  colors: (RGB | undefined)[],
-): Estimate | undefined {
+export function refine(frame: Frame, pose: Pose, last: Pose, colors: (RGB | undefined)[]): Estimate | undefined {
+  const { n, camera, image } = frame
   let confidence = 0
   for (const radius of [10, 5, 3]) {
     const matches: Match[] = []
     let expected = 0
-    for (const s of sides) {
+    for (const s of rows(frame)) {
       if (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.065 * pose.t.z) continue
       for (const swap of [false, true]) {
         const point = (x: number, y: number) => (swap ? s.at(y, x) : s.at(x, y))

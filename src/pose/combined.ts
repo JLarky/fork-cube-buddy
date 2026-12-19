@@ -2,7 +2,18 @@ import { Edges } from './edges'
 import { Locate } from './locate'
 import { evidence, supported } from './evidence'
 import { Quaternion, Vector3 } from 'three'
-import { fit, project, sides, normal, type Frame, type Estimate, type Pose, type Match, type Pixel } from './geometry'
+import {
+  fit,
+  project,
+  rows,
+  sides,
+  normal,
+  type Frame,
+  type Estimate,
+  type Pose,
+  type Match,
+  type Pixel,
+} from './geometry'
 import { fitHull, turns } from './outline'
 import { pyramid, follow } from './flow'
 
@@ -133,8 +144,9 @@ const offsets = [
   [0.31, -0.31],
 ]
 type Tile = { p: Vector3; face: number; i: number; u: number; v: number }
-function layout(n: number) {
-  return sides.flatMap((s) =>
+function layout(frame: Frame) {
+  const { n } = frame
+  return rows(frame).flatMap((s) =>
     Array.from({ length: n * n }, (_, i) => {
       const u = (2 * (i % n) + 1) / n - 1,
         v = (2 * Math.floor(i / n) + 1) / n - 1
@@ -148,6 +160,7 @@ function visible({ q, t }: Pose) {
 export class Combined {
   paint = new Paint()
   tiles: Tile[] = []
+  outer?: number
   memory: number[] = []
   votes: number[][] = []
   last?: Pose
@@ -174,6 +187,7 @@ export class Combined {
       seen = 0,
       agree = 0
     const counts = new Uint8Array(7)
+    const sides = rows(frame)
     for (const { face, i, u, v } of this.tiles) {
       if (c[face] < 0.105) continue
       counts.fill(0)
@@ -258,7 +272,8 @@ export class Combined {
   }
   align(frame: Frame, seed: Pose, labels: number[], rounds: number, fine = false) {
     let pose = seed
-    const { camera, n } = frame
+    const { camera, n } = frame,
+      sides = rows(frame)
     for (let iter = 0; iter < rounds; iter++) {
       const c = visible(pose),
         matches: Match[] = []
@@ -401,7 +416,11 @@ export class Combined {
   }
   update(frame: Frame, grid?: Estimate): Estimate | undefined {
     const { at, n } = frame
-    if (!this.tiles.length) this.tiles = layout(n)
+    if (this.outer !== frame.outer) {
+      this.outer = frame.outer
+      this.tiles = []
+    }
+    if (!this.tiles.length) this.tiles = layout(frame)
     this.paint.scan(frame)
     // Replays can repeat a source frame. A repeated timestamp has zero motion.
     const dt = at >= this.at ? at - this.at : 500,
@@ -459,7 +478,7 @@ export class Combined {
       if (before) {
         const patch = new Float32Array(147),
           matches: Match[] = []
-        for (const s of sides) {
+        for (const s of rows(frame)) {
           if (visible(last)[s.face] < 0.1) continue
           for (let y = 0; y <= n; y++)
             for (let x = 0; x <= n; x++) {

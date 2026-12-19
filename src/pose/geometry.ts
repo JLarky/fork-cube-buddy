@@ -6,7 +6,7 @@ export type Pose = { q: Q; t: V }
 export type Pixel = [number, number]
 export type Match = { p: V; pixel: Pixel; normal?: Pixel; weight?: number }
 export type Estimate = Pose & { confidence: number }
-export type Frame = { image: ImageData; at: number; n: number; camera: CameraModel; palette?: RGB[] }
+export type Frame = { image: ImageData; at: number; n: number; outer?: number; camera: CameraModel; palette?: RGB[] }
 export type CameraModel = { cx: number; cy: number; focal: number }
 export const camera = (width: number) => ({ cx: width / 2, cy: width / 2, focal: width * 1.1 })
 export type Tracker = { update(frame: Frame, anchor?: Estimate): Estimate | undefined }
@@ -19,6 +19,29 @@ export const sides = normal.map((out, face) => {
   return { face, out, up, right, at }
 })
 export type Side = (typeof sides)[number]
+
+// The outer rows of a 6x6 or bigger are often wider, `outer` times the inner
+// ones. All trackers place tiles and seams as if the rows were equal. These
+// sides take such a position to the real one.
+const stretched = new Map<string, Side[]>()
+export function rows({ n, outer = 1 }: { n: number; outer?: number }) {
+  outer = Math.round(outer * 50) / 50
+  if (n < 6 || outer === 1) return sides
+  const key = `${n} ${outer}`
+  let result = stretched.get(key)
+  if (!result) {
+    const total = n - 2 + 2 * outer,
+      seam = 1 - 2 / n
+    const real = (u: number) => {
+      const a = Math.abs(u)
+      const x = a < seam ? (a * n) / total : 1 - ((1 - a) * n * outer) / total
+      return Math.sign(u) * x
+    }
+    result = sides.map((s) => ({ ...s, at: (x, y) => s.at(real(x), real(y)) }))
+    stretched.set(key, result)
+  }
+  return result
+}
 export const basis = (right: V, up: V) =>
   new Q().setFromRotationMatrix(new Matrix4().makeBasis(right, up, right.clone().cross(up))).normalize()
 export function standard(hold: string) {

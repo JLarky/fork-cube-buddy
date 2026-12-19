@@ -97,6 +97,7 @@ export class PosePage {
           { q: new Quaternion().fromArray(row.q), t: new Vector3().fromArray(row.t) },
           undefined,
           inks[i],
+          row.outer,
         )
     })
   }
