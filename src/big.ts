@@ -17,6 +17,19 @@ import { $, back, btn, colorName, dot, grid, icon, next, t } from './ui'
 
 const order = 'FRBLUD'
 
+// Shuffle with real turns, not random tiles, so every example is solvable. No
+// turn reaches the middle layer, so the centers stay where they are.
+function randomCube(solved: string, n: 5 | 7) {
+  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
+  let previous = ''
+  const moves = Array.from({ length: n === 5 ? 60 : 100 }, () => {
+    previous = pick([...faces].filter((face) => face !== previous))
+    const layers = [previous, `${previous}w`, ...(n === 7 ? [`3${previous}w`] : [])]
+    return pick(layers) + pick(['', "'", '2'])
+  })
+  return traceBig(solved, moves).at(-1)!
+}
+
 export type BigCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
@@ -42,6 +55,7 @@ export class BigSetup {
   private face = 'F'
   private paint = 'U'
   private copied = false
+  private manual = false // colors entered by hand, not scanned
   private lastAttempt = ''
   private nextAttempt = 0
   private solution?: Solution
@@ -62,6 +76,9 @@ export class BigSetup {
     this.state = state
     this.centers = undefined
     this.flagged = ''
+    this.copied = false
+    this.solution = undefined
+    this.manual = true
     this.mode = 'review'
   }
 
@@ -85,6 +102,7 @@ export class BigSetup {
       flagged: this.flagged,
       face: this.face,
       paint: this.paint,
+      manual: this.manual,
       solution: this.solution && { ...this.solution },
     })
   }
@@ -202,6 +220,8 @@ export class BigSetup {
     this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
     this.draft = undefined
     this.solution = undefined
+    this.copied = false
+    this.manual = false
     this.mode = 'review'
     this.render()
   }
@@ -224,7 +244,7 @@ export class BigSetup {
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
-    $('main').innerHTML = `<section class="work review big-review">${back('cancel')}
+    $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
       <div class="split"><div class="big-model">
@@ -260,6 +280,10 @@ export class BigSetup {
       -1,
     )
   }
+  // As on the 3x3, never offered in place of a cube that was just scanned.
+  private randomize() {
+    return this.manual && !this.check ? btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize') : ''
+  }
   private copyButton() {
     return btn('big-copy', this.copied ? t('Copied!', 'Kopiert!') : t('Copy as text', 'Als Text kopieren'), this.copied ? 'Check' : 'Copy')
   }
@@ -270,7 +294,7 @@ export class BigSetup {
     const cells = [...side(this.state, f)]
     const middle = centerOf(this.count)
     const above = ring[f][0]
-    $('main').innerHTML = `<section class="work editor big-edit">${back('big-review')}
+    $('main').innerHTML = `<section class="work editor big-edit">${back('big-review')}${this.randomize()}
       <h2>${t(`Fix the ${colorName(f).toLowerCase()} side`, `Seite ${colorName(f)} korrigieren`)}</h2>
       <p class="muted">${t(`Hold it with the ${colorName(above).toLowerCase()} center on top. Pick a color, then tap tiles.`, `Halte ihn mit der Mitte ${colorName(above)} oben. Wähl eine Farbe und tipp auf Felder.`)}</p>
       <div class="board big" style="--n:${this.n}">${cells
@@ -403,6 +427,10 @@ export class BigSetup {
     }
     if (a === 'switch-manual') {
       this.toReview(this.solved)
+      return this.render()
+    }
+    if (a === 'randomize') {
+      this.toReview(randomCube(this.solved, this.n))
       return this.render()
     }
     if (a === 'big-rescan') {
