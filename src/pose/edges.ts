@@ -75,7 +75,7 @@ function correctSmallTilt({ camera, image }: Frame, pose: Pose) {
         let d = 2
         for (; d < scale * 0.8; d++) {
           const c = read(image, [x + sign * d * axis.x, y - sign * d * axis.y])
-          if (!c || Math.max(...c) < 95 || (Math.min(...c) > 0.46 * Math.max(...c) && Math.min(...c) < 175)) break
+          if (!c || Math.max(...c) < 95 || Math.min(...c) > 0.46 * Math.max(...c)) break
         }
         w.push(d >= scale * 0.8 ? 0 : d - 2)
       }
