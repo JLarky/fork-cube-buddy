@@ -53,11 +53,21 @@ export class BigSetup {
     private cb: BigCallbacks,
     readonly n: 5 | 7,
     private check?: BigCheck,
-  ) {}
+    manual = false,
+  ) {
+    // Start from a solved cube and paint it, side by side.
+    if (manual) this.toReview(this.solved)
+  }
+  private toReview(state: string) {
+    this.state = state
+    this.centers = undefined
+    this.flagged = ''
+    this.mode = 'review'
+  }
 
   get page() {
     const name = `${this.n}x${this.n}`
-    return this.mode === 'scan' ? name : `${name}/${this.mode === 'solve' ? 'search' : this.mode}`
+    return `${name}/${this.mode === 'solve' ? 'search' : this.mode}`
   }
   private get count() {
     return this.n * this.n
@@ -392,11 +402,7 @@ export class BigSetup {
       return this.prompt()
     }
     if (a === 'switch-manual') {
-      // Start from a solved cube and paint it, side by side.
-      this.state = this.solved
-      this.centers = undefined
-      this.flagged = ''
-      this.mode = 'review'
+      this.toReview(this.solved)
       return this.render()
     }
     if (a === 'big-rescan') {

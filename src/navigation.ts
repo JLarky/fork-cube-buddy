@@ -40,8 +40,8 @@ export class Navigation {
       history.back()
       return
     }
-    // Don't revisit a running search (any size) or reopen the camera after a scan.
-    const replace = !current || /(^|\/)search$/.test(current.name) || current.name === 'scan'
+    // Don't revisit a running search or reopen the camera after a scan.
+    const replace = !current || /^(\dx\d\/)?(search|scan)$/.test(current.name)
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
     const url = location.pathname + location.search + (name ? '#' + name : '')
     if (replace) history.replaceState({ buddy: id }, '', url)

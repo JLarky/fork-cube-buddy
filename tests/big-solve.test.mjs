@@ -175,7 +175,9 @@ test('one model switches between all sizes, with no hole in a hollow cube', asyn
 })
 
 test('the review shows the scanned cube in 3D and offers to solve it', async () => {
-  await click('big-5')
+  await click('size-5')
+  await click('solver')
+  await click('scan')
   await page.waitForSelector('.big-scan .feed video')
   for (const face of 'FRBLUD') {
     const before = await page.locator('.thumbnail.saved').count()
@@ -220,8 +222,11 @@ test('the search shows progress and can be left', async () => {
   const bar = page.getByRole('progressbar')
   assert.equal(await bar.getAttribute('aria-valuenow'), '42')
   const width = () => bar.locator('i').evaluate((el) => el.offsetWidth / el.parentElement.offsetWidth)
-  await page.waitForTimeout(600)
-  const early = await width()
+  let early = 0
+  for (let i = 0; i < 50 && early < 0.41; i++) {
+    await page.waitForTimeout(100)
+    early = await width()
+  }
   assert.ok(early >= 0.41, `the bar shows ${early}`)
   await page.waitForTimeout(900)
   const later = await width()
@@ -319,7 +324,8 @@ test('a solve survives a reload and can be resumed from home', async () => {
 test('a solve link only resumes a cube of its own size', async () => {
   const saved = await page.evaluate(() => localStorage.progress)
   await page.goto(url + '#7x7/solve')
-  await page.waitForSelector('.big-scan')
+  assert.equal(await button('size-7').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('[data-action=resume]').count(), 0)
   await page.goto(url + '#5x5/solve')
   await click('play')
   assert.equal(await position(), 'Turn 5 of 22')
@@ -346,8 +352,9 @@ test('a check finds the place in the solve', async () => {
 })
 
 test('a fixed cube is searched again, the same one is not', async () => {
-  await click('big-5')
-  await click('switch-manual')
+  await click('size-5')
+  await click('solver')
+  await click('manual')
   await paint('U', 6, 'R')
   await paint('R', 6, 'U')
   const before = (await searches()).length
@@ -373,8 +380,9 @@ test('browser Back skips the search and leaves the saved solve alone', async () 
     return turnBig([...'URFDLB'].map((f) => f.repeat(25)).join(''), 'R2')
   })
   for (const early of [true, false]) {
-    await click('big-5')
-    await click('switch-manual')
+    await click('size-5')
+    await click('solver')
+    await click('manual')
     for (const [i, face] of [...'URFDLB'].entries())
       for (let k = 0; k < 25; k++) if (turned[25 * i + k] !== face) await paint(face, k, turned[25 * i + k])
     await click('big-solve')
@@ -396,18 +404,24 @@ test('browser Back skips the search and leaves the saved solve alone', async () 
   await page.evaluate(() => localStorage.removeItem('progress'))
 })
 
-test('a solved cube needs no search, and bare links go to the scanner', async () => {
+test('a solved cube needs no search, and a 7x7 is only scanned', async () => {
   const before = (await searches()).length
+  // Nothing is saved: the link opens the start page.
   await page.goto(url + '#5x5/solve')
+  await click('solver')
+  await click('scan')
   await page.waitForSelector('.big-scan')
   await click('switch-manual')
   await click('big-solve')
   assert.match(await title(), /already solved/i)
   assert.equal((await searches()).length, before)
+  await click('big-review')
   await click('cancel')
+  assert.match(page.url(), /#5x5\/solver$/)
   await page.goto(url + '#7x7')
-  await page.waitForSelector('.big-scan')
-  await click('switch-manual')
+  await click('solver')
+  assert.match(await page.locator('.hero').innerText(), /7×7 is still to come/)
+  await click('manual')
   assert.equal(await page.locator('[data-action=big-solve]').count(), 0)
   assert.match(await page.locator('.big-review').innerText(), /only solve a 5×5/)
   assert.ok(await page.locator('.big-review #model canvas').isVisible())
@@ -416,9 +430,10 @@ test('a solved cube needs no search, and bare links go to the scanner', async ()
 test('both screens fit a phone', async () => {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'de-DE' })
   phone.on('pageerror', (e) => errors.push(e))
-  await phone.goto(url + '#5x5')
+  await phone.goto(url + '#5x5/solver')
   const fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-  await phone.locator('[data-action=switch-manual]').click()
+  assert.ok(await fits())
+  await phone.locator('[data-action=manual]').click()
   assert.ok(await fits())
   assert.match(await phone.locator('[data-action=big-solve]').innerText(), /lösen/i)
   await phone.locator('[data-action=big-solve]').click()

@@ -11,7 +11,7 @@ import { drills, shortDemo, longDemo, practicePicker, type Drill } from './pract
 import { lines, milestones, stages, type Cue, type Move, type Wide } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved, solved2 } from './engine'
-import { setSize, small, solvedCube } from './size'
+import { bigSize, setSize, size, small, solvedCube, type Big, type Size } from './size'
 import {
   $,
   back,
@@ -70,7 +70,7 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
-import { home, startPage } from './home'
+import { bigMix, home, startPage } from './home'
 import { Navigation } from './navigation'
 
 const main = $('main')
@@ -156,17 +156,16 @@ function leavePage(withinGuide = false) {
 // Never let an external link start the camera or change saved progress.
 function openAnchor(name: string) {
   leavePage()
-  // #5x5 and #7x7 open the big cube scanner (a review or solution can't be reopened).
-  const big = /^([57])x\1(\/|$)/.exec(name)
-  if (big) {
-    // A solve in progress is saved, whatever page it was on.
-    if (name.endsWith('/solve') && savedBig(Number(big[1]))) return resume()
-    return openBig(Number(big[1]) as 5 | 7)
-  }
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
   // anchor keeps whichever cube we used last.
   const [first, ...rest] = name.split('/')
-  if (first === '2x2') {
+  if (first === '5x5' || first === '7x7') {
+    setSize(first === '5x5' ? 5 : 7)
+    name = rest.join('/')
+    // A solve in progress is saved. A review or a search can't be reopened.
+    if (name === 'solve' && resumable()) return resume()
+    if (name !== 'solver') name = ''
+  } else if (first === '2x2') {
     name = rest.join('/')
     setSize(['', 'solver', 'patterns', 'patterns/undo', 'colors'].includes(name) ? 2 : 3)
   } else if (name) setSize(3)
@@ -188,35 +187,24 @@ function openAnchor(name: string) {
   render()
 }
 
-function openBig(n: 5 | 7) {
-  leavePage()
-  choices = session = lastMix = pickerState = undefined
-  view = 'home'
-  detail = 'play'
-  setup = scanBig(n, () => go('home'))
-  render()
-}
-function scanBig(n: 5 | 7, cancel: () => void, check?: BigCheck) {
+function scanBig(n: Big, manual: boolean, check?: BigCheck) {
   const jump = (index: number) => {
     session!.progress.index = index
     go('hold')
   }
-  // A solve runs on the screens of the 3x3, which need its size.
-  const begin = (progress: Progress) => {
-    setSize(3)
-    start(progress)
+  const cancel = () => {
+    closeSetup()
+    render()
   }
-  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin, jump }, n, check)
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, jump }, n, check, manual)
 }
 
 function pageName() {
   if (setup instanceof BigSetup) return setup.page
   const name = screenName()
-  if (session && isBig(session.progress.start)) {
-    const n = sizeOf(session.progress.start)
-    return `${n}x${n}/${name}`
-  }
-  return small() ? (name ? `2x2/${name}` : '2x2') : name
+  if (size() === 3) return name
+  const prefix = `${size()}x${size()}`
+  return name ? `${prefix}/${name}` : prefix
 }
 function screenName() {
   if (section) return section.page
@@ -238,6 +226,7 @@ function screenName() {
 function rememberPage() {
   // Share the immutable plan, not the current playhead. Visiting a past
   // screen doesn't edit the saved solve: only a new decision or turn does.
+  const cube = size()
   const saved = {
     view,
     detail,
@@ -262,6 +251,7 @@ function rememberPage() {
         !saved.session.progress.route &&
         session.progress.start === saved.session.progress.start,
     )
+    setSize(cube)
     ;({
       view,
       detail,
@@ -304,21 +294,13 @@ function show(state: string, options: CubeOptions = {}) {
 // A saved solve only resumes on the cube it was made for.
 const resumable = () => {
   try {
-    return (JSON.parse(localStorage.progress ?? 'null')?.start?.length === 24) === small()
-  } catch {
-    return false
-  }
-}
-const savedBig = (n: number) => {
-  try {
-    return sizeOf(JSON.parse(localStorage.progress ?? 'null')?.start ?? '') === n
+    return sizeOf(JSON.parse(localStorage.progress ?? 'null')?.start ?? '') === size()
   } catch {
     return false
   }
 }
 function resume() {
   const progress: Progress = JSON.parse(localStorage.progress)
-  setSize(progress.start.length === 24 ? 2 : 3)
   return start(progress)
 }
 // Turn the whole 2x2 on screen to match the cube in the person's hands, and
@@ -534,9 +516,10 @@ function openSetup(mode: string) {
   stopLive()
   choices = undefined
   closeSetup()
-  if (session && isBig(session.progress.start)) {
-    const check = { timeline: session.timeline, current: session.progress.index }
-    setup = scanBig(sizeOf(session.progress.start) as 5 | 7, () => (closeSetup(), render()), check)
+  const n = bigSize()
+  if (n) {
+    const check = mode === 'check' && session ? { timeline: session.timeline, current: session.progress.index } : undefined
+    setup = scanBig(n, mode === 'manual', check)
     return render()
   }
   const interactive =
@@ -726,8 +709,10 @@ function render() {
   }
   if (view === 'solver' || view === 'lessons') {
     main.innerHTML = startPage(view === 'lessons')
-    show(small() ? scramble2 : scramble)
-    narration = ['home']
+    const n = bigSize()
+    show(n ? bigMix(n) : small() ? scramble2 : scramble)
+    // The line promises a solution, which a 7x7 doesn't get yet.
+    narration = n === 7 ? [] : ['home']
     return
   }
   const {
@@ -1112,9 +1097,7 @@ function render() {
           ? 'home'
           : pllSetup
             ? 'pll-cancel'
-            : big
-              ? 'home'
-              : route && !demo
+            : route && !demo
               ? 'solver'
               : 'lessons'
   const preview = guide && view === 'turn' && detail !== 'play'
@@ -1220,14 +1203,14 @@ document.addEventListener('click', (e) => {
     else if (action.startsWith('pattern-')) return pickPattern(action.slice(8))
     return render()
   }
-  if (action === 'big-5' || action === 'big-7') return openBig(action === 'big-5' ? 5 : 7)
   if (setup instanceof BigSetup) return setup.action(action)
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
   if (action === 'resume') return resume()
-  if (action === 'size-2' || action === 'size-3') {
-    setSize(action === 'size-2' ? 2 : 3)
+  const chosen = /^size-(\d)$/.exec(action)
+  if (chosen) {
+    setSize(Number(chosen[1]) as Size)
     return go('home')
   }
   if (action === 'practice') return go('practice')
