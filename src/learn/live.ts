@@ -98,6 +98,7 @@ export class LearnLive {
     const screen = this.coach?.screen
     if (!screen || document.hidden || !asksHold(screen)) return
     this.confirm(screen.target ?? screen.hold)
+    this.manual = false // seen, not just said: a turn may follow at once
     this.feedbackUntil = performance.now() + 650
     this.advance({ status: 'got', confirm: true })
   }

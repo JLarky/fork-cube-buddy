@@ -118,8 +118,9 @@ export class Hands {
 
   lineUp(hold: string) {
     const { right } = this
-    // A button says less than a hold we have seen to be right.
-    if (right === undefined && this.learned) return
+    // A button says less than a hold we have seen to be right. After a turn
+    // it says nothing about the hold at all.
+    if (this.learned && !right && (right === undefined || !this.asked)) return
     // Straight on is as good as corner-on: only settle how high we look from.
     const fits = right && this.hold === hold
     this.learned ||= !!fits
