@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import { standard } from './geometry'
 import { names, type Name, type Reading } from './pipeline'
-import { display, draw, View, watch } from './view'
+import { display, draw, pairMarkup, View, watch } from './view'
 import './pose.css'
 
 const inks = ['#38e8ff', '#ff80cb', '#fada41']
@@ -13,7 +13,6 @@ export class PosePage {
   private views = new Map<Name, View>()
   private rates = new Map<Name, number[]>()
   private generation = 0
-  private raw = false
   private recorder?: MediaRecorder
   constructor(private n: number) {}
   get page() {
@@ -39,7 +38,6 @@ export class PosePage {
       <button data-action="pose-flip">Flip camera</button>
       <button data-action="pose-mirror">Mirror</button>
       <button data-action="pose-record" disabled>Record 10 s</button>
-      <button data-action="pose-view">My view</button>
       <button data-action="pose-align">Line up</button></div>
       <p role="status">Starting camera…</p>
       <div class="pose-camera"><video autoplay muted playsinline></video><canvas width="480" height="480"></canvas></div>
@@ -47,7 +45,7 @@ export class PosePage {
         .map(
           (name, i) => `<article class="pose-${name}">
       <label><input type="checkbox" checked style="accent-color:${inks[i]}"> ${name}</label>
-      <canvas width="420" height="420"></canvas><output>0/s · 0 ms · lost</output></article>`,
+      ${pairMarkup}<output>0/s · 0 ms · lost</output></article>`,
         )
         .join('')}</div></section>`
     this.root = main.querySelector('.pose-lab')!
@@ -81,7 +79,7 @@ export class PosePage {
       this.rates.set(name, times)
       card.querySelector('output')!.textContent =
         times.length + '/s · ' + (row?.ms ?? 0).toFixed(1) + ' ms · ' + (row?.q ? 'tracking' : 'lost')
-      display(card.querySelector('canvas')!, this.n, row, this.views.get(name) ?? new View(true), this.raw)
+      display(card.querySelector('.pose-pair')!, this.n, row, this.views.get(name) ?? new View(this.rear))
       if (row?.q && row.t && card.querySelector('input')!.checked)
         draw(
           ctx,
@@ -121,15 +119,7 @@ export class PosePage {
     if (action === 'pose-flip') this.rear = !this.rear
     if (action === 'pose-flip' || action === 'pose-start') return void this.start()
     if (action === 'pose-mirror') this.root.querySelector('.pose-camera')!.classList.toggle('pose-mirrored')
-    if (action === 'pose-view') {
-      this.raw = !this.raw
-      this.root.querySelector('[data-action=pose-view]')!.textContent = this.raw ? 'Camera view' : 'My view'
-    }
-    if (action === 'pose-align') {
-      this.views.forEach((v) => v.lineUp('UF'))
-      this.raw = false
-      this.root.querySelector('[data-action=pose-view]')!.textContent = 'My view'
-    }
+    if (action === 'pose-align') this.views.forEach((v) => v.lineUp('UF'))
     if (action === 'pose-record' && this.stream) {
       const recorder = (this.recorder = new MediaRecorder(this.stream))
       const button = this.root.querySelector<HTMLButtonElement>('[data-action=pose-record]')!

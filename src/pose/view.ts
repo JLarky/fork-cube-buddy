@@ -51,11 +51,12 @@ export function watch(
   }
 }
 
+const opposite = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI)
 export class View {
   private offset?: Quaternion
   private target?: string
   private last?: Quaternion
-  constructor(private rear: boolean) {}
+  constructor(readonly rear: boolean) {}
   lineUp(hold: string) {
     if (this.last) this.offset = standard(hold).multiply(this.last.clone().invert())
     else this.target = hold
@@ -63,14 +64,16 @@ export class View {
   lost() {
     this.last = undefined
   }
-  rotation(q: Quaternion, raw = false) {
+  pair(q: Quaternion) {
     this.last = q
     if (this.target) {
       this.lineUp(this.target)
       this.target = undefined
     }
-    const offset = this.offset ?? new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.rear ? 0 : Math.PI)
-    return raw ? q : q.clone().premultiply(offset)
+    const near = q.clone()
+    if (this.offset) near.premultiply(this.offset)
+    else if (!this.rear) near.premultiply(opposite)
+    return [near, near.clone().premultiply(opposite)]
   }
 }
 
@@ -100,20 +103,23 @@ export function draw(ctx: CanvasRenderingContext2D, n: number, pose: Pose, color
   }
 }
 
-export function display(
-  canvas: HTMLCanvasElement,
-  n: number,
-  row: Reading | undefined,
-  view: View,
-  raw = false,
-  colors = row?.colors,
-) {
-  canvas.style.opacity = row?.q ? '1' : '.35'
+const badge = `<svg role="img" aria-label="Camera side" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg>`
+
+export const pairMarkup = `<div class="pose-pair">${['Your side', 'Far side']
+  .map((label) => `<div><canvas width="360" height="360"></canvas><span>${label}${badge}</span></div>`)
+  .join('')}</div>`
+
+export function display(pair: HTMLElement, n: number, row: Reading | undefined, view: View, colors = row?.colors) {
+  pair.dataset.camera = view.rear ? 'near' : 'far'
+  pair.classList.toggle('lost', !row?.q)
   if (!row?.q) view.lost()
-  if (!row?.q && canvas.dataset.drawn) return
-  if (row?.q) canvas.dataset.drawn = 'true'
-  const ctx = canvas.getContext('2d')!
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  const q = row?.q ? view.rotation(new Quaternion().fromArray(row.q), raw) : standard('UF')
-  draw(ctx, n, { q, t: new Vector3(0, 0, -4.4) }, colors)
+  if (!row?.q && pair.dataset.drawn) return
+  if (row?.q) pair.dataset.drawn = 'true'
+  const near = standard('UF')
+  const rotations = row?.q ? view.pair(new Quaternion().fromArray(row.q)) : [near, near.clone().premultiply(opposite)]
+  pair.querySelectorAll('canvas').forEach((canvas, i) => {
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    draw(ctx, n, { q: rotations[i], t: new Vector3(0, 0, -4.4) }, colors)
+  })
 }

@@ -1,13 +1,13 @@
 import { faces, type RGB } from '../engine'
 import { defaultPalette } from '../palette'
 import type { Name } from '../pose/pipeline'
-import { display, View, watch } from '../pose/view'
+import { display, pairMarkup, View, watch } from '../pose/view'
 
 const tracker: Name = 'Edges'
 
 export class Hands {
   private figure = document.createElement('figure')
-  private canvas = document.createElement('canvas')
+  private pair: HTMLElement
   private view = new View(false)
   private stop?: () => void
   private colors: RGB[] = []
@@ -17,10 +17,8 @@ export class Hands {
     private palette = defaultPalette,
   ) {
     this.figure.className = 'hands'
-    this.canvas.width = this.canvas.height = 360
-    const label = document.createElement('figcaption')
-    label.textContent = 'In your hands'
-    this.figure.append(this.canvas, label)
+    this.figure.innerHTML = '<figcaption>In your hands</figcaption>' + pairMarkup
+    this.pair = this.figure.querySelector('.pose-pair')!
     video.addEventListener('playing', this.start)
   }
 
@@ -36,7 +34,7 @@ export class Hands {
     this.stop = watch(
       this.video,
       3,
-      ([row]) => display(this.canvas, 3, row, this.view, false, this.colors),
+      ([row]) => display(this.pair, 3, row, this.view, this.colors),
       [tracker],
       this.palette,
     )
@@ -45,7 +43,7 @@ export class Hands {
   show(container: Element, state: string) {
     this.colors = [...state].map((c) => this.palette[faces.indexOf(c)])
     container.append(this.figure)
-    if (!this.stop) display(this.canvas, 3, undefined, this.view, false, this.colors)
+    if (!this.stop) display(this.pair, 3, undefined, this.view, this.colors)
   }
 
   lineUp(hold: string) {
@@ -54,7 +52,7 @@ export class Hands {
   reset() {
     this.stop?.()
     this.stop = undefined
-    this.canvas.style.opacity = '.35'
+    display(this.pair, 3, undefined, this.view, this.colors)
   }
   dispose() {
     this.video.removeEventListener('playing', this.start)
