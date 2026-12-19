@@ -1,0 +1,117 @@
+import type { RGB } from '../engine'
+import { fit, project, sides, visible, type Frame, type Estimate, type Match, type Pixel, type Pose } from './geometry'
+
+function read(image: ImageData, [x, y]: Pixel): RGB | undefined {
+  const k = 4 * (Math.round(y) * image.width + Math.round(x))
+  if (x >= 0 && x < image.width && image.data[k + 3]) return [image.data[k], image.data[k + 1], image.data[k + 2]]
+}
+const diff = (a: RGB, b: RGB) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])
+
+// Search across a projected boundary. Prefer a nearby transition of
+// the right polarity. Either outside color is unknown at a silhouette.
+function search(image: ImageData, [x, y]: Pixel, [a, b]: Pixel, radius: number, left?: RGB, right?: RGB) {
+  const step = radius > 5 ? 2 : 1
+  let best = 0,
+    offset = 0
+  const w = image.width,
+    data = image.data
+  for (let d = -radius; d <= radius; d++) {
+    const i = Math.round(x + (d - step) * a),
+      j = Math.round(x + (d + step) * a)
+    if (i < 0 || j < 0 || i >= w || j >= w) continue
+    const lo = 4 * (i + w * Math.round(y + (d - step) * b)),
+      hi = 4 * (j + w * Math.round(y + (d + step) * b))
+    if (!data[lo + 3] || !data[hi + 3]) continue
+    let contrast = 0,
+      cost = 0
+    for (let k = 0; k < 3; k++) {
+      contrast += Math.abs(data[lo + k] - data[hi + k])
+      if (left) cost += Math.abs(data[lo + k] - left[k])
+      if (right) cost += Math.abs(data[hi + k] - right[k])
+    }
+    if (contrast < 55 || cost > 235) continue
+    const score = contrast / (1 + cost / 100) / (1 + (d * d) / (radius * radius))
+    if (score > best) {
+      best = score
+      offset = d
+    }
+  }
+  if (best > 35) return [x + offset * a, y + offset * b] as Pixel
+}
+
+export class Edges {
+  private colors: (RGB | undefined)[] = []
+  private last?: Estimate
+  private prior?: Estimate
+  private remember(frame: Frame, pose?: Estimate) {
+    this.prior = this.last
+    this.last = pose
+    if (!pose) return
+    const { n, camera, image } = frame
+    for (const s of sides) {
+      if (-s.out.clone().applyQuaternion(pose.q).dot(pose.t) < 1 - 0.15 * pose.t.z) continue
+      for (let i = 0; i < n * n; i++) {
+        const p = s.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1)
+        const c = read(image, project(pose, p, camera))
+        if (c) this.colors[s.face * n * n + i] = c
+      }
+    }
+    return pose
+  }
+  update(frame: Frame, anchor?: Estimate): Estimate | undefined {
+    const { n, camera, image } = frame
+    const { last, prior } = this
+    if (!last) return this.remember(frame, anchor)
+    let pose: Pose = { q: last.q.clone(), t: last.t.clone() }
+    if (prior && last.q.angleTo(prior.q) < 0.11) {
+      pose.q.slerp(prior.q, -0.6)
+      pose.t.lerp(prior.t, -0.6)
+    }
+    let confidence = 0
+    for (const radius of [10, 5, 3]) {
+      const matches: Match[] = []
+      let expected = 0
+      for (const s of sides) {
+        if (!visible(pose, s)) continue
+        for (const swap of [false, true]) {
+          const point = (x: number, y: number) => (swap ? s.at(y, x) : s.at(x, y))
+          const color = (x: number, y: number) =>
+            x < 0 || x >= n ? undefined : this.colors[s.face * n * n + (swap ? x * n + y : y * n + x)]
+          for (let k = 0; k <= n; k++) {
+            const u = (2 * k) / n - 1
+            const start = project(pose, point(u, -1), camera),
+              end = project(pose, point(u, 1), camera)
+            const dx = end[0] - start[0],
+              dy = end[1] - start[1],
+              length = Math.hypot(dx, dy)
+            if (length < n * 6) continue
+            const nx = dy / length,
+              ny = -dx / length
+            const plus = project(pose, point(u + 0.1, 0), camera)
+            const sign = Math.sign((plus[0] - start[0]) * nx + (plus[1] - start[1]) * ny)
+            const normal: Pixel = [sign * nx, sign * ny]
+            for (let j = 0; j < n; j++) {
+              const left = color(k - 1, j),
+                right = color(k, j)
+              if ((!left && !right) || (left && right && diff(left, right) < 60)) continue
+              for (const pos of [0.28, 0.72]) {
+                expected++
+                const p = point(u, (2 * (j + pos)) / n - 1)
+                const pixel = search(image, project(pose, p, camera), normal, radius, left, right)
+                if (pixel) matches.push({ p, pixel, normal })
+              }
+            }
+          }
+        }
+      }
+      confidence = matches.length / Math.max(1, expected)
+      if (matches.length < 14 || confidence < 0.41 || pose.q.angleTo(last.q) > 0.25) {
+        this.prior = undefined
+        this.last = undefined
+        return this.remember(frame, anchor)
+      }
+      pose = fit(pose, matches, camera, 3, radius * 0.55)
+    }
+    return this.remember(frame, { ...pose, confidence })
+  }
+}
