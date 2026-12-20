@@ -27,6 +27,8 @@ export type CubeOptions = {
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
+  progressPieces?: string[]
+  tilted?: HTMLCanvasElement
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -502,7 +504,7 @@ class CrossProgress {
     document.addEventListener('visibilitychange', this.request)
   }
 
-  show(canvas: HTMLCanvasElement | undefined, state: string) {
+  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = []) {
     this.observer.disconnect()
     this.resize.disconnect()
     this.visible = false
@@ -512,7 +514,8 @@ class CrossProgress {
     const paints = [paintX, paintY, paintZ]
     pieces.forEach(({ at, stickers }, i) => {
       const center = stickers.length === 1 && at.y !== -1
-      const placed = stickers.length === 2 && at.y === 1 &&
+      const placed = (stickers.length === 2 && at.y === 1 ||
+        extra.some(piece => piece.length === stickers.length && stickers.every(({ index }) => piece.includes(state[index])))) &&
         stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)])
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[center || placed ? state[index] : '?'])
@@ -586,6 +589,7 @@ export class Cube {
   private carried?: T.Quaternion // where a turn of the whole cube starts
   private steady = false
   private progress?: CrossProgress
+  private tilted?: HTMLCanvasElement
   private behind?: HTMLCanvasElement
   private place = placeMarker()
   private placeHome?: T.Vector3
@@ -654,8 +658,10 @@ export class Cube {
       carry,
       steady = false,
       only,
+      tilted,
       behind,
       progress,
+      progressPieces,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -676,9 +682,10 @@ export class Cube {
     this.canvas.style.touchAction = this.interactive ? 'none' : ''
 
     this.steady = steady
+    this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state)
+    this.progress?.show(progress, state, progressPieces)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
@@ -910,7 +917,8 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
-    if (this.behind) this.drawBehind(this.behind, grip)
+    if (this.behind) this.drawSmall(this.behind, grip, opposite)
+    if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
     this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
@@ -924,7 +932,7 @@ export class Cube {
 
   // The same cube in the same frame, so the two can't get out of step. Draw it
   // in a corner of our own canvas and copy it over, without a second context.
-  private drawBehind(canvas: HTMLCanvasElement, grip: T.Quaternion) {
+  private drawSmall(canvas: HTMLCanvasElement, grip: T.Quaternion, [pitch, yaw]: [number, number]) {
     const ratio = this.renderer.getPixelRatio()
     const size = Math.min(Math.round(canvas.clientWidth * ratio), this.canvas.width, this.canvas.height)
     if (!size) return
@@ -934,7 +942,6 @@ export class Cube {
     const before = { shine: shine.value, guide: this.guide.visible, whole: this.whole.visible }
     const rotation = this.pivot.quaternion.clone()
     const viewport = this.renderer.getViewport(new T.Vector4())
-    const [pitch, yaw] = opposite
     this.pivot.quaternion.setFromEuler(new T.Euler(0.44 + pitch, -0.58 + yaw, 0)).multiply(grip)
     shine.value = glare(pitch)
     this.guide.visible = this.whole.visible = false

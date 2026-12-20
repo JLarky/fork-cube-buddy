@@ -13,7 +13,7 @@ export type Cube = {
   start: string // as confirmed on the review page
   before: string[] // turns from then to the lesson: R, U', F2, named by center (U is white)
   made: string[] // turns made in the lesson
-  step: string // of the lesson, as the address calls it: see steps.ts
+  step: string // e.g. cross, find-green-orange, green-orange, layers
   hold: string // the centers on top and in front, such as UF
   reached?: { step: string; made: string[] } // the furthest place, to jump back to
   real?: string[] // `made` on the real cube, as far as we know

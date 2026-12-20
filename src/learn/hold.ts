@@ -1,7 +1,8 @@
 import type { CubeOptions } from '../cube'
 import { faces } from '../engine'
 import { btn, colorName, next } from '../ui'
-import { placeOf, type Plan } from './method'
+import { home, members, pairs, type LessonPlan as Plan } from './pairs'
+import { placeOf, type Places } from './method'
 import type { Cube } from './store'
 
 export const crossHold = 'DF' // yellow on top, green in front
@@ -9,21 +10,33 @@ export const crossHold = 'DF' // yellow on top, green in front
 export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
 const centers = [...faces]
 
-// Two small views beside the lesson cube.
-export const cubes = `<div class="cubes">
+const tilted = `<div class="small-views tilted">
+  <figure><canvas></canvas><figcaption>Tilted</figcaption></figure>
+</div>`
+
+export const cubes = (pairing = false, finding = false) => `<div class="cubes">
+  ${finding ? tilted : ''}
   <div class="stage"><div id="model"></div></div>
   <div class="small-views">
     <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
-    <figure class="cross-progress"><canvas></canvas><figcaption>White cross progress</figcaption></figure>
+    <figure class="cross-progress"><canvas></canvas><figcaption>${pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
   </div>
 </div>`
 export const smallViews = () => ({
+  tilted: document.querySelector<HTMLCanvasElement>('.tilted canvas') ?? undefined,
   behind: document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined,
   progress: document.querySelector<HTMLCanvasElement>('.cross-progress canvas') ?? undefined,
 })
 
 export const color = (face: string) => colorName(face).toLowerCase()
 export const edgeName = (edge: string) => [...edge].map(color).join('-')
+
+export function pairViews(at: Places, pair?: string): CubeOptions {
+  return {
+    marks: pair ? members(pair).map(piece => ({ piece })) : [],
+    progressPieces: pairs.filter(s => home(at, s)).flatMap(members),
+  }
+}
 
 // How to hold the real cube like the one on screen, if it isn't yet.
 export function regrip(from: string, to: string) {
@@ -32,7 +45,26 @@ export function regrip(from: string, to: string) {
 }
 
 // What this part does, with the turn we are at.
-export function planLine({ center, part, steps, from, hold }: Plan, step: number) {
+export function planLine(plan: Plan, step: number) {
+  const { center, part, steps, from, hold } = plan
+  if (part === 'pair') {
+    const opening = steps.length - 3
+    let line = 'Get the pair ready.'
+    if (plan.kind === 'out') line = 'Get the stuck piece out.'
+    if (plan.kind === 'park') line = step < opening && opening ? 'Line up the edge.' : 'Put the edge in its slot.'
+    if (plan.kind === 'join') {
+      if (step < opening && opening) line = 'Turn the corner on top of its edge.'
+      else if (step <= opening) line = 'Now they match. Take both out together.'
+      else line = 'Take both out together.'
+    }
+    if (plan.kind === 'in') {
+      const joined = plan.end === 'together'
+      if (step < opening && opening) line = joined ? 'Line up the joined pair.' : 'Bring the corner over its slot.'
+      else if (step <= opening) line = joined ? 'They’re joined. Put them in.' : 'The corner is over its slot and the edge is across from it. Put them in.'
+      else line = 'Put the pair in.'
+    }
+    return `<p class="plan">${edgeName(center)} pair · <span aria-current="step">${line}</span></p>`
+  }
   const edge = edgeName('U' + center)
   const words = {
     line: `line ${color(center)} up with its center`,
@@ -68,6 +100,7 @@ export class Regrasp {
 
   constructor(
     readonly plan: Plan,
+    private at: Places,
     private from: string,
     private act: { redraw: () => void; done: (hold: string) => void; back: () => void },
   ) {}
@@ -78,7 +111,8 @@ export class Regrasp {
     if (action === 'grasp-back') this.act.back()
   }
   render(above: string) {
-    const { hold, steps, white } = this.plan
+    const { hold, steps } = this.plan
+    const white = this.plan.part === 'pair' ? undefined : this.plan.white
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
     const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
@@ -86,7 +120,7 @@ export class Regrasp {
     return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
       ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
-      ${above}${cubes}
+      ${above}${cubes(this.plan.part === 'pair')}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
   }
   options(): CubeOptions {
@@ -97,8 +131,10 @@ export class Regrasp {
       carry: this.from,
       steady: true,
       ...smallViews(),
-      marks: [{ piece: edge }, { piece: edge[1], tone: 'place' }],
-      only: [...pieces, ...centers, ...placed],
+      ...(this.plan.part === 'pair' ? pairViews(this.at, center) : {
+        marks: [{ piece: edge }, { piece: edge[1], tone: 'place' as const }],
+        only: [...pieces, ...centers, ...placed],
+      }),
     }
   }
 }

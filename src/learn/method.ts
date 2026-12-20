@@ -84,7 +84,7 @@ function way([white, color]: string, center: string): Way {
   return { part: 'flipup', rank: 4, fits: white === center ? inFront : beside(white), make: () => step('up', white, 2) }
 }
 
-const compare = (a: number[], b: number[]) => a.map((v, i) => v - b[i]).find(Boolean) ?? 0
+export const compare = (a: number[], b: number[]) => a.map((v, i) => v - b[i]).find(Boolean) ?? 0
 
 // The next part. `last` is the edge being worked on: it goes first. Then the
 // ones whose white sticker faces the learner, on top or in front. They are

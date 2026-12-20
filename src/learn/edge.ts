@@ -1,7 +1,7 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
-import { byCenter, local, sides } from './method'
-import { cubes, edgeName, pieces, planLine, smallViews } from './hold'
+import { byCenter, local, placeOf, sides } from './method'
+import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -20,53 +20,81 @@ function say(local: string) {
 }
 const letter = (local: string) => ` <small class="letter">${local}</small>`
 
-// One screen about the cross: a turn to make, or a place to stop and look.
+// One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
   plan?: string
   title: string
   text?: string
   move?: string // in this hold
+  nextMove?: string // by center, within this plan only
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
+  pair?: CubeOptions
+  finding?: boolean
 }
 const crossDone: Scene = {
+  next: true,
   title: 'The white cross is done!',
   text: 'All four edges match their centers.',
   placed: sides.map((c) => 'U' + c),
 }
 
-export function lessonScene({ undo, active, finished, hold }: Here, ended: boolean): Scene {
+function where(hold: string, location: string) {
+  const faces = [...location].map(f => placeOf(hold, f))
+  const layer = faces.includes('U') ? 'on top' : faces.includes('D') ? 'on the bottom' : 'in the middle layer'
+  const depth = faces.includes('F') ? ' at the front' : faces.includes('B') ? ' at the back' : ''
+  const side = faces.includes('R') ? ' on the right' : faces.includes('L') ? ' on the left' : ''
+  return layer + depth + side
+}
+
+export function lessonScene({ undo, active, finished, hold, at }: Here, ended: boolean, screen: string): Scene {
+  if (screen === 'cross') return crossDone
   if (undo) {
     const move = local(hold, undo.move)
-    return { move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
+    const pair = active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
+    return { pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
-  if (!active) return crossDone
-  const plan = ended ? finished! : active.plan
+  if (!active && !ended) return { title: 'The first two layers are done!', pair: pairViews(at) }
+  const plan = ended ? finished! : active!.plan
   const { center, placed, steps } = plan
-  const step = ended ? steps.length : active.step
+  if (plan.part === 'pair') {
+    const pair = pairViews(at, center)
+    const name = edgeName(center)
+    if (ended) return { pair, title: `The ${name} pair is in place!`, text: 'Both pieces match their centers.', next: true }
+    if (screen.startsWith('find-')) {
+      const corner = at['U' + center]
+      const edge = at[center]
+      return {
+        pair, title: `Find the ${name} pair`, next: true, finding: true,
+        text: `Start with a corner that has white: the white-${name} one is ${where(hold, corner)}. Its partner, the ${name} edge, is ${where(hold, edge)}.`,
+      }
+    }
+  }
+  const step = ended ? steps.length : active!.step
   const now = steps[step]
-  // A solved edge that had to move out for a moment.
-  const guest = plan.part === 'out' ? placed.find((c) => c === steps[0].move[0]) : undefined
+  const guest = plan.part === 'out' ? placed.find(c => c === steps[0].move[0]) : undefined
   const edge = 'U' + (now?.kind === 'back' && guest ? guest : center)
-  const about = { edge, placed: [...placed, center].map((c) => 'U' + c) }
+  const about = plan.part === 'pair'
+    ? { pair: pairViews(at, center) }
+    : { edge, placed: [...placed, center].map(c => 'U' + c) }
   if (ended) {
     const text = `${colorName(center)} matches its center, so white is in the right place too.`
-    return { ...about, title: `The ${edgeName(edge)} edge is in place!`, text, next: true }
+    return { ...about, title: `The ${edgeName('U' + center)} edge is in place!`, text, next: true }
   }
-
-  const move = local(plan.hold, expected(active))
+  const move = local(plan.hold, expected(active!))
   const trick = steps.filter((s) => s.kind === 'trick')
   let text
-  if (active.half) text = 'One more quarter turn in the same direction.'
+  if (active!.half) text = 'One more quarter turn in the same direction.'
   else if (now.kind === 'trick') {
     const letters = trick.map((s) => (s === now ? `<b>${local(plan.hold, s.move)}</b>` : local(plan.hold, s.move)))
     text = `One trick, three turns: ${letters.join(' ')}`
-  } else if (guest && !step) text = `${edgeName('U' + guest)} moves out for a moment. It comes back in two turns.`
+  } else if (plan.part === 'pair') text = 'Turn the top to line up the trick.'
+  else if (guest && !step) text = `${edgeName('U' + guest)} moves out for a moment. It comes back in two turns.`
   else if (guest && now.kind === 'back') text = `This brings ${edgeName('U' + guest)} home again.`
   else if (move === 'U2') text = 'Either direction is fine. Here it takes two turns.'
   if (text) text = text[0].toUpperCase() + text.slice(1)
-  return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move }
+  return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move, nextMove: steps[step + 1]?.move }
 }
 
 export class PlaceEdge {
@@ -102,10 +130,11 @@ export class PlaceEdge {
   }
 
   render(above: string) {
-    const { plan = '', title, text, move, next: more } = this.scene
+    const { plan = '', title, text, move, finding, next: more } = this.scene
     return `${plan}<h2>${title}</h2>
+      ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
-      ${above}${cubes}
+      ${above}${cubes(!!this.scene.pair, finding)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${more ? next('edge-next') : ''}`
   }
@@ -120,6 +149,7 @@ export class PlaceEdge {
       ...smallViews(),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),
       only: [...pieces, 'D', ...[edge ?? '', ...placed].map((e) => e[1] ?? '')],
+      ...(this.scene.pair && { only: undefined, ...this.scene.pair }),
     }
   }
 }
