@@ -78,13 +78,13 @@ export class Regrasp {
     if (action === 'grasp-back') this.act.back()
   }
   render(above: string) {
-    const { hold, steps } = this.plan
+    const { hold, steps, white } = this.plan
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
     const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
     const place = { R: 'on the right', L: 'on the left' }[placeOf(hold, hold[1] === this.plan.center ? hold[1] : face)]
     return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
-      ${place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
+      ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`

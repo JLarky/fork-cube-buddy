@@ -24,7 +24,7 @@ export type Places = Record<string, string> // side center -> locations of white
 type Part = 'top' | 'one' | 'out' | 'up' | 'flip' | 'flipup'
 type Kind = 'line' | 'down' | 'home' | 'up' | 'aside' | 'back' | 'beside' | 'trick'
 export type Step = { move: string; kind: Kind }
-export type Plan = { center: string; part: Part; from: string; hold: string; steps: Step[]; placed: string[] }
+export type Plan = { center: string; white: string; part: Part; from: string; hold: string; steps: Step[]; placed: string[] }
 
 const top = 'D'
 const bottom = 'U'
@@ -86,15 +86,20 @@ function way([white, color]: string, center: string): Way {
 
 const compare = (a: number[], b: number[]) => a.map((v, i) => v - b[i]).find(Boolean) ?? 0
 
-// The next part. `last` is the edge being worked on: it goes first.
+// The next part. `last` is the edge being worked on: it goes first. Then the
+// ones whose white sticker faces the learner, on top or in front. They are
+// easy to see, and the cube is held so.
 export function plan(at: Places, from: string, last?: string): Plan | undefined {
   const placed = sides.filter((c) => at[c] === bottom + c)
   const turned = (hold: string) => [hold === from ? 0 : 1, hold[1] === opposite[from[1]] ? 1 : 0]
   const choices = sides.filter((c) => !placed.includes(c)).map((center) => {
     const { part, rank, fits, make } = way(at[center], center)
-    const hold = holds.filter(fits).sort((a, b) => compare(turned(a), turned(b)))[0]
+    const white = at[center][0]
+    const hidden = (hold: string) => (hold.includes(white) ? 0 : 1)
+    const hold = holds.filter(fits).sort((a, b) => compare([hidden(a), ...turned(a)], [hidden(b), ...turned(b)]))[0]
     const steps = make(hold)
-    return { center, part, from, hold, steps, placed, rank: [center === last ? 0 : 1, rank, hold === from ? 0 : 1, steps.length] }
+    const order = [center === last ? 0 : 1, hidden(from), rank, hold === from ? 0 : 1, steps.length]
+    return { center, white, part, from, hold, steps, placed, rank: order }
   })
   const best = choices.sort((a, b) => compare(a.rank, b.rank))[0]
   if (!best) return
