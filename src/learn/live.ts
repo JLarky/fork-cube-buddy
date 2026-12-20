@@ -30,6 +30,7 @@ export class LearnLive {
   private status = document.createElement('div')
   private log: Entry[] = []
   private id = 0
+  private screenAt = 0
   private timer?: number
   private started = false
   private failed = false
@@ -66,7 +67,11 @@ export class LearnLive {
       () => this.coach,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.panel.querySelector('[data-action=mirror]')!)
-    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held())
+    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held(), (at, stickers) => {
+      const coach = this.coach
+      if (coach?.screen.phase !== 'turn' || at < this.screenAt || performance.now() - at > 300) return
+      this.observe({ at, pose: coach.classify(stickers) })
+    })
     document.addEventListener('visibilitychange', this.visibility)
   }
 
@@ -172,6 +177,7 @@ export class LearnLive {
     }
     if (this.manual && screen.phase === 'turn') screen.anchor = true
     this.manual = false
+    this.screenAt = performance.now()
     this.id++
     this.coach = new FollowCamera(this.engine, screen, this.palette, this.place)
     this.message(screen.phase === 'done' || performance.now() < this.feedbackUntil ? 'got' : 'watching')

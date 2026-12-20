@@ -211,3 +211,29 @@ test('a quarter turn around blue cannot leave the live pair stuck on the wrong h
   for (let i = 0; i < 10; i++) result = see(corrected, solved)
   assert(result.dim)
 })
+
+test('fresh pose stickers anchor the cube and recognize turns independently of grid votes', () => {
+  const state = engine.apply(solved, "F R2 B' U F2 L D")
+  const screen = { state, phase: 'turn', hold: 'DF', move: 'D2', nextMove: "R'", anchor: true }
+  const coach = new FollowCamera(engine, screen, defaultPalette)
+  const sample = (cube) => coach.classify([...cube.slice(0, 27)].map((c, i) => [i, defaultPalette[faces.indexOf(c)]]))
+  assert.equal(coach.read({ at: 0, full: [] }).status, 'baseline')
+  assert.equal(coach.read({ at: 50, pose: sample(state) }).status, 'watching')
+  assert.equal(coach.read({ at: 100, full: [] }).status, 'watching')
+  const half = sample(engine.apply(state, 'D'))
+  for (const at of [200, 300, 400]) assert(!coach.read({ at, pose: half }).moves)
+  const after = engine.apply(state, "D2 R'")
+  const pose = sample(after)
+  const full = frame(after, 'F', defaultPalette)
+  for (const at of [500, 600]) {
+    assert(!coach.read({ at, pose }).moves)
+    assert(!coach.read({ at, full }).moves)
+  }
+  assert.deepEqual(coach.read({ at: 700, pose }).moves, ['D2', "R'"])
+  assert(!coach.read({ at: 710, full }).moves)
+
+  const paused = new FollowCamera(engine, screen)
+  for (const at of [0, 100, 200, 500]) assert(!paused.read({ at, pose: half.slice(0, 9).padEnd(54, '?') }).moves)
+  for (const at of [600, 750, 900]) assert(!paused.read({ at, pose: half }).moves)
+  assert.deepEqual(paused.read({ at: 1100, pose: half }).moves, ['D'])
+})

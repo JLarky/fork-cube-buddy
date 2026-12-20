@@ -1,3 +1,4 @@
+import { stickers } from './stickers'
 import { Combined } from './combined'
 import { Locate } from './locate'
 import { evidence, supported, pigment } from './evidence'
@@ -21,6 +22,7 @@ export type Reading = {
   q?: number[]
   t?: number[]
   colors?: RGB[]
+  stickers?: ReturnType<typeof stickers>
 }
 
 export class Pipeline {
@@ -83,6 +85,7 @@ export class Pipeline {
     this.lastAt = at
     return this.selected.map((name): Reading => {
       let frame = name === 'Combined' && full ? { ...input, image: full, camera: camera(full.width) } : input
+      const source = frame.image
       const before = performance.now()
       const running = this.labels.has(name)
       const elapsed = () =>
@@ -160,6 +163,8 @@ export class Pipeline {
                 colors[s.face * n * n + i] = [image.data[j], image.data[j + 1], image.data[j + 2]]
             }
           }
+          const fresh = state && name === 'Combined' && !dim && n === 3
+            ? stickers(source, frame.camera, pose) : undefined
           const { q, t } = this.smooth.get(name)!.update(pose, at)
           return {
             name,
@@ -167,6 +172,7 @@ export class Pipeline {
             q: q.toArray(),
             t: t.toArray(),
             colors,
+            stickers: fresh,
             outer: frame.outer,
             confidence: pose.confidence,
             ms: elapsed(),

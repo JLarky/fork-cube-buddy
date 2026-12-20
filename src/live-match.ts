@@ -388,6 +388,29 @@ export class LiveMatcher {
     return this.states.some((_, i) => sightings.every((s) => !s.misses[i]))
   }
 
+  // One compact, replayable reading in canonical sticker order.
+  classify(samples: [number, RGB][]) {
+    const labels = Array(54).fill('?')
+    for (const [i, rgb] of samples) labels[i] = this.color(rgb) || '?'
+    return labels.join('')
+  }
+
+  pose(labels: string, ahead?: { moves: string; state: string }) {
+    const counts = Array(6).fill(0)
+    const seen: number[] = []
+    for (let i = 0; i < 54; i++) {
+      if (labels[i] === '?') continue
+      seen.push(i)
+      counts[Math.floor(i / 9)]++
+    }
+    if (seen.length < 9 || counts.filter(n => n >= 3).length < 2) return
+    const misses = (state: string) => seen.filter(i => state[i] !== labels[i]).length
+    const options = moves.map((move, i) => ({ move, errors: misses(this.states[i]) }))
+    if (ahead) options.push({ move: ahead.moves, errors: misses(ahead.state) })
+    const [best, second] = options.sort((a, b) => a.errors - b.errors)
+    if (best.errors * 12 <= seen.length && second.errors >= best.errors + 2) return best.move
+  }
+
   // Aligned sides fix the roll. Compare every readable sticker against
   // the unchanged cube, every single turn and the next two lesson turns.
   exact(views: View[], ahead?: { moves: string; state: string }, partial = false) {

@@ -2,7 +2,8 @@
 import { readFile } from 'node:fs/promises'
 import { runnerImport } from 'vite'
 
-const { palette, frames } = JSON.parse(await readFile(process.argv[2], 'utf8'))
+const recording = JSON.parse(await readFile(process.argv[2], 'utf8'))
+const { palette, frames } = recording.log ?? recording
 const load = async (path) => (await runnerImport(path, { configFile: false })).module
 const { createEngine } = await load('./src/engine.ts')
 const { FollowCamera } = await load('./src/learn/follow-camera.ts')

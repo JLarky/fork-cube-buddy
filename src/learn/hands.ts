@@ -30,6 +30,7 @@ export class Hands {
     private video: HTMLVideoElement,
     private palette = defaultPalette,
     private held: () => void,
+    private sample: (at: number, stickers: [number, RGB][]) => void,
   ) {
     this.figure.className = 'hands'
     this.figure.innerHTML = '<figcaption>In your hands</figcaption>' + pairMarkup
@@ -51,9 +52,10 @@ export class Hands {
     this.stop = watch(
       this.video,
       3,
-      ([row]) => {
+      ([row], at) => {
         if (!row?.q || row.dim) this.unsure()
         display(this.pair, 3, row, this.view, this.colors, this.around)
+        if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
       },
       [tracker],
       this.palette,

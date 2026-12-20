@@ -13,7 +13,7 @@ export type Screen = {
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
-export type Frame = { at: number; full: Detection[]; detail?: Detection[] }
+export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }
 export type Decision = {
   status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm'
   moves?: string[]
@@ -64,6 +64,8 @@ export class FollowCamera {
   private hits: number[] = []
   private voted?: string
   private ahead?: { moves: string; state: string }
+  private poseHits: number[] = []
+  private poseMove?: string
   private lastClear?: number
   private recovery?: Recovery
   private anchored: boolean
@@ -91,10 +93,37 @@ export class FollowCamera {
     return this.place
   }
 
+  classify(samples: [number, RGB][]) {
+    return this.matcher.classify(samples)
+  }
+
+  // The two workers can see the same video frame. Keep their votes separate.
+  private readPose(labels: string, at: number): Decision {
+    const move = this.matcher.pose(labels, this.ahead)
+    if (move === undefined) return { status: this.recovery ? 'lost' : this.anchored ? 'watching' : 'baseline' }
+    this.lastClear = at
+    this.recovery = undefined
+    if (!move) {
+      this.anchored = true
+      this.poseHits = []
+      return { status: 'watching' }
+    }
+    this.poseHits = move === this.poseMove ? this.poseHits.filter(t => at - t <= 1200) : []
+    this.poseMove = move
+    this.poseHits.push(at)
+    // A brief intermediate quarter of a double turn, or a passing
+    // misalignment, should not send the learner to an undo screen.
+    const planned = move === this.screen.move || move === this.ahead?.moves
+    if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < 500)) return { status: 'checking' }
+    this.done = true
+    return { status: 'got', moves: move.split(' ') }
+  }
+
   // `wrong`: we can see that the cube is held differently.
-  read({ at, full, detail }: Frame, wrong = false): Decision {
+  read({ at, full = [], detail, pose }: Frame, wrong = false): Decision {
     const { state, hold, phase, target } = this.screen
     if (this.done || phase === 'done') return { status: 'got' }
+    if (pose && phase === 'turn') return this.readPose(pose, at)
     const wide = this.matcher.grids(full) ?? []
     const close = detail ? this.matcher.grids(detail) ?? [] : []
     // A grid shifted by one sticker can put an edge at the center. Judge
