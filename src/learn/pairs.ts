@@ -91,7 +91,8 @@ export function plan(at: Places, hold: string, last?: string) {
   const p = choose(at, hold, last)
   if (!p) return
   const stuck = members(p.s).some(piece => !at[piece].includes('D'))
-  const apart = p.turns.at(-1)!.endsWith("'") === (p.turns.at(-2) === 'D')
+  const middle = p.turns.at(-2)
+  const apart = middle !== 'D2' && p.turns.at(-1)!.endsWith("'") === (middle === 'D')
   return {
     ...p,
     kind: p.n === 1 ? 'in' : stuck ? 'out' : 'ready',
