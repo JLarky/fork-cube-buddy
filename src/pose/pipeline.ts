@@ -33,6 +33,7 @@ export class Pipeline {
   private grid: Grid
   private orientation: Orientation
   private choice?: number
+  private lastOriented?: number
   private combined = new Combined()
   private trackingEdges = false
   private lastAt = -Infinity
@@ -59,6 +60,7 @@ export class Pipeline {
     model = camera(image.width),
     full?: ImageData,
     state?: string,
+    wide = false,
   ) {
     this.outer ??= new Outer(n)
     const input: Frame = { image, n, at, outer: this.outer?.width, palette, camera: model }
@@ -116,6 +118,14 @@ export class Pipeline {
             if (result.choice !== this.choice) this.tiles.delete(name)
             this.choice = result.choice
             if (result.astray) this.combined = new Combined()
+          }
+          // A wide turn changes the grip and can leave the tracker following one layer.
+          // Even a missing pose (no orientation score) must eventually reseed.
+          if (!wide) this.lastOriented = undefined
+          else if ((pose && !dim) || this.lastOriented === undefined) this.lastOriented = at
+          else if (at - this.lastOriented > 900) {
+            this.combined = new Combined()
+            this.lastOriented = at
           }
         } else if (name === 'Grid') pose = grid
         else {

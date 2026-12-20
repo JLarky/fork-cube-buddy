@@ -236,6 +236,7 @@ export class LearnLive {
     this.recording?.screen(this.here)
     container.append(this.panel)
     const hold = paused || screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
+    this.hands.wide = !!(screen.wideTurn || screen.wideGrip)
     this.hands.show(container, screen.state, hold, asksHold(screen), half)
     clearTimeout(this.timer)
     if (paused) {

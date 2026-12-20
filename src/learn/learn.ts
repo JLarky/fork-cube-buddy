@@ -335,6 +335,7 @@ export class Learn {
           if (lesson.scene.move) {
             screen.phase = 'turn'
             if (lesson.scene.centerMove && hold[0] !== 'D') screen.wideGrip = true
+            if (lesson.scene.move.startsWith('f')) screen.wideTurn = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMoves = lesson.scene.nextMoves
           } else if (lesson.scene.next && this.cube.step !== 'cross' && this.cube.step !== 'layers' && !this.cube.step.startsWith('find-'))

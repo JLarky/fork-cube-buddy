@@ -12,6 +12,7 @@ export type Screen = {
   nextMoves?: string[] // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
+  wideTurn?: boolean
   wideGrip?: boolean // temporary grip between f and f'
   rescan?: boolean
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
@@ -140,7 +141,9 @@ export class FollowCamera {
     // A brief intermediate quarter of a double turn, or a passing
     // misalignment, should not send the learner to an undo screen.
     const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
-    if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < 500)) return { status: 'checking' }
+    // During f the front layer can move before the middle catches up.
+    const delay = this.screen.wideTurn && move[0] === this.screen.hold[1] ? 1000 : 500
+    if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < delay)) return { status: 'checking' }
     this.done = true
     return { status: 'got', moves: move.split(' ') }
   }

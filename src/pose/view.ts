@@ -10,7 +10,7 @@ export function watch(
   read: (rows: Reading[], capturedAt?: number) => void,
   selected?: Name[],
   palette?: RGB[],
-  state?: () => string | undefined,
+  lesson?: () => { state?: string; wide: boolean } | undefined,
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   // One bitmap in flight. Keep its capture clock separate from media time,
@@ -43,7 +43,7 @@ export function watch(
       if (done) bitmap.close()
       else
         worker.postMessage(
-          { bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette, state: state?.() },
+          { bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette, ...lesson?.() },
           [bitmap],
         )
     } catch {

@@ -313,3 +313,11 @@ test('Live recognizes four or six turns of the wide trick and rejects a wrong tu
   const shared = [...fourth].map((c, i) => c === fifth[i] ? c : '?').join('')
   assert.equal(scanViews(coach(), Array(6).fill(shared)), undefined)
 })
+
+test('Live gives the middle layer time to catch up during a wide front turn', () => {
+  const state = engine.apply(solved, "L B D B' D' L'")
+  const coach = new FollowCamera(engine, { phase: 'turn', hold: 'DR', state, move: 'L', wideTurn: true })
+  const pose = visibleSides(engine.apply(state, 'R'), 'UFL')
+  for (let at = 0; at < 900; at += 100) assert.equal(coach.read({ at, pose }).moves, undefined)
+  assert.deepEqual(coach.read({ at: 1000, pose }).moves, ['R'])
+})

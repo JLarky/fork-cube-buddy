@@ -12,6 +12,7 @@ const tracker: Name = 'Combined'
 export class Hands {
   scanning = false
   centersOnly = false
+  wide = false
   private figure = document.createElement('figure')
   private pair: HTMLElement
   private view = new View(false)
@@ -61,7 +62,7 @@ export class Hands {
       },
       [tracker],
       this.palette,
-      () => this.centersOnly ? undefined : this.state,
+      () => this.centersOnly ? undefined : { state: this.state, wide: this.wide },
     )
   }
 
