@@ -9,6 +9,7 @@ import { COLORS } from './palette'
 export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
+  reverseHalf?: boolean
   still?: boolean
   once?: boolean // show the move one time, then rest before it
   twice?: boolean // a half turn in two steps
@@ -661,6 +662,7 @@ export class Cube {
       move,
       duration,
       once = false,
+      reverseHalf = false,
       still = false,
       twice = false,
       piece,
@@ -788,7 +790,7 @@ export class Cube {
       const axis = normal[whole >= 0 ? 'RUF'[whole] : slice >= 0 ? 'LDF'[slice] : face.toUpperCase()]
       const inner = n === 3 ? [1] : [] // a 2x2 has no slice between its faces
       const layers = whole >= 0 ? undefined : slice >= 0 ? inner : face === face.toUpperCase() ? [0] : [0, ...inner]
-      const sign = move.endsWith("'") ? 1 : -1
+      const sign = move.endsWith("'") || (reverseHalf && move.endsWith('2')) ? 1 : -1
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.aim(axis, sign)
     }

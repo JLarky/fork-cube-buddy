@@ -9,6 +9,7 @@ export type Screen = {
   state: string
   hold: string
   move?: string // by center
+  find?: boolean
   nextMoves?: string[] // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
@@ -142,7 +143,7 @@ export class FollowCamera {
     // misalignment, should not send the learner to an undo screen.
     const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
     // During f the front layer can move before the middle catches up.
-    const delay = this.screen.wideTurn && move[0] === this.screen.hold[1] ? 1000 : 500
+    const delay = this.screen.wideTurn && move[0] === (this.screen.target ?? this.screen.hold)[1] ? 1000 : 500
     if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < delay)) return { status: 'checking' }
     this.done = true
     return { status: 'got', moves: move.split(' ') }
@@ -188,7 +189,11 @@ export class FollowCamera {
       if (!partial && exact.has('')) this.anchored = true
     }
 
-    if (phase === 'grasp' || phase === 'yellow') {
+    // A Find screen may see either the new grip or the turns that follow it.
+    // Let evidence of a turn win so the learner never has to repeat it.
+    const newGrip = this.screen.find && target && same && this.place &&
+      byCenter(hold, this.place) !== byCenter(target, this.place)
+    if (phase === 'grasp' || phase === 'yellow' || newGrip) {
       if (target && !this.place) return { status: 'confirm' }
       const facing = target ? face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
       if (wrong) {
@@ -217,7 +222,7 @@ export class FollowCamera {
       this.hits.push(at)
       if (this.hits.length < 3) return { status: 'checking' }
       this.done = true
-      if (!this.place || held >= 650) this.teach(hold, at)
+      if (!this.place || held >= 650) this.teach(target ?? hold, at)
       return { status: 'got', moves: winner.split(' ') }
     }
     if (exact.size === 1 && !partial) this.scan = undefined

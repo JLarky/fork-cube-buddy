@@ -358,6 +358,10 @@ test('Live follows both twists and quick bottom turns without changing the white
     const coach = new FollowCamera(engine, {
       phase: 'turn', state, hold: plan.hold, move: moves[0], nextMoves: moves.slice(1),
     })
+    if (count === 8) {
+      const trick = plan.shape === 'right' ? "R U R' U'" : "U R U' R'"
+      assert.equal(moves.join(' '), trick + ' ' + trick)
+    }
     const expected = moves.slice(0, count)
     const after = engine.apply(state, expected.join(' '))
     assert.deepEqual(scanViews(coach, Array(3).fill(after))?.moves, expected)

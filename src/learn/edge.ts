@@ -16,13 +16,16 @@ const words: Record<string, [layer: string, way: string, back: string]> = {
 }
 function say(local: string) {
   const [layer, way, back] = words[local[0]]
+  if (local === 'L2') return 'Turn the left side up, away from you, halfway around'
   if (local.endsWith('2')) return `Turn the ${layer} halfway around`
   return `Turn the ${layer} ${local.endsWith("'") ? back : way}`
 }
-const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${local}">${local}</button>`
+const notation = (move: string) => move === 'L2' ? "L2'" : move
+const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${notation(local)}">${notation(local)}</button>`
 
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
+  preview?: { target?: string; move: string; rest: string[]; wide: boolean; text: string }
   solved?: boolean
   correction?: boolean
   plan?: string
@@ -85,7 +88,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
       const warning = plan.first ? 'The hold stays the same until the end. The cube will look broken for a while. That’s normal. It comes back with the last corner. ' : ''
       return {
         title: `Yellow is on the ${side}`, next: true,
-        text: warning + (side === 'front' ? 'Next: one short trick, done twice.' : 'Next: the same trick backwards, done twice.'),
+        text: warning + `The trick is ${steps.slice(0, 4).map(s => s.letter).join(' ')}, twice.`,
         pair: { ...yellow, marks: placed.map(piece => ({ piece })) },
       }
     }
@@ -161,7 +164,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   let text
   if (active!.half) text = 'One more quarter turn in the same direction.'
   else if (now.kind === 'trick') {
-    const letters = trick.map((s) => (s === now ? `<b>${local(plan.hold, s.move)}</b>` : local(plan.hold, s.move)))
+    const letters = trick.map(s => s === now ? `<b>${notation(move)}</b>` : notation(local(plan.hold, s.move)))
     text = `One trick, three turns: ${letters.join(' ')}`
   } else if (plan.part === 'pair') text = 'Turn the top to line up the trick.'
   else if (guest && !step) text = `${edgeName('U' + guest)} moves out for a moment. It comes back in two turns.`
@@ -169,6 +172,17 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   else if (move === 'U2') text = 'Either direction is fine. Here it takes two turns.'
   if (text) text = text[0].toUpperCase() + text.slice(1)
   return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move, nextMoves: steps.slice(step + 1).map(s => s.move) }
+}
+
+export function preview(active: NonNullable<Here['active']>, hold: string) {
+  const { plan, step } = active
+  const move = expected(active)
+  const target = hold === plan.hold ? undefined : plan.hold
+  const wide = plan.part === 'last' && plan.steps[step].letter === 'f'
+  const action = target ? `Turn the whole cube so ${colorName(target[1]).toLowerCase()} is in front`
+    : wide ? 'Turn the front two layers clockwise' : say(local(hold, move))
+  return { target, move, wide, rest: plan.steps.slice(step + 1).map(s => s.move),
+    text: 'Next: ' + action[0].toLowerCase() + action.slice(1) + '.' }
 }
 
 export function correctionScene(move: string, undo: boolean): Scene {
@@ -228,6 +242,7 @@ export class PlaceEdge {
     return `${plan}<h2>${title}</h2>
       ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
+      ${this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
@@ -238,6 +253,7 @@ export class PlaceEdge {
     return {
       steady: true,
       move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
+      reverseHalf: move === 'L2',
       duration: this.doing ? this.duration : undefined,
       once: true,
       still: !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches,

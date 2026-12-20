@@ -115,7 +115,7 @@ export function twistPlan(at: Places, from: string) {
       positions = positions.map(p => turn(p, "D'"))
     } while (steps.length < 4 && (last ? positions[0] !== piece : !positions.some(p => key(p) === target)))
   } else {
-    const trick = shape === 'front' ? "R U' R' U" : "U' R U R'"
+    const trick = shape === 'front' ? "U R U' R'" : "R U R' U'"
     for (const letter of (trick + ' ' + trick).split(' ')) steps.push({ letter, move: byCenter(hold, letter) })
   }
   return { part: 'last' as const, center: 'twist-corners', shape, first, last, from, hold, during: hold, placed: [piece], steps }

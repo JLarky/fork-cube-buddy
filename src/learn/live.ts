@@ -16,6 +16,7 @@ const messages = {
   watching: 'Watching your cube.',
   checking: 'Checking…',
   got: 'Got it!',
+  ready: "Start when you're ready",
   next: 'Press Next.',
   solved: 'You solved the cube!',
   lost: 'I lost track. Turn your cube slowly so I can see a few sides.',
@@ -24,7 +25,7 @@ const messages = {
   confirm: 'Confirm the hold once so I can learn your view.',
   failed: 'No camera. You can still use the buttons.',
 }
-const asksHold = ({ phase }: Screen) => phase === 'grasp' || phase === 'yellow'
+const asksHold = ({ phase, target }: Screen) => !!target || phase === 'grasp' || phase === 'yellow'
 type Entry = Frame & { id: number; screen: Screen; place?: string; decision: Decision }
 
 // The video belongs to this session. Only the matcher and its evidence
@@ -80,7 +81,7 @@ export class LearnLive {
         ${tool('learn-flip', 'Switch camera', 'SwitchCamera')}${mirrorTool()}
       </div>`
     this.progress.className = 'scan-progress'
-    this.progress.innerHTML = (palette ?? defaultPalette).map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
+    this.progress.innerHTML = defaultPalette.map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
     this.link.textContent = 'Scan side by side instead'
     this.link.dataset.action = 'learn-side-scan'
     this.link.hidden = this.progress.hidden = true
@@ -129,6 +130,7 @@ export class LearnLive {
     }
     if (this.coach?.screen.phase === 'done' && !scanning)
       status = this.panel.closest('.learn')?.querySelector('.primary') ? 'next' : 'solved'
+    if (this.coach?.screen.find && !scanning && status !== 'lost') status = 'ready'
     const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]

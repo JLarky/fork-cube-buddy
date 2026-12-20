@@ -108,7 +108,7 @@ export class Hands {
   // `hold` is how the big cube is held, `half` how it gets there.
   show(container: Element, state: string, hold?: string, asked = false, half?: Quaternion) {
     this.state = state
-    this.colors = [...state].map((c) => this.palette[faces.indexOf(c)])
+    this.colors = [...state].map((c) => defaultPalette[faces.indexOf(c)])
     if (hold !== this.hold || asked !== this.asked || !this.guide) {
       this.hold = hold ?? ''
       this.asked = asked
