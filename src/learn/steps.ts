@@ -5,25 +5,27 @@ import { crossHold } from './hold'
 import { home, pairs, type LessonPlan as Plan } from './pairs'
 import { holds, sides } from './method'
 import type { Cube } from './store'
-import { history, type Here } from './track'
+import { history, turnHold, type Here } from './track'
 
 // Addresses keep the same names regardless of which edge comes first.
 const names: Record<string, string> = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
 for (const s of pairs) names[s] = [...s].map(c => names[c]).join('-')
-export const stepOf = (plan: Plan) => names[plan.center]
+export const stepOf = (plan: Plan) => plan.part === 'last' ? plan.center : names[plan.center]
 const intro = ['yellow']
 
 // Between edges the same turns can show either the result or the next plan.
 export function nextStep({ active, find }: Here) {
-  return active ? (find ? 'find-' : '') + stepOf(active.plan) : 'layers'
+  return active ? (find ? 'find-' : '') + stepOf(active.plan) : 'yellow-cross'
 }
 
 function choose(here: Here, wish?: string) {
   const { active, finished, cross } = here
   const next = nextStep(here)
+  if (here.layers && wish === 'layers') return wish
   if (active && wish === stepOf(active.plan)) return wish
   if (wish === next) return next
   if (cross) return 'cross'
+  if (here.layers && !finished) return 'layers'
   return finished ? stepOf(finished) : next
 }
 
@@ -31,11 +33,23 @@ export function edgeStep(engine: Engine, cube: Cube, wish?: string) {
   return choose(history(engine, cube).at(-1)!, wish)
 }
 
+// Buttons and Live both record center turns. The wide trick changes
+// the hold as part of the move, including when stepping back through it.
+export function afterTurns(engine: Engine, cube: Cube, made: string[], wish?: string, did = false) {
+  const here = history(engine, { ...cube, made }).at(-1)!
+  const { active } = here
+  const afterDot = did && here.find && active?.plan.part === 'last' && !here.layers
+  const step = choose(here, afterDot ? undefined : wish)
+  const hold = step === 'yellow-cross' && active && !here.undo ? turnHold(active)
+    : step.endsWith('yellow-cross') || cube.step === 'yellow-cross' ? here.hold : cube.hold
+  return { made, step, hold, ...(did ? { real: made, grip: hold } : {}) }
+}
+
 export function settle(engine: Engine, cube: Cube): Cube {
   if (!cube.made.length) {
     if (intro.includes(cube.step)) return cube
     if (cube.step === 'find') return { ...cube, step: 'yellow', hold: 'UF' } // the first screen, once
-    if (!Object.values(names).includes(cube.step.replace(/^find-/, '')) && !['cross', 'layers'].includes(cube.step)) {
+    if (!Object.values(names).includes(cube.step.replace(/^find-/, '')) && !['cross', 'layers', 'yellow-cross'].includes(cube.step)) {
       // Without a step, the lesson's turns may be glued to the earlier ones.
       for (const i of cube.before.keys()) {
         const split = { ...cube, before: cube.before.slice(0, i), made: cube.before.slice(i) }
@@ -75,7 +89,7 @@ export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
   if (intro.includes(step)) return { step, hold: 'UF', made: [] }
   const { made } = cube.reached!
   const path = history(engine, { ...cube, made })
-  const start = path.findIndex(h => step === 'cross' ? h.cross : h.active && stepOf(h.active.plan) === step)
+  const start = path.findIndex(h => step === 'cross' ? h.cross : step === 'yellow-cross' ? h.layers : h.active && stepOf(h.active.plan) === step)
   if (start < 0) return {}
   return { step: step === 'cross' ? step : nextStep(path[start]), hold: path[start].hold, made: made.slice(0, start) }
 }
@@ -103,12 +117,19 @@ export function stepBar(engine: Engine, cube: Cube) {
   const items = ['', ...order].map((center) => {
     const name = center ? names[center] : pairing ? 'cross' : 'yellow'
     const open = !center || reached.has(center)
-    const solved = center ? solvedAt(cube.made.length, center) : cube.step !== 'yellow'
+    const solved = center ? cube.step.endsWith('yellow-cross') || solvedAt(cube.made.length, center) : cube.step !== 'yellow'
     const label = center ? [...center].map(colorName).join('-') : pairing ? 'White cross' : 'Yellow on top'
     const dots = [...center].map(c => `<i style="--c:${COLORS[c]}"></i>`).join('')
     return `<li><button data-action="learn-step-${name}" ${open ? '' : 'disabled'} ${name === cube.step.replace(/^find-/, '') ? 'aria-current="step"' : ''}>
       ${solved ? icon('Check', 16) : ''}${dots}${label}</button></li>`
   })
+  if (pairing) {
+    const current = cube.step.endsWith('yellow-cross')
+    const done = !path[cube.made.length].active
+    const open = step.endsWith('yellow-cross') || step === 'layers' || path.slice(0, -1).some(h => h.layers)
+    items.push(`<li><button data-action="learn-step-yellow-cross" ${open ? '' : 'disabled'} ${current ? 'aria-current="step"' : ''}>
+      ${done ? icon('Check', 16) : ''}<i style="--c:${COLORS.D}"></i>Yellow cross</button></li>`)
+  }
   const again = `<button data-action="learn-restart" class="restart">${icon('RotateCcw', 15)}Restart</button>`
   return `<div class="lesson-steps"><ol aria-label="Steps">${items.join('')}</ol>${made.length ? again : ''}</div>`
 }

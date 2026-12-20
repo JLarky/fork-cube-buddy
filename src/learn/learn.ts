@@ -12,9 +12,9 @@ import { LearnLive } from './live'
 import type { Decision, Screen } from './follow-camera'
 import { lessonScene, PlaceEdge } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
-import { edgeStep, jump, nextStep, reach, restart, settle, stepBar, stepOf } from './steps'
+import { afterTurns, jump, nextStep, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, fromAddress, load, now, offer, save, type Cube } from './store'
-import { history } from './track'
+import { history, turnHold } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -106,8 +106,8 @@ export class Learn {
     const { engine } = this
     const { made } = cube
     // Change the turns, and take the step that fits them.
-    const go = (made: string[], wish?: string, real?: Partial<Cube>) =>
-      this.change({ made, ...real, step: edgeStep(engine, { ...cube, made }, wish) })
+    const go = (moves: string[], wish?: string, did = false) =>
+      this.change(afterTurns(engine, cube, moves, wish, did))
     if (cube.step === 'yellow')
       return new TurnOver(
         cube,
@@ -118,35 +118,37 @@ export class Learn {
     const { finished, active, undo } = here
     const finding = cube.step.startsWith('find-')
     const cross = cube.step === 'cross'
+    const layers = cube.step === 'layers'
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
       if (cube.previous && !made.length && hold === cube.startHold && cube.step === nextStep(here)) {
         this.cube = cube.previous
         this.change({})
-      } else if (!cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
+      } else if (here.layers && (cube.step === 'find-yellow-cross' || (!active && cube.step === 'yellow-cross'))) this.change({ step: 'layers' })
+      else if (!layers && !cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
       else if (!cross && here.cross) this.change({ step: 'cross' })
       else if (!cross && finished && !ended) this.change({ step: stepOf(finished) })
       else if (made.length) go(made.slice(0, -1), cube.step)
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
-    if (!cross && !finding && active && !ended && !undo && hold !== active.plan.hold)
+    if (!layers && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
       return new Regrasp(active.plan, here.at, hold, {
         redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    const old = !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const old = !layers && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
       did: (move) => {
         // A turn may end after its screen was left.
         const now = [...made, move]
-        if (this.lesson === lesson) go(now, cube.step, { real: now, grip: hold })
+        if (this.lesson === lesson) go(now, cube.step, true)
       },
       back: () => (old === hold ? back() : this.change({ hold: old })),
-      next: () => this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) }),
+      next: () => this.change({ step: (cross || ended) && here.layers ? 'layers' : finding && active ? stepOf(active.plan) : nextStep(here) }),
     })
     return lesson
   }
@@ -245,8 +247,7 @@ export class Learn {
       this.change({}, true, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
       const made = [...cube.made, ...moves]
-      const step = edgeStep(this.engine, { ...cube, made }, cube.step)
-      this.change({ made, step, real: made, grip: cube.hold })
+      this.change(afterTurns(this.engine, cube, made, cube.step, true))
     } else if (confirm) {
       if (lesson instanceof Regrasp) lesson.action('grasp-done')
       if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
@@ -333,9 +334,10 @@ export class Learn {
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
-            screen.move = byCenter(hold, lesson.scene.move)
+            if (lesson.scene.centerMove && hold[0] !== 'D') screen.wideGrip = true
+            screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMove = lesson.scene.nextMove
-          } else if (lesson.scene.next && this.cube.step !== 'cross' && !this.cube.step.startsWith('find-'))
+          } else if (lesson.scene.next && this.cube.step !== 'cross' && this.cube.step !== 'layers' && !this.cube.step.startsWith('find-'))
             screen.phase = 'placed'
         } else if (lesson instanceof Regrasp) {
           screen.phase = 'grasp'

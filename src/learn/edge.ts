@@ -26,6 +26,7 @@ type Scene = {
   title: string
   text?: string
   move?: string // in this hold
+  centerMove?: string
   nextMove?: string // by center, within this plan only
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
@@ -52,11 +53,32 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   if (screen === 'cross') return crossDone
   if (undo) {
     const move = local(hold, undo.move)
-    const pair = active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
+    const pair = active?.plan.part === 'last' ? { yellowCross: true } : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
     return { pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
-  if (!active && !ended) return { title: 'The first two layers are done!', pair: { yellowCross: true } }
+  const yellow = { yellowCross: true }
+  if (screen === 'layers') return {
+    title: 'The first two layers are done!', text: 'Next: the yellow cross on top.', next: true, pair: yellow,
+  }
+  if (!active && !ended) return { title: 'The yellow cross is done!', text: 'All four yellow edges face up.', pair: yellow }
   const plan = ended ? finished! : active!.plan
+  if (plan.part === 'last') {
+    const { shape, steps, placed } = plan
+    if (screen.startsWith('find-')) return {
+      pair: { ...yellow, marks: placed.map(piece => ({ piece })) }, next: true,
+      title: shape === 'dot' ? 'No yellow edge faces up yet' : 'Two yellow edges face up: ' + (shape === 'L' ? 'an L' : 'a line'),
+      text: shape === 'dot' ? 'Any side in front is fine.' : shape === 'L'
+        ? 'Hold it so they are in front and on the right.' : 'Hold it so the line goes from left to right.',
+    }
+    const step = active!.step
+    const { letter: move, move: centerMove } = steps[step]
+    const title = move.startsWith('f') ? 'Turn the front two layers ' + (step ? 'counterclockwise' : 'clockwise') : say(move)
+    return {
+      pair: yellow, plan: planLine(plan, step), title: title + letter(move), move, centerMove,
+      nextMove: steps[step + 1]?.move,
+      text: move === 'f' ? 'Two layers this time: the front and the middle one.' : undefined,
+    }
+  }
   const { center, placed, steps } = plan
   if (plan.part === 'pair') {
     const pair = pairViews(at, center)
@@ -123,7 +145,7 @@ export class PlaceEdge {
   }
   private finish() {
     clearTimeout(this.timer)
-    this.act.did(byCenter(this.hold, this.scene.move!))
+    this.act.did(this.scene.centerMove ?? byCenter(this.hold, this.scene.move!))
   }
   private get duration() {
     return this.scene.move?.endsWith('2') ? 1300 : 700
@@ -142,7 +164,7 @@ export class PlaceEdge {
     const { move, edge, placed = [] } = this.scene
     return {
       steady: true,
-      move: move && byCenter(this.hold, move),
+      move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
       duration: this.doing ? this.duration : undefined,
       once: true,
       twice: move === 'U2', // the top goes step by step, until it fits

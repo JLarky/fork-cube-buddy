@@ -12,6 +12,7 @@ export type Screen = {
   nextMove?: string // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
+  wideGrip?: boolean // temporary grip between f and f'
   rescan?: boolean
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
@@ -228,7 +229,7 @@ export class FollowCamera {
       return { status: scanning ? 'scan' : 'lost' }
     }
     if (scanning) return { status: 'scan' }
-    if (face && this.place && held > 1200 && face !== byCenter(hold, this.place)) return { status: 'hold' }
+    if (!this.screen.wideGrip && face && this.place && held > 1200 && face !== byCenter(hold, this.place)) return { status: 'hold' }
     return { status: 'watching' }
   }
 }

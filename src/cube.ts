@@ -695,7 +695,7 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces, yellowCross ? orientation : undefined)
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)

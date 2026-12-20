@@ -1,3 +1,4 @@
+import type { yellowPlan } from './last'
 import { byCenter, compare, sides, turn, type Places, type Plan } from './method'
 
 const right = (hold: string) => byCenter(hold, 'R')
@@ -151,4 +152,4 @@ export function pairPlan(at: Places, from: string, last?: string) {
     steps: p.turns.map((move, i) => ({ move, kind: i < p.turns.length - 3 ? 'line' as const : 'trick' as const })),
   }
 }
-export type LessonPlan = Plan | NonNullable<ReturnType<typeof pairPlan>>
+export type LessonPlan = Plan | NonNullable<ReturnType<typeof yellowPlan>> | NonNullable<ReturnType<typeof pairPlan>>
