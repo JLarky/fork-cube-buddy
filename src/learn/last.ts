@@ -1,4 +1,4 @@
-import { byCenter, sides, type Places } from './method'
+import { byCenter, local, sides, turn, type Places } from './method'
 
 // Locations are in sticker order, so D first means yellow faces up.
 export function yellowPlan(at: Places, from: string) {
@@ -21,4 +21,37 @@ export function yellowPlan(at: Places, from: string) {
     move: letter.startsWith('f') ? side(front, 'B') + letter.slice(1) : byCenter(during, letter),
   }))
   return { part: 'last' as const, center: 'yellow-cross', shape, placed, from, hold, during, steps }
+}
+
+export function yellowEdges(at: Places, from: string) {
+  const side = (front: string, face: string) => byCenter('D' + front, face)
+  const front = from[1]
+  const matching = (move: string) => sides.filter(c => turn(at['D' + c], move) === 'D' + c)
+  const pair = matching('')
+  if (pair.length === 4) return
+  let hold = from
+  let shape: 'align' | 'next' | 'opposite'
+  let moves: string[]
+  if (pair.length < 2) {
+    shape = 'align'
+    const options = ['D', "D'", 'D2'].filter(m => matching(m).length >= 2)
+    // With two opposite pairs to choose from, put the matches left and right.
+    moves = [options.find(m => !matching(m).includes(front)) ?? options[0]]
+  } else {
+    const trick = (x: string) => [x, 'D', x + "'", 'D', x, 'D2', x + "'"]
+    const x = pair.find(c => pair.includes(side(c, 'R')))
+    if (x) {
+      shape = 'next'
+      if (x !== side(front, 'L') && x !== side(front, 'R')) hold = 'D' + side(x, 'R')
+      moves = [...trick(x), 'D']
+    } else {
+      shape = 'opposite'
+      if (pair.includes(front)) hold = 'D' + side(front, 'R')
+      const left = trick(byCenter(hold, 'L'))
+      moves = [...left, "D'", ...left]
+    }
+  }
+  const steps = moves.map(move => ({ move, letter: local(hold, move) }))
+  const placed = pair.flatMap(c => ['D' + c, c])
+  return { part: 'last' as const, center: 'yellow-edges', shape, placed, from, hold, during: hold, steps }
 }

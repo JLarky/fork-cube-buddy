@@ -118,27 +118,29 @@ export class Learn {
     const { finished, active, undo } = here
     const finding = cube.step.startsWith('find-')
     const cross = cube.step === 'cross'
-    const layers = cube.step === 'layers'
+    const yellow = here.yellow && cube.step === 'yellow-cross'
+    const result = cube.step === 'layers' || yellow
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
       if (cube.previous && !made.length && hold === cube.startHold && cube.step === nextStep(here)) {
         this.cube = cube.previous
         this.change({})
-      } else if (here.layers && (cube.step === 'find-yellow-cross' || (!active && cube.step === 'yellow-cross'))) this.change({ step: 'layers' })
-      else if (!layers && !cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
+      } else if (here.yellow && cube.step.endsWith('yellow-edges') && (finding || !here.find)) this.change({ step: 'yellow-cross' })
+      else if (here.layers && (cube.step === 'find-yellow-cross' || yellow)) this.change({ step: 'layers' })
+      else if (!result && !cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
       else if (!cross && here.cross) this.change({ step: 'cross' })
       else if (!cross && finished && !ended) this.change({ step: stepOf(finished) })
-      else if (made.length) go(made.slice(0, -1), cube.step)
+      else if (made.length) go(made.slice(0, -1), cube.step === 'find-yellow-edges' ? 'yellow-edges' : cube.step)
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
-    if (!layers && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
+    if (!result && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
       return new Regrasp(active.plan, here.at, hold, {
         redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    const old = !layers && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const old = !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
@@ -148,7 +150,11 @@ export class Learn {
         if (this.lesson === lesson) go(now, cube.step, true)
       },
       back: () => (old === hold ? back() : this.change({ hold: old })),
-      next: () => this.change({ step: (cross || ended) && here.layers ? 'layers' : finding && active ? stepOf(active.plan) : nextStep(here) }),
+      next: () => {
+        if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
+        if (cube.step === 'layers' && here.yellow) return this.change({ step: 'yellow-cross' })
+        this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) })
+      },
     })
     return lesson
   }

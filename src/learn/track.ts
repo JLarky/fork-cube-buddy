@@ -1,4 +1,4 @@
-import { yellowPlan } from './last'
+import { yellowEdges, yellowPlan } from './last'
 import { pieceLocation } from '../cube'
 import type { Engine } from '../engine'
 import { holds, plan, sides, turn, type Places } from './method'
@@ -11,6 +11,7 @@ export type Here = {
   hold: string
   cross?: boolean // the cross result can be shown at this point
   layers?: boolean
+  yellow?: boolean
   find?: boolean // a new pair or yellow cross shape
   active?: Spot
   finished?: Plan
@@ -20,11 +21,13 @@ export type Here = {
 function begin(at: Places, hold: string, last?: string): Here {
   const edge = plan(at, hold, last)
   const early = edge ?? pairPlan(at, hold, last)
-  const layers = !early && last !== 'yellow-cross'
-  const next = early ?? yellowPlan(at, hold)
+  const layers = !early && !last?.startsWith('yellow-')
+  const beforeEdges = early ?? yellowPlan(at, hold)
+  const yellow = !beforeEdges && last !== 'yellow-edges'
+  const next = beforeEdges ?? yellowEdges(at, hold)
   const cross = !edge && (!last || last.length === 1)
-  const find = next?.part === 'last' || (next?.part === 'pair' && next.center !== last)
-  return { at, hold, cross, layers, find, active: next && { plan: next, step: 0 } }
+  const find = (next?.part === 'last' && next.shape !== 'align') || (next?.part === 'pair' && next.center !== last)
+  return { at, hold, cross, layers, yellow, find, active: next && { plan: next, step: 0 } }
 }
 
 export function turnHold({ plan, step }: Spot) {
