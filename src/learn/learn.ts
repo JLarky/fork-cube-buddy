@@ -119,18 +119,22 @@ export class Learn {
     const finding = cube.step.startsWith('find-')
     const cross = cube.step === 'cross'
     const yellow = here.yellow && cube.step === 'yellow-cross'
-    const result = cube.step === 'layers' || yellow
+    const edges = here.edges && cube.step === 'yellow-edges'
+    const result = cube.step === 'layers' || yellow || edges
+    const skippedCorners = here.edges && !active && cube.step === 'yellow-corners'
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
       if (cube.previous && !made.length && hold === cube.startHold && cube.step === nextStep(here)) {
         this.cube = cube.previous
         this.change({})
-      } else if (here.yellow && cube.step.endsWith('yellow-edges') && (finding || !here.find)) this.change({ step: 'yellow-cross' })
+      } else if (here.edges && cube.step === 'find-yellow-corners') this.change({ step: 'yellow-edges' })
+      else if (here.yellow && (edges || skippedCorners || (cube.step.endsWith('yellow-edges') && (finding || !here.find))))
+        this.change({ step: 'yellow-cross' })
       else if (here.layers && (cube.step === 'find-yellow-cross' || yellow)) this.change({ step: 'layers' })
       else if (!result && !cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
       else if (!cross && here.cross) this.change({ step: 'cross' })
       else if (!cross && finished && !ended) this.change({ step: stepOf(finished) })
-      else if (made.length) go(made.slice(0, -1), cube.step === 'find-yellow-edges' ? 'yellow-edges' : cube.step)
+      else if (made.length) go(made.slice(0, -1), skippedCorners || cube.step === 'find-yellow-edges' ? 'yellow-edges' : cube.step)
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
@@ -153,6 +157,7 @@ export class Learn {
       next: () => {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
         if (cube.step === 'layers' && here.yellow) return this.change({ step: 'yellow-cross' })
+        if (yellow && here.edges && active) return this.change({ step: 'yellow-edges' })
         this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) })
       },
     })

@@ -15,7 +15,7 @@ const intro = ['yellow']
 
 // Between edges the same turns can show either the result or the next plan.
 export function nextStep({ active, find }: Here) {
-  return active ? (find ? 'find-' : '') + stepOf(active.plan) : 'yellow-edges'
+  return active ? (find ? 'find-' : '') + stepOf(active.plan) : 'yellow-corners'
 }
 
 function choose(here: Here, wish?: string) {
@@ -23,11 +23,14 @@ function choose(here: Here, wish?: string) {
   const next = nextStep(here)
   if (here.layers && wish === 'layers') return wish
   if (here.yellow && wish === 'yellow-cross') return wish
+  if (here.edges && active && wish === 'yellow-edges') return wish
+  if (!active && (wish === 'find-yellow-corners' || wish === 'yellow-edges')) return next
   if (active && wish === stepOf(active.plan)) return wish
   if (wish === next) return next
   if (cross) return 'cross'
   if (here.layers && !finished) return 'layers'
   if (here.yellow && !finished) return 'yellow-cross'
+  if (here.edges && active && !finished) return 'yellow-edges'
   return finished ? stepOf(finished) : next
 }
 
@@ -52,7 +55,7 @@ export function settle(engine: Engine, cube: Cube): Cube {
     if (intro.includes(cube.step)) return cube
     if (cube.step === 'find') return { ...cube, step: 'yellow', hold: 'UF' } // the first screen, once
     const name = cube.step.replace(/^find-/, '')
-    if (!Object.values(names).includes(name) && !['cross', 'layers', 'yellow-cross', 'yellow-edges'].includes(name)) {
+    if (!Object.values(names).includes(name) && !['cross', 'layers', 'yellow-cross', 'yellow-edges', 'yellow-corners'].includes(name)) {
       // Without a step, the lesson's turns may be glued to the earlier ones.
       for (const i of cube.before.keys()) {
         const split = { ...cube, before: cube.before.slice(0, i), made: cube.before.slice(i) }
@@ -85,6 +88,8 @@ export function reach(engine: Engine, cube: Cube): Cube {
       if (s === 'yellow-cross') return 5
       if (s === 'find-yellow-edges') return 6
       if (s === 'yellow-edges') return 7
+      if (s === 'find-yellow-corners') return 8
+      if (s === 'yellow-corners') return 9
       return s.startsWith('find-') ? 4 : 6
     }
     if (rank(reached.step) >= rank(step)) return cube
@@ -100,10 +105,12 @@ export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
     if (step === 'cross') return h.cross
     if (step === 'yellow-cross') return h.layers
     if (step === 'yellow-edges') return h.yellow
+    if (step === 'yellow-corners') return h.edges
     return h.active && stepOf(h.active.plan) === step
   })
   if (start < 0) return {}
-  const result = step === 'cross' || (step === 'yellow-cross' && path[start].yellow)
+  const result = step === 'cross' || (step === 'yellow-cross' && path[start].yellow) ||
+    (step === 'yellow-edges' && path[start].edges && path[start].active)
   return { step: result ? step : nextStep(path[start]), hold: path[start].hold, made: made.slice(0, start) }
 }
 
@@ -139,14 +146,18 @@ export function stepBar(engine: Engine, cube: Cube) {
   if (pairing) {
     const current = cube.step.endsWith('yellow-cross')
     const here = path[cube.made.length]
-    const done = here.yellow || cube.step.endsWith('yellow-edges')
+    const corners = cube.step.endsWith('yellow-corners')
+    const done = here.yellow || cube.step.endsWith('yellow-edges') || corners
     const open = step.includes('yellow-') || step === 'layers' || path.slice(0, -1).some(h => h.layers)
     items.push(`<li><button data-action="learn-step-yellow-cross" ${open ? '' : 'disabled'} ${current ? 'aria-current="step"' : ''}>
       ${done ? icon('Check', 16) : ''}<i style="--c:${COLORS.D}"></i>Yellow cross</button></li>`)
     const edges = cube.step.endsWith('yellow-edges')
-    const available = step.endsWith('yellow-edges') || path.slice(0, -1).some(h => h.yellow)
+    const available = step.endsWith('yellow-corners') || step.endsWith('yellow-edges') || path.slice(0, -1).some(h => h.yellow)
     items.push(`<li><button data-action="learn-step-yellow-edges" ${available ? '' : 'disabled'} ${edges ? 'aria-current="step"' : ''}>
-      ${edges && !here.active ? icon('Check', 16) : ''}<i style="--c:${COLORS.D}"></i>Yellow edges</button></li>`)
+      ${corners || (edges && here.edges) ? icon('Check', 16) : ''}<i style="--c:${COLORS.D}"></i>Yellow edges</button></li>`)
+    const reachedCorners = step.endsWith('yellow-corners') || path.slice(0, -1).some(h => h.edges)
+    items.push(`<li><button data-action="learn-step-yellow-corners" ${reachedCorners ? '' : 'disabled'} ${corners ? 'aria-current="step"' : ''}>
+      ${corners && !here.active ? icon('Check', 16) : ''}<i style="--c:${COLORS.D}"></i>Yellow corners</button></li>`)
   }
   const again = `<button data-action="learn-restart" class="restart">${icon('RotateCcw', 15)}Restart</button>`
   return `<div class="lesson-steps"><ol aria-label="Steps">${items.join('')}</ol>${made.length ? again : ''}</div>`

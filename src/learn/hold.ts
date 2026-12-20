@@ -14,12 +14,12 @@ const tilted = `<div class="small-views tilted">
   <figure><canvas></canvas><figcaption>Tilted</figcaption></figure>
 </div>`
 
-export const cubes = (pairing = false, finding = false, yellowCross = false, yellowEdges = false) => `<div class="cubes">
+export const cubes = (pairing = false, finding = false, yellowCross = false, yellowEdges = false, yellowCorners = false) => `<div class="cubes">
   ${finding ? tilted : ''}
   <div class="stage"><div id="model"></div></div>
   <div class="small-views">
     <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
-    <figure class="cross-progress"><canvas></canvas><figcaption>${yellowEdges ? 'Yellow edges progress' : yellowCross ? 'Yellow cross progress' : pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
+    <figure class="cross-progress"><canvas></canvas><figcaption>${yellowCorners ? 'Yellow corners progress' : yellowEdges ? 'Yellow edges progress' : yellowCross ? 'Yellow cross progress' : pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
   </div>
 </div>`
 export const smallViews = () => ({
@@ -49,6 +49,7 @@ export function planLine(plan: Plan, step: number) {
   const { center, part, steps, from, hold } = plan
   if (part === 'last') {
     const trick = steps.map(({ letter }, i) => i === step ? `<b aria-current="step">${letter}</b>` : letter)
+    if (center === 'yellow-corners') return `<p class="plan">One trick, eight turns: ${trick.join(' ')}</p>`
     if (plan.shape === 'align') return ''
     if (plan.shape === 'next') return `<p class="plan">One trick, seven turns: ${trick.slice(0, 7).join(' ')} · then ${trick[7]}</p>`
     if (plan.shape === 'opposite') {
@@ -131,7 +132,7 @@ export class Regrasp {
     return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
       ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
-      ${above}${cubes(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges')}
+      ${above}${cubes(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges', this.plan.center === 'yellow-corners')}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
   }
   options(): CubeOptions {
@@ -142,7 +143,7 @@ export class Regrasp {
       carry: this.from,
       steady: true,
       ...smallViews(),
-      ...(this.plan.part === 'last' ? { yellowCross: true, yellowEdges: center === 'yellow-edges', marks: placed.map(piece => ({ piece })) }
+      ...(this.plan.part === 'last' ? { yellowCross: true, yellowEdges: center === 'yellow-edges', yellowCorners: center === 'yellow-corners', marks: placed.map(piece => ({ piece })) }
         : this.plan.part === 'pair' ? pairViews(this.at, center) : {
         marks: [{ piece: edge }, { piece: edge[1], tone: 'place' as const }],
         only: [...pieces, ...centers, ...placed],

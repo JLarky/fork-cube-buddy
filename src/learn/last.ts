@@ -55,3 +55,35 @@ export function yellowEdges(at: Places, from: string) {
   const placed = pair.flatMap(c => ['D' + c, c])
   return { part: 'last' as const, center: 'yellow-edges', shape, placed, from, hold, during: hold, steps }
 }
+
+// A twist changes sticker order but not the corner's three colors.
+const key = (s: string) => [...s].sort().join('')
+export const corners = sides.map(f => 'D' + f + byCenter('D' + f, 'R'))
+
+export function frontCorners(at: Places, hold: string) {
+  return ['L', 'R'].map(side => {
+    const place = key(hold + byCenter(hold, side))
+    const piece = corners.find(c => key(at[c]) === place)!
+    return { piece, home: key(piece) === place }
+  })
+}
+
+export function yellowCorners(at: Places, from: string) {
+  const front = frontCorners(at, from)
+  if (front.every(c => c.home)) return
+  let hold = from
+  let shape: 'none' | 'right' | 'left' = 'none'
+  for (const face of ['F', 'R', 'L', 'B']) {
+    const candidate = 'D' + byCenter(from, face)
+    const [left, right] = frontCorners(at, candidate)
+    if (right.home && left.piece.includes(byCenter(candidate, 'R'))) shape = 'right'
+    else if (left.home && right.piece.includes(byCenter(candidate, 'L'))) shape = 'left'
+    else continue
+    hold = candidate
+    break
+  }
+  const letters = shape === 'left' ? "U' L' U R U' L U R'" : "U R U' L' U R' U' L"
+  const steps = letters.split(' ').map(letter => ({ letter, move: byCenter(hold, letter) }))
+  const placed = frontCorners(at, hold).map(c => c.piece)
+  return { part: 'last' as const, center: 'yellow-corners', shape, placed, from, hold, during: hold, steps }
+}

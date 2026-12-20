@@ -321,3 +321,25 @@ test('Live gives the middle layer time to catch up during a wide front turn', ()
   for (let at = 0; at < 900; at += 100) assert.equal(coach.read({ at, pose }).moves, undefined)
   assert.deepEqual(coach.read({ at: 1000, pose }).moves, ['R'])
 })
+
+test('with no corner in place, Live takes one trick, looks again and takes the second', async () => {
+  const { history } = await load('learn/track')
+  const setup = "U R U' L' U R' U' L U2 R U' L' U R' U' L U'"
+  const start = engine.apply(solved, setup.split(' ').map(m => byCenter('DF', m)).join(' '))
+  const cube = { start, before: [], made: [] }
+  for (let i = 0; i < 2; i++) {
+    const { find, active: { plan } } = history(engine, cube).at(-1)
+    assert.ok(find && plan.center === 'yellow-corners')
+    assert.equal(plan.shape === 'none', i === 0)
+    const state = engine.apply(start, cube.made.join(' '))
+    const moves = plan.steps.map(s => s.move)
+    const coach = new FollowCamera(engine, {
+      phase: 'turn', state, hold: plan.hold, move: moves[0], nextMoves: moves.slice(1),
+    })
+    const after = engine.apply(state, moves.join(' '))
+    const read = scanViews(coach, Array(3).fill(after))
+    assert.deepEqual(read?.moves, moves)
+    cube.made.push(...read.moves)
+  }
+  assert.equal(history(engine, cube).at(-1).active, undefined)
+})
