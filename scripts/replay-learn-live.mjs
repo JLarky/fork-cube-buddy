@@ -16,7 +16,9 @@ let coach, id, last, differences = 0
 for (const frame of frames) {
   if (id !== frame.id) {
     id = frame.id
-    coach = new FollowCamera(engine, frame.screen, palette, frame.place)
+    const { screen } = frame
+    if (screen.nextMove) screen.nextMoves = [screen.nextMove] // older recordings
+    coach = new FollowCamera(engine, screen, palette, frame.place)
     console.log('Screen', id, frame.screen)
     last = ''
   }

@@ -9,7 +9,7 @@ export type Screen = {
   state: string
   hold: string
   move?: string // by center
-  nextMove?: string // by center, before any result or regrasp
+  nextMoves?: string[] // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
   wideGrip?: boolean // temporary grip between f and f'
@@ -67,7 +67,7 @@ export class FollowCamera {
   private candidate = new Stable()
   private hits: number[] = []
   private voted?: string
-  private ahead?: { moves: string; state: string }
+  private ahead: { moves: string; state: string }[] = []
   private poseHits: number[] = []
   private poseMove?: string
   private lastClear?: number
@@ -83,9 +83,12 @@ export class FollowCamera {
     public place?: string,
   ) {
     this.matcher = new LiveMatcher(engine, screen.state, palette)
-    if (screen.move && screen.nextMove) {
-      const moves = screen.move + ' ' + screen.nextMove
-      this.ahead = { moves, state: engine.apply(screen.state, moves) }
+    if (screen.move && screen.nextMoves?.length) {
+      let moves = screen.move
+      for (const move of screen.nextMoves) {
+        moves += ' ' + move
+        this.ahead.push({ moves, state: engine.apply(screen.state, moves) })
+      }
     }
     this.anchored = !screen.anchor
   }
@@ -136,7 +139,7 @@ export class FollowCamera {
     this.poseHits.push(at)
     // A brief intermediate quarter of a double turn, or a passing
     // misalignment, should not send the learner to an undo screen.
-    const planned = move === this.screen.move || move === this.ahead?.moves
+    const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
     if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < 500)) return { status: 'checking' }
     this.done = true
     return { status: 'got', moves: move.split(' ') }
@@ -204,7 +207,7 @@ export class FollowCamera {
     // Ignore gaps and ambiguous frames. Seeing the starting cube resets the vote.
     const [winner] = exact
     if (exact.has('')) this.hits = []
-    const planned = winner === this.screen.move || winner === this.ahead?.moves
+    const planned = winner === this.screen.move || this.ahead.some(p => p.moves === winner)
     if (winner && exact.size === 1 && (!partial || planned)) {
       this.hits = winner === this.voted ? this.hits.filter((t) => at - t <= 1200) : []
       this.voted = winner

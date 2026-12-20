@@ -336,7 +336,7 @@ export class Learn {
             screen.phase = 'turn'
             if (lesson.scene.centerMove && hold[0] !== 'D') screen.wideGrip = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
-            screen.nextMove = lesson.scene.nextMove
+            screen.nextMoves = lesson.scene.nextMoves
           } else if (lesson.scene.next && this.cube.step !== 'cross' && this.cube.step !== 'layers' && !this.cube.step.startsWith('find-'))
             screen.phase = 'placed'
         } else if (lesson instanceof Regrasp) {

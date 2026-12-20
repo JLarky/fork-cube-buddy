@@ -60,8 +60,8 @@ export class Recording {
   }
   screen(place: Place) {
     const { address, screen } = (this.here = place)
-    const { phase, hold, target, move, state } = screen
-    const event = { address, phase, hold, target, move, state }
+    const { phase, hold, target, move, nextMoves, state } = screen
+    const event = { address, phase, hold, target, move, nextMoves, state }
     const key = JSON.stringify(event)
     if (key !== this.last) this.add({ screen: event })
     this.last = key

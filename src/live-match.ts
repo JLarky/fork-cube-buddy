@@ -2,6 +2,8 @@ import { faces, solved, startOf, type Detection, type Engine, type RGB } from '.
 import { difference, hue } from './palette'
 import { outline, ring, rotate } from './tracker'
 
+type Planned = { moves: string; state: string }
+
 export type LiveMatch = {
   move: string | null
   faces: number
@@ -388,14 +390,14 @@ export class LiveMatcher {
     return this.states.some((_, i) => sightings.every((s) => !s.misses[i]))
   }
 
-  nearby(labels: string, ahead?: { state: string }, tolerance = 0) {
+  nearby(labels: string, ahead: Planned[] = [], tolerance = 0) {
     const fits = (state: string) => {
       let misses = 0
       for (let i = 0; i < 54; i++)
         if (labels[i] !== '?' && labels[i] !== state[i] && ++misses > tolerance) return false
       return true
     }
-    return (ahead && fits(ahead.state)) || moves.some((_, i) => fits(this.states[i]))
+    return ahead.some(p => fits(p.state)) || moves.some((_, i) => fits(this.states[i]))
   }
 
   // One compact, replayable reading in canonical sticker order.
@@ -405,7 +407,7 @@ export class LiveMatcher {
     return labels.join('')
   }
 
-  pose(labels: string, ahead?: { moves: string; state: string }) {
+  pose(labels: string, ahead: Planned[] = []) {
     const counts = Array(6).fill(0)
     const seen: number[] = []
     for (let i = 0; i < 54; i++) {
@@ -416,14 +418,14 @@ export class LiveMatcher {
     if (seen.length < 9 || counts.filter(n => n >= 3).length < 2) return
     const misses = (state: string) => seen.filter(i => state[i] !== labels[i]).length
     const options = moves.map((move, i) => ({ move, errors: misses(this.states[i]) }))
-    if (ahead) options.push({ move: ahead.moves, errors: misses(ahead.state) })
+    for (const p of ahead) options.push({ move: p.moves, errors: misses(p.state) })
     const [best, second] = options.sort((a, b) => a.errors - b.errors)
     if (best.errors * 12 <= seen.length && second.errors >= best.errors + 2) return best.move
   }
 
   // Aligned sides fix the roll. Compare every readable sticker against
-  // the unchanged cube, every single turn and the next two lesson turns.
-  exact(views: View[], ahead?: { moves: string; state: string }, partial = false) {
+  // the unchanged cube, every single turn and each remaining step in the plan.
+  exact(views: View[], ahead: Planned[] = [], partial = false) {
     if (views.length < 2 || views.some((v) => v.turns === undefined)) return []
     const grids = views.map((v) => ({ offset: startOf(v.face), grid: rotate(v.colors, v.turns!) }))
     const counts = grids.map(v => v.grid.filter(Boolean).length)
@@ -431,7 +433,7 @@ export class LiveMatcher {
     if (partial ? total < 12 || Math.max(...counts) < 8 : total < 14) return []
     const fits = (state: string) => grids.every(v => !errors(state, v.offset, v.grid))
     const matches = moves.filter((_, i) => fits(this.states[i]))
-    if (ahead && fits(ahead.state)) matches.push(ahead.moves)
+    for (const p of ahead) if (fits(p.state)) matches.push(p.moves)
     return matches
   }
 

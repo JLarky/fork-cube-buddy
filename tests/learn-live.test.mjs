@@ -214,7 +214,7 @@ test('a quarter turn around blue cannot leave the live pair stuck on the wrong h
 
 test('fresh pose stickers anchor the cube and recognize turns independently of grid votes', () => {
   const state = engine.apply(solved, "F R2 B' U F2 L D")
-  const screen = { state, phase: 'turn', hold: 'DF', move: 'D2', nextMove: "R'", anchor: true }
+  const screen = { state, phase: 'turn', hold: 'DF', move: 'D2', nextMoves: ["R'"], anchor: true }
   const coach = new FollowCamera(engine, screen, defaultPalette)
   const sample = (cube) => coach.classify([...cube.slice(0, 27)].map((c, i) => [i, defaultPalette[faces.indexOf(c)]]))
   assert.equal(coach.read({ at: 0, full: [] }).status, 'baseline')
@@ -291,4 +291,25 @@ test('automatic scanning stops when the expected cube comes back', () => {
 test('a deliberate re-scan can confirm the current cube without a move', () => {
   const coach = new FollowCamera(engine, { phase: 'grasp', state: different, hold: 'DF', rescan: true })
   assert.equal(scanViews(coach, showSides(different, 'UF', 'FR', 'RB', 'BL', 'LD'))?.state, different)
+})
+
+test('Live recognizes four or six turns of the wide trick and rejects a wrong turn midway', () => {
+  const state = engine.apply(solved, "L B D B' D' L'")
+  const moves = "L D B D' B' L'".split(' ')
+  const coach = () => new FollowCamera(engine, {
+    phase: 'turn', hold: 'DR', state, move: moves[0], nextMoves: moves.slice(1),
+  }, defaultPalette)
+  for (const count of [4, 6]) {
+    const expected = moves.slice(0, count)
+    const after = engine.apply(state, expected.join(' '))
+    assert.deepEqual(feed(coach(), frame(after, 'R'), 3).moves, expected)
+    assert.deepEqual(scanViews(coach(), Array(3).fill(visibleSides(after, 'DRF')))?.moves, expected)
+  }
+  const wrong = engine.apply(state, "L D B R")
+  assert.equal(feed(coach(), frame(wrong, 'R'), 3).moves, undefined)
+  assert.equal(scanViews(coach(), Array(3).fill(visibleSides(wrong, 'DRF'))), undefined)
+  const fourth = engine.apply(state, "L D B D'")
+  const fifth = engine.apply(fourth, "B'")
+  const shared = [...fourth].map((c, i) => c === fifth[i] ? c : '?').join('')
+  assert.equal(scanViews(coach(), Array(6).fill(shared)), undefined)
 })
