@@ -75,14 +75,19 @@ function best(p: Position, s: string, hold: string): Choice | undefined {
   return choice
 }
 
-// Keep working on the same pair, then prefer visible pieces and shorter solutions.
+// The learner can tilt to see white. Only the back and left count as far away.
+export function away(hold: string, location: string) {
+  const near = 'UD' + hold[1] + right(hold)
+  return [...location].filter(face => !near.includes(face)).length
+}
+
+// Keep working on the same pair, then prefer nearby pieces and slots, then shorter solutions.
 function choose(at: Places, hold: string, last?: string) {
-  const visible = hold + right(hold)
-  const seen = (x: string) => [...x].filter(f => visible.includes(f)).length > 1
   const options = pairs.filter(s => !home(at, s)).map(s => {
     const p = members(s).map(piece => at[piece])
     const b = best(p, s, hold)!
-    return { ...b, s, key: [Number(s !== last), 2 - p.filter(seen).length, b.n, ...b.key] }
+    const distance = [...p, s].reduce((sum, x) => sum + away(hold, x), 0)
+    return { ...b, s, key: [Number(s !== last), distance, b.n, ...b.key] }
   })
   return options.sort((a, b) => compare(a.key, b.key))[0]
 }

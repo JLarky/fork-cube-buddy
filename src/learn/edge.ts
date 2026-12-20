@@ -2,6 +2,7 @@ import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
 import { byCenter, local, placeOf, sides } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
+import { away } from './pairs'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -30,6 +31,7 @@ type Scene = {
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
   pair?: CubeOptions
+  finding?: boolean
 }
 const crossDone: Scene = {
   next: true,
@@ -60,9 +62,17 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
     const pair = pairViews(at, center)
     const name = edgeName(center)
     if (ended) return { pair, title: `The ${name} pair is in place!`, text: 'Both pieces match their centers.', next: true }
-    if (screen.startsWith('find-')) return {
-      pair, title: `Find the ${name} pair`, next: true,
-      text: `Start with a piece without yellow. The white-${name} corner is ${where(hold, at['U' + center])}. Its other two colors tell you which edge to find. The ${name} edge is ${where(hold, at[center])}.`,
+    if (screen.startsWith('find-')) {
+      const corner = at['U' + center]
+      const edge = at[center]
+      const cornerFirst = away(hold, corner) <= away(hold, edge)
+      const c = `white-${name} corner ${where(hold, corner)}`
+      const e = `${name} edge ${where(hold, edge)}`
+      const [piece, partner] = cornerFirst ? [c, e] : [e, c]
+      return {
+        pair, title: `Find the ${name} pair`, next: true, finding: true,
+        text: `Find a piece without yellow, the ${piece}. Then look for the matching ${partner}.`,
+      }
     }
   }
   const step = ended ? steps.length : active!.step
@@ -124,10 +134,11 @@ export class PlaceEdge {
   }
 
   render(above: string) {
-    const { plan = '', title, text, move, next: more } = this.scene
+    const { plan = '', title, text, move, finding, next: more } = this.scene
     return `${plan}<h2>${title}</h2>
+      ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
-      ${above}${cubes(!!this.scene.pair)}
+      ${above}${cubes(!!this.scene.pair, finding)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${more ? next('edge-next') : ''}`
   }

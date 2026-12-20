@@ -10,8 +10,12 @@ export const crossHold = 'DF' // yellow on top, green in front
 export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
 const centers = [...faces]
 
-// Two small views beside the lesson cube.
-export const cubes = (pairing = false) => `<div class="cubes">
+const tilted = `<div class="small-views tilted">
+  <figure><canvas></canvas><figcaption>Tilted</figcaption></figure>
+</div>`
+
+export const cubes = (pairing = false, finding = false) => `<div class="cubes">
+  ${finding ? tilted : ''}
   <div class="stage"><div id="model"></div></div>
   <div class="small-views">
     <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
@@ -19,6 +23,7 @@ export const cubes = (pairing = false) => `<div class="cubes">
   </div>
 </div>`
 export const smallViews = () => ({
+  tilted: document.querySelector<HTMLCanvasElement>('.tilted canvas') ?? undefined,
   behind: document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined,
   progress: document.querySelector<HTMLCanvasElement>('.cross-progress canvas') ?? undefined,
 })
