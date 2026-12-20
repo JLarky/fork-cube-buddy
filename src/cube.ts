@@ -27,6 +27,7 @@ export type CubeOptions = {
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
+  progressPieces?: string[]
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -502,7 +503,7 @@ class CrossProgress {
     document.addEventListener('visibilitychange', this.request)
   }
 
-  show(canvas: HTMLCanvasElement | undefined, state: string) {
+  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = []) {
     this.observer.disconnect()
     this.resize.disconnect()
     this.visible = false
@@ -512,7 +513,8 @@ class CrossProgress {
     const paints = [paintX, paintY, paintZ]
     pieces.forEach(({ at, stickers }, i) => {
       const center = stickers.length === 1 && at.y !== -1
-      const placed = stickers.length === 2 && at.y === 1 &&
+      const placed = (stickers.length === 2 && at.y === 1 ||
+        extra.some(piece => piece.length === stickers.length && stickers.every(({ index }) => piece.includes(state[index])))) &&
         stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)])
       for (const { axis, index } of stickers) {
         const color = new T.Color(COLORS[center || placed ? state[index] : '?'])
@@ -656,6 +658,7 @@ export class Cube {
       only,
       behind,
       progress,
+      progressPieces,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -678,7 +681,7 @@ export class Cube {
     this.steady = steady
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state)
+    this.progress?.show(progress, state, progressPieces)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
