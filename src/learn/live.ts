@@ -12,6 +12,7 @@ const messages = {
   checking: 'Checking…',
   got: 'Got it!',
   lost: 'I lost track. Turn your cube slowly so I can see a few sides.',
+  baseline: 'Show me your cube for a moment.',
   hold: 'Hold your cube like the picture.',
   confirm: 'Confirm the hold once so I can learn your view.',
   failed: 'No camera. You can still use the buttons.',
