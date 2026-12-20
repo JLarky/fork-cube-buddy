@@ -389,12 +389,17 @@ export class LiveMatcher {
   }
 
   // Aligned sides fix the roll. Compare every readable sticker against
-  // the unchanged cube and each single turn, without favoring the lesson.
-  exact(views: View[]) {
+  // the unchanged cube, every single turn and the next two lesson turns.
+  exact(views: View[], ahead?: { moves: string; state: string }, partial = false) {
     if (views.length < 2 || views.some((v) => v.turns === undefined)) return []
     const grids = views.map((v) => ({ offset: startOf(v.face), grid: rotate(v.colors, v.turns!) }))
-    if (grids.reduce((n, v) => n + v.grid.filter(Boolean).length, 0) < 14) return []
-    return moves.filter((_, i) => grids.every((v) => !errors(this.states[i], v.offset, v.grid)))
+    const counts = grids.map(v => v.grid.filter(Boolean).length)
+    const total = counts.reduce((a, b) => a + b, 0)
+    if (partial ? total < 12 || Math.max(...counts) < 8 : total < 14) return []
+    const fits = (state: string) => grids.every(v => !errors(state, v.offset, v.grid))
+    const matches = moves.filter((_, i) => fits(this.states[i]))
+    if (ahead && fits(ahead.state)) matches.push(ahead.moves)
+    return matches
   }
 
   // Learn also needs aligned grids when a missed sequence puts the cube

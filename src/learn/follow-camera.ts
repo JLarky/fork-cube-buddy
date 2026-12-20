@@ -8,6 +8,7 @@ export type Screen = {
   state: string
   hold: string
   move?: string // by center
+  nextMove?: string // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
@@ -61,7 +62,8 @@ export class FollowCamera {
   private center = new Stable()
   private candidate = new Stable()
   private hits: number[] = []
-  private single?: string
+  private voted?: string
+  private ahead?: { moves: string; state: string }
   private lastClear?: number
   private recovery?: Recovery
   private anchored: boolean
@@ -74,6 +76,10 @@ export class FollowCamera {
     public place?: string,
   ) {
     this.matcher = new LiveMatcher(engine, screen.state, palette)
+    if (screen.move && screen.nextMove) {
+      const moves = screen.move + ' ' + screen.nextMove
+      this.ahead = { moves, state: engine.apply(screen.state, moves) }
+    }
     this.anchored = !screen.anchor
   }
 
@@ -93,8 +99,15 @@ export class FollowCamera {
     const close = detail ? this.matcher.grids(detail) ?? [] : []
     // A grid shifted by one sticker can put an edge at the center. Judge
     // each scale independently, but count a frame only once.
-    const wideMatches = this.matcher.exact(wide)
-    const closeMatches = this.matcher.exact(close)
+    let wideMatches = this.matcher.exact(wide, this.ahead)
+    let closeMatches = this.matcher.exact(close, this.ahead)
+    // Only fall back when neither scale explains the frame. Keep all
+    // rivals in the vote, even though only lesson moves can win it.
+    const partial = !!this.screen.move && !wideMatches.length && !closeMatches.length
+    if (partial) {
+      wideMatches = this.matcher.exact(wide, this.ahead, true)
+      closeMatches = this.matcher.exact(close, this.ahead, true)
+    }
     const exact = new Set([...wideMatches, ...closeMatches])
     const preferClose = Boolean(closeMatches.length) !== Boolean(wideMatches.length)
       ? closeMatches.length > 0
@@ -107,7 +120,7 @@ export class FollowCamera {
     if (same && (!this.recovery || views.length >= 2)) {
       this.lastClear = at
       this.recovery = undefined
-      if (exact.has('')) this.anchored = true
+      if (!partial && exact.has('')) this.anchored = true
     }
 
     if (phase === 'grasp' || phase === 'yellow') {
@@ -129,17 +142,18 @@ export class FollowCamera {
     if (phase === 'placed') return { status: 'got' }
 
     // The learner may have already turned before we saw a baseline.
-    // Gaps are fine, but a clear return or conflicting turns cancel a vote.
-    const [single] = exact
-    if (exact.has('') || exact.size > 1) this.hits = []
-    if (single && exact.size === 1) {
-      this.hits = single === this.single ? this.hits.filter((t) => at - t <= 900) : []
-      this.single = single
+    // Ignore gaps and ambiguous frames. Seeing the starting cube resets the vote.
+    const [winner] = exact
+    if (exact.has('')) this.hits = []
+    const planned = winner === this.screen.move || winner === this.ahead?.moves
+    if (winner && exact.size === 1 && (!partial || planned)) {
+      this.hits = winner === this.voted ? this.hits.filter((t) => at - t <= 1200) : []
+      this.voted = winner
       this.hits.push(at)
       if (this.hits.length < 3) return { status: 'checking' }
       this.done = true
       if (!this.place || held >= 650) this.teach(hold, at)
-      return { status: 'got', moves: [single] }
+      return { status: 'got', moves: winner.split(' ') }
     }
     if (!this.anchored) return { status: 'baseline' }
     if (!same && at - this.lastClear > 850) this.recovery ??= new Recovery()

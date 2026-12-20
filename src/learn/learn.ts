@@ -295,6 +295,7 @@ export class Learn {
           if (lesson.scene.move) {
             screen.phase = 'turn'
             screen.move = byCenter(hold, lesson.scene.move)
+            screen.nextMove = lesson.scene.nextMove
           } else if (lesson.scene.next && this.cube.step !== 'cross' && !this.cube.step.startsWith('find-'))
             screen.phase = 'placed'
         } else if (lesson instanceof Regrasp) {

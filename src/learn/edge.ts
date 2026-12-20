@@ -26,6 +26,7 @@ type Scene = {
   title: string
   text?: string
   move?: string // in this hold
+  nextMove?: string // by center, within this plan only
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
@@ -93,7 +94,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   else if (guest && now.kind === 'back') text = `This brings ${edgeName('U' + guest)} home again.`
   else if (move === 'U2') text = 'Either direction is fine. Here it takes two turns.'
   if (text) text = text[0].toUpperCase() + text.slice(1)
-  return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move }
+  return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move, nextMove: steps[step + 1]?.move }
 }
 
 export class PlaceEdge {
