@@ -87,3 +87,36 @@ export function yellowCorners(at: Places, from: string) {
   const placed = frontCorners(at, hold).map(c => c.piece)
   return { part: 'last' as const, center: 'yellow-corners', shape, placed, from, hold, during: hold, steps }
 }
+
+// White on top. Pick the working corner once, then move only the bottom
+// layer between tricks, even while the rest of the cube looks scrambled.
+export function twistPlan(at: Places, from: string) {
+  if (corners.every(piece => piece === at[piece])) return
+  const first = from[0] === 'D'
+  const over = 'U' + from[1]
+  const working = (hold: string) => {
+    const place = key('D' + hold[1] + byCenter(hold, 'R'))
+    return corners.find(c => key(at[c]) === place)!
+  }
+  const hold = first ? ['F', 'R', 'L', 'B'].map(face => 'U' + byCenter(over, face))
+    .find(h => at[working(h)][0] !== 'D')! : from
+  const piece = working(hold)
+  const yellow = at[piece][0]
+  const shape = yellow === 'D' ? 'bottom' : yellow === hold[1] ? 'front' : 'right'
+  const last = corners.every(c => at[c][0] === 'D')
+  const steps = []
+  if (shape === 'bottom') {
+    // Group consecutive turns so Live can see them together.
+    const waiting = corners.filter(c => at[c][0] !== 'D')
+    const target = key(at[piece])
+    let positions = last ? [at[piece]] : waiting.map(c => at[c])
+    do {
+      steps.push({ letter: "D'", move: "D'" })
+      positions = positions.map(p => turn(p, "D'"))
+    } while (steps.length < 4 && (last ? positions[0] !== piece : !positions.some(p => key(p) === target)))
+  } else {
+    const trick = shape === 'front' ? "R U' R' U" : "U' R U R'"
+    for (const letter of (trick + ' ' + trick).split(' ')) steps.push({ letter, move: byCenter(hold, letter) })
+  }
+  return { part: 'last' as const, center: 'twist-corners', shape, first, last, from, hold, during: hold, placed: [piece], steps }
+}

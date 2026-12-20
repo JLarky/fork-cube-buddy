@@ -28,6 +28,7 @@ export type CubeOptions = {
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
   progressPieces?: string[]
+  twisting?: boolean
   yellowCorners?: boolean
   yellowEdges?: boolean
   yellowCross?: boolean
@@ -508,7 +509,7 @@ class CrossProgress {
     document.addEventListener('visibilitychange', this.request)
   }
 
-  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = [], yellowHold?: string, edges = false, corners = false) {
+  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = [], yellowHold?: string, edges = false, corners = false, twisting = false) {
     this.yellowHold = yellowHold ? held(yellowHold) : undefined
     this.observer.disconnect()
     this.resize.disconnect()
@@ -525,7 +526,8 @@ class CrossProgress {
       const cornerHome = corners && stickers.length === 3 && stickers.every(({ index }) =>
         stickers.some(s => faces[Math.floor(s.index / 9)] === state[index]))
       for (const { axis, index } of stickers) {
-        const colored = yellowHold
+        const colored = twisting ? at.y === -1 && (stickers.length < 3 || stickers.some(s =>
+          Math.floor(s.index / 9) === 3 && state[s.index] === 'D')) : yellowHold
           ? at.y !== -1 || cornerHome || (stickers.length < 3 && axis === 1 && state[index] === 'D') ||
             (edges && stickers.length === 2 && stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)]))
           : center || placed
@@ -676,7 +678,7 @@ export class Cube {
       behind,
       progress,
       progressPieces,
-      yellowCross, yellowEdges, yellowCorners,
+      yellowCross, yellowEdges, yellowCorners, twisting,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -700,7 +702,7 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners)
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)

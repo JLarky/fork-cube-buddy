@@ -2,7 +2,7 @@ import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
 import { byCenter, local, placeOf, sides } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
-import { corners, frontCorners } from './last'
+import { frontCorners } from './last'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -52,7 +52,7 @@ function where(hold: string, location: string) {
 
 export function lessonScene({ undo, active, finished, hold, at }: Here, ended: boolean, screen: string): Scene {
   if (screen === 'cross') return crossDone
-  const yellow = { yellowCross: true, yellowEdges: screen.endsWith('yellow-edges'), yellowCorners: screen.endsWith('yellow-corners') }
+  const yellow = { yellowCross: true, yellowEdges: screen.endsWith('yellow-edges'), yellowCorners: screen.endsWith('yellow-corners'), twisting: screen.endsWith('twist-corners') }
   if (undo) {
     const move = local(hold, undo.move)
     const pair = active?.plan.part === 'last' ? yellow : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
@@ -65,21 +65,28 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
     title: 'The yellow cross is done!', text: 'Next: match the yellow edges with their centers.',
     next: true, pair: { ...yellow, yellowEdges: true },
   }
-  if (screen === 'yellow-edges' && active?.plan.center === 'yellow-corners') return {
+  if (screen === 'yellow-edges' && active && active.plan.center !== 'yellow-edges') return {
     title: 'The yellow edges match!', text: 'Next: put the yellow corners in their places.',
     next: true, pair: { ...yellow, yellowCorners: true },
   }
-  if (!active && !ended) {
-    const solved = corners.every(c => at[c] === c)
-    return {
-      title: solved ? 'You solved the cube!' : 'The corners are in their places!',
-      text: solved ? 'Every side is one color.' : 'Next lesson: twist the corners so yellow faces up.',
-      pair: yellow,
-    }
+  if (screen === 'yellow-corners' && active?.plan.center === 'twist-corners') return {
+    title: 'The corners are in their places!', text: 'Now twist them so yellow faces down.', next: true, pair: yellow,
+  }
+  if (!active && !ended) return {
+    title: 'You solved the cube!', text: 'Every side is one color.', pair: { yellowCross: true, yellowCorners: true },
   }
   const plan = ended ? finished! : active!.plan
   if (plan.part === 'last') {
     const { shape, steps, placed } = plan
+    if ('first' in plan && screen.startsWith('find-')) {
+      const side = shape === 'front' ? 'front' : 'right'
+      const warning = plan.first ? 'Keep this hold until the end. The rest of the cube will look broken. That’s normal. It comes back with the last corner. ' : ''
+      return {
+        title: `Yellow is on the ${side}`, next: true,
+        text: warning + `Do ${steps.slice(0, 4).map(s => s.letter).join(' ')} twice.`,
+        pair: { ...yellow, marks: placed.map(piece => ({ piece })) },
+      }
+    }
     if (yellow.yellowCorners && screen.startsWith('find-')) {
       const front = frontCorners(at, hold)
       const side = front[0].home ? 'left' : front[1].home ? 'right' : undefined
@@ -87,7 +94,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
         : side ? `The front ${side} corner is in its place` : 'Neither front corner is in its place'
       const look = 'Check the two front corners. Their three colors must match the centers. A twist is fine.'
       const hint = shape === 'none' ? 'Do the trick once, then look again.'
-        : plan.hold !== hold ? 'Turn the whole cube to get a better view.'
+        : plan.hold !== hold ? 'Turn the whole cube until one front corner is in place and the other shares its side color.'
         : `Both corners share the color on the ${shape}.`
       return { title, text: look + ' ' + hint, next: true, pair: { ...yellow, marks: front.map(({ piece }) => ({ piece })) } }
     }
@@ -116,7 +123,10 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
     return {
       pair: yellow, plan: planLine(plan, step), title: title + letter(move), move, centerMove,
       nextMoves: steps.slice(step + 1).map(s => s.move),
-      text: shape === 'align' ? 'Turn the top until two edges match their centers.' : move === 'f' ? 'Two layers this time: the front and the middle one.' : undefined,
+      text: 'last' in plan && shape === 'bottom'
+        ? 'Use your right ring finger. Keep turning only the bottom until ' +
+          (plan.last ? 'the cube is solved.' : 'the next twisted corner is at the front right.')
+        : shape === 'align' ? 'Turn the top until two edges match their centers.' : move === 'f' ? 'Two layers this time: the front and the middle one.' : undefined,
     }
   }
   const { center, placed, steps } = plan
@@ -196,7 +206,7 @@ export class PlaceEdge {
     return `${plan}<h2>${title}</h2>
       ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
-      ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners)}
+      ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${more ? next('edge-next') : ''}`
   }

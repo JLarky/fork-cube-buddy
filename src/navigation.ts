@@ -64,7 +64,9 @@ export class Navigation {
     else history.pushState({ buddy: id }, '', url)
     if (!current || !replace) this.index++
     this.pages.splice(this.index, Infinity, { id, name, restore, fresh })
-    if (this.pages.length > 64) {
+    // Long lessons can outlive the browser's history. Don't call back()
+    // for a snapshot whose browser entry has already been discarded.
+    if (this.pages.length > Math.min(64, history.length)) {
       this.pages.shift()
       this.index--
     }

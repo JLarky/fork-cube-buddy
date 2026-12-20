@@ -1,4 +1,4 @@
-import { corners, yellowCorners, yellowEdges, yellowPlan } from './last'
+import { corners, twistPlan, yellowCorners, yellowEdges, yellowPlan } from './last'
 import { pieceLocation } from '../cube'
 import type { Engine } from '../engine'
 import { holds, plan, sides, turn, type Places } from './method'
@@ -13,6 +13,7 @@ export type Here = {
   layers?: boolean
   yellow?: boolean
   edges?: boolean
+  corners?: boolean
   find?: boolean // a new pair or yellow cross shape
   active?: Spot
   finished?: Plan
@@ -27,10 +28,12 @@ function begin(at: Places, hold: string, last?: string): Here {
   const yellow = !beforeEdges && (layers || last === 'yellow-cross')
   const beforeCorners = beforeEdges ?? yellowEdges(at, hold)
   const edges = !beforeCorners && last !== 'yellow-corners'
-  const next = beforeCorners ?? yellowCorners(at, hold)
+  const beforeTwist = beforeCorners ?? yellowCorners(at, hold)
+  const corners = !beforeTwist
+  const next = beforeTwist ?? twistPlan(at, hold)
   const cross = !edge && (!last || last.length === 1)
   const find = (next?.part === 'last' && next.shape !== 'align') || (next?.part === 'pair' && next.center !== last)
-  return { at, hold, cross, layers, yellow, edges, find, active: next && { plan: next, step: 0 } }
+  return { at, hold, cross, layers, yellow, edges, corners, find, active: next && { plan: next, step: 0 } }
 }
 
 export function turnHold({ plan, step }: Spot) {
@@ -64,6 +67,9 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
       if (step + 1 < plan.steps.length) {
         const following = { plan, step: step + 1 }
         path.push({ at, hold: turnHold(following), active: following })
+      } else if (center === 'twist-corners') {
+        const next = twistPlan(at, hold)
+        path.push({ at, hold, find: !!next && next.shape !== 'bottom', active: next && { plan: next, step: 0 } })
       } else if (plan.part === 'last') path.push(begin(at, plan.hold, center))
       else {
         const solved = plan.part === 'pair' ? home(at, center) : at[center] === 'U' + center

@@ -343,3 +343,26 @@ test('with no corner in place, Live takes one trick, looks again and takes the s
   }
   assert.equal(history(engine, cube).at(-1).active, undefined)
 })
+
+test('Live follows both twists and quick bottom turns without changing the white-up hold', async () => {
+  const { history } = await load('learn/track')
+  const setup = "R' D' R D R' D' R D U' R' D' R D R' D' R D R' D' R D R' D' R D U"
+  const start = engine.apply(solved, setup.split(' ').map(m => byCenter('DF', m)).join(' '))
+  const cube = { start, before: [], made: [] }
+  assert.equal(history(engine, cube)[0].hold, 'DF')
+  for (const count of [8, 2, 1, 8, 1]) {
+    const { plan, step } = history(engine, cube).at(-1).active
+    assert.equal(plan.hold, 'UF')
+    const moves = plan.steps.slice(step).map(s => s.move)
+    const state = engine.apply(start, cube.made.join(' '))
+    const coach = new FollowCamera(engine, {
+      phase: 'turn', state, hold: plan.hold, move: moves[0], nextMoves: moves.slice(1),
+    })
+    const expected = moves.slice(0, count)
+    const after = engine.apply(state, expected.join(' '))
+    assert.deepEqual(scanViews(coach, Array(3).fill(after))?.moves, expected)
+    cube.made.push(...expected)
+  }
+  assert.equal(history(engine, cube).at(-1).active, undefined)
+  assert.equal(engine.apply(start, cube.made.join(' ')), solved)
+})

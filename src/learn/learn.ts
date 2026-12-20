@@ -120,14 +120,21 @@ export class Learn {
     const cross = cube.step === 'cross'
     const yellow = here.yellow && cube.step === 'yellow-cross'
     const edges = here.edges && cube.step === 'yellow-edges'
-    const result = cube.step === 'layers' || yellow || edges
-    const skippedCorners = here.edges && !active && cube.step === 'yellow-corners'
+    const corners = here.corners && cube.step === 'yellow-corners'
+    const result = cube.step === 'layers' || yellow || edges || corners
+    const twisting = cube.step.endsWith('twist-corners')
+    const first = twisting && here.corners && active
+    const over = 'U' + here.hold[1]
+    const skippedCorners = here.edges && !active && twisting
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
       if (cube.previous && !made.length && hold === cube.startHold && cube.step === nextStep(here)) {
         this.cube = cube.previous
         this.change({})
-      } else if (here.edges && cube.step === 'find-yellow-corners') this.change({ step: 'yellow-edges' })
+      } else if (first && finding) {
+        if (hold === here.hold) this.change({ step: 'yellow-corners' })
+        else this.change({ hold: hold === over ? here.hold : over })
+      } else if (here.edges && (corners || cube.step === 'find-yellow-corners')) this.change({ step: 'yellow-edges' })
       else if (here.yellow && (edges || skippedCorners || (cube.step.endsWith('yellow-edges') && (finding || !here.find))))
         this.change({ step: 'yellow-cross' })
       else if (here.layers && (cube.step === 'find-yellow-cross' || yellow)) this.change({ step: 'layers' })
@@ -138,13 +145,21 @@ export class Learn {
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
+    if (first && finding && hold !== first.plan.hold) {
+      const target = hold === here.hold ? over : first.plan.hold
+      return new Regrasp({ ...first.plan, hold: target }, here.at, hold, {
+        redraw: () => this.change({}, false),
+        done: hold => this.change({ hold, grip: hold }),
+        back,
+      })
+    }
     if (!result && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
       return new Regrasp(active.plan, here.at, hold, {
         redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    const old = !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const old = !twisting && !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
@@ -158,6 +173,7 @@ export class Learn {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
         if (cube.step === 'layers' && here.yellow) return this.change({ step: 'yellow-cross' })
         if (yellow && here.edges && active) return this.change({ step: 'yellow-edges' })
+        if (edges && here.corners && active) return this.change({ step: 'yellow-corners' })
         this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) })
       },
     })
@@ -345,7 +361,7 @@ export class Learn {
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
-            if (lesson.scene.centerMove && hold[0] !== 'D') screen.wideGrip = true
+            if (lesson.scene.centerMove && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
             if (lesson.scene.move.startsWith('f')) screen.wideTurn = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMoves = lesson.scene.nextMoves
