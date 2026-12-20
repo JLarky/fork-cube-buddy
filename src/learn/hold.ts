@@ -51,6 +51,12 @@ export function planLine(plan: Plan, step: number) {
     const opening = steps.length - 3
     let line = 'Get the pair ready.'
     if (plan.kind === 'out') line = 'Get the stuck piece out.'
+    if (plan.kind === 'park') line = step < opening && opening ? 'Line up the edge.' : 'Put the edge in its slot.'
+    if (plan.kind === 'join') {
+      if (step < opening && opening) line = 'Turn the corner on top of its edge.'
+      else if (step <= opening) line = 'Now they match. Take both out together.'
+      else line = 'Take both out together.'
+    }
     if (plan.kind === 'in') {
       const joined = plan.end === 'together'
       if (step < opening && opening) line = joined ? 'Line up the joined pair.' : 'Bring the corner over its slot.'

@@ -54,21 +54,58 @@ function distances(s: string) {
   return d
 }
 
-type Choice = { slot: string; hold: string; turns: string[]; n: number; key: number[] }
+type Choice = { slot: string; hold: string; turns: string[]; n: number; key: number[]; kind?: 'park' | 'join' }
+
+function cost(from: string, hold: string, turns: number, rest?: Choice) {
+  const [grasps, remaining, strain] = rest?.key ?? [0, 0, 0]
+  const adjacent = hold[1] === right(from) || right(hold) === from[1]
+  return [grasps + Number(hold !== from), turns + remaining, strain + Number(!adjacent)]
+}
+
+const parked = (p: Position, [f, r]: string) => p[0][0] === 'D' && p[1] === r + f
+const quarters = (turns: string[]) => turns.reduce((n, m) => n + (m.endsWith('2') ? 2 : 1), 0)
+
+// With white facing up, flip the edge into its slot. Bring the corner
+// directly over it before taking both out with one insertion left.
+function park(p: Position, s: string, hold: string) {
+  const [corner, edge] = p
+  const join = parked(p, s)
+  if (corner[0] !== 'D' || (!join && !edge.includes('D'))) return
+  const options: Choice[] = []
+  for (const m of moves(p, s)) {
+    if (m.slot !== s) continue
+    const q = go(p, m.turns)
+    if (join) {
+      if (go([corner], m.turns.slice(0, -3))[0] !== 'D' + s[1] + s[0]) continue
+      if (distances(s).get(q.join()) !== 1) continue
+    } else if (!parked(q, s)) continue
+    const rest = best(q, s, m.hold)!
+    const key = cost(hold, m.hold, quarters(m.turns), rest)
+    if (rest.n === 1) key[1] = quarters(m.turns) + quarters(rest.turns)
+    options.push({ ...m, n: join ? 2 : 3, kind: join ? 'join' : 'park', key })
+  }
+  return options.sort((a, b) => compare(a.key, b.key))[0]
+}
+
+// Rank pairs by their shortest route even when the lesson adds a trick.
 const memo = new Map<string, Choice>()
-function best(p: Position, s: string, hold: string): Choice | undefined {
-  const id = p.join() + s + hold
+function best(p: Position, s: string, hold: string, short = false): Choice | undefined {
+  const id = p.join() + s + hold + short
   if (memo.has(id)) return memo.get(id)
   const d = distances(s)
   const n = d.get(p.join())
   if (!n) return
+  const special = !short && n > 1 && park(p, s, hold)
+  if (special) {
+    memo.set(id, special)
+    return special
+  }
   const options: Choice[] = []
   for (const m of moves(p, s)) {
     const q = go(p, m.turns)
     if (d.get(q.join()) !== n - 1) continue
-    const [grasps, turns, strain] = best(q, s, m.hold)?.key ?? [0, 0, 0]
-    const adjacent = m.hold[1] === right(hold) || right(m.hold) === hold[1]
-    options.push({ ...m, n, key: [grasps + Number(m.hold !== hold), turns + m.turns.length, strain + Number(!adjacent)] })
+    const rest = best(q, s, m.hold, short)
+    options.push({ ...m, n, key: cost(hold, m.hold, m.turns.length, rest) })
   }
   const choice = options.sort((a, b) => compare(a.key, b.key))[0]
   memo.set(id, choice)
@@ -85,9 +122,9 @@ export function away(hold: string, location: string) {
 function choose(at: Places, hold: string, last?: string) {
   const options = pairs.filter(s => !home(at, s)).map(s => {
     const p = members(s).map(piece => at[piece])
-    const b = best(p, s, hold)!
+    const short = best(p, s, hold, true)!
     const distance = [...p, s].reduce((sum, x) => sum + away(hold, x), 0)
-    return { ...b, s, key: [Number(s !== last), distance, b.n, ...b.key] }
+    return { ...best(p, s, hold)!, s, key: [Number(s !== last), distance, short.n, ...short.key] }
   })
   return options.sort((a, b) => compare(a.key, b.key))[0]
 }
@@ -100,7 +137,7 @@ export function plan(at: Places, hold: string, last?: string) {
   const apart = middle !== 'D2' && p.turns.at(-1)!.endsWith("'") === (middle === 'D')
   return {
     ...p,
-    kind: p.n === 1 ? 'in' : stuck ? 'out' : 'ready',
+    kind: p.kind ?? (p.n === 1 ? 'in' : stuck ? 'out' : 'ready'),
     end: p.n === 1 ? (apart ? 'apart' : 'together') : undefined,
   } as const
 }
