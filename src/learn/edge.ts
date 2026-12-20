@@ -25,7 +25,7 @@ const letter = (local: string) => ` <button class="letter" data-action="learn-le
 
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
-  preview?: { target?: string; move: string; rest: string[]; wide: boolean; text: string }
+  preview?: ReturnType<typeof preview>
   solved?: boolean
   correction?: boolean
   plan?: string
@@ -93,15 +93,21 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
       }
     }
     if (yellow.yellowCorners && screen.startsWith('find-')) {
-      const front = frontCorners(at, hold)
-      const side = front[0].home ? 'left' : front[1].home ? 'right' : undefined
-      const title = shape === 'none' ? 'No corner is in its place yet'
-        : side ? `The front ${side} corner is in its place` : 'Neither front corner is in its place'
-      const look = 'Check the two front corners. Their three colors must match the centers. A twist is fine.'
-      const hint = shape === 'none' ? 'After one trick we’ll look again.'
-        : plan.hold !== hold ? 'Next we’ll turn the cube so one front corner is in place and the other shares its side color.'
-        : `Both corners share the color on the ${shape}.`
-      return { title, text: look + ' ' + hint, next: true, pair: { ...yellow, marks: front.map(({ piece }) => ({ piece })) } }
+      if (shape === 'none') return {
+        title: 'No corner is in its place yet', next: true,
+        text: 'We’ll do the trick once, then look again.',
+        pair: { ...yellow, marks: placed.map(piece => ({ piece })) },
+      }
+      const { piece } = frontCorners(at, plan.hold).find(c => c.home)!
+      const front = piece.includes(hold[1])
+      const side = piece.includes(byCenter(hold, 'R')) ? 'right' : 'left'
+      const hint = plan.hold === hold ? 'The other front corner shares its side color.'
+        : front ? 'We’ll bring it to the other front side.' : 'We’ll bring it to the front.'
+      return {
+        title: `The ${edgeName(piece.slice(1))} corner is in its place`, next: true,
+        text: `It’s at the ${front ? 'front' : 'back'} on the ${side}, even if twisted. ${hint}`,
+        pair: { ...yellow, marks: [{ piece }] },
+      }
     }
     if (yellow.yellowEdges && screen.startsWith('find-')) {
       const opposite = shape === 'opposite'
@@ -181,7 +187,7 @@ export function preview(active: NonNullable<Here['active']>, hold: string) {
   const wide = plan.part === 'last' && plan.steps[step].letter === 'f'
   const action = target ? `Turn the whole cube so ${colorName(target[1]).toLowerCase()} is in front`
     : wide ? 'Turn the front two layers clockwise' : say(local(hold, move))
-  return { target, move, wide, rest: plan.steps.slice(step + 1).map(s => s.move),
+  return { action, target, move, wide, rest: plan.steps.slice(step + 1).map(s => s.move),
     text: 'Next: ' + action[0].toLowerCase() + action.slice(1) + '.' }
 }
 
@@ -237,21 +243,28 @@ export class PlaceEdge {
     return this.scene.move?.endsWith('2') ? 1300 : 700
   }
 
-  render(above: string) {
+  render(above: string, live = false) {
     const { plan = '', title, text, move, finding, next: more } = this.scene
+    const instruction = live && this.scene.preview
     return `${plan}<h2>${title}</h2>
+      ${instruction ? `<strong class="find-action">${instruction.action}</strong>` : ''}
       ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
-      ${this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
+      ${!live && this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
       ${more ? next('edge-next') : ''}`
   }
-  options(): CubeOptions {
-    const { move, edge, placed = [] } = this.scene
+  options(live = false): CubeOptions {
+    const { edge, placed = [] } = this.scene
+    const preview = live ? this.scene.preview : undefined
+    const move = preview && !preview.target
+      ? preview.wide ? 'f' : local(this.hold, preview.move)
+      : this.scene.move
     return {
       steady: true,
+      ...(preview?.target && { orientation: preview.target, carry: this.hold }),
       move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
       reverseHalf: move === 'L2',
       duration: this.doing ? this.duration : undefined,

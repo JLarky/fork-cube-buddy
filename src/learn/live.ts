@@ -16,7 +16,6 @@ const messages = {
   watching: 'Watching your cube.',
   checking: 'Checking…',
   got: 'Got it!',
-  ready: "Start when you're ready",
   next: 'Press Next.',
   solved: 'You solved the cube!',
   lost: 'I lost track. Turn your cube slowly so I can see a few sides.',
@@ -130,7 +129,7 @@ export class LearnLive {
     }
     if (this.coach?.screen.phase === 'done' && !scanning)
       status = this.panel.closest('.learn')?.querySelector('.primary') ? 'next' : 'solved'
-    if (this.coach?.screen.find && !scanning && status !== 'lost') status = 'ready'
+    if (this.coach?.screen.find && !scanning && status !== 'lost') status = 'watching'
     const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]
@@ -141,7 +140,7 @@ export class LearnLive {
     if (!coach || document.hidden || this.failed) return
     const place = coach.place
     const { right } = this.hands
-    const decision = coach.read(frame, right === false)
+    const decision = coach.read(frame, right === undefined ? undefined : !right)
     if (decision.state) {
       this.recording?.add({ scanned: decision.state })
       this.rescan = false

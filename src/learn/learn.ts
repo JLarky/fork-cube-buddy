@@ -405,7 +405,7 @@ export class Learn {
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
-        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
+        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live)}
         ${done && !this.cube.made.length ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
           : btn('learn-change', t('Edit starting cube', 'Würfel ändern'), 'Pencil', 'link')}
         <dialog class="letter-key">
@@ -452,7 +452,7 @@ export class Learn {
         const half = screen.target ? halfway(hold, screen.target) : undefined
         this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
       }
-      return show(state, { orientation: hold, ...lesson.options() })
+      return show(state, { orientation: hold, ...lesson.options(!!this.live) })
     }
     const { cube, draft } = load(this.engine)
     usePalette()

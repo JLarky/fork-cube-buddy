@@ -67,6 +67,9 @@ export class FollowCamera {
   private matcher: LiveMatcher
   private center = new Stable()
   private candidate = new Stable()
+  private grip = new Stable()
+  private unexpectedPose = new Stable()
+  private unexpectedGrid = new Stable()
   private hits: number[] = []
   private voted?: string
   private ahead: { moves: string; state: string }[] = []
@@ -112,8 +115,9 @@ export class FollowCamera {
   }
 
   // The two workers can see the same video frame. Keep their votes separate.
-  private readPose(labels: string, at: number): Decision {
+  private readPose(labels: string, at: number, wrong: boolean): Decision {
     const move = this.matcher.pose(labels, this.ahead)
+    const unexpected = this.unexpectedPose.see(!wrong && move ? move : '', at)
     if (move === undefined) {
       this.scan ??= new Rebuild()
       const state = this.scan.read(this.engine, labels, at)
@@ -143,6 +147,7 @@ export class FollowCamera {
     // misalignment, should not send the learner to an undo screen.
     const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
     // During f the front layer can move before the middle catches up.
+    if (this.screen.find && !planned && unexpected < 1500) return { status: 'checking' }
     const delay = this.screen.wideTurn && move[0] === (this.screen.target ?? this.screen.hold)[1] ? 1000 : 500
     if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < delay)) return { status: 'checking' }
     this.done = true
@@ -150,7 +155,7 @@ export class FollowCamera {
   }
 
   // `wrong`: we can see that the cube is held differently.
-  read({ at, full = [], detail, pose }: Frame, wrong = false): Decision {
+  read({ at, full = [], detail, pose }: Frame, wrong?: boolean): Decision {
     const { state, hold, phase, target } = this.screen
     if (!this.done && this.screen.rescan) {
       this.scan ??= new Rebuild()
@@ -160,7 +165,13 @@ export class FollowCamera {
       return { status: 'got', state: found }
     }
     if (this.done || phase === 'done') return { status: 'got' }
-    if (pose && phase === 'turn') return this.readPose(pose, at)
+    // A front center alone cannot distinguish a flip. The pose guide
+    // checks both axes, including when there are no sticker grids.
+    if (target && this.grip.see(wrong === false ? target : '', at) >= 800) {
+      this.done = true
+      return { status: 'got', confirm: true }
+    }
+    if (pose && phase === 'turn') return this.readPose(pose, at, !!wrong)
     const wide = this.matcher.grids(full) ?? []
     const close = detail ? this.matcher.grids(detail) ?? [] : []
     // A grid shifted by one sticker can put an edge at the center. Judge
@@ -191,18 +202,18 @@ export class FollowCamera {
 
     // A Find screen may see either the new grip or the turns that follow it.
     // Let evidence of a turn win so the learner never has to repeat it.
-    const newGrip = this.screen.find && target && same && this.place &&
-      byCenter(hold, this.place) !== byCenter(target, this.place)
+    const changed = target && this.place && byCenter(hold, this.place) !== byCenter(target, this.place)
+    const newGrip = this.screen.find && changed && (!exact.size || same)
     if (phase === 'grasp' || phase === 'yellow' || newGrip) {
       if (target && !this.place) return { status: 'confirm' }
-      const facing = target ? face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
+      const facing = target ? changed && face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
       if (wrong) {
         this.candidate.see('', at)
         return { status: 'hold' }
       }
       // The learner may already have started the next turn. Confirm
       // the hold by its center, then let the new screen check the turn.
-      const duration = this.candidate.see(facing && (phase === 'grasp' || same) ? face ?? '' : '', at)
+      const duration = this.candidate.see(facing && (phase === 'grasp' || newGrip || same) ? face ?? '' : '', at)
       if (duration >= 800 && this.candidate.frames >= 4) {
         this.done = true
         return { status: 'got', confirm: true }
@@ -216,11 +227,12 @@ export class FollowCamera {
     const [winner] = exact
     if (exact.has('')) this.hits = []
     const planned = winner === this.screen.move || this.ahead.some(p => p.moves === winner)
+    const unexpected = this.unexpectedGrid.see(!wrong && exact.size === 1 && winner ? winner : '', at)
     if (winner && exact.size === 1 && (!partial || planned)) {
       this.hits = winner === this.voted ? this.hits.filter((t) => at - t <= 1200) : []
       this.voted = winner
       this.hits.push(at)
-      if (this.hits.length < 3) return { status: 'checking' }
+      if (this.hits.length < 3 || (this.screen.find && !planned && unexpected < 1500)) return { status: 'checking' }
       this.done = true
       if (!this.place || held >= 650) this.teach(target ?? hold, at)
       return { status: 'got', moves: winner.split(' ') }
@@ -232,8 +244,8 @@ export class FollowCamera {
     if (this.recovery) {
       const moves = this.recovery.read(this.engine, state, views, at)
       const fitsNow = moves && !exact.size && fits(this.engine.apply(state, moves.join(' ')), views)
-      const elapsed = this.candidate.see(fitsNow ? moves.join(' ') : '', at)
-      if (fitsNow && this.candidate.frames >= 3 && elapsed >= 450) {
+      const elapsed = this.candidate.see(fitsNow && (!this.screen.find || !wrong) ? moves.join(' ') : '', at)
+      if (fitsNow && this.candidate.frames >= 3 && elapsed >= (this.screen.find ? 1500 : 450)) {
         this.done = true
         return { status: 'got', moves }
       }
