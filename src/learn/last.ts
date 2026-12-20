@@ -55,3 +55,68 @@ export function yellowEdges(at: Places, from: string) {
   const placed = pair.flatMap(c => ['D' + c, c])
   return { part: 'last' as const, center: 'yellow-edges', shape, placed, from, hold, during: hold, steps }
 }
+
+// A twist changes sticker order but not the corner's three colors.
+const key = (s: string) => [...s].sort().join('')
+export const corners = sides.map(f => 'D' + f + byCenter('D' + f, 'R'))
+
+export function frontCorners(at: Places, hold: string) {
+  return ['L', 'R'].map(side => {
+    const place = key(hold + byCenter(hold, side))
+    const piece = corners.find(c => key(at[c]) === place)!
+    return { piece, home: key(piece) === place }
+  })
+}
+
+export function yellowCorners(at: Places, from: string) {
+  const front = frontCorners(at, from)
+  if (front.every(c => c.home)) return
+  let hold = from
+  let shape: 'none' | 'right' | 'left' = 'none'
+  for (const face of ['F', 'R', 'L', 'B']) {
+    const candidate = 'D' + byCenter(from, face)
+    const [left, right] = frontCorners(at, candidate)
+    if (right.home && left.piece.includes(byCenter(candidate, 'R'))) shape = 'right'
+    else if (left.home && right.piece.includes(byCenter(candidate, 'L'))) shape = 'left'
+    else continue
+    hold = candidate
+    break
+  }
+  const letters = shape === 'left' ? "U' L' U R U' L U R'" : "U R U' L' U R' U' L"
+  const steps = letters.split(' ').map(letter => ({ letter, move: byCenter(hold, letter) }))
+  const placed = frontCorners(at, hold).map(c => c.piece)
+  return { part: 'last' as const, center: 'yellow-corners', shape, placed, from, hold, during: hold, steps }
+}
+
+// White on top. Pick the working corner once, then move only the bottom
+// layer between tricks, even while the rest of the cube looks scrambled.
+export function twistPlan(at: Places, from: string) {
+  if (corners.every(piece => piece === at[piece])) return
+  const first = from[0] === 'D'
+  const over = 'U' + from[1]
+  const working = (hold: string) => {
+    const place = key('D' + hold[1] + byCenter(hold, 'R'))
+    return corners.find(c => key(at[c]) === place)!
+  }
+  const hold = first ? ['F', 'R', 'L', 'B'].map(face => 'U' + byCenter(over, face))
+    .find(h => at[working(h)][0] !== 'D')! : from
+  const piece = working(hold)
+  const yellow = at[piece][0]
+  const shape = yellow === 'D' ? 'bottom' : yellow === hold[1] ? 'front' : 'right'
+  const last = corners.every(c => at[c][0] === 'D')
+  const steps = []
+  if (shape === 'bottom') {
+    // Group consecutive turns so Live can see them together.
+    const waiting = corners.filter(c => at[c][0] !== 'D')
+    const target = key(at[piece])
+    let positions = last ? [at[piece]] : waiting.map(c => at[c])
+    do {
+      steps.push({ letter: "D'", move: "D'" })
+      positions = positions.map(p => turn(p, "D'"))
+    } while (steps.length < 4 && (last ? positions[0] !== piece : !positions.some(p => key(p) === target)))
+  } else {
+    const trick = shape === 'front' ? "U R U' R'" : "R U R' U'"
+    for (const letter of (trick + ' ' + trick).split(' ')) steps.push({ letter, move: byCenter(hold, letter) })
+  }
+  return { part: 'last' as const, center: 'twist-corners', shape, first, last, from, hold, during: hold, placed: [piece], steps }
+}

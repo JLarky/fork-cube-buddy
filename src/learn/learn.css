@@ -144,3 +144,16 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .learn .lesson-steps { margin-inline:195px }
 }
 .learn [data-action=learn-side-scan][hidden] { display:none }
+
+.learn h2 .letter { padding:4px 8px; color:var(--accent); cursor:pointer; border:1px solid var(--border); background:var(--panel); border-radius:6px; vertical-align:middle }
+.letter-key { margin:auto; padding:22px; width:min(90vw,440px); color:var(--text); background:var(--panel); border:1px solid var(--border); border-radius:12px; text-align:left }
+.letter-key::backdrop { background:#000a }
+.letter-key p { margin:12px 0; font-size:17px }
+.letter-key b { color:var(--accent) }
+.learn.complete .cross-progress, .learn:has([data-action=learn-return]) .cross-progress { display:none }
+.learn .find-action { font-size:clamp(20px, 3vw, 26px); line-height:1.2; color:var(--accent) }
+.learn:has(.live-panel:not(.manual)) .btn.primary:not(:hover) {
+  background:transparent;
+  border-color:var(--border);
+  color:var(--text);
+}

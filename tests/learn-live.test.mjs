@@ -321,3 +321,147 @@ test('Live gives the middle layer time to catch up during a wide front turn', ()
   for (let at = 0; at < 900; at += 100) assert.equal(coach.read({ at, pose }).moves, undefined)
   assert.deepEqual(coach.read({ at: 1000, pose }).moves, ['R'])
 })
+
+test('with no corner in place, Live takes one trick, looks again and takes the second', async () => {
+  const { history } = await load('learn/track')
+  const setup = "U R U' L' U R' U' L U2 R U' L' U R' U' L U'"
+  const start = engine.apply(solved, setup.split(' ').map(m => byCenter('DF', m)).join(' '))
+  const cube = { start, before: [], made: [] }
+  for (let i = 0; i < 2; i++) {
+    const { find, active: { plan } } = history(engine, cube).at(-1)
+    assert.ok(find && plan.center === 'yellow-corners')
+    assert.equal(plan.shape === 'none', i === 0)
+    const state = engine.apply(start, cube.made.join(' '))
+    const moves = plan.steps.map(s => s.move)
+    const coach = new FollowCamera(engine, {
+      phase: 'turn', state, hold: plan.hold, move: moves[0], nextMoves: moves.slice(1),
+    })
+    const after = engine.apply(state, moves.join(' '))
+    const read = scanViews(coach, Array(3).fill(after))
+    assert.deepEqual(read?.moves, moves)
+    cube.made.push(...read.moves)
+  }
+  assert.equal(history(engine, cube).at(-1).active, undefined)
+})
+
+test('Live follows both twists and quick bottom turns without changing the white-up hold', async () => {
+  const { history } = await load('learn/track')
+  const setup = "R' D' R D R' D' R D U' R' D' R D R' D' R D R' D' R D R' D' R D U"
+  const start = engine.apply(solved, setup.split(' ').map(m => byCenter('DF', m)).join(' '))
+  const cube = { start, before: [], made: [] }
+  assert.equal(history(engine, cube)[0].hold, 'DF')
+  for (const count of [8, 2, 1, 8, 1]) {
+    const { plan, step } = history(engine, cube).at(-1).active
+    assert.equal(plan.hold, 'UF')
+    const moves = plan.steps.slice(step).map(s => s.move)
+    const state = engine.apply(start, cube.made.join(' '))
+    const coach = new FollowCamera(engine, {
+      phase: 'turn', state, hold: plan.hold, move: moves[0], nextMoves: moves.slice(1),
+    })
+    if (count === 8) {
+      const trick = plan.shape === 'right' ? "R U R' U'" : "U R U' R'"
+      assert.equal(moves.join(' '), trick + ' ' + trick)
+    }
+    const expected = moves.slice(0, count)
+    const after = engine.apply(state, expected.join(' '))
+    assert.deepEqual(scanViews(coach, Array(3).fill(after))?.moves, expected)
+    cube.made.push(...expected)
+  }
+  assert.equal(history(engine, cube).at(-1).active, undefined)
+  assert.equal(engine.apply(start, cube.made.join(' ')), solved)
+})
+
+test('Continue restores the physical cube and lesson independently in each tab', async () => {
+  const { save, load: resume } = await load('learn/store')
+  const storage = () => {
+    const data = new Map()
+    return { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v) }
+  }
+  const previous = ['sessionStorage', 'localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis, k))
+  const tab = storage()
+  try {
+    for (const [key, value] of [['localStorage', storage()], ['sessionStorage', tab]])
+      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    const cube = { start: solved, before: [], step: 'red', made: ['D'], real: ['D', 'R'], hold: 'DF', grip: 'DR', startHold: 'DB' }
+    save(engine, { cube })
+    globalThis.sessionStorage = storage()
+    assert.deepEqual(JSON.parse(JSON.stringify(resume(engine).cube)), cube)
+    save(engine, { cube: { ...cube, made: [] } })
+    globalThis.sessionStorage = tab
+    assert.deepEqual(JSON.parse(JSON.stringify(resume(engine).cube)), cube)
+  } finally {
+    for (const [i, key] of ['sessionStorage', 'localStorage'].entries())
+      if (previous[i]) Object.defineProperty(globalThis, key, previous[i])
+      else delete globalThis[key]
+  }
+})
+
+test('Back and Restart undo one real turn at a time, including wide and twist holds', async () => {
+  const { correction } = await load('learn/store')
+  for (const [grip, real] of [['DF', ["D'", 'R2']], ['BR', ['L', 'D', 'B']], ['UF', ['R', "U'", "R'"]]]) {
+    const cube = { grip, real, made: [] }
+    let state = engine.apply(solved, real.join(' '))
+    for (let i = real.length; i; i--) {
+      const fix = correction(cube)
+      assert.equal(fix.hold, grip)
+      state = engine.apply(state, fix.move)
+      cube.real = fix.after
+      assert.equal(state, engine.apply(solved, cube.real.join(' ')))
+    }
+    assert.equal(correction(cube), undefined)
+    assert.equal(state, solved)
+  }
+})
+
+// Load the lesson controller without starting a browser or camera.
+async function lessonController(redraw) {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { language: 'en' } })
+    globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
+    const { module: { Learn } } = await runnerImport('./src/learn/learn.ts', {
+      configFile: false,
+      plugins: [{
+        name: 'skip-styles', enforce: 'pre',
+        resolveId(id) { if (id.endsWith('.css')) return 'virtual:empty' },
+        load(id) { if (id === 'virtual:empty') return 'export {}' },
+      }],
+    })
+    return new Learn(engine, { redraw })
+  } finally {
+    delete globalThis.document
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  }
+}
+
+test('a late press or held key cannot mark another turn after Live advances', async () => {
+  const lesson = await lessonController()
+  lesson.live = { leaving() {}, confirm() {} }
+  lesson.observed({ confirm: true })
+  const at = lesson.automaticAt
+  let actions = 0
+  lesson.cube = { hold: 'DF' }
+  lesson.lesson = { action: () => actions++ }
+  lesson.action('edge-did')
+  assert.equal(actions, 0)
+  assert(lesson.blockAdvance(false, at + 699))
+  assert(!lesson.blockAdvance(false, at + 700))
+  assert(lesson.blockAdvance(true, at + 900))
+  lesson.live = undefined
+  lesson.action('edge-did')
+  assert.equal(actions, 1)
+})
+
+test('matching the real cube during undo restarts tracking on the same correction', async () => {
+  const state = engine.apply(solved, 'R')
+  let coach
+  const lesson = await lessonController(() => {
+    coach = new FollowCamera(engine, { phase: 'turn', hold: 'DF', state, move: "R'" })
+  })
+  lesson.cube = { start: solved, before: [], made: [], real: ['R'], hold: 'DF' }
+  lesson.correction = {}
+  lesson.observed({ state })
+  assert.deepEqual(feed(coach, frame(solved, 'F'), 3).moves, ["R'"])
+  assert.deepEqual(lesson.cube.real, ['R'])
+})

@@ -407,6 +407,14 @@ export class LiveMatcher {
     return labels.join('')
   }
 
+  // Two quick bottom turns and a single half turn describe the same cube.
+  // Count that state once, using the lesson's turns when they coincide.
+  private candidates(ahead: Planned[]) {
+    const singles = moves.map((move, i) => ({ moves: move, state: this.states[i] }))
+    if (!ahead.length) return singles
+    return [...singles.filter(s => !ahead.some(p => p.state === s.state)), ...ahead]
+  }
+
   pose(labels: string, ahead: Planned[] = []) {
     const counts = Array(6).fill(0)
     const seen: number[] = []
@@ -417,8 +425,7 @@ export class LiveMatcher {
     }
     if (seen.length < 9 || counts.filter(n => n >= 3).length < 2) return
     const misses = (state: string) => seen.filter(i => state[i] !== labels[i]).length
-    const options = moves.map((move, i) => ({ move, errors: misses(this.states[i]) }))
-    for (const p of ahead) options.push({ move: p.moves, errors: misses(p.state) })
+    const options = this.candidates(ahead).map(p => ({ move: p.moves, errors: misses(p.state) }))
     const [best, second] = options.sort((a, b) => a.errors - b.errors)
     if (best.errors * 12 <= seen.length && second.errors >= best.errors + 2) return best.move
   }
@@ -432,9 +439,7 @@ export class LiveMatcher {
     const total = counts.reduce((a, b) => a + b, 0)
     if (partial ? total < 12 || Math.max(...counts) < 8 : total < 14) return []
     const fits = (state: string) => grids.every(v => !errors(state, v.offset, v.grid))
-    const matches = moves.filter((_, i) => fits(this.states[i]))
-    for (const p of ahead) if (fits(p.state)) matches.push(p.moves)
-    return matches
+    return this.candidates(ahead).filter(p => fits(p.state)).map(p => p.moves)
   }
 
   // Learn also needs aligned grids when a missed sequence puts the cube

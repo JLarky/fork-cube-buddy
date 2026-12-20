@@ -9,6 +9,8 @@ import { COLORS } from './palette'
 export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
+  reverseHalf?: boolean
+  still?: boolean
   once?: boolean // show the move one time, then rest before it
   twice?: boolean // a half turn in two steps
   duration?: number // a single timed move instead of a repeating lesson preview
@@ -28,6 +30,8 @@ export type CubeOptions = {
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
   progressPieces?: string[]
+  twisting?: boolean
+  yellowCorners?: boolean
   yellowEdges?: boolean
   yellowCross?: boolean
   tilted?: HTMLCanvasElement
@@ -507,7 +511,7 @@ class CrossProgress {
     document.addEventListener('visibilitychange', this.request)
   }
 
-  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = [], yellowHold?: string, edges = false) {
+  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = [], yellowHold?: string, edges = false, corners = false, twisting = false) {
     this.yellowHold = yellowHold ? held(yellowHold) : undefined
     this.observer.disconnect()
     this.resize.disconnect()
@@ -521,9 +525,12 @@ class CrossProgress {
       const placed = (stickers.length === 2 && at.y === 1 ||
         extra.some(piece => piece.length === stickers.length && stickers.every(({ index }) => piece.includes(state[index])))) &&
         stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)])
+      const cornerHome = corners && stickers.length === 3 && stickers.every(({ index }) =>
+        stickers.some(s => faces[Math.floor(s.index / 9)] === state[index]))
       for (const { axis, index } of stickers) {
-        const colored = yellowHold
-          ? at.y !== -1 || (stickers.length < 3 && axis === 1 && state[index] === 'D') ||
+        const colored = twisting ? at.y === -1 && (stickers.length < 3 || stickers.some(s =>
+          Math.floor(s.index / 9) === 3 && state[s.index] === 'D')) : yellowHold
+          ? at.y !== -1 || cornerHome || (stickers.length < 3 && axis === 1 && state[index] === 'D') ||
             (edges && stickers.length === 2 && stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)]))
           : center || placed
         const color = new T.Color(COLORS[colored ? state[index] : '?'])
@@ -614,6 +621,7 @@ export class Cube {
   private wake = 0
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
+  private still = false
   private once = false
   private twice = false
   private interactive = false
@@ -654,6 +662,8 @@ export class Cube {
       move,
       duration,
       once = false,
+      reverseHalf = false,
+      still = false,
       twice = false,
       piece,
       view = 'F',
@@ -673,7 +683,7 @@ export class Cube {
       behind,
       progress,
       progressPieces,
-      yellowCross, yellowEdges,
+      yellowCross, yellowEdges, yellowCorners, twisting,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -697,7 +707,8 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges)
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
+    this.still = still
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
@@ -779,7 +790,7 @@ export class Cube {
       const axis = normal[whole >= 0 ? 'RUF'[whole] : slice >= 0 ? 'LDF'[slice] : face.toUpperCase()]
       const inner = n === 3 ? [1] : [] // a 2x2 has no slice between its faces
       const layers = whole >= 0 ? undefined : slice >= 0 ? inner : face === face.toUpperCase() ? [0] : [0, ...inner]
-      const sign = move.endsWith("'") ? 1 : -1
+      const sign = move.endsWith("'") || (reverseHalf && move.endsWith('2')) ? 1 : -1
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.aim(axis, sign)
     }
@@ -876,10 +887,10 @@ export class Cube {
     let grip = this.orientation
     if (this.carried) {
       // Show the old grip for a moment, then turn the cube over slowly.
-      const fraction = T.MathUtils.smoothstep(now - this.start, 900, 3300)
+      const fraction = this.still ? 0 : T.MathUtils.smoothstep(now - this.start, 900, 3300)
       grip = this.carried.clone().slerp(this.orientation, fraction)
       if (fraction === 1) this.carried = undefined
-      this.request()
+      if (!this.still) this.request()
     } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)
@@ -900,7 +911,7 @@ export class Cube {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
       const elapsed = Math.max(0, now - this.start)
-      const over = this.once && delay > 0 && elapsed >= duration + 2 * delay
+      const over = this.once && delay > 0 && (this.still || elapsed >= duration + 2 * delay)
       const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
       const part = (from: number, to: number) =>
         T.MathUtils.smoothstep(t, delay + from * duration, delay + to * duration)

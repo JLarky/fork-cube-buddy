@@ -1,4 +1,4 @@
-import { yellowEdges, yellowPlan } from './last'
+import { corners, twistPlan, yellowCorners, yellowEdges, yellowPlan } from './last'
 import { pieceLocation } from '../cube'
 import type { Engine } from '../engine'
 import { holds, plan, sides, turn, type Places } from './method'
@@ -12,6 +12,8 @@ export type Here = {
   cross?: boolean // the cross result can be shown at this point
   layers?: boolean
   yellow?: boolean
+  edges?: boolean
+  corners?: boolean
   find?: boolean // a new pair or yellow cross shape
   active?: Spot
   finished?: Plan
@@ -23,11 +25,15 @@ function begin(at: Places, hold: string, last?: string): Here {
   const early = edge ?? pairPlan(at, hold, last)
   const layers = !early && !last?.startsWith('yellow-')
   const beforeEdges = early ?? yellowPlan(at, hold)
-  const yellow = !beforeEdges && last !== 'yellow-edges'
-  const next = beforeEdges ?? yellowEdges(at, hold)
+  const yellow = !beforeEdges && (layers || last === 'yellow-cross')
+  const beforeCorners = beforeEdges ?? yellowEdges(at, hold)
+  const edges = !beforeCorners && last !== 'yellow-corners'
+  const beforeTwist = beforeCorners ?? yellowCorners(at, hold)
+  const corners = !beforeTwist
+  const next = beforeTwist ?? twistPlan(at, hold)
   const cross = !edge && (!last || last.length === 1)
   const find = (next?.part === 'last' && next.shape !== 'align') || (next?.part === 'pair' && next.center !== last)
-  return { at, hold, cross, layers, yellow, find, active: next && { plan: next, step: 0 } }
+  return { at, hold, cross, layers, yellow, edges, corners, find, active: next && { plan: next, step: 0 } }
 }
 
 export function turnHold({ plan, step }: Spot) {
@@ -61,6 +67,9 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
       if (step + 1 < plan.steps.length) {
         const following = { plan, step: step + 1 }
         path.push({ at, hold: turnHold(following), active: following })
+      } else if (center === 'twist-corners') {
+        const next = twistPlan(at, hold)
+        path.push({ at, hold, find: !!next && next.shape !== 'bottom', active: next && { plan: next, step: 0 } })
       } else if (plan.part === 'last') path.push(begin(at, plan.hold, center))
       else {
         const solved = plan.part === 'pair' ? home(at, center) : at[center] === 'U' + center
@@ -80,5 +89,6 @@ export function history(engine: Engine, cube: Cube) {
   const start = Object.fromEntries(sides.map((c) => [c, pieceLocation(state, 'U' + c)]))
   for (const piece of pairs.flatMap(members)) start[piece] = pieceLocation(state, piece)
   for (const c of sides) start['D' + c] = pieceLocation(state, 'D' + c)
+  for (const c of corners) start[c] = pieceLocation(state, c)
   return follow(start, cube.made, cube.startHold)
 }

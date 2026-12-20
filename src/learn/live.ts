@@ -16,13 +16,16 @@ const messages = {
   watching: 'Watching your cube.',
   checking: 'Checking…',
   got: 'Got it!',
+  camera: 'Hold your cube up to the camera.',
+  tilt: 'Tilt the cube so I can see the top and a side.',
+  solved: 'You solved the cube!',
   lost: 'I lost track. Turn your cube slowly so I can see a few sides.',
   baseline: 'Show me your cube for a moment.',
   hold: 'Hold your cube like the picture.',
   confirm: 'Confirm the hold once so I can learn your view.',
   failed: 'No camera. You can still use the buttons.',
 }
-const asksHold = ({ phase }: Screen) => phase === 'grasp' || phase === 'yellow'
+const asksHold = ({ phase, target }: Screen) => !!target || phase === 'grasp' || phase === 'yellow'
 type Entry = Frame & { id: number; screen: Screen; place?: string; decision: Decision }
 
 // The video belongs to this session. Only the matcher and its evidence
@@ -39,6 +42,8 @@ export class LearnLive {
   private timer?: number
   private started = false
   private failed = false
+  private lostSince?: number
+  private disposed = false
   private feedbackUntil = 0
   private manual = false
   private place?: string
@@ -53,6 +58,10 @@ export class LearnLive {
   private progress = document.createElement('div')
   private link = document.createElement('button')
 
+  get wrongHold() {
+    return this.hands.right === false
+  }
+
   get scanning() {
     return this.rescan || this.hands.scanning
   }
@@ -66,7 +75,7 @@ export class LearnLive {
     private engine: Engine,
     private palette: RGB[] | undefined,
     private advance: (decision: Decision) => void,
-    private hide: () => void,
+    private redraw: () => void,
   ) {
     this.panel.className = 'live-panel'
     this.status.className = 'live-status'
@@ -78,7 +87,7 @@ export class LearnLive {
         ${tool('learn-flip', 'Switch camera', 'SwitchCamera')}${mirrorTool()}
       </div>`
     this.progress.className = 'scan-progress'
-    this.progress.innerHTML = (palette ?? defaultPalette).map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
+    this.progress.innerHTML = defaultPalette.map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
     this.link.textContent = 'Scan side by side instead'
     this.link.dataset.action = 'learn-side-scan'
     this.link.hidden = this.progress.hidden = true
@@ -102,8 +111,24 @@ export class LearnLive {
     document.addEventListener('visibilitychange', this.visibility)
   }
 
-  private visibility = () => {
-    if (document.hidden) this.hide()
+  private visibility = async () => {
+    if (document.hidden) {
+      clearTimeout(this.timer)
+      this.recording?.stop()
+      this.hands.reset()
+      this.camera.dispose()
+      this.started = false
+      return
+    }
+    const permission = await navigator.permissions?.query({ name: 'camera' }).catch(() => undefined)
+    if (document.hidden || this.disposed) return
+    if (permission && permission.state !== 'granted') {
+      this.failed = true
+      this.message('failed')
+      return
+    }
+    this.failed = false
+    this.redraw()
   }
 
   private message(status: keyof typeof messages) {
@@ -120,6 +145,16 @@ export class LearnLive {
       const sides = this.coach?.scanned
       Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!sides?.[i]))
     }
+    if (this.failed && this.rescan) {
+      this.link.hidden = false
+      this.link.textContent = 'Enter the colors'
+      this.link.dataset.action = 'learn-enter-current'
+    }
+    if (this.coach?.screen.phase === 'done' && !scanning) status = 'solved'
+    if (status === 'lost' || status === 'baseline') this.lostSince ??= performance.now()
+    else this.lostSince = undefined
+    this.panel.classList.toggle('manual', this.failed || status === 'confirm' ||
+      (this.lostSince !== undefined && performance.now() - this.lostSince >= 2500))
     const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]
@@ -130,7 +165,7 @@ export class LearnLive {
     if (!coach || document.hidden || this.failed) return
     const place = coach.place
     const { right } = this.hands
-    const decision = coach.read(frame, right === false)
+    const decision = coach.read(frame, right === undefined ? undefined : !right)
     if (decision.state) {
       this.recording?.add({ scanned: decision.state })
       this.rescan = false
@@ -147,7 +182,7 @@ export class LearnLive {
     this.trim(frame.at)
     // Once we see how the cube is held, nobody has to confirm it.
     const status = decision.status === 'confirm' && right !== undefined ? (right ? 'checking' : 'hold') : decision.status
-    this.message(frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
+    this.message(!coach.screen.find && frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
     if (!decision.moves && !decision.confirm && !decision.state) return
     if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
@@ -249,7 +284,9 @@ export class LearnLive {
     this.screenAt = performance.now()
     this.id++
     this.coach = new FollowCamera(this.engine, screen, this.palette, this.place)
-    this.message(this.rescan ? 'rescan' : screen.phase === 'done' || performance.now() < this.feedbackUntil ? 'got' : 'watching')
+    this.message(this.rescan ? 'rescan' : asksHold(screen) ? 'camera' :
+      screen.phase === 'placed' || performance.now() < this.feedbackUntil ? 'got' : 'watching')
+    if (document.hidden) return
     if (!this.started) {
       this.started = true
       void this.camera.start()
@@ -259,6 +296,7 @@ export class LearnLive {
   }
 
   dispose() {
+    this.disposed = true
     clearTimeout(this.dismiss)
     clearTimeout(this.fallback)
     this.recording?.stop()

@@ -7,13 +7,13 @@ import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, icon, next, t } from '../ui'
-import { between, byCenter } from './method'
+import { byCenter, local } from './method'
 import { LearnLive } from './live'
 import type { Decision, Screen } from './follow-camera'
-import { lessonScene, PlaceEdge } from './edge'
+import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, reach, restart, settle, stepBar, stepOf } from './steps'
-import { address, fromAddress, load, now, offer, save, type Cube } from './store'
+import { address, correction, fromAddress, load, now, save, type Cube } from './store'
 import { history, turnHold } from './track'
 
 type Callbacks = {
@@ -32,10 +32,18 @@ let latest: Run = {}
 // teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
 // address and what is saved, so a reload and browser Back work the same way.
 export class Learn {
+  private invalid = false
   private live?: LearnLive
+  private automaticAt = -Infinity
+  private yellowVerified = false
+
+  blockAdvance(repeat = false, at = performance.now()) {
+    return !!this.live && (repeat || at - this.automaticAt < 700)
+  }
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
+  private correction?: PlaceEdge
   private lesson?: TurnOver | Regrasp | PlaceEdge
   private savedAt = 0
   private sides = 0
@@ -73,10 +81,14 @@ export class Learn {
       draft.before = undefined
       save(this.engine, { draft })
     }
+    this.invalid = false
     if (!path) return
     if (path.startsWith('cube/')) {
       const typed = fromAddress(this.engine, path)
-      if (!typed) return
+      if (!typed) {
+        this.invalid = true
+        return
+      }
       const linked = settle(this.engine, typed)
       // The same cube keeps its colors, review and progress from this tab.
       const same = cube?.start === linked.start
@@ -85,13 +97,13 @@ export class Learn {
       const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
       // An address someone typed says what the cube is like. Only our own
       // pages, with a state from navigation.ts, can have undone turns.
-      const ours = mine && window.history.state?.buddy ? cube : undefined
+      const ours = mine && (window.history.state?.buddy || address(cube) === path) ? cube : undefined
       const real = ours?.real ?? linked.made
       const grip = ours?.grip ?? linked.hold
       this.cube = reach(this.engine, { ...(same ? cube : {}), previous: mine ? cube.previous : undefined, ...linked, reached, real, grip })
       this.run.cube = this.cube
       save(this.engine, { cube: this.cube })
-      this.lesson = this.screen(this.cube)
+      this.prepare()
       return
     }
     const entered = draft?.setup ?? (cube && review(cube))
@@ -108,7 +120,7 @@ export class Learn {
     // Change the turns, and take the step that fits them.
     const go = (moves: string[], wish?: string, did = false) =>
       this.change(afterTurns(engine, cube, moves, wish, did))
-    if (cube.step === 'yellow')
+    if (cube.step === 'yellow' && now(engine, cube) !== solved)
       return new TurnOver(
         cube,
         (changes) => this.change(changes),
@@ -119,29 +131,49 @@ export class Learn {
     const finding = cube.step.startsWith('find-')
     const cross = cube.step === 'cross'
     const yellow = here.yellow && cube.step === 'yellow-cross'
-    const result = cube.step === 'layers' || yellow
+    const edges = here.edges && cube.step === 'yellow-edges'
+    const corners = here.corners && cube.step === 'yellow-corners'
+    const result = cube.step === 'layers' || yellow || edges || corners
+    const twisting = cube.step.endsWith('twist-corners')
+    const first = twisting && here.corners && active
+    const over = 'U' + here.hold[1]
+    const skippedCorners = here.edges && !active && twisting
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
       if (cube.previous && !made.length && hold === cube.startHold && cube.step === nextStep(here)) {
         this.cube = cube.previous
         this.change({})
-      } else if (here.yellow && cube.step.endsWith('yellow-edges') && (finding || !here.find)) this.change({ step: 'yellow-cross' })
+      } else if (first && finding) {
+        if (hold === here.hold) this.change({ step: 'yellow-corners' })
+        else this.change({ hold: hold === over ? here.hold : over })
+      } else if (here.edges && (corners || cube.step === 'find-yellow-corners')) this.change({ step: 'yellow-edges' })
+      else if (here.yellow && (edges || skippedCorners || (cube.step.endsWith('yellow-edges') && (finding || !here.find))))
+        this.change({ step: 'yellow-cross' })
       else if (here.layers && (cube.step === 'find-yellow-cross' || yellow)) this.change({ step: 'layers' })
       else if (!result && !cross && !ended && here.find && !finding) this.change({ step: nextStep(here) })
       else if (!cross && here.cross) this.change({ step: 'cross' })
       else if (!cross && finished && !ended) this.change({ step: stepOf(finished) })
-      else if (made.length) go(made.slice(0, -1), cube.step === 'find-yellow-edges' ? 'yellow-edges' : cube.step)
+      else if (made.length) go(made.slice(0, -1), skippedCorners || cube.step === 'find-yellow-edges' ? 'yellow-edges' : cube.step)
       else this.change({ step: 'yellow' })
     }
     const { hold } = cube
+    if (first && finding && hold !== first.plan.hold) {
+      const target = hold === here.hold ? over : first.plan.hold
+      return new Regrasp({ ...first.plan, hold: target }, here.at, hold, {
+        redraw: () => this.change({}, false),
+        done: hold => this.change({ hold, grip: hold }),
+        back,
+      })
+    }
     if (!result && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
       return new Regrasp(active.plan, here.at, hold, {
         redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    const old = !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const old = !twisting && !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
+    if (finding && active) scene.preview = preview(active, hold)
     const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
       redraw: () => this.change({}, false),
       did: (move) => {
@@ -153,27 +185,58 @@ export class Learn {
       next: () => {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
         if (cube.step === 'layers' && here.yellow) return this.change({ step: 'yellow-cross' })
+        if (yellow && here.edges && active) return this.change({ step: 'yellow-edges' })
+        if (edges && here.corners && active) return this.change({ step: 'yellow-corners' })
         this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) })
       },
     })
     return lesson
   }
+  private prepare() {
+    const cube = this.cube!
+    this.lesson = this.screen(cube)
+    this.correction = undefined
+    const fix = correction(cube)
+    if (!fix) return
+    this.correction = new PlaceEdge(correctionScene(local(fix.hold, fix.move), fix.undo), fix.hold, {
+      redraw: () => this.cb.redraw(),
+      back: () => this.lesson?.action(this.lesson.back),
+      next: () => {},
+      did: move => {
+        if (this.cube === cube) this.correct(move)
+      },
+    })
+  }
+
+  private correct(move: string) {
+    const cube = this.cube!
+    const fix = correction(cube)!
+    const real = move === fix.move ? fix.after : [...cube.real!, move]
+    this.change({ real, realStep: undefined, grip: fix.hold })
+  }
+
   private change(changes: Partial<Cube>, leave = true, redraw = this.cb.redraw) {
-    this.cube = this.run.cube = reach(this.engine, { ...this.cube!, ...changes })
+    const previous = this.cube!
+    const updated = { ...previous, ...changes }
+    if (!correction(updated)) updated.realStep = undefined
+    else if (!correction(previous) && previous.start === updated.start) updated.realStep = previous.step
+    this.cube = this.run.cube = reach(this.engine, updated)
     save(this.engine, { cube: this.cube })
-    if (leave) this.lesson = this.screen(this.cube)
+    if (leave) this.prepare()
     redraw()
   }
   private stopLive() {
     this.live?.dispose()
     this.live = undefined
+    this.yellowVerified = false
+    this.automaticAt = -Infinity
   }
 
   private close() {
     this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
-    this.setup = this.before = this.cube = this.lesson = undefined
+    this.setup = this.before = this.cube = this.lesson = this.correction = undefined
   }
   private go(path: string) {
     this.open(path)
@@ -209,7 +272,6 @@ export class Learn {
           }
           const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: this.setup!.save() }
           save(this.engine, { cube, draft: undefined })
-          offer(cube)
           this.run = latest = {}
           this.setup!.dispose()
           this.setup = undefined
@@ -237,8 +299,11 @@ export class Learn {
 
   private observed({ moves, confirm, state }: Decision) {
     const cube = this.cube!
-    const lesson = this.lesson
+    const lesson = this.correction ?? this.lesson
+    this.automaticAt = performance.now()
+    this.yellowVerified = !!confirm && lesson instanceof TurnOver && cube.hold !== crossHold
     if (state) {
+      if (this.correction && state === now(this.engine, { ...cube, made: cube.real! })) return this.cb.redraw()
       if (state === now(this.engine, cube)) return this.change({ real: cube.made })
       const hold = cube.hold.startsWith('D') ? cube.hold : crossHold
       const fresh: Cube = {
@@ -249,22 +314,41 @@ export class Learn {
       fresh.step = nextStep(history(this.engine, fresh).at(-1)!)
       this.run = latest = {}
       this.cube = fresh
-      offer(fresh)
       this.change({}, true, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
+      if (this.correction) return this.correct(moves[0])
       const made = [...cube.made, ...moves]
-      this.change(afterTurns(this.engine, cube, made, cube.step, true))
+      const hold = lesson.scene.preview?.target ?? cube.hold
+      this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
     } else if (confirm) {
       if (lesson instanceof Regrasp) lesson.action('grasp-done')
+      if (lesson instanceof TurnOver && cube.hold === crossHold && this.live?.wrongHold) return this.cb.redraw()
       if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
-      if (lesson instanceof PlaceEdge) lesson.action('edge-next')
+      if (lesson instanceof PlaceEdge) {
+        const target = lesson.scene.preview?.target
+        if (target) this.change({ hold: target, grip: target, step: cube.step.slice(5) })
+        else lesson.action('edge-next')
+      }
     }
   }
 
   action(action: string) {
-    if (action === 'learn-side-scan') {
+    if (this.blockAdvance() && ['edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)) return
+    if (action === 'learn-letters') return document.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
+    if (action === 'learn-mix') {
+      this.action('manual')
+      return this.setup?.action('randomize')
+    }
+    if (action === 'learn-return') {
+      const cube = this.cube!
+      const made = cube.real!
+      const here = history(this.engine, { ...cube, made }).at(-1)!
+      const step = cube.realStep ?? nextStep(here)
+      return this.change({ made, hold: cube.realStep ? cube.grip ?? here.hold : here.hold, step })
+    }
+    if (action === 'learn-side-scan' || action === 'learn-enter-current') {
       this.stopLive()
-      this.setup = this.entry('scan')
+      this.setup = this.entry(action === 'learn-side-scan' ? 'scan' : 'manual')
       return this.cb.redraw()
     }
     if (action === 'learn-cancel-scan' && !this.live?.scanning) return
@@ -274,10 +358,7 @@ export class Learn {
         this.stopLive()
         return this.cb.redraw()
       }
-      this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), () => {
-        this.stopLive()
-        this.cb.redraw()
-      })
+      this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), this.cb.redraw)
       this.live.rescan = action === 'learn-rescan' && !this.live.scanning
       return this.cb.redraw()
     }
@@ -287,6 +368,7 @@ export class Learn {
       this.live?.flip()
       return this.cb.redraw()
     }
+    this.yellowVerified = false
     this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
     if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
     if (action === 'hold-done') this.live?.confirm(crossHold)
@@ -313,45 +395,65 @@ export class Learn {
     } else if (action.startsWith('learn-step-'))
       this.change(jump(this.engine, this.cube!, action.slice('learn-step-'.length)))
     else if (this.setup) this.setup.action(action)
-    else this.lesson?.action(action)
+    else (this.correction ?? this.lesson)?.action(action)
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
     if (this.setup) return this.setup.render()
     const main = document.querySelector('main')!
     if (this.cube) {
-      const lesson = this.lesson!
-      const { real, made, hold, grip } = this.cube
-      const turns = between(real ?? made, made, hold)
-      const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
-      const state = now(this.engine, this.cube)
+      const lesson = this.correction ?? this.lesson!
+      const { real, grip } = this.cube
+      const hold = this.correction ? grip ?? this.cube.hold : this.cube.hold
+      const match = regrip(grip ?? hold, hold)
+      const state = now(this.engine, this.correction ? { ...this.cube, made: real! } : this.cube)
       const toggle = `<div class="learn-live">
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
         <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button></div>`
-      usePalette(this.cube.palette)
-      main.innerHTML = `<section class="work learn">
+      usePalette()
+      const done = lesson instanceof PlaceEdge && lesson.scene.solved
+      main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
-        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
-        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
+        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live)}
+        ${done && !this.cube.made.length ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
+          : btn('learn-change', t('Edit starting cube', 'Würfel ändern'), 'Pencil', 'link')}
+        <dialog class="letter-key">
+          <h3>How to read turns</h3>
+          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
+          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
+          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
+          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
+          <form method="dialog"><button class="btn secondary">Close</button></form>
+        </dialog>
       </section>`
       if (this.live) {
-        const screen: Screen = { state, hold, phase: 'done', anchor: !!turns }
+        const screen: Screen = { state, hold, phase: 'done', anchor: !!this.correction }
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
-            if (lesson.scene.centerMove && hold[0] !== 'D') screen.wideGrip = true
+            if (lesson.scene.centerMove && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
             if (lesson.scene.move.startsWith('f')) screen.wideTurn = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMoves = lesson.scene.nextMoves
-          } else if (lesson.scene.next && this.cube.step !== 'cross' && this.cube.step !== 'layers' && !this.cube.step.startsWith('find-'))
-            screen.phase = 'placed'
+          } else if (lesson.scene.preview) {
+            const { target, move, rest, wide } = lesson.scene.preview
+            screen.phase = 'turn'
+            screen.find = true
+            screen.target = target
+            screen.move = move
+            screen.nextMoves = rest
+            screen.wideTurn = wide
+          } else if (lesson.scene.next) screen.phase = 'placed'
         } else if (lesson instanceof Regrasp) {
           screen.phase = 'grasp'
           screen.target = lesson.plan.hold
         } else if (lesson instanceof TurnOver) {
-          screen.phase = 'yellow'
-          if (hold !== crossHold) screen.target = crossHold
+          if (hold === crossHold && this.yellowVerified) screen.phase = 'placed'
+          else {
+            screen.phase = 'yellow'
+            screen.target = crossHold
+          }
         }
         const stage = main.querySelector('.stage')!
         if (!stage.parentElement!.classList.contains('cubes')) {
@@ -363,15 +465,15 @@ export class Learn {
         const half = screen.target ? halfway(hold, screen.target) : undefined
         this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
       }
-      return show(state, { orientation: hold, ...lesson.options() })
+      return show(state, { orientation: hold, ...lesson.options(!!this.live) })
     }
     const { cube, draft } = load(this.engine)
-    usePalette(cube?.palette)
+    usePalette()
     const unfinished = draft && started(draft.setup) ? draft.setup.mode : undefined
     main.innerHTML = hero(
       'Learn <br><em>v2</em>',
       t(
-        'Show me your cube first. I’ll remember it, even when you close this page.',
+        this.invalid ? 'This cube link is invalid. Any saved cube is listed separately below.' : 'Show me your cube first. I’ll remember it, even when you close this page.',
         'Zeig mir zuerst deinen Würfel. Ich merke ihn mir, auch wenn du die Seite schließt.',
       ),
       unfinished &&
@@ -385,9 +487,9 @@ export class Learn {
           'Pencil',
           'link',
         ),
-      cube && next('learn-cube', t('Continue with this cube', 'Mit diesem Würfel weiter')),
+      cube && next('learn-cube', t('Continue: ' + resumeLabel(this.engine, cube), 'Mit diesem Würfel weiter')),
     )
-    show(cube ? now(this.engine, cube) : this.engine.apply(solved, longDemo))
+    show(cube ? now(this.engine, { ...cube, made: cube.real ?? cube.made }) : this.engine.apply(solved, longDemo))
   }
 }
 
@@ -437,4 +539,14 @@ function aim(d: Draft, path: string): Draft | undefined {
   const wanted = colors ? Number(colors[1] ?? 1) - 1 : 5
   const face = order[incomplete < 0 ? wanted : Math.min(wanted, incomplete)]
   return { ...d, mode: 'paint', editing: false, face, paint: face }
+}
+
+function resumeLabel(engine: Engine, cube: Cube) {
+  if (correction(cube)) return 'match your cube'
+  if (now(engine, cube) === solved) return 'solved cube'
+  if (cube.step === 'yellow') return 'yellow on top'
+  if (cube.step === 'cross' || !cube.step.includes('-') && cube.step !== 'layers') return 'white cross'
+  if (cube.step === 'layers') return 'first two layers'
+  const step = cube.step.replace(/^find-/, '')
+  return step.startsWith('yellow-') || step === 'twist-corners' ? step.replace('-', ' ') : step + ' pair'
 }
