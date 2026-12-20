@@ -2,20 +2,25 @@ import { startOf, type Detection, type Engine, type RGB } from '../engine'
 import { LiveMatcher, type View } from '../live-match'
 import { rotate } from '../tracker'
 import { byCenter, placeOf, sides } from './method'
+import { Rebuild } from './rebuild'
 import { Recovery } from './recover'
 
 export type Screen = {
   state: string
   hold: string
   move?: string // by center
-  nextMove?: string // by center, before any result or regrasp
+  nextMoves?: string[] // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
+  wideTurn?: boolean
+  wideGrip?: boolean // temporary grip between f and f'
+  rescan?: boolean
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
-export type Frame = { at: number; full: Detection[]; detail?: Detection[] }
+export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }
 export type Decision = {
-  status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm'
+  status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm' | 'scan'
+  state?: string
   moves?: string[]
   confirm?: boolean
 }
@@ -63,9 +68,12 @@ export class FollowCamera {
   private candidate = new Stable()
   private hits: number[] = []
   private voted?: string
-  private ahead?: { moves: string; state: string }
+  private ahead: { moves: string; state: string }[] = []
+  private poseHits: number[] = []
+  private poseMove?: string
   private lastClear?: number
   private recovery?: Recovery
+  private scan?: Rebuild
   private anchored: boolean
   private done = false
 
@@ -76,9 +84,12 @@ export class FollowCamera {
     public place?: string,
   ) {
     this.matcher = new LiveMatcher(engine, screen.state, palette)
-    if (screen.move && screen.nextMove) {
-      const moves = screen.move + ' ' + screen.nextMove
-      this.ahead = { moves, state: engine.apply(screen.state, moves) }
+    if (screen.move && screen.nextMoves?.length) {
+      let moves = screen.move
+      for (const move of screen.nextMoves) {
+        moves += ' ' + move
+        this.ahead.push({ moves, state: engine.apply(screen.state, moves) })
+      }
     }
     this.anchored = !screen.anchor
   }
@@ -91,10 +102,64 @@ export class FollowCamera {
     return this.place
   }
 
+  get scanned() {
+    return this.scan?.sides
+  }
+
+  classify(samples: [number, RGB][]) {
+    return this.matcher.classify(samples)
+  }
+
+  // The two workers can see the same video frame. Keep their votes separate.
+  private readPose(labels: string, at: number): Decision {
+    const move = this.matcher.pose(labels, this.ahead)
+    if (move === undefined) {
+      this.scan ??= new Rebuild()
+      const state = this.scan.read(this.engine, labels, at)
+      if (state && !this.matcher.nearby(state, this.ahead)) {
+        this.done = true
+        return { status: 'got', state }
+      }
+      // An ambiguous view isn't evidence of a different cube. Once
+      // prompted, keep scanning until a known state or move returns.
+      if (this.scan.prompting(at) && !this.matcher.nearby(this.scan.stickers, this.ahead, 2))
+        this.scan.active = true
+      if (this.scan.active) return { status: 'scan' }
+      return { status: this.recovery ? 'lost' : this.anchored ? 'watching' : 'baseline' }
+    }
+    this.scan = undefined
+    this.lastClear = at
+    this.recovery = undefined
+    if (!move) {
+      this.anchored = true
+      this.poseHits = []
+      return { status: 'watching' }
+    }
+    this.poseHits = move === this.poseMove ? this.poseHits.filter(t => at - t <= 1200) : []
+    this.poseMove = move
+    this.poseHits.push(at)
+    // A brief intermediate quarter of a double turn, or a passing
+    // misalignment, should not send the learner to an undo screen.
+    const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
+    // During f the front layer can move before the middle catches up.
+    const delay = this.screen.wideTurn && move[0] === this.screen.hold[1] ? 1000 : 500
+    if (this.poseHits.length < 3 || (!planned && at - this.poseHits[0] < delay)) return { status: 'checking' }
+    this.done = true
+    return { status: 'got', moves: move.split(' ') }
+  }
+
   // `wrong`: we can see that the cube is held differently.
-  read({ at, full, detail }: Frame, wrong = false): Decision {
+  read({ at, full = [], detail, pose }: Frame, wrong = false): Decision {
     const { state, hold, phase, target } = this.screen
+    if (!this.done && this.screen.rescan) {
+      this.scan ??= new Rebuild()
+      const found = pose && this.scan.read(this.engine, pose, at)
+      if (!found) return { status: 'scan' }
+      this.done = true
+      return { status: 'got', state: found }
+    }
     if (this.done || phase === 'done') return { status: 'got' }
+    if (pose && phase === 'turn') return this.readPose(pose, at)
     const wide = this.matcher.grids(full) ?? []
     const close = detail ? this.matcher.grids(detail) ?? [] : []
     // A grid shifted by one sticker can put an edge at the center. Judge
@@ -145,7 +210,7 @@ export class FollowCamera {
     // Ignore gaps and ambiguous frames. Seeing the starting cube resets the vote.
     const [winner] = exact
     if (exact.has('')) this.hits = []
-    const planned = winner === this.screen.move || winner === this.ahead?.moves
+    const planned = winner === this.screen.move || this.ahead.some(p => p.moves === winner)
     if (winner && exact.size === 1 && (!partial || planned)) {
       this.hits = winner === this.voted ? this.hits.filter((t) => at - t <= 1200) : []
       this.voted = winner
@@ -155,7 +220,9 @@ export class FollowCamera {
       if (!this.place || held >= 650) this.teach(hold, at)
       return { status: 'got', moves: winner.split(' ') }
     }
-    if (!this.anchored) return { status: 'baseline' }
+    if (exact.size === 1 && !partial) this.scan = undefined
+    const scanning = this.scan?.active
+    if (!this.anchored) return { status: scanning ? 'scan' : 'baseline' }
     if (!same && at - this.lastClear > 850) this.recovery ??= new Recovery()
     if (this.recovery) {
       const moves = this.recovery.read(this.engine, state, views, at)
@@ -165,9 +232,10 @@ export class FollowCamera {
         this.done = true
         return { status: 'got', moves }
       }
-      return { status: 'lost' }
+      return { status: scanning ? 'scan' : 'lost' }
     }
-    if (face && this.place && held > 1200 && face !== byCenter(hold, this.place)) return { status: 'hold' }
+    if (scanning) return { status: 'scan' }
+    if (!this.screen.wideGrip && face && this.place && held > 1200 && face !== byCenter(hold, this.place)) return { status: 'hold' }
     return { status: 'watching' }
   }
 }

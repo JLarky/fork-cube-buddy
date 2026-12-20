@@ -10,6 +10,9 @@ const tracker: Name = 'Combined'
 // The cube in someone's hands, with an arrow if they hold it differently from
 // the big one. Says when they hold it right.
 export class Hands {
+  scanning = false
+  centersOnly = false
+  wide = false
   private figure = document.createElement('figure')
   private pair: HTMLElement
   private view = new View(false)
@@ -30,6 +33,7 @@ export class Hands {
     private video: HTMLVideoElement,
     private palette = defaultPalette,
     private held: () => void,
+    private sample: (at: number, stickers: [number, RGB][]) => void,
   ) {
     this.figure.className = 'hands'
     this.figure.innerHTML = '<figcaption>In your hands</figcaption>' + pairMarkup
@@ -51,13 +55,14 @@ export class Hands {
     this.stop = watch(
       this.video,
       3,
-      ([row]) => {
+      ([row], at) => {
         if (!row?.q || row.dim) this.unsure()
         display(this.pair, 3, row, this.view, this.colors, this.around)
+        if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
       },
       [tracker],
       this.palette,
-      () => this.state,
+      () => this.centersOnly ? undefined : { state: this.state, wide: this.wide },
     )
   }
 
@@ -75,7 +80,7 @@ export class Hands {
 
   private around = (near: Quaternion) => {
     const { guide } = this
-    if (!guide) return
+    if (!guide || this.scanning) return
     const now = performance.now()
     const arrow = guide.update(near)
     this.seen = now

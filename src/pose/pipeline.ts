@@ -1,3 +1,4 @@
+import { stickers } from './stickers'
 import { Combined } from './combined'
 import { Locate } from './locate'
 import { evidence, supported, pigment } from './evidence'
@@ -21,6 +22,7 @@ export type Reading = {
   q?: number[]
   t?: number[]
   colors?: RGB[]
+  stickers?: ReturnType<typeof stickers>
 }
 
 export class Pipeline {
@@ -31,6 +33,7 @@ export class Pipeline {
   private grid: Grid
   private orientation: Orientation
   private choice?: number
+  private lastOriented?: number
   private combined = new Combined()
   private trackingEdges = false
   private lastAt = -Infinity
@@ -57,6 +60,7 @@ export class Pipeline {
     model = camera(image.width),
     full?: ImageData,
     state?: string,
+    wide = false,
   ) {
     this.outer ??= new Outer(n)
     const input: Frame = { image, n, at, outer: this.outer?.width, palette, camera: model }
@@ -83,6 +87,7 @@ export class Pipeline {
     this.lastAt = at
     return this.selected.map((name): Reading => {
       let frame = name === 'Combined' && full ? { ...input, image: full, camera: camera(full.width) } : input
+      const source = frame.image
       const before = performance.now()
       const running = this.labels.has(name)
       const elapsed = () =>
@@ -113,6 +118,14 @@ export class Pipeline {
             if (result.choice !== this.choice) this.tiles.delete(name)
             this.choice = result.choice
             if (result.astray) this.combined = new Combined()
+          }
+          // A wide turn changes the grip and can leave the tracker following one layer.
+          // Even a missing pose (no orientation score) must eventually reseed.
+          if (!wide) this.lastOriented = undefined
+          else if ((pose && !dim) || this.lastOriented === undefined) this.lastOriented = at
+          else if (at - this.lastOriented > 900) {
+            this.combined = new Combined()
+            this.lastOriented = at
           }
         } else if (name === 'Grid') pose = grid
         else {
@@ -160,6 +173,8 @@ export class Pipeline {
                 colors[s.face * n * n + i] = [image.data[j], image.data[j + 1], image.data[j + 2]]
             }
           }
+          const fresh = name === 'Combined' && !dim && n === 3
+            ? stickers(source, frame.camera, pose) : undefined
           const { q, t } = this.smooth.get(name)!.update(pose, at)
           return {
             name,
@@ -167,6 +182,7 @@ export class Pipeline {
             q: q.toArray(),
             t: t.toArray(),
             colors,
+            stickers: fresh,
             outer: frame.outer,
             confidence: pose.confidence,
             ms: elapsed(),

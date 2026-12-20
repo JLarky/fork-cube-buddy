@@ -1,4 +1,5 @@
 import type { Quaternion } from 'three'
+import { defaultPalette, hex } from '../palette'
 import { Hands } from './hands'
 import '../live.css'
 import { Camera } from '../camera'
@@ -8,6 +9,10 @@ import { canRecord, download, Recording } from './record'
 import { FollowCamera, type Decision, type Frame, type Screen } from './follow-camera'
 
 const messages = {
+  scan: "This isn't the cube I expect. Turn it around so I can see all sides.",
+  rescan: 'Turn your cube around slowly so I can see every side.',
+  matched: 'Your cube matches the lesson.',
+  found: 'Your cube was different. Going on from here.',
   watching: 'Watching your cube.',
   checking: 'Checking…',
   got: 'Got it!',
@@ -30,6 +35,7 @@ export class LearnLive {
   private status = document.createElement('div')
   private log: Entry[] = []
   private id = 0
+  private screenAt = 0
   private timer?: number
   private started = false
   private failed = false
@@ -38,6 +44,23 @@ export class LearnLive {
   private place?: string
   private here?: { address: string; screen: Screen }
   private recording?: Recording
+  private screens: { at: number; address: string; screen: Screen; left?: string }[] = []
+  private exit = 'live'
+  rescan = false
+  private fallback?: number
+  private notice?: 'matched' | 'found'
+  private dismiss?: number
+  private progress = document.createElement('div')
+  private link = document.createElement('button')
+
+  get scanning() {
+    return this.rescan || this.hands.scanning
+  }
+
+  leaving(how: string) {
+    this.exit = how
+    this.rescan = false
+  }
 
   constructor(
     private engine: Engine,
@@ -54,7 +77,12 @@ export class LearnLive {
         ${canRecord() ? '<button class="tool record" data-action="learn-record" title="Record" aria-label="Record"><i></i><span></span></button>' : ''}
         ${tool('learn-flip', 'Switch camera', 'SwitchCamera')}${mirrorTool()}
       </div>`
-    this.panel.append(this.status)
+    this.progress.className = 'scan-progress'
+    this.progress.innerHTML = (palette ?? defaultPalette).map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
+    this.link.textContent = 'Scan side by side instead'
+    this.link.dataset.action = 'learn-side-scan'
+    this.link.hidden = this.progress.hidden = true
+    this.panel.append(this.status, this.progress, this.link)
     this.camera = new Camera(
       (full, _, at, detail) => this.observe({ at, full, detail }),
       () => {},
@@ -66,7 +94,11 @@ export class LearnLive {
       () => this.coach,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.panel.querySelector('[data-action=mirror]')!)
-    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held())
+    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held(), (at, stickers) => {
+      const coach = this.coach
+      if (!coach || (!coach.screen.rescan && coach.screen.phase !== 'turn') || at < this.screenAt || performance.now() - at > 300) return
+      this.observe({ at, pose: coach.classify(stickers) })
+    })
     document.addEventListener('visibilitychange', this.visibility)
   }
 
@@ -75,7 +107,20 @@ export class LearnLive {
   }
 
   private message(status: keyof typeof messages) {
-    const phase = this.failed ? 'failed' : status
+    const scanning = status === 'scan' || status === 'rescan'
+    if (scanning !== this.hands.scanning) {
+      this.hands.scanning = scanning
+      this.progress.hidden = !scanning
+      this.link.hidden = true
+      clearTimeout(this.fallback)
+      if (scanning) this.fallback = window.setTimeout(() => this.link.hidden = false, 20000)
+      document.querySelector('[data-action=learn-rescan]')?.setAttribute('aria-pressed', String(scanning))
+    }
+    if (scanning) {
+      const sides = this.coach?.scanned
+      Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!sides?.[i]))
+    }
+    const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]
   }
@@ -86,6 +131,16 @@ export class LearnLive {
     const place = coach.place
     const { right } = this.hands
     const decision = coach.read(frame, right === false)
+    if (decision.state) {
+      this.recording?.add({ scanned: decision.state })
+      this.rescan = false
+      this.notice = decision.state === coach.screen.state ? 'matched' : 'found'
+      clearTimeout(this.dismiss)
+      this.dismiss = window.setTimeout(() => {
+        this.notice = undefined
+        if (!this.scanning) this.message('watching')
+      }, 3500)
+    }
     if (decision.moves) this.recording?.add({ turned: decision.moves })
     if (decision.confirm) this.recording?.add({ held: coach.screen.target ?? coach.screen.hold })
     this.log.push({ ...frame, screen: coach.screen, id: this.id, place, decision })
@@ -93,26 +148,29 @@ export class LearnLive {
     // Once we see how the cube is held, nobody has to confirm it.
     const status = decision.status === 'confirm' && right !== undefined ? (right ? 'checking' : 'hold') : decision.status
     this.message(frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
-    if (!decision.moves && !decision.confirm) return
+    if (!decision.moves && !decision.confirm && !decision.state) return
     if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
+    this.exit = 'live'
     this.advance(decision)
   }
 
   // On a screen about the hold, a steady right one goes on by itself.
   private held() {
     const screen = this.coach?.screen
-    if (!screen || document.hidden || !asksHold(screen)) return
+    if (!screen || this.scanning || document.hidden || !asksHold(screen)) return
     this.confirm(screen.target ?? screen.hold)
     this.recording?.add({ held: screen.target ?? screen.hold })
     this.manual = false // seen, not just said: a turn may follow at once
     this.feedbackUntil = performance.now() + 650
+    this.exit = 'live'
     this.advance({ status: 'got', confirm: true })
   }
 
   private trim(at: number) {
     const oldest = Math.min(at - 180000, this.recording?.began ?? Infinity)
+    while (this.screens.length > 1 && this.screens[1].at < oldest) this.screens.shift()
     while (this.log.length && this.log[0].at < oldest) this.log.shift()
   }
 
@@ -129,6 +187,7 @@ export class LearnLive {
     if (this.recording) return this.recording.stop()
     const stream = this.panel.querySelector('video')!.srcObject as MediaStream | null
     if (!stream?.active || !this.here) return
+    this.trim(performance.now())
     this.recording = new Recording(
       stream,
       this.here,
@@ -139,6 +198,7 @@ export class LearnLive {
         button.querySelector('span')!.textContent = time ?? ''
       },
       (since) => ({ palette: this.palette, began: since, frames: this.log.filter(({ at }) => at >= since) }),
+      { frames: this.log.slice(), screens: this.screens.slice() },
     )
   }
 
@@ -159,10 +219,24 @@ export class LearnLive {
 
   // `half` is the way the big cube turns over on a screen about the hold.
   show(container: Element, screen: Screen, address: string, paused: boolean, half?: Quaternion) {
+    // Keep normal turn tracking during automatic recovery. A requested
+    // scan must orient by centers alone, even for the very first sample.
+    this.hands.centersOnly = this.rescan
+    if (this.rescan) screen.rescan = true
+    if (this.here?.address !== address) {
+      const prev = this.screens.at(-1)
+      if (prev) {
+        prev.left = this.exit
+        this.recording?.add({ left: this.exit })
+      }
+      this.screens.push({ at: performance.now(), address, screen })
+      this.exit = 'live'
+    }
     this.here = { address, screen }
     this.recording?.screen(this.here)
     container.append(this.panel)
-    const hold = paused || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
+    const hold = paused || screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
+    this.hands.wide = !!(screen.wideTurn || screen.wideGrip)
     this.hands.show(container, screen.state, hold, asksHold(screen), half)
     clearTimeout(this.timer)
     if (paused) {
@@ -172,18 +246,21 @@ export class LearnLive {
     }
     if (this.manual && screen.phase === 'turn') screen.anchor = true
     this.manual = false
+    this.screenAt = performance.now()
     this.id++
     this.coach = new FollowCamera(this.engine, screen, this.palette, this.place)
-    this.message(screen.phase === 'done' || performance.now() < this.feedbackUntil ? 'got' : 'watching')
+    this.message(this.rescan ? 'rescan' : screen.phase === 'done' || performance.now() < this.feedbackUntil ? 'got' : 'watching')
     if (!this.started) {
       this.started = true
       void this.camera.start()
     }
-    if (screen.phase === 'placed' && !this.failed)
+    if (!this.rescan && screen.phase === 'placed' && !this.failed)
       this.timer = window.setTimeout(() => this.advance({ status: 'got', confirm: true }), 2000)
   }
 
   dispose() {
+    clearTimeout(this.dismiss)
+    clearTimeout(this.fallback)
     this.recording?.stop()
     clearTimeout(this.timer)
     document.removeEventListener('visibilitychange', this.visibility)

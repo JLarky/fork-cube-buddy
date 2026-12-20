@@ -31,6 +31,7 @@ export class Recording {
     private from: Place,
     private tick: (time?: string) => void, // without a time it's over
     private log: (since: number) => object,
+    private earlier: object,
   ) {
     this.here = from
     const now = new Date()
@@ -59,8 +60,8 @@ export class Recording {
   }
   screen(place: Place) {
     const { address, screen } = (this.here = place)
-    const { phase, hold, target, move, state } = screen
-    const event = { address, phase, hold, target, move, state }
+    const { phase, hold, target, move, nextMoves, state } = screen
+    const event = { address, phase, hold, target, move, nextMoves, state }
     const key = JSON.stringify(event)
     if (key !== this.last) this.add({ screen: event })
     this.last = key
@@ -80,6 +81,7 @@ export class Recording {
       end: this.here.address,
       seconds: this.time(),
       events: this.events,
+      earlier: this.earlier,
       log: this.log(this.began),
     }
     download(new Blob(this.chunks, { type }), this.name + (type.includes('mp4') ? '.mp4' : '.webm'))

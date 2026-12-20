@@ -7,12 +7,15 @@ import type { Name, Reading } from './pipeline'
 export function watch(
   video: HTMLVideoElement,
   n: number,
-  read: (rows: Reading[]) => void,
+  read: (rows: Reading[], capturedAt?: number) => void,
   selected?: Name[],
   palette?: RGB[],
-  state?: () => string | undefined,
+  lesson?: () => { state?: string; wide: boolean } | undefined,
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  // One bitmap in flight. Keep its capture clock separate from media time,
+  // which the tracker uses for motion in prerecorded video too.
+  let capturedAt: number
   let stalled: number | undefined
   let busy = false,
     done = false,
@@ -20,7 +23,7 @@ export function watch(
     id = 0
   worker.onmessage = ({ data }) => {
     busy = false
-    read(data)
+    read(data, capturedAt)
     clearTimeout(stalled)
     stalled = window.setTimeout(() => read([]), 600)
   }
@@ -34,12 +37,13 @@ export function watch(
     if (busy || video.readyState < 2 || previous === video.currentTime) return
     previous = video.currentTime
     busy = true
+    capturedAt = metadata?.captureTime ?? metadata?.presentationTime ?? at
     try {
       const bitmap = await createImageBitmap(video)
       if (done) bitmap.close()
       else
         worker.postMessage(
-          { bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette, state: state?.() },
+          { bitmap, n, at: metadata ? metadata.mediaTime * 1000 : at, selected, palette, ...lesson?.() },
           [bitmap],
         )
     } catch {

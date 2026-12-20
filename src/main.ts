@@ -1143,6 +1143,7 @@ function render() {
 document.addEventListener('keydown', (e) => {
   if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select'))

@@ -1,3 +1,4 @@
+import { yellowEdges, yellowPlan } from './last'
 import { pieceLocation } from '../cube'
 import type { Engine } from '../engine'
 import { holds, plan, sides, turn, type Places } from './method'
@@ -9,7 +10,9 @@ export type Here = {
   at: Places
   hold: string
   cross?: boolean // the cross result can be shown at this point
-  find?: boolean // the first trick of a new pair
+  layers?: boolean
+  yellow?: boolean
+  find?: boolean // a new pair or yellow cross shape
   active?: Spot
   finished?: Plan
   undo?: { move: string; resume: Here }
@@ -17,10 +20,18 @@ export type Here = {
 
 function begin(at: Places, hold: string, last?: string): Here {
   const edge = plan(at, hold, last)
-  const next = edge ?? pairPlan(at, hold, last)
+  const early = edge ?? pairPlan(at, hold, last)
+  const layers = !early && !last?.startsWith('yellow-')
+  const beforeEdges = early ?? yellowPlan(at, hold)
+  const yellow = !beforeEdges && last !== 'yellow-edges'
+  const next = beforeEdges ?? yellowEdges(at, hold)
   const cross = !edge && (!last || last.length === 1)
-  const find = next?.part === 'pair' && next.center !== last
-  return { at, hold, cross, find, active: next && { plan: next, step: 0 } }
+  const find = (next?.part === 'last' && next.shape !== 'align') || (next?.part === 'pair' && next.center !== last)
+  return { at, hold, cross, layers, yellow, find, active: next && { plan: next, step: 0 } }
+}
+
+export function turnHold({ plan, step }: Spot) {
+  return plan.part === 'last' && step ? plan.during : plan.hold
 }
 
 export function expected({ plan, step, half }: Spot) {
@@ -31,23 +42,26 @@ const inverse = (m: string) => m.endsWith('2') ? m : m.endsWith("'") ? m[0] : m 
 
 // Replay by center. A plan stays fixed until its last turn, and then the same
 // edge or pair goes on until it is home, even when another looks like a better choice.
-function follow(start: Places, made: string[]) {
-  const path = [begin(start, holds[0])]
+function follow(start: Places, made: string[], startHold = holds[0]) {
+  const path = [begin(start, startHold)]
   for (const move of made) {
     const prev = path.at(-1)!
     const { active, undo } = prev
-    const hold = active?.plan.hold ?? prev.hold
+    const hold = active ? turnHold(active) : prev.hold
     const at = Object.fromEntries(Object.keys(start).map((c) => [c, turn(prev.at[c], move)]))
     if (undo) {
       // An undo resumes even a half-completed turn. A second deviation
       // means the learner has taken a different route.
       if (move === undo.move) path.push({ ...undo.resume, hold })
       else if (undo.move === move[0] + '2') path.push({ at, hold, active, undo: { ...undo, move } })
-      else path.push(begin(at, hold, active?.plan.center))
+      else path.push(begin(at, hold[0] === 'D' ? hold : 'D' + hold[1], active?.plan.center))
     } else if (active && move === expected(active)) {
       const { plan, step } = active
       const { center } = plan
-      if (step + 1 < plan.steps.length) path.push({ at, hold, active: { plan, step: step + 1 } })
+      if (step + 1 < plan.steps.length) {
+        const following = { plan, step: step + 1 }
+        path.push({ at, hold: turnHold(following), active: following })
+      } else if (plan.part === 'last') path.push(begin(at, plan.hold, center))
       else {
         const solved = plan.part === 'pair' ? home(at, center) : at[center] === 'U' + center
         path.push({ ...begin(at, hold, center), finished: solved ? plan : undefined })
@@ -65,5 +79,6 @@ export function history(engine: Engine, cube: Cube) {
   const state = now(engine, { ...cube, made: [] })
   const start = Object.fromEntries(sides.map((c) => [c, pieceLocation(state, 'U' + c)]))
   for (const piece of pairs.flatMap(members)) start[piece] = pieceLocation(state, piece)
-  return follow(start, cube.made)
+  for (const c of sides) start['D' + c] = pieceLocation(state, 'D' + c)
+  return follow(start, cube.made, cube.startHold)
 }

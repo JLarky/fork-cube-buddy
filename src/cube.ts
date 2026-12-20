@@ -28,6 +28,8 @@ export type CubeOptions = {
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
   progressPieces?: string[]
+  yellowEdges?: boolean
+  yellowCross?: boolean
   tilted?: HTMLCanvasElement
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
@@ -475,6 +477,7 @@ export function halfway(from: string, to: string) {
 // Keep a stationary set of pieces apart from the lesson's moving layers and
 // annotations. Only the viewing angle changes between turns.
 class CrossProgress {
+  private yellowHold?: T.Quaternion
   private blocks = body('simplified', sized(3))
   private camera = new T.PerspectiveCamera(T.MathUtils.radToDeg(2 * Math.atan(5.34 / 26)), 1, 1, 30)
   private target = new T.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: T.SRGBColorSpace })
@@ -504,7 +507,8 @@ class CrossProgress {
     document.addEventListener('visibilitychange', this.request)
   }
 
-  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = []) {
+  show(canvas: HTMLCanvasElement | undefined, state: string, extra: string[] = [], yellowHold?: string, edges = false) {
+    this.yellowHold = yellowHold ? held(yellowHold) : undefined
     this.observer.disconnect()
     this.resize.disconnect()
     this.visible = false
@@ -518,7 +522,11 @@ class CrossProgress {
         extra.some(piece => piece.length === stickers.length && stickers.every(({ index }) => piece.includes(state[index])))) &&
         stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)])
       for (const { axis, index } of stickers) {
-        const color = new T.Color(COLORS[center || placed ? state[index] : '?'])
+        const colored = yellowHold
+          ? at.y !== -1 || (stickers.length < 3 && axis === 1 && state[index] === 'D') ||
+            (edges && stickers.length === 2 && stickers.every(({ index }) => state[index] === faces[Math.floor(index / 9)]))
+          : center || placed
+        const color = new T.Color(COLORS[colored ? state[index] : '?'])
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
@@ -537,7 +545,7 @@ class CrossProgress {
     if (!canvas?.isConnected || !this.visible || document.hidden) return
     const size = Math.round(canvas.clientWidth * this.renderer.getPixelRatio())
     if (!size) return
-    if (!this.motion.matches) this.request()
+    if (!this.yellowHold && !this.motion.matches) this.request()
     if (this.busy || now - this.last < 32) return this.request()
     this.last = now
     if (size !== this.image.width) {
@@ -545,7 +553,10 @@ class CrossProgress {
       this.image = new ImageData(size, size)
     }
     const yaw = this.motion.matches ? -0.58 : now * Math.PI / 6000
-    this.blocks.rotation.set(0.44, yaw, 0)
+    if (this.yellowHold) {
+      this.blocks.rotation.set(0.74, -0.58, 0)
+      this.blocks.quaternion.multiply(this.yellowHold)
+    } else this.blocks.rotation.set(0.44, yaw, 0)
     this.renderer.setRenderTarget(this.target)
     this.renderer.render(this.blocks, this.camera)
     this.renderer.setRenderTarget(null)
@@ -662,6 +673,7 @@ export class Cube {
       behind,
       progress,
       progressPieces,
+      yellowCross, yellowEdges,
     }: CubeOptions = {},
   ) {
     this.cancelDrag()
@@ -685,7 +697,7 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces)
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges)
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)

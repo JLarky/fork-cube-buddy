@@ -211,3 +211,113 @@ test('a quarter turn around blue cannot leave the live pair stuck on the wrong h
   for (let i = 0; i < 10; i++) result = see(corrected, solved)
   assert(result.dim)
 })
+
+test('fresh pose stickers anchor the cube and recognize turns independently of grid votes', () => {
+  const state = engine.apply(solved, "F R2 B' U F2 L D")
+  const screen = { state, phase: 'turn', hold: 'DF', move: 'D2', nextMoves: ["R'"], anchor: true }
+  const coach = new FollowCamera(engine, screen, defaultPalette)
+  const sample = (cube) => coach.classify([...cube.slice(0, 27)].map((c, i) => [i, defaultPalette[faces.indexOf(c)]]))
+  assert.equal(coach.read({ at: 0, full: [] }).status, 'baseline')
+  assert.equal(coach.read({ at: 50, pose: sample(state) }).status, 'watching')
+  assert.equal(coach.read({ at: 100, full: [] }).status, 'watching')
+  const half = sample(engine.apply(state, 'D'))
+  for (const at of [200, 300, 400]) assert(!coach.read({ at, pose: half }).moves)
+  const after = engine.apply(state, "D2 R'")
+  const pose = sample(after)
+  const full = frame(after, 'F', defaultPalette)
+  for (const at of [500, 600]) {
+    assert(!coach.read({ at, pose }).moves)
+    assert(!coach.read({ at, full }).moves)
+  }
+  assert.deepEqual(coach.read({ at: 700, pose }).moves, ['D2', "R'"])
+  assert(!coach.read({ at: 710, full }).moves)
+
+  const paused = new FollowCamera(engine, screen)
+  for (const at of [0, 100, 200, 500]) assert(!paused.read({ at, pose: half.slice(0, 9).padEnd(54, '?') }).moves)
+  for (const at of [600, 750, 900]) assert(!paused.read({ at, pose: half }).moves)
+  assert.deepEqual(paused.read({ at: 1100, pose: half }).moves, ['D'])
+})
+
+const { uniqueCube } = await load('learn/rebuild')
+const different = engine.apply(solved, "U R F2 D' L B U2 R' F D")
+const visibleSides = (cube, sides) => [...cube].map((c, i) => sides.includes(faces[Math.floor(i / 9)]) ? c : '?').join('')
+
+function scanViews(coach, views) {
+  let at = 0
+  for (const pose of views) {
+    const decision = coach.read({ at: at += 100, pose })
+    if (decision.state || decision.moves) return decision
+  }
+}
+const showSides = (cube, ...views) => views.flatMap(sides => Array(7).fill(visibleSides(cube, sides)))
+
+test('a different cube can replace a missing baseline despite one white thumb reading', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', hold: 'DF', state: solved, move: 'R', anchor: true })
+  const views = showSides(different, 'UF', 'FR', 'RB', 'BL', 'LD')
+  views[0] = 'UU' + views[0].slice(2)
+  assert.equal(scanViews(coach, views)?.state, different)
+})
+
+test('re-scan ignores the expected turn and waits for matching centers', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', state: solved, hold: 'DF', move: 'R', rescan: true })
+  const turned = engine.apply(solved, 'R')
+  assert.equal(scanViews(coach, [...Array(8).fill(turned.slice(0,4) + 'F' + turned.slice(5)),
+    ...showSides(turned, 'UF', 'FR', 'RB', 'BL', 'LD')])?.state, turned)
+})
+
+test('a turn while scanning invalidates the previous sides', () => {
+  const coach = new FollowCamera(engine, { phase: 'done', state: solved, hold: 'DF', rescan: true })
+  const turned = engine.apply(different, 'R')
+  const views = [...showSides(different, 'UF', 'FR'), ...showSides(turned, 'UFR', 'RB', 'BL', 'LD')]
+  assert.equal(scanViews(coach, views)?.state, turned)
+})
+
+test('two possible cubes leave the scan open', () => {
+  const other = engine.apply(different, 'R')
+  const shared = [...different].map((c, i) => c === other[i] ? c : '?').join('')
+  assert.equal(uniqueCube(engine, shared), undefined)
+  const coach = new FollowCamera(engine, { phase: 'done', state: different, hold: 'DF', rescan: true })
+  assert.equal(scanViews(coach, Array(50).fill(shared)), undefined)
+})
+
+test('automatic scanning stops when the expected cube comes back', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', state: solved, hold: 'DF', anchor: true, move: 'F' })
+  const pose = visibleSides(different, 'UF')
+  for (let at = 0; at < 2500; at += 100) assert.equal(coach.read({ at, pose }).status, 'baseline')
+  assert.equal(coach.read({ at: 2500, pose }).status, 'scan')
+  assert.equal(coach.read({ at: 2600, pose: visibleSides(solved, 'UFR') }).status, 'watching')
+})
+
+test('a deliberate re-scan can confirm the current cube without a move', () => {
+  const coach = new FollowCamera(engine, { phase: 'grasp', state: different, hold: 'DF', rescan: true })
+  assert.equal(scanViews(coach, showSides(different, 'UF', 'FR', 'RB', 'BL', 'LD'))?.state, different)
+})
+
+test('Live recognizes four or six turns of the wide trick and rejects a wrong turn midway', () => {
+  const state = engine.apply(solved, "L B D B' D' L'")
+  const moves = "L D B D' B' L'".split(' ')
+  const coach = () => new FollowCamera(engine, {
+    phase: 'turn', hold: 'DR', state, move: moves[0], nextMoves: moves.slice(1),
+  }, defaultPalette)
+  for (const count of [4, 6]) {
+    const expected = moves.slice(0, count)
+    const after = engine.apply(state, expected.join(' '))
+    assert.deepEqual(feed(coach(), frame(after, 'R'), 3).moves, expected)
+    assert.deepEqual(scanViews(coach(), Array(3).fill(visibleSides(after, 'DRF')))?.moves, expected)
+  }
+  const wrong = engine.apply(state, "L D B R")
+  assert.equal(feed(coach(), frame(wrong, 'R'), 3).moves, undefined)
+  assert.equal(scanViews(coach(), Array(3).fill(visibleSides(wrong, 'DRF'))), undefined)
+  const fourth = engine.apply(state, "L D B D'")
+  const fifth = engine.apply(fourth, "B'")
+  const shared = [...fourth].map((c, i) => c === fifth[i] ? c : '?').join('')
+  assert.equal(scanViews(coach(), Array(6).fill(shared)), undefined)
+})
+
+test('Live gives the middle layer time to catch up during a wide front turn', () => {
+  const state = engine.apply(solved, "L B D B' D' L'")
+  const coach = new FollowCamera(engine, { phase: 'turn', hold: 'DR', state, move: 'L', wideTurn: true })
+  const pose = visibleSides(engine.apply(state, 'R'), 'UFL')
+  for (let at = 0; at < 900; at += 100) assert.equal(coach.read({ at, pose }).moves, undefined)
+  assert.deepEqual(coach.read({ at: 1000, pose }).moves, ['R'])
+})
