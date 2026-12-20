@@ -2,7 +2,6 @@ import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
 import { byCenter, local, placeOf, sides } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
-import { away } from './pairs'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -65,13 +64,9 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
     if (screen.startsWith('find-')) {
       const corner = at['U' + center]
       const edge = at[center]
-      const cornerFirst = away(hold, corner) <= away(hold, edge)
-      const c = `white-${name} corner ${where(hold, corner)}`
-      const e = `${name} edge ${where(hold, edge)}`
-      const [piece, partner] = cornerFirst ? [c, e] : [e, c]
       return {
         pair, title: `Find the ${name} pair`, next: true, finding: true,
-        text: `Find a piece without yellow, the ${piece}. Then look for the matching ${partner}.`,
+        text: `Start with a corner that has white: the white-${name} one is ${where(hold, corner)}. Its partner, the ${name} edge, is ${where(hold, edge)}.`,
       }
     }
   }
