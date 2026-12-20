@@ -14,12 +14,12 @@ const tilted = `<div class="small-views tilted">
   <figure><canvas></canvas><figcaption>Tilted</figcaption></figure>
 </div>`
 
-export const cubes = (pairing = false, finding = false) => `<div class="cubes">
+export const cubes = (pairing = false, finding = false, yellowCross = false) => `<div class="cubes">
   ${finding ? tilted : ''}
   <div class="stage"><div id="model"></div></div>
   <div class="small-views">
     <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
-    <figure class="cross-progress"><canvas></canvas><figcaption>${pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
+    <figure class="cross-progress"><canvas></canvas><figcaption>${yellowCross ? 'Yellow cross progress' : pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
   </div>
 </div>`
 export const smallViews = () => ({

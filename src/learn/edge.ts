@@ -55,7 +55,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
     const pair = active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
     return { pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
-  if (!active && !ended) return { title: 'The first two layers are done!', pair: pairViews(at) }
+  if (!active && !ended) return { title: 'The first two layers are done!', pair: { yellowCross: true } }
   const plan = ended ? finished! : active!.plan
   const { center, placed, steps } = plan
   if (plan.part === 'pair') {
@@ -134,7 +134,7 @@ export class PlaceEdge {
     return `${plan}<h2>${title}</h2>
       ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
       ${text ? `<p>${text}</p>` : ''}
-      ${above}${cubes(!!this.scene.pair, finding)}
+      ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${more ? next('edge-next') : ''}`
   }
