@@ -32,8 +32,6 @@ main:has(.learn) { justify-content:start }
 .plan [aria-current] { color:var(--accent); font-weight:800 }
 .plan .past { opacity:.45 }
 .learn h2 .letter { font-size:.5em; color:var(--muted); letter-spacing:0 }
-.learn .why { display:flex; align-items:center; gap:7px; margin-top:-4px; color:var(--muted); font-size:14px; font-style:italic; font-weight:500; text-align:left }
-.why svg { flex:none }
 /* Back fits next to the steps. */
 @media (min-width:1100px) {
   .work.learn:has(.cubes) { padding-top:8px }

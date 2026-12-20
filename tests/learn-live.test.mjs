@@ -55,8 +55,9 @@ test('whole crosses with noise, gaps and brief tilts, mirrored and rear views', 
     const palette = trial % 2 ? defaultPalette.slice(2).concat(defaultPalette.slice(0, 2)) : undefined
     const see = (s, h = hold) => frame(s, byCenter(h, camera), palette)
     const at = Object.fromEntries(sides.map((c) => [c, pieceLocation(state, 'U' + c)]))
-    let p
-    while ((p = plan(at, hold))) {
+    let p, last
+    while ((p = plan(at, hold, last))) {
+      last = p.center
       if (p.hold !== hold) {
         const coach = new FollowCamera(engine, { state, hold, target: p.hold, phase: 'grasp' }, palette, place)
         assert(!feed(coach, see(state, p.hold), 6).confirm)

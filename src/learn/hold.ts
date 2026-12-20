@@ -31,38 +31,38 @@ export function regrip(from: string, to: string) {
   return `hold it with ${from[0] === to[0] ? '' : `${color(to[0])} on top and `}${color(to[1])} in front`
 }
 
-// The turn after moving aside or out is on the side we just moved to.
-export function planLine({ center, steps, from, hold }: Plan, step: number) {
-  const target = color(center)
-  const parts = steps.map(({ kind, move }, i) => {
-    const edge = i ? 'it' : 'the edge'
-    switch (kind) {
-      case 'aside':
-      case 'out': {
-        const side = direction[placeOf(hold, steps[i + 1].move[0])]
-        return kind === 'aside' ? `move the edge to the ${side}` : `turn the edge out to the ${side}`
-      }
-      case 'next': return `bring ${edge} next to the ${target} center`
-      case 'in': return `turn the ${target} side so white goes down`
-      case 'back': return `put ${color(move[0])} back`
-      case 'lift': return `lift ${edge} to the top`
-      case 'over': return `bring ${edge} over the ${target} center`
-      case 'down': return `turn the ${target} side to bring ${edge} down`
-    }
-  })
-  if (from !== hold) parts.unshift(`turn the cube to see ${target}`)
-  const current = step + parts.length - steps.length
-  const spans = parts.map((part, i) => {
+// What this part does, with the turn we are at.
+export function planLine({ center, part, steps, from, hold }: Plan, step: number) {
+  const edge = edgeName('U' + center)
+  const words = {
+    line: `line ${color(center)} up with its center`,
+    down: 'send it down',
+    home: 'one turn and it is home',
+    up: `bring ${edge} to the top${part === 'flipup' ? ' first' : ''}`,
+    aside: 'move it aside',
+    back: 'put the side back',
+    beside: `bring it next to ${color(center)}`,
+    trick: 'do one trick',
+  }
+  const lead = { top: 'White is on top.', flip: `${edge[0].toUpperCase() + edge.slice(1)} is on top, but white is on the side.` }
+  // The three turns of the trick are one thing to do.
+  const kinds = steps.map((s) => s.kind)
+  const parts = [...new Set(kinds)].map((kind) => words[kind])
+  let current = step < 0 ? -1 : [...new Set(kinds)].indexOf(kinds[step])
+  if (from !== hold) {
+    parts.unshift('turn the cube')
+    current++
+  }
+  const spans = parts.map((text, i) => {
     const state = i === current ? 'aria-current="step"' : i < current ? 'class="past"' : ''
     const last = i === parts.length - 1
-    const words = !i ? part[0].toUpperCase() + part.slice(1) : last ? 'then ' + part : part
+    const words = !i ? text[0].toUpperCase() + text.slice(1) : last ? 'then ' + text : text
     return `<span ${state}>${words}${last ? '.' : ','}</span>`
   })
-  return `<p class="plan">${spans.join(' ')}</p>`
+  return `<p class="plan">${[(lead as Record<string, string>)[part] ?? '', ...spans].join(' ')}</p>`
 }
-const direction: Record<string, string> = { F: 'front', R: 'right', B: 'back', L: 'left' }
 
-// Turn the whole cube around, yellow still on top, to see the next edge.
+// Turn the whole cube around, yellow still on top, for the next turns.
 export class Regrasp {
   readonly back = 'grasp-back'
 
@@ -78,11 +78,13 @@ export class Regrasp {
     if (action === 'grasp-back') this.act.back()
   }
   render(above: string) {
-    const { hold, center } = this.plan
+    const { hold, steps } = this.plan
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
+    const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
+    const place = { R: 'on the right', L: 'on the left' }[placeOf(hold, hold[1] === this.plan.center ? hold[1] : face)]
     return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
-      <p>Now you can see the ${color(center)} center.</p>
+      ${place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes}
       <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`

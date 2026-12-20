@@ -19,9 +19,12 @@ export const local = (hold: string, move: string) => placeOf(hold, move[0]) + mo
 export const sides = [...around.D]
 export const holds = sides.map((side) => 'D' + side)
 export type Places = Record<string, string> // side center -> locations of white and the side color
-type Kind = 'lift' | 'over' | 'down' | 'aside' | 'next' | 'in' | 'back' | 'out'
+// An edge is solved in one to three parts. Each has its own hold, so the
+// whole cube may turn over in the middle of an edge.
+type Part = 'top' | 'one' | 'out' | 'up' | 'flip' | 'flipup'
+type Kind = 'line' | 'down' | 'home' | 'up' | 'aside' | 'back' | 'beside' | 'trick'
 export type Step = { move: string; kind: Kind }
-export type Plan = { center: string; from: string; hold: string; steps: Step[]; placed: string[]; flipped: boolean }
+export type Plan = { center: string; part: Part; from: string; hold: string; steps: Step[]; placed: string[] }
 
 const top = 'D'
 const bottom = 'U'
@@ -37,73 +40,66 @@ export function turn(place: string, move: string) {
   return [...place].map((f) => f === face ? f : ring[(ring.indexOf(f) + n) % 4]).join('')
 }
 
-// Build the routes for just one edge. A displaced neighbor only needs
-// restoring if it was already home before we started this edge.
-function ways([white, color]: string, center: string, placed: string[]): Step[][] {
-  const step = (kind: Kind, face: string, n: number): Step => ({ kind, move: face + suffix[n] })
-  const restore = (face: string, n: number) => placed.includes(face) ? [step('back', face, 4 - n)] : []
-  function over(face: string, start: Step[], lift?: number): Step[] {
-    const n = distance(top, face, center)
-    return [
-      ...start,
-      ...(n ? [step('over', top, n)] : []),
-      ...(n && lift ? restore(face, lift) : []),
-      step('down', center, 2),
-    ]
+// How the user solves it, from recordings: which hold a part needs, its turns there.
+type Way = { part: Part; rank: number; fits: (hold: string) => boolean; make: (hold: string) => Step[] }
+function way([white, color]: string, center: string): Way {
+  const step = (kind: Kind, face: string, n: number): Step[] => (n ? [{ kind, move: face + suffix[n] }] : [])
+  const beside = (face: string) => (hold: string) => 'RL'.includes(placeOf(hold, face))
+  const inFront = (hold: string) => hold[1] === center
+  // White is on top: line it up over its color and send it down.
+  if (white === top) {
+    const n = distance(top, color, center)
+    return { part: 'top', rank: 0, fits: beside(center), make: () => [...step('line', top, n), ...step('down', center, 2)] }
   }
-  function middle(face: string, start: Step[]) {
-    if (face === center) return [...start, step('in', center, distance(center, white, bottom))]
-    const n = distance(face, white, top)
-    return over(face, [...start, step('lift', face, n)], n)
+  if (color === center && white !== bottom) {
+    const n = distance(center, white, bottom)
+    return { part: 'one', rank: 1, fits: beside(center), make: () => step('home', center, n) }
   }
-  function next(face: string, start: Step[]) {
-    const n = distance(face, top, center)
-    return [...start, step('next', face, n), step('in', center, distance(center, face, bottom)), ...restore(face, n)]
-  }
-
-  if (white === top) return [over(color, [])]
-  if (white === bottom) return [over(color, [step('lift', color, 2)])]
-  const neighbors = sides.filter((side) => side !== center && side !== opposite[center])
-  if (color === top) {
-    if (neighbors.includes(white)) return [next(white, [])]
-    return neighbors.map((side) => next(side, [step('aside', top, distance(top, white, side))]))
-  }
-  if (color === bottom) {
-    if (neighbors.includes(white)) {
-      const next = step('next', white, distance(white, bottom, center))
-      return [[next, step('in', center, distance(center, white, bottom))]]
+  // In the middle row: R U R'. Up, aside, and the side goes back.
+  if (white !== bottom && color !== bottom && color !== top) {
+    const n = distance(color, white, top)
+    const aside = distance(top, color, center) === 3 ? 3 : 1
+    return {
+      part: 'out', rank: 2, fits: beside(color),
+      make: () => [...step('up', color, n), ...step('aside', top, aside), ...step('back', color, 4 - n)],
     }
-    return neighbors.map((side) => middle(side, [step('out', white, distance(white, bottom, side))]))
   }
-  return [middle(color, [])]
+  if (white === bottom) return { part: 'up', rank: 2, fits: beside(color), make: () => step('up', color, 2) }
+  // On top with white on the side: R' F R, or L F' L' from the left.
+  if (color === top) {
+    const near = white !== center && white !== opposite[center]
+    return {
+      part: 'flip', rank: 3, fits: inFront,
+      make: (hold) => {
+        const right = byCenter(hold, 'R')
+        const side = near ? white : right
+        const [a, b] = side === right ? [3, 1] : [1, 3]
+        return [
+          ...step('beside', top, distance(top, white, side)),
+          ...step('trick', side, a), ...step('trick', center, b), ...step('trick', side, 4 - a),
+        ]
+      },
+    }
+  }
+  return { part: 'flipup', rank: 4, fits: white === center ? inFront : beside(white), make: () => step('up', white, 2) }
 }
 
-const strain: Record<string, number> = { U: 0, R: 0, F: 0, L: 1, D: 3, B: 3 }
-const seen = (hold: string, place: string) => [...place].filter((f) => 'UFR'.includes(placeOf(hold, f))).length
-const visible = (hold: string, center: string) => 'FR'.includes(placeOf(hold, center))
 const compare = (a: number[], b: number[]) => a.map((v, i) => v - b[i]).find(Boolean) ?? 0
 
-export function plan(at: Places, from: string): Plan | undefined {
+// The next part. `last` is the edge being worked on: it goes first.
+export function plan(at: Places, from: string, last?: string): Plan | undefined {
   const placed = sides.filter((c) => at[c] === bottom + c)
-  const choices = sides.filter((c) => !placed.includes(c)).flatMap((center) => {
-    const options = visible(from, center) ? [from] : holds.filter((h) => visible(h, center))
-    const routes = ways(at[center], center, placed)
-    return options.flatMap((hold) => routes.map((steps) => ({
-      center, hold, steps,
-      // Pick the edge first, then the view and turns. Preserve side order on ties.
-      rank: [
-        seen(from, at[center]) === 2 ? 0 : 1,
-        from[1] === center ? 0 : 1,
-        steps.length,
-        -seen(hold, at[center]),
-        steps.reduce((sum, s) => sum + strain[placeOf(hold, s.move[0])], 0),
-      ],
-    })))
+  const turned = (hold: string) => [hold === from ? 0 : 1, hold[1] === opposite[from[1]] ? 1 : 0]
+  const choices = sides.filter((c) => !placed.includes(c)).map((center) => {
+    const { part, rank, fits, make } = way(at[center], center)
+    const hold = holds.filter(fits).sort((a, b) => compare(turned(a), turned(b)))[0]
+    const steps = make(hold)
+    return { center, part, from, hold, steps, placed, rank: [center === last ? 0 : 1, rank, hold === from ? 0 : 1, steps.length] }
   })
   const best = choices.sort((a, b) => compare(a.rank, b.rank))[0]
   if (!best) return
-  const { center, hold, steps } = best
-  return { center, hold, steps, from, placed, flipped: at[center] === center + bottom }
+  const { rank, ...next } = best
+  return next
 }
 
 // Turns that take a cube from one list of turns to another, in this hold.

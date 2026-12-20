@@ -6,8 +6,8 @@ import { now, type Cube } from './store'
 export type Spot = { plan: Plan; step: number; half?: string }
 export type Here = { at: Places; active?: Spot; finished?: Plan; undo?: { move: string; resume: Here }; hold: string }
 
-function begin(at: Places, hold: string): Here {
-  const next = plan(at, hold)
+function begin(at: Places, hold: string, last?: string): Here {
+  const next = plan(at, hold, last)
   return { at, hold, active: next && { plan: next, step: 0 } }
 }
 
@@ -17,8 +17,8 @@ export function expected({ plan, step, half }: Spot) {
 
 const inverse = (m: string) => m.endsWith('2') ? m : m.endsWith("'") ? m[0] : m + "'"
 
-// Replay by center. A plan stays fixed until its edge is finished, even
-// when a turn makes another edge look like a better choice.
+// Replay by center. A plan stays fixed until its last turn, and then the same
+// edge goes on until it is home, even when another looks like a better choice.
 export function follow(start: Places, made: string[]) {
   const path = [begin(start, holds[0])]
   for (const move of made) {
@@ -31,12 +31,12 @@ export function follow(start: Places, made: string[]) {
       // means the learner has taken a different route.
       if (move === undo.move) path.push({ ...undo.resume, hold })
       else if (undo.move === move[0] + '2') path.push({ at, hold, active, undo: { ...undo, move } })
-      else path.push(begin(at, hold))
+      else path.push(begin(at, hold, active?.plan.center))
     } else if (active && move === expected(active)) {
       const { plan, step } = active
-      path.push(step + 1 === plan.steps.length
-        ? { ...begin(at, hold), finished: plan }
-        : { at, hold, active: { plan, step: step + 1 } })
+      const { center } = plan
+      if (step + 1 < plan.steps.length) path.push({ at, hold, active: { plan, step: step + 1 } })
+      else path.push({ ...begin(at, hold, center), finished: at[center] === 'U' + center ? plan : undefined })
     } else if (active && expected(active) === move[0] + '2') {
       path.push({ at, hold, active: { ...active, half: move } })
     } else {
