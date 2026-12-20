@@ -19,7 +19,7 @@ export const cubes = (pairing = false, finding = false, yellowCross = false, yel
   <div class="stage"><div id="model"></div></div>
   <div class="small-views">
     <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
-    <figure class="cross-progress"><canvas></canvas><figcaption>${twisting ? 'Twisted corners progress' : yellowCorners ? 'Yellow corners progress' : yellowEdges ? 'Yellow edges progress' : yellowCross ? 'Yellow cross progress' : pairing ? '2FL progress' : 'White cross progress'}</figcaption></figure>
+    <figure class="cross-progress"><canvas></canvas><figcaption>${twisting ? 'Twist corners progress' : yellowCorners ? 'Yellow corners progress' : yellowEdges ? 'Yellow edges progress' : yellowCross ? 'Yellow cross progress' : pairing ? 'First two layers progress' : 'White cross progress'}</figcaption></figure>
   </div>
 </div>`
 export const smallViews = () => ({
@@ -90,7 +90,7 @@ export function planLine(plan: Plan, step: number) {
     beside: `bring it next to ${color(center)}`,
     trick: 'do one trick',
   }
-  const lead = { top: 'White is on top.', flip: `${edge[0].toUpperCase() + edge.slice(1)} is on top, but white is on the side.` }
+  const lead = { top: `The white sticker on the ${edge} edge faces up. Yellow stays on top.`, flip: `${edge[0].toUpperCase() + edge.slice(1)} is on top, but its white sticker faces sideways.` }
   // The three turns of the trick are one thing to do.
   const kinds = steps.map((s) => s.kind)
   const parts = [...new Set(kinds)].map((kind) => words[kind])
@@ -192,7 +192,7 @@ export class TurnOver {
         <p>Great, this is how you’ll hold it for the next part.</p>
         ${stage}${next('hold-next')}`
     return `<h2>Turn your whole cube so yellow is on top</h2>
-      <p>We’ll bring the four white edges to the white center. Keep green facing you, and turn no layers.</p>
+      <p>An edge has two colors. The center is the fixed middle sticker. Keep green facing you and turn no layers.</p>
       ${stage}
       <div class="row">${btn('hold-again', 'Show me again', 'RotateCcw')}${next('hold-done', 'Yellow is on top')}</div>`
   }

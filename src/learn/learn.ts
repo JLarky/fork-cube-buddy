@@ -32,6 +32,7 @@ let latest: Run = {}
 // teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
 // address and what is saved, so a reload and browser Back work the same way.
 export class Learn {
+  private invalid = false
   private live?: LearnLive
   private setup?: Setup
   private before?: Draft
@@ -74,10 +75,14 @@ export class Learn {
       draft.before = undefined
       save(this.engine, { draft })
     }
+    this.invalid = false
     if (!path) return
     if (path.startsWith('cube/')) {
       const typed = fromAddress(this.engine, path)
-      if (!typed) return
+      if (!typed) {
+        this.invalid = true
+        return
+      }
       const linked = settle(this.engine, typed)
       // The same cube keeps its colors, review and progress from this tab.
       const same = cube?.start === linked.start
@@ -109,7 +114,7 @@ export class Learn {
     // Change the turns, and take the step that fits them.
     const go = (moves: string[], wish?: string, did = false) =>
       this.change(afterTurns(engine, cube, moves, wish, did))
-    if (cube.step === 'yellow')
+    if (cube.step === 'yellow' && now(engine, cube) !== solved)
       return new TurnOver(
         cube,
         (changes) => this.change(changes),
@@ -311,6 +316,11 @@ export class Learn {
   }
 
   action(action: string) {
+    if (action === 'learn-letters') return document.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
+    if (action === 'learn-mix') {
+      this.action('manual')
+      return this.setup?.action('randomize')
+    }
     if (action === 'learn-return') {
       const cube = this.cube!
       const made = cube.real!
@@ -318,9 +328,9 @@ export class Learn {
       const step = cube.realStep ?? nextStep(here)
       return this.change({ made, hold: cube.realStep ? cube.grip ?? here.hold : here.hold, step })
     }
-    if (action === 'learn-side-scan') {
+    if (action === 'learn-side-scan' || action === 'learn-enter-current') {
       this.stopLive()
-      this.setup = this.entry('scan')
+      this.setup = this.entry(action === 'learn-side-scan' ? 'scan' : 'manual')
       return this.cb.redraw()
     }
     if (action === 'learn-cancel-scan' && !this.live?.scanning) return
@@ -385,11 +395,21 @@ export class Learn {
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
         <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button></div>`
       usePalette(this.cube.palette)
-      main.innerHTML = `<section class="work learn">
+      const done = lesson instanceof PlaceEdge && lesson.scene.solved
+      main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
         ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
-        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
+        ${done && !this.cube.made.length ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
+          : btn('learn-change', t('Edit starting cube', 'Würfel ändern'), 'Pencil', 'link')}
+        <dialog class="letter-key">
+          <h3>How to read turns</h3>
+          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
+          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
+          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
+          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
+          <form method="dialog"><button class="btn secondary">Close</button></form>
+        </dialog>
       </section>`
       if (this.live) {
         const screen: Screen = { state, hold, phase: 'done', anchor: !!this.correction }
@@ -427,7 +447,7 @@ export class Learn {
     main.innerHTML = hero(
       'Learn <br><em>v2</em>',
       t(
-        'Show me your cube first. I’ll remember it, even when you close this page.',
+        this.invalid ? 'This cube link is invalid. Any saved cube is listed separately below.' : 'Show me your cube first. I’ll remember it, even when you close this page.',
         'Zeig mir zuerst deinen Würfel. Ich merke ihn mir, auch wenn du die Seite schließt.',
       ),
       unfinished &&

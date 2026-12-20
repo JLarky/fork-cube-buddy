@@ -16,6 +16,8 @@ const messages = {
   watching: 'Watching your cube.',
   checking: 'Checking…',
   got: 'Got it!',
+  next: 'Press Next.',
+  solved: 'You solved the cube!',
   lost: 'I lost track. Turn your cube slowly so I can see a few sides.',
   baseline: 'Show me your cube for a moment.',
   hold: 'Hold your cube like the picture.',
@@ -120,6 +122,13 @@ export class LearnLive {
       const sides = this.coach?.scanned
       Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!sides?.[i]))
     }
+    if (this.failed && this.rescan) {
+      this.link.hidden = false
+      this.link.textContent = 'Enter the colors'
+      this.link.dataset.action = 'learn-enter-current'
+    }
+    if (this.coach?.screen.phase === 'done' && !scanning)
+      status = this.panel.closest('.learn')?.querySelector('.primary') ? 'next' : 'solved'
     const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]

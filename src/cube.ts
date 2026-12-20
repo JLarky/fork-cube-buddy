@@ -9,6 +9,7 @@ import { COLORS } from './palette'
 export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
+  still?: boolean
   once?: boolean // show the move one time, then rest before it
   twice?: boolean // a half turn in two steps
   duration?: number // a single timed move instead of a repeating lesson preview
@@ -619,6 +620,7 @@ export class Cube {
   private wake = 0
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
+  private still = false
   private once = false
   private twice = false
   private interactive = false
@@ -659,6 +661,7 @@ export class Cube {
       move,
       duration,
       once = false,
+      still = false,
       twice = false,
       piece,
       view = 'F',
@@ -703,6 +706,7 @@ export class Cube {
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
     this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
+    this.still = still
     this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
@@ -905,7 +909,7 @@ export class Cube {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
       const elapsed = Math.max(0, now - this.start)
-      const over = this.once && delay > 0 && elapsed >= duration + 2 * delay
+      const over = this.once && delay > 0 && (this.still || elapsed >= duration + 2 * delay)
       const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
       const part = (from: number, to: number) =>
         T.MathUtils.smoothstep(t, delay + from * duration, delay + to * duration)
