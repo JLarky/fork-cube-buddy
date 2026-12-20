@@ -31,8 +31,8 @@ const inverse = (m: string) => m.endsWith('2') ? m : m.endsWith("'") ? m[0] : m 
 
 // Replay by center. A plan stays fixed until its last turn, and then the same
 // edge or pair goes on until it is home, even when another looks like a better choice.
-function follow(start: Places, made: string[]) {
-  const path = [begin(start, holds[0])]
+function follow(start: Places, made: string[], startHold = holds[0]) {
+  const path = [begin(start, startHold)]
   for (const move of made) {
     const prev = path.at(-1)!
     const { active, undo } = prev
@@ -65,5 +65,5 @@ export function history(engine: Engine, cube: Cube) {
   const state = now(engine, { ...cube, made: [] })
   const start = Object.fromEntries(sides.map((c) => [c, pieceLocation(state, 'U' + c)]))
   for (const piece of pairs.flatMap(members)) start[piece] = pieceLocation(state, piece)
-  return follow(start, cube.made)
+  return follow(start, cube.made, cube.startHold)
 }

@@ -2,6 +2,7 @@ import { startOf, type Detection, type Engine, type RGB } from '../engine'
 import { LiveMatcher, type View } from '../live-match'
 import { rotate } from '../tracker'
 import { byCenter, placeOf, sides } from './method'
+import { Rebuild } from './rebuild'
 import { Recovery } from './recover'
 
 export type Screen = {
@@ -11,11 +12,13 @@ export type Screen = {
   nextMove?: string // by center, before any result or regrasp
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
+  rescan?: boolean
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
 export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }
 export type Decision = {
-  status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm'
+  status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm' | 'scan'
+  state?: string
   moves?: string[]
   confirm?: boolean
 }
@@ -68,6 +71,7 @@ export class FollowCamera {
   private poseMove?: string
   private lastClear?: number
   private recovery?: Recovery
+  private scan?: Rebuild
   private anchored: boolean
   private done = false
 
@@ -93,6 +97,10 @@ export class FollowCamera {
     return this.place
   }
 
+  get scanned() {
+    return this.scan?.sides
+  }
+
   classify(samples: [number, RGB][]) {
     return this.matcher.classify(samples)
   }
@@ -100,7 +108,21 @@ export class FollowCamera {
   // The two workers can see the same video frame. Keep their votes separate.
   private readPose(labels: string, at: number): Decision {
     const move = this.matcher.pose(labels, this.ahead)
-    if (move === undefined) return { status: this.recovery ? 'lost' : this.anchored ? 'watching' : 'baseline' }
+    if (move === undefined) {
+      this.scan ??= new Rebuild()
+      const state = this.scan.read(this.engine, labels, at)
+      if (state && !this.matcher.nearby(state, this.ahead)) {
+        this.done = true
+        return { status: 'got', state }
+      }
+      // An ambiguous view isn't evidence of a different cube. Once
+      // prompted, keep scanning until a known state or move returns.
+      if (this.scan.prompting(at) && !this.matcher.nearby(this.scan.stickers, this.ahead, 2))
+        this.scan.active = true
+      if (this.scan.active) return { status: 'scan' }
+      return { status: this.recovery ? 'lost' : this.anchored ? 'watching' : 'baseline' }
+    }
+    this.scan = undefined
     this.lastClear = at
     this.recovery = undefined
     if (!move) {
@@ -122,6 +144,13 @@ export class FollowCamera {
   // `wrong`: we can see that the cube is held differently.
   read({ at, full = [], detail, pose }: Frame, wrong = false): Decision {
     const { state, hold, phase, target } = this.screen
+    if (!this.done && this.screen.rescan) {
+      this.scan ??= new Rebuild()
+      const found = pose && this.scan.read(this.engine, pose, at)
+      if (!found) return { status: 'scan' }
+      this.done = true
+      return { status: 'got', state: found }
+    }
     if (this.done || phase === 'done') return { status: 'got' }
     if (pose && phase === 'turn') return this.readPose(pose, at)
     const wide = this.matcher.grids(full) ?? []
@@ -184,7 +213,9 @@ export class FollowCamera {
       if (!this.place || held >= 650) this.teach(hold, at)
       return { status: 'got', moves: winner.split(' ') }
     }
-    if (!this.anchored) return { status: 'baseline' }
+    if (exact.size === 1 && !partial) this.scan = undefined
+    const scanning = this.scan?.active
+    if (!this.anchored) return { status: scanning ? 'scan' : 'baseline' }
     if (!same && at - this.lastClear > 850) this.recovery ??= new Recovery()
     if (this.recovery) {
       const moves = this.recovery.read(this.engine, state, views, at)
@@ -194,8 +225,9 @@ export class FollowCamera {
         this.done = true
         return { status: 'got', moves }
       }
-      return { status: 'lost' }
+      return { status: scanning ? 'scan' : 'lost' }
     }
+    if (scanning) return { status: 'scan' }
     if (face && this.place && held > 1200 && face !== byCenter(hold, this.place)) return { status: 'hold' }
     return { status: 'watching' }
   }

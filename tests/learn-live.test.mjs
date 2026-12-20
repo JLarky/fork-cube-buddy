@@ -237,3 +237,58 @@ test('fresh pose stickers anchor the cube and recognize turns independently of g
   for (const at of [600, 750, 900]) assert(!paused.read({ at, pose: half }).moves)
   assert.deepEqual(paused.read({ at: 1100, pose: half }).moves, ['D'])
 })
+
+const { uniqueCube } = await load('learn/rebuild')
+const different = engine.apply(solved, "U R F2 D' L B U2 R' F D")
+const visibleSides = (cube, sides) => [...cube].map((c, i) => sides.includes(faces[Math.floor(i / 9)]) ? c : '?').join('')
+
+function scanViews(coach, views) {
+  let at = 0
+  for (const pose of views) {
+    const decision = coach.read({ at: at += 100, pose })
+    if (decision.state || decision.moves) return decision
+  }
+}
+const showSides = (cube, ...views) => views.flatMap(sides => Array(7).fill(visibleSides(cube, sides)))
+
+test('a different cube can replace a missing baseline despite one white thumb reading', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', hold: 'DF', state: solved, move: 'R', anchor: true })
+  const views = showSides(different, 'UF', 'FR', 'RB', 'BL', 'LD')
+  views[0] = 'UU' + views[0].slice(2)
+  assert.equal(scanViews(coach, views)?.state, different)
+})
+
+test('re-scan ignores the expected turn and waits for matching centers', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', state: solved, hold: 'DF', move: 'R', rescan: true })
+  const turned = engine.apply(solved, 'R')
+  assert.equal(scanViews(coach, [...Array(8).fill(turned.slice(0,4) + 'F' + turned.slice(5)),
+    ...showSides(turned, 'UF', 'FR', 'RB', 'BL', 'LD')])?.state, turned)
+})
+
+test('a turn while scanning invalidates the previous sides', () => {
+  const coach = new FollowCamera(engine, { phase: 'done', state: solved, hold: 'DF', rescan: true })
+  const turned = engine.apply(different, 'R')
+  const views = [...showSides(different, 'UF', 'FR'), ...showSides(turned, 'UFR', 'RB', 'BL', 'LD')]
+  assert.equal(scanViews(coach, views)?.state, turned)
+})
+
+test('two possible cubes leave the scan open', () => {
+  const other = engine.apply(different, 'R')
+  const shared = [...different].map((c, i) => c === other[i] ? c : '?').join('')
+  assert.equal(uniqueCube(engine, shared), undefined)
+  const coach = new FollowCamera(engine, { phase: 'done', state: different, hold: 'DF', rescan: true })
+  assert.equal(scanViews(coach, Array(50).fill(shared)), undefined)
+})
+
+test('automatic scanning stops when the expected cube comes back', () => {
+  const coach = new FollowCamera(engine, { phase: 'turn', state: solved, hold: 'DF', anchor: true, move: 'F' })
+  const pose = visibleSides(different, 'UF')
+  for (let at = 0; at < 2500; at += 100) assert.equal(coach.read({ at, pose }).status, 'baseline')
+  assert.equal(coach.read({ at: 2500, pose }).status, 'scan')
+  assert.equal(coach.read({ at: 2600, pose: visibleSides(solved, 'UFR') }).status, 'watching')
+})
+
+test('a deliberate re-scan can confirm the current cube without a move', () => {
+  const coach = new FollowCamera(engine, { phase: 'grasp', state: different, hold: 'DF', rescan: true })
+  assert.equal(scanViews(coach, showSides(different, 'UF', 'FR', 'RB', 'BL', 'LD'))?.state, different)
+})

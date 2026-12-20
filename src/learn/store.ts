@@ -15,6 +15,8 @@ export type Cube = {
   made: string[] // turns made in the lesson
   step: string // e.g. cross, find-green-orange, green-orange, layers
   hold: string // the centers on top and in front, such as UF
+  startHold?: string // Live can restart in any yellow-up hold
+  previous?: Cube // the place before Live found a different cube
   reached?: { step: string; made: string[] } // the furthest place, to jump back to
   real?: string[] // `made` on the real cube, as far as we know
   grip?: string // `hold` of the real cube, as far as we know
@@ -60,8 +62,8 @@ function lastCube(engine: Engine): Cube | undefined {
   const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
   const cube = saved?.version === version && saved.cube && upgrade(saved.cube)
   if (!isCube(engine, cube)) return
-  const { start, before, made, hold, step } = cube
-  return { start, before, made, hold, step }
+  const { start, before, made, hold, step, startHold } = cube
+  return { start, before, made, hold, step, startHold }
 }
 // Before lessons had steps, all turns were in one list. Later they began with
 // a step to find the pieces.
@@ -71,9 +73,9 @@ const upgrade = ({ turns, found, ...old }: any) => {
   if (cube.reached?.step === 'find') cube.reached = undefined
   return cube
 }
-export function offer({ start, before, made, hold, step }: Cube) {
+export function offer({ start, before, made, hold, step, startHold }: Cube) {
   try {
-    localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step } }))
+    localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step, startHold } }))
   } catch {
     // The address still has it.
   }
@@ -82,13 +84,13 @@ export function offer({ start, before, made, hold, step }: Cube) {
 // cube/<hold>/<54 letters>/<turns before>/<step>/<turns made>, such as
 // cube/DF/UUU…BBB/RU'F2/green/D'L', with - for no turns before. People
 // edit this by hand: settle() in steps.ts makes the rest fit the turns.
-export const address = ({ start, before, made, hold, step }: Cube) =>
-  ['cube', hold, start, before.join('') || '-', step, ...(made.length ? [made.join('')] : [])].join('/')
+export const address = ({ start, before, made, hold, step, startHold }: Cube) =>
+  ['cube', hold, start, before.join('') || '-', step, ...(startHold ? [made.join('') || '-', startHold] : made.length ? [made.join('')] : [])].join('/')
 export function fromAddress(engine: Engine, path: string): Cube | undefined {
-  const [, hold, start, first = '', step = '', then = ''] = path.replaceAll('%27', "'").split('/')
+  const [, hold, start, first = '', step = '', then = '', startHold] = path.replaceAll('%27', "'").split('/')
   const read = (moves: string): string[] => moves.match(/[URFDLB]['2]?/g) ?? []
-  const cube = { start, before: read(first), made: read(then), hold, step }
-  const whole = cube.before.join('') === first.replace(/^-$/, '') && cube.made.join('') === then
+  const cube = { start, before: read(first), made: read(then), hold, step, startHold }
+  const whole = cube.before.join('') === first.replace(/^-$/, '') && cube.made.join('') === then.replace(/^-$/, '')
   return whole && isCube(engine, cube) ? cube : undefined
 }
 export function now(engine: Engine, { start, before, made }: Cube) {
@@ -115,6 +117,8 @@ function isCube(engine: Engine, v: any): v is Cube {
     isTurns(v.made) &&
     typeof v.step === 'string' &&
     isHold(v.hold) &&
+    optional(v.startHold, h => typeof h === 'string' && /^D[RFLB]$/.test(h)) &&
+    optional(v.previous, c => !c?.previous && isCube(engine, c)) &&
     optional(v.real, isTurns) &&
     optional(v.grip, isHold) &&
     optional(v.reached, (r) => typeof r?.step === 'string' && isTurns(r.made)) &&

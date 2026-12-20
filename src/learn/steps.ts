@@ -81,7 +81,7 @@ export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
 }
 
 export function restart(engine: Engine, cube: Cube): Partial<Cube> {
-  return { made: [], hold: crossHold, reached: undefined, step: edgeStep(engine, { ...cube, made: [] }) }
+  return { made: [], hold: cube.startHold ?? crossHold, previous: undefined, reached: undefined, step: edgeStep(engine, { ...cube, made: [] }) }
 }
 
 export function stepBar(engine: Engine, cube: Cube) {

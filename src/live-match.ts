@@ -388,6 +388,16 @@ export class LiveMatcher {
     return this.states.some((_, i) => sightings.every((s) => !s.misses[i]))
   }
 
+  nearby(labels: string, ahead?: { state: string }, tolerance = 0) {
+    const fits = (state: string) => {
+      let misses = 0
+      for (let i = 0; i < 54; i++)
+        if (labels[i] !== '?' && labels[i] !== state[i] && ++misses > tolerance) return false
+      return true
+    }
+    return (ahead && fits(ahead.state)) || moves.some((_, i) => fits(this.states[i]))
+  }
+
   // One compact, replayable reading in canonical sticker order.
   classify(samples: [number, RGB][]) {
     const labels = Array(54).fill('?')

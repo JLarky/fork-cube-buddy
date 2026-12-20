@@ -38,8 +38,9 @@ main:has(.learn) { justify-content:start }
   .work.learn:has(.plan) { gap:9px }
 }
 
-.learn .learn-live { position:absolute; top:0; right:0; color:var(--muted) }
-.learn .learn-live[aria-pressed=true] { color:#78d2b4 }
+.learn .learn-live { position:absolute; top:0; right:0; display:flex }
+.learn .learn-live .btn { color:var(--muted); padding-inline:8px; gap:5px }
+.learn .learn-live [aria-pressed=true] { color:#78d2b4 }
 .learn .live-panel {
   position:absolute; right:calc(50% + min(41svh,460px)/2 + 18px);
   width:min(28%,28svh,300px); max-width:none;
@@ -134,3 +135,12 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .learn .cubes:has(.tilted) .stage { width:100%; align-self:center }
   .learn .cubes:has(.tilted) .live-panel { grid-column:1/-1; justify-self:center; margin:0 }
 }
+
+.learn .scan-progress:not([hidden]) { display:flex; justify-content:center; gap:4px; padding:5px 0 10px; background:#162b24 }
+.scan-progress i { border:2px solid var(--c); width:clamp(13px,10cqw,21px); aspect-ratio:1; border-radius:3px }
+.scan-progress .filled { background:var(--c) }
+.learn [data-action=learn-side-scan] { padding:8px; font-weight:700; color:var(--accent); text-decoration:underline }
+@media (min-width:1100px) {
+  .learn .lesson-steps { margin-inline:195px }
+}
+.learn [data-action=learn-side-scan][hidden] { display:none }

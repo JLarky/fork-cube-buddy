@@ -163,7 +163,7 @@ export class Pipeline {
                 colors[s.face * n * n + i] = [image.data[j], image.data[j + 1], image.data[j + 2]]
             }
           }
-          const fresh = state && name === 'Combined' && !dim && n === 3
+          const fresh = name === 'Combined' && !dim && n === 3
             ? stickers(source, frame.camera, pose) : undefined
           const { q, t } = this.smooth.get(name)!.update(pose, at)
           return {

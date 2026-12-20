@@ -10,6 +10,8 @@ const tracker: Name = 'Combined'
 // The cube in someone's hands, with an arrow if they hold it differently from
 // the big one. Says when they hold it right.
 export class Hands {
+  scanning = false
+  centersOnly = false
   private figure = document.createElement('figure')
   private pair: HTMLElement
   private view = new View(false)
@@ -59,7 +61,7 @@ export class Hands {
       },
       [tracker],
       this.palette,
-      () => this.state,
+      () => this.centersOnly ? undefined : this.state,
     )
   }
 
@@ -77,7 +79,7 @@ export class Hands {
 
   private around = (near: Quaternion) => {
     const { guide } = this
-    if (!guide) return
+    if (!guide || this.scanning) return
     const now = performance.now()
     const arrow = guide.update(near)
     this.seen = now
