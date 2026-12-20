@@ -30,7 +30,7 @@ type Point = [number, number]
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
 // Extrapolate half a sticker beyond each corner. Local tangents also
 // approximate the vanishing lines of a face seen obliquely.
-export function outline(p: Point[]): Point[] {
+export function outline(p: Point[], outer = 1): Point[] {
   const n = Math.round(Math.sqrt(p.length)),
     last = n * n - 1
   return [
@@ -38,7 +38,7 @@ export function outline(p: Point[]): Point[] {
     [n - 1, n - 2, 2 * n - 1],
     [last, last - 1, last - n],
     [last - n + 1, last - n + 2, last - 2 * n + 1],
-  ].map(([i, j, k]) => [0, 1].map((d) => 2 * p[i][d] - (p[j][d] + p[k][d]) / 2) as Point)
+  ].map(([i, j, k]) => [0, 1].map((d) => p[i][d] + (outer / (1 + outer)) * (2 * p[i][d] - p[j][d] - p[k][d])) as Point)
 }
 function quality(d: Detection) {
   const m = edgeMiddles(d.points.length)
@@ -66,10 +66,17 @@ function align(reference: RGB[], colors: RGB[]) {
   return { cost: best, turns }
 }
 
+type Reading = { colors: RGB[]; score: number; frame: number }
+// What a tracker knows, as plain values: links name other tracks by index.
+export type Tracked = {
+  frame: number
+  tracks: { views: Reading[]; last: number; links: [number, number[]][] }[]
+}
+
 class Track {
   samples: RGB[] = []
   solid?: number
-  private views: { colors: RGB[]; score: number; frame: number }[] = []
+  views: Reading[] = []
   links = new Map<Track, number[]>()
   ready = false
   last = 0
@@ -87,6 +94,10 @@ class Track {
     this.views.sort(retry ? (a, b) => b.frame - a.frame : (a, b) => b.score - a.score)
     if (this.views.length > 7) this.views.pop()
     if (retry) this.views.sort((a, b) => b.score - a.score)
+    this.settle()
+    if (snapshot || this.views.length >= (this.views[0].score >= 0.73 ? 2 : 3)) this.ready = true
+  }
+  settle() {
     // Keep an odd number of the best views. Channel medians suppress transient glare.
     const count = this.views.length % 2 ? this.views.length : this.views.length - 1
     const group = this.views.slice(0, count)
@@ -95,7 +106,6 @@ class Track {
     )
     const paint = pigment(this.samples[centerOf(this.samples.length)])
     this.solid = this.samples.filter((c) => pigment(c) === paint).length >= this.samples.length - 1 ? paint : undefined
-    if (snapshot || this.views.length >= (this.views[0].score >= 0.73 ? 2 : 3)) this.ready = true
   }
   link(other: Track, edge: number, weight: number) {
     const votes = this.links.get(other) ?? [0, 0, 0, 0]
@@ -266,6 +276,30 @@ export class Tracker {
   samples: Record<string, RGB[]> = {}
   up = '??????'
   constructor(private centers?: RGB[]) {}
+
+  // Every side we are sure of, to continue the same scan after a reload.
+  save(): Tracked {
+    const ready = this.tracks.filter((t) => t.ready)
+    return {
+      frame: this.frame,
+      tracks: ready.map(({ views, last, links }) => ({
+        views,
+        last,
+        links: [...links].filter(([t]) => t.ready).map(([t, votes]) => [ready.indexOf(t), votes]),
+      })),
+    }
+  }
+  restore(saved: Tracked) {
+    this.frame = saved.frame
+    this.tracks = saved.tracks.map(({ views, last }) => {
+      const track = Object.assign(new Track(), { views: [...views], last, ready: true })
+      track.settle()
+      return track
+    })
+    for (const [i, { links }] of saved.tracks.entries())
+      for (const [other, votes] of links) this.tracks[i].links.set(this.tracks[other], [...votes])
+    this.update([])
+  }
 
   forget(face: string) {
     const old = this.labeled.get(face)

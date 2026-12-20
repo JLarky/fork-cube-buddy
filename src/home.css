@@ -11,8 +11,9 @@ main:has(.welcome) { justify-content:start }
 .destinations.two { max-width:560px }
 .destinations.one { max-width:270px }
 .destinations { width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(204px,1fr)); gap:clamp(14px,1.8vw,22px) }
+.destinations.five { grid-template-columns:repeat(5,minmax(0,1fr)) }
 /* Box-back tiles: a cream rule, a yellow number and an italic caps title. */
-.btn.destination { flex-direction:column; align-items:start; text-align:left; padding:12px 0 6px; gap:3px; border:0; border-top:3px solid var(--text); border-radius:0; background:none }
+.btn.destination { flex-direction:column; align-items:start; justify-content:start; text-align:left; padding:12px 0 6px; gap:3px; border:0; border-top:3px solid var(--text); border-radius:0; background:none }
 .destination > em { font:italic 900 14px/1 'Chivo Variable',sans-serif; color:var(--accent); letter-spacing:.04em }
 .destination strong { font-weight:900; font-style:italic; text-transform:uppercase; letter-spacing:.01em; font-size:clamp(18px,1.7vw,24px); line-height:1.1 }
 .destination small { font-size:clamp(14px,1.25vw,17px); font-weight:500 }
@@ -36,12 +37,23 @@ main:has(.welcome) { justify-content:start }
   .welcome { width:min(100%,580px) }
   .destinations { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .destinations.one { grid-template-columns:1fr }
+  /* Three tiles, then two in the middle. */
+  .destinations.five { grid-template-columns:repeat(6,minmax(0,1fr)) }
+  .five .destination { grid-column:span 2 }
+  .five .destination:nth-child(4) { grid-column:2 / span 2 }
   .illustration { width:min(95%,23svh) }
 }
 @media (max-width:540px) {
   .welcome { margin-top:clamp(4px,2svh,20px); gap:clamp(16px,3.8svh,32px) }
   .welcome h1 { font-size:clamp(36px,10.7vw,50px); max-width:9em }
   .destinations { gap:16px 10px }
+  /* Two by two, then a wide tile with its picture beside the words. */
+  .destinations.five { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .five .destination, .five .destination:nth-child(4) { grid-column:auto }
+  .five .destination:last-child { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto 1fr auto auto 1fr; justify-items:start; column-gap:10px }
+  .five .destination:last-child .illustration { grid-area:2/1/-1/2; justify-self:center }
+  .five .destination:last-child strong { grid-area:3/2 }
+  .five .destination:last-child small { grid-area:4/2 }
   .btn.destination { padding:10px 0 4px; gap:2px }
   .destination strong { font-size:clamp(17px,5.1vw,23px) }
   .destination small { font-size:clamp(13px,3.55vw,16px); letter-spacing:-.02em }

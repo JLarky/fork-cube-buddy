@@ -59,13 +59,17 @@ impl Patch {
     }
 
     pub fn fits(self, g: Grid, uv: V) -> bool {
+        self.fits_tile(g, uv, V(1., 1.))
+    }
+
+    pub fn fits_tile(self, g: Grid, uv: V, size: V) -> bool {
         // Pull the ellipse back through the local Jacobian. Both squared
         // principal diameters must be consistent with a single cell, not a
         // diagonal straddling several cells or a tiny patch of background.
         let depth = 1. + uv.0 * g.p + uv.1 * g.q;
         let offset = g.at(uv) - g.c;
-        let a = (g.a - offset * g.p) * (1. / depth);
-        let b = (g.b - offset * g.q) * (1. / depth);
+        let a = (g.a - offset * g.p) * (size.0 / depth);
+        let b = (g.b - offset * g.q) * (size.1 / depth);
         let trace = self.distance2(a) + self.distance2(b);
         let det = a.cross(b).powi(2) / self.det;
         let largest = 0.5 * (trace + (trace * trace - 4. * det).max(0.).sqrt());

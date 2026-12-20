@@ -1,0 +1,386 @@
+import './learn.css'
+import { solved, startOf, type Engine } from '../engine'
+import { halfway, type CubeOptions } from '../cube'
+import { hero } from '../home'
+import type { Cue } from '../lines'
+import { usePalette } from '../palette'
+import { longDemo } from '../practice'
+import { blank, order, Setup, type Draft } from '../setup'
+import { back, btn, icon, next, t } from '../ui'
+import { between, byCenter } from './method'
+import { LearnLive } from './live'
+import type { Decision, Screen } from './follow-camera'
+import { lessonScene, PlaceEdge } from './edge'
+import { crossHold, Regrasp, regrip, TurnOver } from './hold'
+import { edgeStep, jump, reach, restart, settle, stepBar, stepOf } from './steps'
+import { address, fromAddress, load, now, offer, save, type Cube } from './store'
+import { history } from './track'
+
+type Callbacks = {
+  changed: () => void // the page or what is on it
+  speak: (cues: Cue[]) => void
+  redraw: () => void
+  restarted: () => void // redraw, as a new stop for browser Back
+}
+
+// One go at the cross, shared by its pages. Restart begins another, so going
+// back to a page from before brings back how far we were then.
+type Run = { cube?: Cube }
+let latest: Run = {}
+
+// The new lessons, built from scratch next to the old ones (lessons.ts and
+// teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
+// address and what is saved, so a reload and browser Back work the same way.
+export class Learn {
+  private live?: LearnLive
+  private setup?: Setup
+  private before?: Draft
+  private cube?: Cube
+  private lesson?: TurnOver | Regrasp | PlaceEdge
+  private savedAt = 0
+  private sides = 0
+
+  // `wanted` is the address under #learn/ to open when it is first needed.
+  constructor(
+    private engine: Engine,
+    private cb: Callbacks,
+    private wanted?: string,
+    private run = latest,
+  ) {}
+
+  snapshot() {
+    return new Learn(this.engine, this.cb, this.path, this.run)
+  }
+  dispose() {
+    this.wanted = this.path
+    this.close()
+  }
+  get page() {
+    return this.path ? `learn/${this.path}` : 'learn'
+  }
+  private get path(): string {
+    if (this.wanted !== undefined) this.open(this.wanted)
+    return this.setup?.page ?? (this.cube ? address(this.cube) : '')
+  }
+
+  private open(path: string) {
+    this.wanted = undefined
+    this.close()
+    latest = this.run
+    const { cube, draft } = load(this.engine)
+    if (draft?.before && abandoned(draft.setup, path)) {
+      draft.setup = draft.before
+      draft.before = undefined
+      save(this.engine, { draft })
+    }
+    if (!path) return
+    if (path.startsWith('cube/')) {
+      const typed = fromAddress(this.engine, path)
+      if (!typed) return
+      const linked = settle(this.engine, typed)
+      // The same cube keeps its colors, review and progress from this tab.
+      const same = cube?.start === linked.start
+      const mine = same && cube.before.join('') === linked.before.join('')
+      const past = this.run.cube?.start === linked.start ? this.run.cube : same ? cube : undefined
+      const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
+      // An address someone typed says what the cube is like. Only our own
+      // pages, with a state from navigation.ts, can have undone turns.
+      const ours = mine && window.history.state?.buddy ? cube : undefined
+      const real = ours?.real ?? linked.made
+      const grip = ours?.grip ?? linked.hold
+      this.cube = reach(this.engine, { ...(same ? cube : {}), ...linked, reached, real, grip })
+      this.run.cube = this.cube
+      save(this.engine, { cube: this.cube })
+      this.lesson = this.screen(this.cube)
+      return
+    }
+    const entered = draft?.setup ?? (cube && review(cube))
+    const aimed = entered && aim(entered, path)
+    if (!aimed) return
+    this.setup = this.entry(aimed.source)
+    this.setup.restore(aimed)
+    this.before = draft?.before
+  }
+  // Which screen follows from the cube, so a reload opens the same one.
+  private screen(cube: Cube): TurnOver | Regrasp | PlaceEdge {
+    const { engine } = this
+    const { made } = cube
+    // Change the turns, and take the step that fits them.
+    const go = (made: string[], wish?: string, real?: Partial<Cube>) =>
+      this.change({ made, ...real, step: edgeStep(engine, { ...cube, made }, wish) })
+    if (cube.step === 'yellow')
+      return new TurnOver(
+        cube,
+        (changes) => this.change(changes),
+        () => go(made),
+      )
+    const here = history(engine, cube).at(-1)!
+    const { finished, active, undo } = here
+    const ended = !!finished && stepOf(finished) === cube.step
+    const back = () => {
+      if (finished && !ended) this.change({ step: stepOf(finished) })
+      else if (made.length) go(made.slice(0, -1), cube.step)
+      else this.change({ step: 'yellow' })
+    }
+    const { hold } = cube
+    if (active && !ended && !undo && hold !== active.plan.hold)
+      return new Regrasp(active.plan, hold, {
+        redraw: () => this.change({}, false),
+        done: (hold) => this.change({ hold, grip: hold }),
+        back,
+      })
+    const old = !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    const scene = lessonScene(here, ended)
+    const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
+      redraw: () => this.change({}, false),
+      did: (move) => {
+        // A turn may end after its screen was left.
+        const now = [...made, move]
+        if (this.lesson === lesson) go(now, cube.step === 'cross' ? undefined : cube.step, { real: now, grip: hold })
+      },
+      back: () => (old === hold ? back() : this.change({ hold: old })),
+      next: () => this.change({ step: active ? stepOf(active.plan) : 'cross' }),
+    })
+    return lesson
+  }
+  private change(changes: Partial<Cube>, leave = true, redraw = this.cb.redraw) {
+    this.cube = this.run.cube = reach(this.engine, { ...this.cube!, ...changes })
+    save(this.engine, { cube: this.cube })
+    if (leave) this.lesson = this.screen(this.cube)
+    redraw()
+  }
+  private stopLive() {
+    this.live?.dispose()
+    this.live = undefined
+  }
+
+  private close() {
+    this.stopLive()
+    if (this.setup?.page === 'scan') this.keep()
+    this.setup?.dispose()
+    this.setup = this.before = this.cube = this.lesson = undefined
+  }
+  private go(path: string) {
+    this.open(path)
+    this.cb.redraw()
+  }
+
+  // The scanner, color editor and review of the other modes.
+  private entry(source: string) {
+    return new Setup(
+      this.engine,
+      {
+        speak: this.cb.speak,
+        changed: () => {
+          this.keep()
+          this.cb.changed()
+        },
+        captured: () => {
+          // A new side at once, better pictures of the known ones now and then.
+          const sides = this.setup?.save().tracker?.tracks.length ?? 0
+          if (sides !== this.sides || performance.now() - this.savedAt > 1000) this.keep()
+        },
+        cancel: () => this.go(this.setup?.page === 'scan' && this.before?.mode === 'review' ? 'review' : ''),
+        begin: (start, palette) => {
+          if (!this.engine.valid(start)) return
+          const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: this.setup!.save() }
+          save(this.engine, { cube, draft: undefined })
+          offer(cube)
+          this.run = latest = {}
+          this.setup!.dispose()
+          this.setup = undefined
+          this.go(address(cube))
+        },
+        jump: () => {}, // only for checks against a plan
+      },
+      source,
+      undefined,
+      false,
+      undefined,
+      t('Use this cube', 'Diesen Würfel nehmen'),
+    )
+  }
+  private keep() {
+    const setup = this.setup!.save()
+    this.savedAt = performance.now()
+    this.sides = setup.tracker?.tracks.length ?? 0
+    if (started(setup) && setup.mode !== 'scan') this.before = undefined
+    // Just looking at the saved cube again is not a new one.
+    const { cube } = load(this.engine)
+    const same = cube?.setup && JSON.stringify(cube.setup) === JSON.stringify(setup)
+    save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
+  }
+
+  private observed({ moves, confirm }: Decision) {
+    const cube = this.cube!
+    const lesson = this.lesson
+    if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
+      const made = [...cube.made, ...moves]
+      const step = edgeStep(this.engine, { ...cube, made }, cube.step)
+      this.change({ made, step, real: made, grip: cube.hold })
+    } else if (confirm) {
+      if (lesson instanceof Regrasp) lesson.action('grasp-done')
+      if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
+      if (lesson instanceof PlaceEdge) lesson.action('edge-next')
+    }
+  }
+
+  action(action: string) {
+    if (action === 'learn-live') {
+      if (this.live) this.stopLive()
+      else this.live = new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), () => {
+        this.stopLive()
+        this.cb.redraw()
+      })
+      return this.cb.redraw()
+    }
+    if (action === 'learn-log') return this.live?.save()
+    if (action === 'learn-record') return this.live?.record()
+    if (action === 'learn-flip') {
+      this.live?.flip()
+      return this.cb.redraw()
+    }
+    if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
+    if (action === 'hold-done') this.live?.confirm(crossHold)
+    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
+
+    if (action === 'scan' || action === 'manual') {
+      const current = this.setup?.save() ?? load(this.engine).draft?.setup
+      this.close()
+      this.before = current && started(current) ? current : undefined
+      this.setup = this.entry(action)
+      this.cb.redraw()
+    } else if (action === 'learn-cube') {
+      const { cube } = load(this.engine)
+      this.go(cube ? address(cube) : '')
+    } else if (action === 'learn-draft') {
+      const draft = load(this.engine).draft
+      this.go(draft ? pageOf(draft.setup) : '')
+    } else if (action === 'learn-change') {
+      save(this.engine, { draft: undefined })
+      this.go('review')
+    } else if (action === 'learn-restart') {
+      this.run = latest = {}
+      this.change(restart(this.engine, this.cube!), true, this.cb.restarted)
+    } else if (action.startsWith('learn-step-'))
+      this.change(jump(this.engine, this.cube!, action.slice('learn-step-'.length)))
+    else if (this.lesson) this.lesson.action(action)
+    else this.setup?.action(action)
+  }
+
+  mount(show: (state: string, options?: CubeOptions) => void) {
+    if (this.setup) return this.setup.render()
+    const main = document.querySelector('main')!
+    if (this.cube) {
+      const lesson = this.lesson!
+      const { real, made, hold, grip } = this.cube
+      const turns = between(real ?? made, made, hold)
+      const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
+      const state = now(this.engine, this.cube)
+      const toggle = `<button class="btn link learn-live" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`
+      usePalette(this.cube.palette)
+      main.innerHTML = `<section class="work learn">
+        ${back(lesson.back)}${toggle}
+        ${stepBar(this.engine, this.cube)}
+        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`)}
+        ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
+      </section>`
+      if (this.live) {
+        const screen: Screen = { state, hold, phase: 'done', anchor: !!turns }
+        if (lesson instanceof PlaceEdge) {
+          if (lesson.scene.move) {
+            screen.phase = 'turn'
+            screen.move = byCenter(hold, lesson.scene.move)
+          } else if (lesson.scene.next) screen.phase = 'placed'
+        } else if (lesson instanceof Regrasp) {
+          screen.phase = 'grasp'
+          screen.target = lesson.plan.hold
+        } else if (lesson instanceof TurnOver) {
+          screen.phase = 'yellow'
+          if (hold !== crossHold) screen.target = crossHold
+        }
+        const stage = main.querySelector('.stage')!
+        if (!stage.parentElement!.classList.contains('cubes')) {
+          const row = document.createElement('div')
+          row.className = 'cubes'
+          stage.replaceWith(row)
+          row.append(stage)
+        }
+        const half = screen.target ? halfway(hold, screen.target) : undefined
+        this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
+      }
+      return show(state, { orientation: hold, ...lesson.options() })
+    }
+    const { cube, draft } = load(this.engine)
+    usePalette(cube?.palette)
+    const unfinished = draft && started(draft.setup) ? draft.setup.mode : undefined
+    main.innerHTML = hero(
+      'Learn <br><em>v2</em>',
+      t(
+        'Show me your cube first. I’ll remember it, even when you close this page.',
+        'Zeig mir zuerst deinen Würfel. Ich merke ihn mir, auch wenn du die Seite schließt.',
+      ),
+      unfinished &&
+        btn(
+          'learn-draft',
+          unfinished === 'scan'
+            ? t('Finish scanning', 'Fertig scannen')
+            : unfinished === 'paint'
+              ? t('Finish entering colors', 'Farben fertig eingeben')
+              : t('Check the cube you entered', 'Eingegebenen Würfel prüfen'),
+          'Pencil',
+          'link',
+        ),
+      cube && next('learn-cube', t('Continue with this cube', 'Mit diesem Würfel weiter')),
+    )
+    show(cube ? now(this.engine, cube) : this.engine.apply(solved, longDemo))
+  }
+}
+
+const started = (d: Draft) =>
+  d.mode === 'scan' && !d.retaking ? !!d.tracker?.tracks.length : d.state !== blank
+// Leaving a new scan for the review it started from, or before any input.
+const abandoned = (d: Draft, path: string) =>
+  path === 'review' ? d.mode === 'scan' && !d.retaking : (!path || path.startsWith('cube/')) && !started(d)
+
+const review = (cube: Cube): Draft =>
+  cube.setup ?? {
+    source: 'manual',
+    mode: 'review',
+    editing: false,
+    state: cube.start,
+    face: 'F',
+    paint: 'F',
+    history: [],
+    samples: {},
+    centers: cube.palette,
+    retaking: false,
+    lowConfidence: false,
+  }
+// The same addresses as Setup gives its pages.
+function pageOf(d: Draft) {
+  if (d.mode !== 'paint') return d.mode
+  if (d.editing) return 'edit'
+  const index = order.indexOf(d.face)
+  return index ? `colors/${index + 1}` : 'colors'
+}
+
+// The draft as the page at `path` shows it, which is usually where it was
+// left. Never open the camera or an unfinished review from a mere address.
+function aim(d: Draft, path: string): Draft | undefined {
+  if (path === 'scan') return d.mode === 'scan' ? d : aim(d, pageOf(d))
+  if (d.mode === 'scan' && !d.retaking) return
+  if (path === pageOf(d) && (d.mode === 'paint' || !d.state.includes('?'))) return d
+  // Back from editing one side drops its changes, like the button does.
+  if (d.mode === 'paint' && d.editing && path !== 'edit' && d.history.length) d = { ...d, state: d.history[0] }
+  const colors = /^colors(?:\/([2-6]))?$/.exec(path)
+  if (colors && d.beforeRandom) d = { ...d, ...d.beforeRandom, beforeRandom: undefined }
+  d = { ...d, retaking: false, editing: path === 'edit', history: [] }
+  const incomplete = [...order].findIndex((f) => d.state.slice(startOf(f), startOf(f) + 9).includes('?'))
+  if (incomplete < 0 && (path === 'review' || (colors && d.centers))) return { ...d, mode: 'review' }
+  if (incomplete < 0 && path === 'edit') return { ...d, mode: 'paint', paint: d.face }
+  if (path !== 'review' && path !== 'edit' && !colors) return
+  const wanted = colors ? Number(colors[1] ?? 1) - 1 : 5
+  const face = order[incomplete < 0 ? wanted : Math.min(wanted, incomplete)]
+  return { ...d, mode: 'paint', editing: false, face, paint: face }
+}

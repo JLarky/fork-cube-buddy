@@ -1,3 +1,4 @@
+import { PosePage } from './pose/page'
 import '@fontsource-variable/chivo/wght.css'
 import '@fontsource-variable/chivo/wght-italic.css'
 import '@fontsource/bowlby-one/latin-400.css'
@@ -70,6 +71,7 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
+import { Learn } from './learn/learn'
 import { bigMix, home, startPage } from './home'
 import { Navigation } from './navigation'
 
@@ -114,7 +116,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | Speed | undefined
+let section: Library | Speed | Learn | PosePage | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
 let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
@@ -142,9 +144,13 @@ const scramble2 = engine.apply(solved2, "R U2 F' R U' F2 R' U R2 F")
 
 const navigation = new Navigation(openAnchor)
 
+function closeSection() {
+  if (!(section instanceof Library)) section?.dispose()
+  section = undefined
+}
 function leavePage(withinGuide = false) {
-  if (section instanceof Speed) section.dispose()
-  section = pllSetup = undefined
+  closeSection()
+  pllSetup = undefined
   if (withinGuide) live?.reset()
   else stopLive()
   closeSetup()
@@ -153,7 +159,7 @@ function leavePage(withinGuide = false) {
 }
 
 // Only these entry points are meaningful without the originating lesson.
-// Never let an external link start the camera or change saved progress.
+// The pose lab requests camera access on entry. Lesson links stay manual.
 function openAnchor(name: string) {
   leavePage()
   // #2x2/solver opens the 2x2. Other screens are 3x3 only, and a bare
@@ -174,6 +180,8 @@ function openAnchor(name: string) {
   detail = 'play'
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
+  if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
+  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -269,6 +277,11 @@ function rememberPage() {
     if (saved.retry) return saved.retry()
     render()
   })
+}
+
+function restarted() {
+  navigation.startOver()
+  render()
 }
 
 function speak(cues: (Cue | Wide)[]) {
@@ -580,8 +593,7 @@ function openSetup(mode: string) {
   render()
 }
 function go(to: typeof view) {
-  if (section instanceof Speed) section.dispose()
-  section = undefined
+  closeSection()
   searching?.cancel()
   searching = undefined
   choices = undefined
@@ -686,6 +698,8 @@ function render() {
   }
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
+  if (section instanceof PosePage) return section.mount(main)
+  if (section instanceof Learn) return section.mount(show)
   if (section) {
     main.innerHTML = section.render()
     if (section instanceof Speed)
@@ -1143,6 +1157,16 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) button.click()
     return
   }
+  if (section instanceof Learn) {
+    // Every screen has one way forward. The camera or review pages don't.
+    const button = main.querySelector<HTMLButtonElement>(
+      e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary',
+    )
+    if (!button) return
+    e.preventDefault()
+    if (!e.repeat) button.click()
+    return
+  }
 
   // Follow the visible controls, including the return action in a preview.
   const prev = e.key === 'ArrowLeft'
@@ -1173,8 +1197,12 @@ document.addEventListener('change', (e) => {
   }
 })
 document.addEventListener('click', (e) => {
-  const action = (e.target as Element).closest<HTMLElement>('[data-action]')?.dataset.action
+  const control = (e.target as Element).closest<HTMLElement>('[data-action]')
+  const action = control?.dataset.action
   if (!action) return
+  // After a mouse click, Space goes on with the lesson instead of pressing
+  // the same button again. Keyboard users keep their focus.
+  if (section instanceof Learn && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1183,7 +1211,7 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
-  if (action === 'library' || action === 'speed' || action.startsWith('speed/')) return openAnchor(action)
+  if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
     return setupPll(section, action)
   if (section) return section.action(action)
@@ -1410,7 +1438,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => {
-  if (section instanceof Speed) section.dispose()
+  if (!(section instanceof Library)) section?.dispose()
   stopLive()
   closeSetup()
   speak([])

@@ -1,14 +1,14 @@
 import { lines, type Cue } from './lines'
 import { Scanner } from './scanner'
-import { Tracker, rotate, ring } from './tracker'
+import { Tracker, rotate, ring, type Tracked } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
 import { COLORS, colorCue, difference, measuredPalette, missingColor, usePalette } from './palette'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 
-const order = 'FRBLUD'
+export const order = 'FRBLUD'
 const above = (f: string) => (f === 'U' ? 'B' : f === 'D' ? 'F' : 'U')
-const blank = [...faces].map((f) => `????${f}????`).join('')
+export const blank = [...faces].map((f) => `????${f}????`).join('')
 const randomize = () => btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize')
 
 // Shuffle with real turns, not random stickers, so every example is solvable.
@@ -35,16 +35,31 @@ export type SetupCallbacks = {
   cancel: () => void
   begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
   jump: (index: number, palette?: RGB[]) => void
+  captured?: () => void // the scanner learned something about a side
+}
+
+type Painting = { state: string; face: string; paint: string; history: string[] }
+// Everything entered so far, as plain values that survive a reload.
+export type Draft = Painting & {
+  source: string
+  mode: 'scan' | 'paint' | 'review'
+  editing: boolean
+  beforeRandom?: Painting
+  samples: Record<string, RGB[]>
+  centers?: RGB[]
+  retaking: boolean
+  lowConfidence: boolean
+  tracker?: Tracked
 }
 
 export class Setup {
-  private mode: 'scan' | 'paint' | 'review'
+  private mode: Draft['mode']
   private face = 'F'
   private state = blank
   private editing = false
   private paint = 'F'
   private history: string[] = []
-  private beforeRandom?: { state: string; face: string; paint: string; history: string[] }
+  private beforeRandom?: Painting
   private scanner?: Scanner
   private tracker = new Tracker()
   private draft?: Assembly
@@ -68,6 +83,7 @@ export class Setup {
     },
     private preferFast = false,
     private pll?: string,
+    private use?: string, // the only thing to do with the cube, instead of solving it
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (check?.palette) this.tracker = new Tracker(check.palette)
@@ -81,7 +97,7 @@ export class Setup {
   // Copy the draft, never the active camera, worker or DOM. Captured
   // samples are values, not pictures. A scanner gets a fresh tracker.
   snapshot() {
-    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast, this.pll), {
+    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast, this.pll, this.use), {
       mode: this.mode,
       face: this.face,
       state: this.state,
@@ -95,6 +111,23 @@ export class Setup {
       retaking: this.retaking,
     })
   }
+  save(): Draft {
+    const { source, mode, face, state, paint, editing, history, beforeRandom } = this
+    const { samples, centers, lowConfidence, retaking } = this
+    const scanning = mode === 'scan' && !retaking
+    return {
+      ...{ source, mode, face, state, paint, editing, history, beforeRandom },
+      ...{ samples, centers, lowConfidence, retaking },
+      tracker: scanning ? this.tracker.save() : undefined,
+    }
+  }
+  restore({ tracker, history, samples, ...draft }: Draft) {
+    Object.assign(this, draft, { history: [...history], samples: { ...samples } })
+    this.tracker = new Tracker(draft.retaking ? draft.centers : undefined)
+    if (!tracker) return
+    this.tracker.restore(tracker)
+    this.samples = this.tracker.samples
+  }
   dispose() {
     this.scanner?.dispose()
     this.scanner = undefined
@@ -106,7 +139,10 @@ export class Setup {
       this.scanner = new Scanner(this.engine, this.cb.speak, (views, snapshot) =>
         this.observe(views, snapshot),
       )
-      this.prompt()
+      // A restored scan may have all six sides, and still be unsure.
+      if (!this.draft && Object.keys(this.tracker.samples).length === 6) this.assemble(true)
+      else this.prompt()
+      if (this.mode !== 'scan') return
       this.cb.changed()
     }
     if (this.mode === 'paint') this.editor()
@@ -200,9 +236,14 @@ export class Setup {
           Object.keys(previous).some((f) => !tracked[f])
         )
           this.prompt()
+        this.cb.captured?.()
         return
       }
     }
+    this.assemble(snapshot)
+    if (this.mode === 'scan') this.cb.captured?.()
+  }
+  private assemble(snapshot: boolean) {
     // Match all six pictures at once. The initial solution can be ambiguous
     // (especially a nearly solved cube). Keep collecting shared edges then.
     const up = this.retaking
@@ -366,7 +407,7 @@ export class Setup {
       title = t('Is this your cube?', 'Ist das dein Würfel?')
       if (this.beforeRandom) {
         title = t('A random cube', 'Ein Zufallswürfel')
-        hint = this.pll
+        hint = this.pll || this.use
           ? t('Start from here or shuffle again.', 'Starte hier oder mische noch mal.')
           : t('Try solving this one or shuffle again.', 'Löse diesen Würfel oder mische noch mal.')
         cues = []
@@ -402,7 +443,7 @@ export class Setup {
       )
     }
     const picking = this.source === 'patterns-scan'
-    const alternatives = valid && !this.check && !picking && !this.pll
+    const alternatives = valid && !this.check && !picking && !this.pll && !this.use
     const fast = (this.preferFast || this.pll) && !this.check
     const quick = this.pll
       ? t(`Set up ${this.pll}`, `${this.pll} aufbauen`)
@@ -412,7 +453,7 @@ export class Setup {
       ? next('patterns', t('Pick a pattern', 'Muster wählen'), !valid)
       : fast
         ? next('fast', quick, !valid)
-        : next(this.check ? 'accept' : 'solve', result?.action ?? teach, !valid)
+        : next(this.check || this.use ? 'accept' : 'solve', this.use ?? result?.action ?? teach, !valid)
     $('main').innerHTML =
       `<section class="work review">${back('review-back')}${this.beforeRandom ? randomize() : ''}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
@@ -440,6 +481,7 @@ export class Setup {
       this.draft = undefined
       this.lastAttempt = ''
       this.prompt()
+      this.cb.captured?.()
       return
     }
     if (a === 'retake') {

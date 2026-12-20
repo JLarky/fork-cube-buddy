@@ -1,4 +1,5 @@
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { gradeBig } from './big-grade'
 import { isSolved, traceBig } from './big-moves'
 import { searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
@@ -7,7 +8,7 @@ import type { Cue } from './lines'
 import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
 import { Tracker, centerOf, ring, rotate } from './tracker'
-import { $, back, btn, colorName, dot, grid, icon, next, t } from './ui'
+import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
 // cube and its six sides, where any tile can be fixed, with the state as text
@@ -16,6 +17,37 @@ import { $, back, btn, colorName, dot, grid, icon, next, t } from './ui'
 // scans the cube again to find the place.
 
 const order = 'FRBLUD'
+
+// Shuffle with real turns, not random tiles, so every example is solvable. No
+// turn reaches the middle layer, so the centers stay where they are.
+function randomCube(solved: string, n: 5 | 7) {
+  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
+  let previous = ''
+  const moves = Array.from({ length: n === 5 ? 60 : 100 }, () => {
+    previous = pick([...faces].filter((face) => face !== previous))
+    const layers = [previous, `${previous}w`, ...(n === 7 ? [`3${previous}w`] : [])]
+    return pick(layers) + pick(['', "'", '2'])
+  })
+  return traceBig(solved, moves).at(-1)!
+}
+
+function scrambleGrade(state: string, n: 5 | 7) {
+  const { grade, neighbors, edges, centers, well } = gradeBig(state, n)
+  const labels = {
+    solved: t('Solved', 'Gelöst'),
+    near: t('Almost solved', 'Fast gelöst'),
+    poor: t('Poorly scrambled', 'Schlecht gemischt'),
+    almost: t('Almost scrambled', 'Fast gut gemischt'),
+    well: t('Well scrambled', 'Gut gemischt'),
+  }
+  const limit = (k: number) => t(`up to ${k}`, `bis ${k}`)
+  return `<span class="scramble-grade" tabindex="0" aria-describedby="grade-details">${labels[grade]}
+    <span id="grade-details" role="tooltip">
+      ${t('Same-color neighbors', 'Gleichfarbige Nachbarn')}: <b>${neighbors}</b> (${labels.well}: ${limit(well.neighbors)})<br>
+      ${t('Matching edge pairs', 'Passende Kantenpaare')}: <b>${edges}</b> (${limit(well.edges)})<br>
+      ${t('Centers on their side', 'Mittelsteine auf ihrer Seite')}: <b>${centers}</b> (${limit(well.centers)})
+    </span></span>`
+}
 
 export type BigCallbacks = {
   changed: () => void
@@ -42,6 +74,7 @@ export class BigSetup {
   private face = 'F'
   private paint = 'U'
   private copied = false
+  private manual = false // colors entered by hand, not scanned
   private lastAttempt = ''
   private nextAttempt = 0
   private solution?: Solution
@@ -62,6 +95,9 @@ export class BigSetup {
     this.state = state
     this.centers = undefined
     this.flagged = ''
+    this.copied = false
+    this.solution = undefined
+    this.manual = true
     this.mode = 'review'
   }
 
@@ -85,6 +121,7 @@ export class BigSetup {
       flagged: this.flagged,
       face: this.face,
       paint: this.paint,
+      manual: this.manual,
       solution: this.solution && { ...this.solution },
     })
   }
@@ -118,8 +155,8 @@ export class BigSetup {
     usePalette(centers)
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
-      'Show one side at a time, close enough to fill most of the picture. Turn slowly.',
-      'Zeig eine Seite nach der anderen, so nah, dass sie fast das ganze Bild füllt. Dreh langsam.',
+      'Show one side at a time, flat to the camera. Turn slowly.',
+      'Zeig eine Seite nach der anderen, gerade vor der Kamera. Dreh langsam.',
     )
     let target = ''
     let cues: Cue[] = ['scan']
@@ -202,6 +239,8 @@ export class BigSetup {
     this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
     this.draft = undefined
     this.solution = undefined
+    this.copied = false
+    this.manual = false
     this.mode = 'review'
     this.render()
   }
@@ -224,9 +263,10 @@ export class BigSetup {
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
-    $('main').innerHTML = `<section class="work review big-review">${back('cancel')}
+    $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
+      ${problems.length ? '' : scrambleGrade(this.state, this.n)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${
@@ -260,6 +300,10 @@ export class BigSetup {
       -1,
     )
   }
+  // As on the 3x3, never offered in place of a cube that was just scanned.
+  private randomize() {
+    return this.manual && !this.check ? btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize') : ''
+  }
   private copyButton() {
     return btn('big-copy', this.copied ? t('Copied!', 'Kopiert!') : t('Copy as text', 'Als Text kopieren'), this.copied ? 'Check' : 'Copy')
   }
@@ -270,10 +314,10 @@ export class BigSetup {
     const cells = [...side(this.state, f)]
     const middle = centerOf(this.count)
     const above = ring[f][0]
-    $('main').innerHTML = `<section class="work editor big-edit">${back('big-review')}
+    $('main').innerHTML = `<section class="work editor big-edit">${back('big-review')}${this.randomize()}
       <h2>${t(`Fix the ${colorName(f).toLowerCase()} side`, `Seite ${colorName(f)} korrigieren`)}</h2>
       <p class="muted">${t(`Hold it with the ${colorName(above).toLowerCase()} center on top. Pick a color, then tap tiles.`, `Halte ihn mit der Mitte ${colorName(above)} oben. Wähl eine Farbe und tipp auf Felder.`)}</p>
-      <div class="board big" style="--n:${this.n}">${cells
+      <div class="board big" style="${rows(this.n)}">${cells
         .map(
           (c, k) =>
             `<button ${k === middle ? 'class="mid" disabled' : `data-action="big-cell-${k}"`} style="--c:${COLORS[c]}" aria-label="${colorName(c)}"></button>`,
@@ -403,6 +447,10 @@ export class BigSetup {
     }
     if (a === 'switch-manual') {
       this.toReview(this.solved)
+      return this.render()
+    }
+    if (a === 'randomize') {
+      this.toReview(randomCube(this.solved, this.n))
       return this.render()
     }
     if (a === 'big-rescan') {

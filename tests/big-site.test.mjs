@@ -30,17 +30,21 @@ before(async () => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 480
     const pen = canvas.getContext('2d')
-    let picture
-    window.showPicture = async (url) => {
+    let picture, at
+    // The whole picture, or a small part of a sharper one.
+    window.showPicture = async (url, size = 480, place = [0, 0, size]) => {
       const image = new Image()
       image.src = url
       await image.decode()
+      if (canvas.width !== size) canvas.width = canvas.height = size
+      at = place
       picture = image
     }
     setInterval(() => {
       pen.fillStyle = '#8a6a50'
-      pen.fillRect(0, 0, 480, 480)
-      if (picture) pen.drawImage(picture, 0, 0, 480, 480)
+      pen.fillRect(0, 0, canvas.width, canvas.height)
+      pen.imageSmoothingQuality = 'high'
+      if (picture) pen.drawImage(picture, at[0], at[1], at[2], at[2])
     }, 50)
     navigator.mediaDevices.getUserMedia = async () => {
       const stream = canvas.captureStream(20)
@@ -60,8 +64,8 @@ after(async () => {
   assert.deepEqual(errors, [])
 })
 
-for (const n of [5, 7])
-  test(`a ${n}x${n} scans side by side to the exact cube`, async () => {
+for (const [n, far] of [[5], [5, true], [7, true], [7]])
+  test(`a ${n}x${n} scans side by side to the exact cube${far ? ', held far away' : ''}`, async () => {
     await page.goto(server.resolvedUrls.local[0])
     await click(`size-${n}`)
     assert.match(page.url(), new RegExp(`#${n}x${n}$`))
@@ -73,7 +77,10 @@ for (const n of [5, 7])
     // The order of a person turning the cube around, then up and down.
     for (const face of 'FRBLUD') {
       const before = await page.locator('.thumbnail.saved').count()
-      await page.evaluate((url) => window.showPicture(url), `/tests/fixtures/big/${n}/${face}.jpg`)
+      await page.evaluate(([url, ...far]) => window.showPicture(url, ...far), [
+        `/tests/fixtures/big/${n}/${face}.jpg`,
+        ...(far ? [1080, [600, 250, n === 7 ? 240 : 230]] : []),
+      ])
       if (face !== 'D') await page.waitForFunction((k) => document.querySelectorAll('.thumbnail.saved').length > k, before)
     }
     await page.waitForSelector('.big-review', { timeout: 15000 })
@@ -113,8 +120,9 @@ test('big cubes start on the same two pages as the 2x2', async () => {
   await page.evaluate(() => localStorage.clear())
   await page.goto(server.resolvedUrls.local[0])
   await page.reload()
+  await page.waitForSelector('.destination')
   assert.equal(await page.locator('.size-modes button').count(), 4)
-  assert.equal(await page.locator('.destination').count(), 4)
+  assert.equal(await page.locator('.destination').count(), 5)
   assert.equal(await page.locator('[data-action=resume]').count(), 0, 'nothing is saved')
   for (const n of [5, 7]) {
     await click(`size-${n}`)
@@ -144,5 +152,5 @@ test('big cubes start on the same two pages as the 2x2', async () => {
   await page.waitForFunction(() => location.hash === '#5x5')
   assert.equal(await pressed(5), 'true')
   await click('size-3')
-  assert.equal(await page.locator('.destination').count(), 4)
+  assert.equal(await page.locator('.destination').count(), 5)
 })

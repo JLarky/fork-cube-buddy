@@ -50,6 +50,11 @@ pub extern "C" fn detect_big(size: usize, n: usize) -> *const u8 {
     INPUT.with_borrow(|buf| respond(vision::detect_big(&buf[..size * size * 4], size, size, n)))
 }
 
+#[no_mangle]
+pub extern "C" fn tile_size(size: usize) -> f32 {
+    INPUT.with_borrow(|buf| vision::tile_size(&buf[..size * size * 4], size, size))
+}
+
 /// Six sides of n×n samples (3 bytes each), then six bytes naming the
 /// neighbour above each picture.
 #[no_mangle]

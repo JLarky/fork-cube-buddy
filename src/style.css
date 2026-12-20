@@ -530,7 +530,7 @@ body {
 .target-face .grid { width:100%; padding:4%; gap:4%; margin-bottom:5px }
 /* Big cubes (5x5, 7x7): an n×n grid. The 3x3 rules above single out the
    fifth tile as the centre; here the centre is .mid. */
-.board.big,.grid.big { grid-template:repeat(var(--n),minmax(0,1fr)) / repeat(var(--n),minmax(0,1fr)); gap:1.4% }
+.board.big,.grid.big { --rows:minmax(0,var(--outer)) repeat(var(--inner),minmax(0,1fr)) minmax(0,var(--outer)); grid-template:var(--rows) / var(--rows); gap:1.4% }
 .grid.big i,.board.big button { border-radius:14%; box-shadow:none }
 .grid.big i:nth-child(5):not(.mid) { transform:none; z-index:auto }
 .empty .grid.big i:nth-child(5):not(.mid) { background:#55555c }
@@ -540,7 +540,7 @@ body {
 .thumbnail .grid.big { padding:2px; gap:1px }
 .scan .grid.big .unread { background:#3a3a40 }
 .big-edit .board { width:min(60svh,92vw,420px); padding:6px }
-.big-edit .board button { border:0; padding:0; min-width:0; min-height:0; aspect-ratio:1 }
+.big-edit .board button { border:0; padding:0; min-width:0; min-height:0 }
 .big-edit .board button.mid { outline:2px solid #ffffffaa; outline-offset:-3px }
 .big-state { width:min(100%,40em); font:700 12px/1.5 'Space Mono',monospace; word-break:break-all; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:10px; user-select:all }
 
@@ -549,6 +549,12 @@ body {
 .big-model,.big-sides { display:flex; flex-direction:column; align-items:center; gap:18px; min-width:0 }
 .big-model .stage { width:min(100%,46svh,420px) }
 .big-model .primary { min-width:190px }
+.scramble-grade { position:relative; margin-top:-10px; padding:5px 12px; border-radius:20px; background:var(--panel-2); font-size:14px; cursor:help; text-decoration:underline dotted var(--muted); text-underline-offset:3px }
+.scramble-grade [role=tooltip] { display:none; position:absolute; z-index:5; top:100%; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 40px); background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:10px 14px; text-align:left; line-height:1.6; box-shadow:0 6px 20px #0005 }
+.scramble-grade:focus [role=tooltip] { display:block }
+@media (hover:hover) {
+  .scramble-grade:hover [role=tooltip] { display:block }
+}
 .big-review .faces { gap:14px }
 .big-review .faces .grid { width:min(21svh,26vw,135px) }
 .big-alone { width:min(100%,440px) }

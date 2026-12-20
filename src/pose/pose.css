@@ -1,0 +1,186 @@
+.pose-lab {
+  width: min(100%, 1140px);
+  margin: auto;
+  padding: 12px;
+  text-align: center;
+}
+.pose-lab nav,
+.pose-tools,
+.pose-cards {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pose-lab a {
+  color: inherit;
+  padding: 5px;
+}
+.pose-lab [aria-current='true'] {
+  font-weight: 800;
+  text-decoration-thickness: 3px;
+}
+.pose-tools button {
+  background: #23425a;
+  color: white;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.pose-tools :disabled {
+  opacity: 0.5;
+}
+.pose-camera {
+  width: min(100%, 42svh);
+  aspect-ratio: 1;
+  margin: auto;
+  position: relative;
+  background: #161920;
+  border-radius: 15px;
+  overflow: hidden;
+}
+.pose-camera > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pose-mirrored .pose-camera {
+  transform: scaleX(-1);
+}
+.pose-cards {
+  align-items: start;
+  margin-top: 12px;
+  flex-wrap: nowrap;
+}
+.pose-cards article {
+  width: min(24%, 39svh);
+  min-width: 0;
+  font-weight: 700;
+}
+.pose-cards canvas {
+  width: 100%;
+  display: block;
+}
+.pose-cards output {
+  font-size: clamp(12px, 1.6vw, 15px);
+  font-weight: 500;
+}
+body:has(.pose-lab) main {
+  padding-bottom: 6px;
+}
+body:has(.pose-lab) header {
+  padding: 12px 0 6px;
+}
+.pose-lab nav {
+  margin-bottom: 8px;
+}
+.pose-lab p {
+  margin: 10px auto;
+  font-size: 16px;
+}
+.pose-cards strong {
+  font-size: 21px;
+}
+.pose-cards small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 4px 0 10px;
+  color: var(--muted);
+}
+.pose-cards output {
+  display: block;
+  margin-top: 6px;
+}
+.pose-cards .pose-pair {
+  margin-top: 6px;
+}
+.pose-cards .pose-camera {
+  width: 100%;
+}
+@media (min-width: 651px) and (max-width: 1300px) {
+  .pose-cards small {
+    min-height: 36px;
+  }
+}
+@media (max-width: 650px) {
+  .pose-lab {
+    padding: 2px;
+  }
+  .pose-tools,
+  .pose-cards {
+    gap: 6px;
+  }
+  .pose-tools button {
+    font-size: 14px;
+    padding: 8px;
+  }
+  .pose-lab p {
+    font-size: 14px;
+  }
+  .pose-camera {
+    width: min(100%, 29svh);
+  }
+}
+.pose-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 14px;
+  font-weight: 600;
+}
+.pose-pair span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+.pose-pair.lost canvas {
+  opacity: 0.35;
+}
+.pose-pair[data-camera='near'] > :last-child svg,
+.pose-pair[data-camera='far'] > :first-child svg {
+  display: none;
+}
+@media (max-width: 650px) {
+  .pose-cards {
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .pose-cards article {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 43% minmax(0, 1fr);
+    column-gap: 6px;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+  }
+  .pose-cards :is(strong, small, output) {
+    grid-column: 1/-1;
+  }
+  .pose-cards .pose-pair {
+    font-size: 12px;
+    margin: 0;
+  }
+  .pose-cards .pose-pair span {
+    gap: 2px;
+  }
+  .pose-cards small {
+    margin-bottom: 6px;
+  }
+}
+
+@media (min-width: 651px) and (max-width: 890px) {
+  .pose-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pose-cards article {
+    width: 100%;
+  }
+}

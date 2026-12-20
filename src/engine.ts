@@ -10,7 +10,8 @@ export const startOf = (face: string, n = 9) => faces.indexOf(face) * n
 export const side = (state: string, face: string) =>
   state.slice(startOf(face, per(state)), startOf(face, per(state)) + per(state))
 export type RGB = [number, number, number]
-export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number }
+// `outer` is the width of the outer rows, in inner ones: often wider from 6x6 up.
+export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number; outer?: number }
 // A 2x2 corner: edges leave the vertex clockwise on screen, face k spans
 // edges k and k+1. Stickers: at the vertex, along edge k, along edge k+1, far.
 // Black colors are unread (covered, glare or seen edge-on).
@@ -43,6 +44,7 @@ interface Exports {
   detect_all(size: number, live: boolean): number
   detect_corner(size: number): number
   detect_big(size: number, n: number): number
+  tile_size(size: number): number
   assemble(): number
   assemble_big(n: number): number
 }
@@ -105,6 +107,13 @@ export async function createEngine() {
       if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
       write(frame.data)
       return read(wasm.detect_big(frame.width, n))
+    },
+    // A cube's tiles as a share of the picture, 0 if it shows none. Tells why
+    // no whole side was found.
+    tileSize(frame: ImageData): number {
+      if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
+      write(frame.data)
+      return wasm.tile_size(frame.width)
     },
     detectCorner(frame: ImageData): Corner[] {
       if (frame.width !== frame.height || frame.width > 512) throw Error('Invalid frame size')
