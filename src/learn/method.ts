@@ -23,7 +23,7 @@ export type Places = Record<string, string> // side center -> locations of white
 // whole cube may turn over in the middle of an edge.
 type Part = 'top' | 'one' | 'out' | 'up' | 'flip' | 'flipup'
 type Kind = 'line' | 'down' | 'home' | 'up' | 'aside' | 'back' | 'beside' | 'trick'
-export type Step = { move: string; kind: Kind }
+type Step = { move: string; kind: Kind }
 export type Plan = { center: string; white: string; part: Part; from: string; hold: string; steps: Step[]; placed: string[] }
 
 const top = 'D'

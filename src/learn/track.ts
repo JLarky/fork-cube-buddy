@@ -3,7 +3,7 @@ import type { Engine } from '../engine'
 import { holds, plan, sides, turn, type Places, type Plan } from './method'
 import { now, type Cube } from './store'
 
-export type Spot = { plan: Plan; step: number; half?: string }
+type Spot = { plan: Plan; step: number; half?: string }
 export type Here = { at: Places; active?: Spot; finished?: Plan; undo?: { move: string; resume: Here }; hold: string }
 
 function begin(at: Places, hold: string, last?: string): Here {
@@ -19,7 +19,7 @@ const inverse = (m: string) => m.endsWith('2') ? m : m.endsWith("'") ? m[0] : m 
 
 // Replay by center. A plan stays fixed until its last turn, and then the same
 // edge goes on until it is home, even when another looks like a better choice.
-export function follow(start: Places, made: string[]) {
+function follow(start: Places, made: string[]) {
   const path = [begin(start, holds[0])]
   for (const move of made) {
     const prev = path.at(-1)!

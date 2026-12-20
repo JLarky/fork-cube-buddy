@@ -132,7 +132,7 @@ export const pairMarkup = `<div class="pose-pair">${['Your side', 'Far side']
   .join('')}</div>`
 
 // Draws something around the cube on "Your side": first what is behind it.
-export type Around = (
+type Around = (
   near: Quaternion,
 ) => ((ctx: CanvasRenderingContext2D, distance: number, front: boolean) => void) | undefined
 

@@ -15,7 +15,7 @@ const corner = above.clone().multiply(turned(y, (-0.58 * 180) / Math.PI))
 
 // Which way to turn the whole cube: around the wanted front (roll), top
 // (spin) or right side (tip). `frame` takes those axes to the picture.
-export type Arrow = { kind: 'roll' | 'spin' | 'tip'; degrees: number; yaw: number; frame: Quaternion }
+type Arrow = { kind: 'roll' | 'spin' | 'tip'; degrees: number; yaw: number; frame: Quaternion }
 const axes = [
   { kind: 'roll', axis: z, handicap: 0 },
   { kind: 'spin', axis: y, handicap: 15 },

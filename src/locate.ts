@@ -19,7 +19,7 @@ function paint(r: number, g: number, b: number) {
   return hi === g ? (r - b > 0.45 * c ? 2 : 3) : g > 0.9 * hi ? -1 : 4
 }
 
-export function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; width: number }) {
+function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; width: number }) {
   const kinds = new Int8Array(n * n)
   for (let i = 0; i < n * n; i++) kinds[i] = paint(data[4 * i], data[4 * i + 1], data[4 * i + 2])
   const cells = Math.floor(n / block)
@@ -86,7 +86,7 @@ export function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Arra
 }
 
 // A small part of the camera picture, enlarged, has soft seams.
-export function sharpen(image: ImageData, reach: number) {
+function sharpen(image: ImageData, reach: number) {
   const { data, width: n } = image
   const out = new Uint8ClampedArray(data)
   const a = 4 * reach,

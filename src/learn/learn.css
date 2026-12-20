@@ -74,8 +74,6 @@ main:has(.learn) { justify-content:start }
   .learn .live-status { min-height:46px; font-size:13px }
   .learn [data-action=learn-log] { font-size:12px; line-height:1.1; white-space:normal; padding:0 2px; width:min-content }
   .learn .live-tools .tool { width:30px }
-  .learn .cubes:has(.live-panel) .small-views { position:absolute; width:15%; left:auto; right:0; bottom:0 }
-  .learn .cubes:has(.live-panel) .small-views figcaption { font-size:10px }
   .learn .cubes:has(.live-panel) .stage { align-self:start; width:47% }
 }
 

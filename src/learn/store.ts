@@ -21,7 +21,7 @@ export type Cube = {
   palette?: RGB[] // this cube's own colors, in URFDLB order
   setup?: Draft // the review that led here, to change the cube
 }
-export type Saved = {
+type Saved = {
   cube?: Cube
   // A cube being entered. It replaces `cube` only once it is confirmed.
   draft?: { setup: Draft; before?: Draft } // `before` comes back if this one is cancelled

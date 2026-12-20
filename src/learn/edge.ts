@@ -1,7 +1,7 @@
 import type { CubeOptions } from '../cube'
 import { btn, colorName, next } from '../ui'
 import { byCenter, local, sides } from './method'
-import { color, cubes, edgeName, pieces, planLine, smallViews } from './hold'
+import { cubes, edgeName, pieces, planLine, smallViews } from './hold'
 import { expected, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
@@ -21,7 +21,7 @@ function say(local: string) {
 const letter = (local: string) => ` <small class="letter">${local}</small>`
 
 // One screen about the cross: a turn to make, or a place to stop and look.
-export type Scene = {
+type Scene = {
   plan?: string
   title: string
   text?: string

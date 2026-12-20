@@ -1160,7 +1160,7 @@ document.addEventListener('keydown', (e) => {
   if (section instanceof Learn) {
     // Every screen has one way forward. The camera or review pages don't.
     const button = main.querySelector<HTMLButtonElement>(
-      e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary, .learn [data-action=cross-show]',
+      e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary',
     )
     if (!button) return
     e.preventDefault()

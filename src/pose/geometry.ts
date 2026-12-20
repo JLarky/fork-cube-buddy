@@ -7,7 +7,7 @@ export type Pixel = [number, number]
 export type Match = { p: V; pixel: Pixel; normal?: Pixel; weight?: number }
 export type Estimate = Pose & { confidence: number }
 export type Frame = { image: ImageData; at: number; n: number; outer?: number; camera: CameraModel; palette?: RGB[] }
-export type CameraModel = { cx: number; cy: number; focal: number }
+type CameraModel = { cx: number; cy: number; focal: number }
 export const camera = (width: number) => ({ cx: width / 2, cy: width / 2, focal: width * 1.1 })
 export type Tracker = { update(frame: Frame, anchor?: Estimate): Estimate | undefined }
 export const normal = [new V(0, 1, 0), new V(1, 0, 0), new V(0, 0, 1)]

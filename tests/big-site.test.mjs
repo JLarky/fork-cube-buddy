@@ -120,8 +120,9 @@ test('big cubes start on the same two pages as the 2x2', async () => {
   await page.evaluate(() => localStorage.clear())
   await page.goto(server.resolvedUrls.local[0])
   await page.reload()
+  await page.waitForSelector('.destination')
   assert.equal(await page.locator('.size-modes button').count(), 4)
-  assert.equal(await page.locator('.destination').count(), 4)
+  assert.equal(await page.locator('.destination').count(), 5)
   assert.equal(await page.locator('[data-action=resume]').count(), 0, 'nothing is saved')
   for (const n of [5, 7]) {
     await click(`size-${n}`)
@@ -151,5 +152,5 @@ test('big cubes start on the same two pages as the 2x2', async () => {
   await page.waitForFunction(() => location.hash === '#5x5')
   assert.equal(await pressed(5), 'true')
   await click('size-3')
-  assert.equal(await page.locator('.destination').count(), 4)
+  assert.equal(await page.locator('.destination').count(), 5)
 })
