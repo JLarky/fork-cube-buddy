@@ -152,3 +152,8 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 .letter-key b { color:var(--accent) }
 .learn.complete .cross-progress, .learn:has([data-action=learn-return]) .cross-progress { display:none }
 .learn .find-action { font-size:clamp(20px, 3vw, 26px); line-height:1.2; color:var(--accent) }
+.learn:has(.live-panel:not(.manual)) .btn.primary:not(:hover) {
+  background:transparent;
+  border-color:var(--border);
+  color:var(--text);
+}

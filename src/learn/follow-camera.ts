@@ -20,7 +20,7 @@ export type Screen = {
 }
 export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }
 export type Decision = {
-  status: 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm' | 'scan'
+  status: 'camera' | 'tilt' | 'watching' | 'checking' | 'got' | 'lost' | 'baseline' | 'hold' | 'confirm' | 'scan'
   state?: string
   moves?: string[]
   confirm?: boolean
@@ -68,6 +68,7 @@ export class FollowCamera {
   private center = new Stable()
   private candidate = new Stable()
   private grip = new Stable()
+  private visible = new Stable()
   private unexpectedPose = new Stable()
   private unexpectedGrid = new Stable()
   private hits: number[] = []
@@ -154,6 +155,15 @@ export class FollowCamera {
     return { status: 'got', moves: move.split(' ') }
   }
 
+  private holdHint(at: number, wrong?: boolean): Decision {
+    if (wrong === false) return { status: 'checking' }
+    if (at - this.visible.last > 400) return { status: 'camera' }
+    const elapsed = at - this.visible.since
+    if (wrong === undefined && elapsed >= 8000) return { status: 'confirm' }
+    if (elapsed >= 5000) return { status: 'tilt' }
+    return { status: wrong ? 'hold' : 'watching' }
+  }
+
   // `wrong`: we can see that the cube is held differently.
   read({ at, full = [], detail, pose }: Frame, wrong?: boolean): Decision {
     const { state, hold, phase, target } = this.screen
@@ -171,7 +181,11 @@ export class FollowCamera {
       this.done = true
       return { status: 'got', confirm: true }
     }
-    if (pose && phase === 'turn') return this.readPose(pose, at, !!wrong)
+    if (pose && phase === 'turn') {
+      const result = this.readPose(pose, at, !!wrong)
+      if (target && result.status === 'watching') return this.holdHint(at, wrong)
+      return result
+    }
     const wide = this.matcher.grids(full) ?? []
     const close = detail ? this.matcher.grids(detail) ?? [] : []
     // A grid shifted by one sticker can put an edge at the center. Judge
@@ -202,23 +216,23 @@ export class FollowCamera {
 
     // A Find screen may see either the new grip or the turns that follow it.
     // Let evidence of a turn win so the learner never has to repeat it.
-    const changed = target && this.place && byCenter(hold, this.place) !== byCenter(target, this.place)
-    const newGrip = this.screen.find && changed && (!exact.size || same)
-    if (phase === 'grasp' || phase === 'yellow' || newGrip) {
-      if (target && !this.place) return { status: 'confirm' }
-      const facing = target ? changed && face === byCenter(target, this.place!) : views.some((v) => v.face === 'D')
-      if (wrong) {
-        this.candidate.see('', at)
-        return { status: 'hold' }
+    if (target && (views.length || wrong !== undefined)) this.visible.see('cube', at)
+    if (phase === 'grasp' || phase === 'yellow' || (target && (!exact.size || same))) {
+      // The side facing the camera can stay the same through a flip.
+      // Require an aligned top above it, even after learning the camera side.
+      const facing = target && this.place && byCenter(target, this.place)
+      const aligned = (grids: View[]) => {
+        const top = grids.find(v => v.face === target?.[0])
+        const side = grids.find(v => v.face === facing)
+        return top && side && dominant(grids) === facing && top.points[4][1] < side.points[4][1]
       }
-      // The learner may already have started the next turn. Confirm
-      // the hold by its center, then let the new screen check the turn.
-      const duration = this.candidate.see(facing && (phase === 'grasp' || newGrip || same) ? face ?? '' : '', at)
+      const fitsHold = !wrong && (aligned(wide) || aligned(close))
+      const duration = this.candidate.see(fitsHold ? facing! : '', at)
       if (duration >= 800 && this.candidate.frames >= 4) {
         this.done = true
         return { status: 'got', confirm: true }
       }
-      return { status: duration ? 'checking' : at - this.lastClear > 1200 ? 'lost' : 'watching' }
+      return fitsHold ? { status: 'checking' } : this.holdHint(at, wrong)
     }
     if (phase === 'placed') return { status: 'got' }
 

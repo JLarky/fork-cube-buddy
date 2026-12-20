@@ -34,6 +34,12 @@ let latest: Run = {}
 export class Learn {
   private invalid = false
   private live?: LearnLive
+  private automaticAt = -Infinity
+  private yellowVerified = false
+
+  blockAdvance(repeat = false, at = performance.now()) {
+    return !!this.live && (repeat || at - this.automaticAt < 700)
+  }
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
@@ -222,6 +228,8 @@ export class Learn {
   private stopLive() {
     this.live?.dispose()
     this.live = undefined
+    this.yellowVerified = false
+    this.automaticAt = -Infinity
   }
 
   private close() {
@@ -292,8 +300,10 @@ export class Learn {
   private observed({ moves, confirm, state }: Decision) {
     const cube = this.cube!
     const lesson = this.correction ?? this.lesson
+    this.automaticAt = performance.now()
+    this.yellowVerified = !!confirm && lesson instanceof TurnOver && cube.hold !== crossHold
     if (state) {
-      if (this.correction && state === now(this.engine, { ...cube, made: cube.real! })) return
+      if (this.correction && state === now(this.engine, { ...cube, made: cube.real! })) return this.cb.redraw()
       if (state === now(this.engine, cube)) return this.change({ real: cube.made })
       const hold = cube.hold.startsWith('D') ? cube.hold : crossHold
       const fresh: Cube = {
@@ -312,6 +322,7 @@ export class Learn {
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
     } else if (confirm) {
       if (lesson instanceof Regrasp) lesson.action('grasp-done')
+      if (lesson instanceof TurnOver && cube.hold === crossHold && this.live?.wrongHold) return this.cb.redraw()
       if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
       if (lesson instanceof PlaceEdge) {
         const target = lesson.scene.preview?.target
@@ -322,6 +333,7 @@ export class Learn {
   }
 
   action(action: string) {
+    if (this.blockAdvance() && ['edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)) return
     if (action === 'learn-letters') return document.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
     if (action === 'learn-mix') {
       this.action('manual')
@@ -346,10 +358,7 @@ export class Learn {
         this.stopLive()
         return this.cb.redraw()
       }
-      this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), () => {
-        this.stopLive()
-        this.cb.redraw()
-      })
+      this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), this.cb.redraw)
       this.live.rescan = action === 'learn-rescan' && !this.live.scanning
       return this.cb.redraw()
     }
@@ -359,6 +368,7 @@ export class Learn {
       this.live?.flip()
       return this.cb.redraw()
     }
+    this.yellowVerified = false
     this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
     if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
     if (action === 'hold-done') this.live?.confirm(crossHold)
@@ -439,8 +449,11 @@ export class Learn {
           screen.phase = 'grasp'
           screen.target = lesson.plan.hold
         } else if (lesson instanceof TurnOver) {
-          screen.phase = 'yellow'
-          if (hold !== crossHold) screen.target = crossHold
+          if (hold === crossHold && this.yellowVerified) screen.phase = 'placed'
+          else {
+            screen.phase = 'yellow'
+            screen.target = crossHold
+          }
         }
         const stage = main.querySelector('.stage')!
         if (!stage.parentElement!.classList.contains('cubes')) {

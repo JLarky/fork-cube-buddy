@@ -1143,6 +1143,11 @@ function render() {
 document.addEventListener('keydown', (e) => {
   if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (section instanceof Learn && [' ', 'ArrowRight', 'Enter'].includes(e.key) &&
+      section.blockAdvance(e.repeat) && !(e.target as HTMLElement).closest('dialog, input, textarea, select, button:not(.primary)')) {
+    e.preventDefault()
+    return
+  }
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
   if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement

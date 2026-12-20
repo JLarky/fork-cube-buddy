@@ -887,10 +887,10 @@ export class Cube {
     let grip = this.orientation
     if (this.carried) {
       // Show the old grip for a moment, then turn the cube over slowly.
-      const fraction = T.MathUtils.smoothstep(now - this.start, 900, 3300)
+      const fraction = this.still ? 0 : T.MathUtils.smoothstep(now - this.start, 900, 3300)
       grip = this.carried.clone().slerp(this.orientation, fraction)
       if (fraction === 1) this.carried = undefined
-      this.request()
+      if (!this.still) this.request()
     } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)

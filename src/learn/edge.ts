@@ -269,7 +269,7 @@ export class PlaceEdge {
       reverseHalf: move === 'L2',
       duration: this.doing ? this.duration : undefined,
       once: true,
-      still: !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches,
+      still: !!preview || !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches,
       twice: move === 'U2', // the top goes step by step, until it fits
       ...smallViews(),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),

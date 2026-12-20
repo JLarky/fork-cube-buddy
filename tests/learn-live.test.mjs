@@ -412,3 +412,56 @@ test('Back and Restart undo one real turn at a time, including wide and twist ho
     assert.equal(state, solved)
   }
 })
+
+// Load the lesson controller without starting a browser or camera.
+async function lessonController(redraw) {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { language: 'en' } })
+    globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
+    const { module: { Learn } } = await runnerImport('./src/learn/learn.ts', {
+      configFile: false,
+      plugins: [{
+        name: 'skip-styles', enforce: 'pre',
+        resolveId(id) { if (id.endsWith('.css')) return 'virtual:empty' },
+        load(id) { if (id === 'virtual:empty') return 'export {}' },
+      }],
+    })
+    return new Learn(engine, { redraw })
+  } finally {
+    delete globalThis.document
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  }
+}
+
+test('a late press or held key cannot mark another turn after Live advances', async () => {
+  const lesson = await lessonController()
+  lesson.live = { leaving() {}, confirm() {} }
+  lesson.observed({ confirm: true })
+  const at = lesson.automaticAt
+  let actions = 0
+  lesson.cube = { hold: 'DF' }
+  lesson.lesson = { action: () => actions++ }
+  lesson.action('edge-did')
+  assert.equal(actions, 0)
+  assert(lesson.blockAdvance(false, at + 699))
+  assert(!lesson.blockAdvance(false, at + 700))
+  assert(lesson.blockAdvance(true, at + 900))
+  lesson.live = undefined
+  lesson.action('edge-did')
+  assert.equal(actions, 1)
+})
+
+test('matching the real cube during undo restarts tracking on the same correction', async () => {
+  const state = engine.apply(solved, 'R')
+  let coach
+  const lesson = await lessonController(() => {
+    coach = new FollowCamera(engine, { phase: 'turn', hold: 'DF', state, move: "R'" })
+  })
+  lesson.cube = { start: solved, before: [], made: [], real: ['R'], hold: 'DF' }
+  lesson.correction = {}
+  lesson.observed({ state })
+  assert.deepEqual(feed(coach, frame(solved, 'F'), 3).moves, ["R'"])
+  assert.deepEqual(lesson.cube.real, ['R'])
+})
