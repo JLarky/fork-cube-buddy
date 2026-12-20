@@ -18,6 +18,7 @@ export type Cube = {
   startHold?: string // Live can restart in any yellow-up hold
   previous?: Cube // the place before Live found a different cube
   reached?: { step: string; made: string[] } // the furthest place, to jump back to
+  realStep?: string // screen to return to after looking back
   real?: string[] // `made` on the real cube, as far as we know
   grip?: string // `hold` of the real cube, as far as we know
   palette?: RGB[] // this cube's own colors, in URFDLB order
@@ -50,6 +51,7 @@ export function load(engine: Engine): Saved {
   }
 }
 export function save(engine: Engine, changes: Saved) {
+  if (changes.cube) offer(changes.cube)
   const text = JSON.stringify({ version, ...load(engine), ...changes })
   try {
     sessionStorage.setItem(key, text)
@@ -62,8 +64,7 @@ function lastCube(engine: Engine): Cube | undefined {
   const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
   const cube = saved?.version === version && saved.cube && upgrade(saved.cube)
   if (!isCube(engine, cube)) return
-  const { start, before, made, hold, step, startHold } = cube
-  return { start, before, made, hold, step, startHold }
+  return cube
 }
 // Before lessons had steps, all turns were in one list. Later they began with
 // a step to find the pieces.
@@ -73,9 +74,9 @@ const upgrade = ({ turns, found, ...old }: any) => {
   if (cube.reached?.step === 'find') cube.reached = undefined
   return cube
 }
-export function offer({ start, before, made, hold, step, startHold }: Cube) {
+function offer({ start, before, made, hold, step, startHold, real, grip, realStep, reached, palette }: Cube) {
   try {
-    localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step, startHold } }))
+    localStorage.setItem(key, JSON.stringify({ version, cube: { start, before, made, hold, step, startHold, real, grip, realStep, reached, palette } }))
   } catch {
     // The address still has it.
   }
@@ -119,6 +120,7 @@ function isCube(engine: Engine, v: any): v is Cube {
     isHold(v.hold) &&
     optional(v.startHold, h => typeof h === 'string' && /^D[RFLB]$/.test(h)) &&
     optional(v.previous, c => !c?.previous && isCube(engine, c)) &&
+    optional(v.realStep, s => typeof s === 'string') &&
     optional(v.real, isTurns) &&
     optional(v.grip, isHold) &&
     optional(v.reached, (r) => typeof r?.step === 'string' && isTurns(r.made)) &&
@@ -152,4 +154,17 @@ function isTracked(v: any): v is Tracked {
         list(t.links, (l) => list(l, () => true, 2) && l[0] in v.tracks && list(l[1], Number.isFinite, 4)),
     )
   )
+}
+
+// Back can move through several screens before a physical turn is undone.
+// Retrace the actual moves to the common prefix, then follow the selected path.
+export function correction({ real, made, grip, hold }: Cube) {
+  if (!real) return
+  let i = 0
+  while (i < real.length && real[i] === made[i]) i++
+  const undo = real.length > i
+  if (!undo && i === made.length) return
+  const last = real.at(-1)!
+  const move = !undo ? made[i] : last.endsWith('2') ? last : last.endsWith("'") ? last[0] : last + "'"
+  return { hold: grip ?? hold, move, undo, after: undo ? real.slice(0, -1) : made.slice(0, i + 1) }
 }

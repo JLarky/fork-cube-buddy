@@ -23,6 +23,7 @@ const letter = (local: string) => ` <small class="letter">${local}</small>`
 
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
+  correction?: boolean
   plan?: string
   title: string
   text?: string
@@ -169,6 +170,14 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   return { ...about, plan: planLine(plan, step), title: say(move) + letter(move), text, move, nextMoves: steps.slice(step + 1).map(s => s.move) }
 }
 
+export function correctionScene(move: string, undo: boolean): Scene {
+  return {
+    correction: true, move, pair: {},
+    title: say(move) + letter(move),
+    text: undo ? 'Undo this turn to go back on your cube.' : 'Make this turn to catch up with the lesson.',
+  }
+}
+
 export class PlaceEdge {
   readonly back = 'edge-back'
   doing = false
@@ -183,7 +192,15 @@ export class PlaceEdge {
   action(action: string) {
     const { move } = this.scene
     // Going on during the animation finishes the turn right away.
-    if (this.doing) return action === 'edge-did' ? this.finish() : undefined
+    if (this.doing) {
+      if (action === 'edge-did') return this.finish()
+      if (action === 'edge-back') {
+        clearTimeout(this.timer)
+        this.doing = false
+        this.act.redraw()
+      }
+      return
+    }
     if (action === 'edge-again') this.act.redraw()
     if (action === 'edge-back') this.act.back()
     if (action === 'edge-next') this.act.next()
@@ -208,6 +225,7 @@ export class PlaceEdge {
       ${text ? `<p>${text}</p>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
       ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
+      ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
       ${more ? next('edge-next') : ''}`
   }
   options(): CubeOptions {

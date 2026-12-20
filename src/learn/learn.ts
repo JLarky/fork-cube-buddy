@@ -7,13 +7,13 @@ import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, icon, next, t } from '../ui'
-import { between, byCenter } from './method'
+import { byCenter, local } from './method'
 import { LearnLive } from './live'
 import type { Decision, Screen } from './follow-camera'
-import { lessonScene, PlaceEdge } from './edge'
+import { correctionScene, lessonScene, PlaceEdge } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, reach, restart, settle, stepBar, stepOf } from './steps'
-import { address, fromAddress, load, now, offer, save, type Cube } from './store'
+import { address, correction, fromAddress, load, now, save, type Cube } from './store'
 import { history, turnHold } from './track'
 
 type Callbacks = {
@@ -36,6 +36,7 @@ export class Learn {
   private setup?: Setup
   private before?: Draft
   private cube?: Cube
+  private correction?: PlaceEdge
   private lesson?: TurnOver | Regrasp | PlaceEdge
   private savedAt = 0
   private sides = 0
@@ -85,13 +86,13 @@ export class Learn {
       const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
       // An address someone typed says what the cube is like. Only our own
       // pages, with a state from navigation.ts, can have undone turns.
-      const ours = mine && window.history.state?.buddy ? cube : undefined
+      const ours = mine && (window.history.state?.buddy || address(cube) === path) ? cube : undefined
       const real = ours?.real ?? linked.made
       const grip = ours?.grip ?? linked.hold
       this.cube = reach(this.engine, { ...(same ? cube : {}), previous: mine ? cube.previous : undefined, ...linked, reached, real, grip })
       this.run.cube = this.cube
       save(this.engine, { cube: this.cube })
-      this.lesson = this.screen(this.cube)
+      this.prepare()
       return
     }
     const entered = draft?.setup ?? (cube && review(cube))
@@ -179,10 +180,37 @@ export class Learn {
     })
     return lesson
   }
+  private prepare() {
+    const cube = this.cube!
+    this.lesson = this.screen(cube)
+    this.correction = undefined
+    const fix = correction(cube)
+    if (!fix) return
+    this.correction = new PlaceEdge(correctionScene(local(fix.hold, fix.move), fix.undo), fix.hold, {
+      redraw: () => this.cb.redraw(),
+      back: () => this.lesson?.action(this.lesson.back),
+      next: () => {},
+      did: move => {
+        if (this.cube === cube) this.correct(move)
+      },
+    })
+  }
+
+  private correct(move: string) {
+    const cube = this.cube!
+    const fix = correction(cube)!
+    const real = move === fix.move ? fix.after : [...cube.real!, move]
+    this.change({ real, realStep: undefined, grip: fix.hold })
+  }
+
   private change(changes: Partial<Cube>, leave = true, redraw = this.cb.redraw) {
-    this.cube = this.run.cube = reach(this.engine, { ...this.cube!, ...changes })
+    const previous = this.cube!
+    const updated = { ...previous, ...changes }
+    if (!correction(updated)) updated.realStep = undefined
+    else if (!correction(previous) && previous.start === updated.start) updated.realStep = previous.step
+    this.cube = this.run.cube = reach(this.engine, updated)
     save(this.engine, { cube: this.cube })
-    if (leave) this.lesson = this.screen(this.cube)
+    if (leave) this.prepare()
     redraw()
   }
   private stopLive() {
@@ -194,7 +222,7 @@ export class Learn {
     this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
-    this.setup = this.before = this.cube = this.lesson = undefined
+    this.setup = this.before = this.cube = this.lesson = this.correction = undefined
   }
   private go(path: string) {
     this.open(path)
@@ -230,7 +258,6 @@ export class Learn {
           }
           const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: this.setup!.save() }
           save(this.engine, { cube, draft: undefined })
-          offer(cube)
           this.run = latest = {}
           this.setup!.dispose()
           this.setup = undefined
@@ -258,8 +285,9 @@ export class Learn {
 
   private observed({ moves, confirm, state }: Decision) {
     const cube = this.cube!
-    const lesson = this.lesson
+    const lesson = this.correction ?? this.lesson
     if (state) {
+      if (this.correction && state === now(this.engine, { ...cube, made: cube.real! })) return
       if (state === now(this.engine, cube)) return this.change({ real: cube.made })
       const hold = cube.hold.startsWith('D') ? cube.hold : crossHold
       const fresh: Cube = {
@@ -270,9 +298,9 @@ export class Learn {
       fresh.step = nextStep(history(this.engine, fresh).at(-1)!)
       this.run = latest = {}
       this.cube = fresh
-      offer(fresh)
       this.change({}, true, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
+      if (this.correction) return this.correct(moves[0])
       const made = [...cube.made, ...moves]
       this.change(afterTurns(this.engine, cube, made, cube.step, true))
     } else if (confirm) {
@@ -283,6 +311,13 @@ export class Learn {
   }
 
   action(action: string) {
+    if (action === 'learn-return') {
+      const cube = this.cube!
+      const made = cube.real!
+      const here = history(this.engine, { ...cube, made }).at(-1)!
+      const step = cube.realStep ?? nextStep(here)
+      return this.change({ made, hold: cube.realStep ? cube.grip ?? here.hold : here.hold, step })
+    }
     if (action === 'learn-side-scan') {
       this.stopLive()
       this.setup = this.entry('scan')
@@ -334,18 +369,18 @@ export class Learn {
     } else if (action.startsWith('learn-step-'))
       this.change(jump(this.engine, this.cube!, action.slice('learn-step-'.length)))
     else if (this.setup) this.setup.action(action)
-    else this.lesson?.action(action)
+    else (this.correction ?? this.lesson)?.action(action)
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
     if (this.setup) return this.setup.render()
     const main = document.querySelector('main')!
     if (this.cube) {
-      const lesson = this.lesson!
-      const { real, made, hold, grip } = this.cube
-      const turns = between(real ?? made, made, hold)
-      const match = [regrip(grip ?? hold, hold), turns && `turn: <b>${turns}</b>`].filter(Boolean).join(', then ')
-      const state = now(this.engine, this.cube)
+      const lesson = this.correction ?? this.lesson!
+      const { real, grip } = this.cube
+      const hold = this.correction ? grip ?? this.cube.hold : this.cube.hold
+      const match = regrip(grip ?? hold, hold)
+      const state = now(this.engine, this.correction ? { ...this.cube, made: real! } : this.cube)
       const toggle = `<div class="learn-live">
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
         <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button></div>`
@@ -357,7 +392,7 @@ export class Learn {
         ${btn('learn-change', t('Change cube', 'Würfel ändern'), 'Pencil', 'link')}
       </section>`
       if (this.live) {
-        const screen: Screen = { state, hold, phase: 'done', anchor: !!turns }
+        const screen: Screen = { state, hold, phase: 'done', anchor: !!this.correction }
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
@@ -406,9 +441,9 @@ export class Learn {
           'Pencil',
           'link',
         ),
-      cube && next('learn-cube', t('Continue with this cube', 'Mit diesem Würfel weiter')),
+      cube && next('learn-cube', t('Continue: ' + resumeLabel(this.engine, cube), 'Mit diesem Würfel weiter')),
     )
-    show(cube ? now(this.engine, cube) : this.engine.apply(solved, longDemo))
+    show(cube ? now(this.engine, { ...cube, made: cube.real ?? cube.made }) : this.engine.apply(solved, longDemo))
   }
 }
 
@@ -458,4 +493,14 @@ function aim(d: Draft, path: string): Draft | undefined {
   const wanted = colors ? Number(colors[1] ?? 1) - 1 : 5
   const face = order[incomplete < 0 ? wanted : Math.min(wanted, incomplete)]
   return { ...d, mode: 'paint', editing: false, face, paint: face }
+}
+
+function resumeLabel(engine: Engine, cube: Cube) {
+  if (correction(cube)) return 'match your cube'
+  if (now(engine, cube) === solved) return 'solved cube'
+  if (cube.step === 'yellow') return 'yellow on top'
+  if (cube.step === 'cross' || !cube.step.includes('-') && cube.step !== 'layers') return 'white cross'
+  if (cube.step === 'layers') return 'first two layers'
+  const step = cube.step.replace(/^find-/, '')
+  return step.startsWith('yellow-') || step === 'twist-corners' ? step.replace('-', ' ') : step + ' pair'
 }

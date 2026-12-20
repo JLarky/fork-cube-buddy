@@ -366,3 +366,45 @@ test('Live follows both twists and quick bottom turns without changing the white
   assert.equal(history(engine, cube).at(-1).active, undefined)
   assert.equal(engine.apply(start, cube.made.join(' ')), solved)
 })
+
+test('Continue restores the physical cube and lesson independently in each tab', async () => {
+  const { save, load: resume } = await load('learn/store')
+  const storage = () => {
+    const data = new Map()
+    return { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v) }
+  }
+  const previous = ['sessionStorage', 'localStorage'].map(k => Object.getOwnPropertyDescriptor(globalThis, k))
+  const tab = storage()
+  try {
+    for (const [key, value] of [['localStorage', storage()], ['sessionStorage', tab]])
+      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    const cube = { start: solved, before: [], step: 'red', made: ['D'], real: ['D', 'R'], hold: 'DF', grip: 'DR', startHold: 'DB' }
+    save(engine, { cube })
+    globalThis.sessionStorage = storage()
+    assert.deepEqual(JSON.parse(JSON.stringify(resume(engine).cube)), cube)
+    save(engine, { cube: { ...cube, made: [] } })
+    globalThis.sessionStorage = tab
+    assert.deepEqual(JSON.parse(JSON.stringify(resume(engine).cube)), cube)
+  } finally {
+    for (const [i, key] of ['sessionStorage', 'localStorage'].entries())
+      if (previous[i]) Object.defineProperty(globalThis, key, previous[i])
+      else delete globalThis[key]
+  }
+})
+
+test('Back and Restart undo one real turn at a time, including wide and twist holds', async () => {
+  const { correction } = await load('learn/store')
+  for (const [grip, real] of [['DF', ["D'", 'R2']], ['BR', ['L', 'D', 'B']], ['UF', ['R', "U'", "R'"]]]) {
+    const cube = { grip, real, made: [] }
+    let state = engine.apply(solved, real.join(' '))
+    for (let i = real.length; i; i--) {
+      const fix = correction(cube)
+      assert.equal(fix.hold, grip)
+      state = engine.apply(state, fix.move)
+      cube.real = fix.after
+      assert.equal(state, engine.apply(solved, cube.real.join(' ')))
+    }
+    assert.equal(correction(cube), undefined)
+    assert.equal(state, solved)
+  }
+})
