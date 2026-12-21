@@ -8,7 +8,7 @@ const load = async (name) => (await runnerImport('./src/' + name + '.ts', { conf
 const { faces, solved, side, createEngine } = await load('engine')
 const { rotate, ring } = await load('tracker')
 const { FollowCamera } = await load('learn/follow-camera')
-const { byCenter, plan, turn, sides } = await load('learn/method')
+const { byCenter, local, plan, turn, sides } = await load('learn/method')
 const { pieceLocation } = await load('cube')
 const { defaultPalette } = await load('palette')
 const wasm = await readFile(new URL('../src/engine.wasm', import.meta.url))
@@ -47,6 +47,21 @@ function feed(coach, full, count, start = 0) {
   }
   return d
 }
+
+test('white cross prefers seeing both stickers of the red edge over just white on the green edge', () => {
+  const at = { R: 'FD', F: 'DL', L: 'UL', B: 'UB' }
+  const red = plan(at, 'DR')
+  assert.equal(red.center, 'R')
+  assert.equal(red.hold, 'DR')
+  assert.deepEqual(red.steps.map(s => s.move), ["F'", 'R', 'F'])
+  for (const { move } of red.steps) {
+    for (const c of sides) at[c] = turn(at[c], move)
+  }
+  const green = plan(at, red.hold, red.center)
+  assert.equal(green.center, 'F')
+  assert.equal(green.hold, 'DR')
+  assert.deepEqual(green.steps.map(s => local(green.hold, s.move)), ['U', 'R2'])
+})
 
 test('whole crosses with noise, gaps and brief tilts, mirrored and rear views', () => {
   let turns = 0, grasps = 0, wrong = 0, missed = 0
