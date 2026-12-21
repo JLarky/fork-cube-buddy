@@ -52,6 +52,12 @@ before(async () => {
           const search = { state, n, progress, found, cancelled: false }
           window.searches.push(search)
           return () => { search.cancelled = true }
+        }
+        window.counts = []
+        export function countBig(state, n, found) {
+          const count = { state, n, found, cancelled: false }
+          window.counts.push(count)
+          return () => { count.cancelled = true }
         }`,
     }),
   )
@@ -425,6 +431,80 @@ test('a solved cube needs no search, and a 7x7 is only scanned', async () => {
   assert.equal(await page.locator('[data-action=big-solve]').count(), 0)
   assert.match(await page.locator('.big-review').innerText(), /Solving a 7×7 is still to come/)
   assert.ok(await page.locator('.big-review #model canvas').isVisible())
+})
+
+test('the card says how mixed a cube is once its turns are counted', async () => {
+  const card = page.locator('.mix-card')
+  const main = () => card.locator('.primary').getAttribute('data-action')
+  const counts = () => page.evaluate(() => window.counts.map(({ n, cancelled }) => ({ n, cancelled })))
+  const count = (turns, route) => page.evaluate(([turns, route]) => window.counts.at(-1).found(turns, route), [turns, route])
+  const grade = () => card.getAttribute('data-grade')
+  for (const n of [5, 7]) {
+    // A random cube looks well mixed: nothing is promised yet.
+    const open = async () => {
+      await page.goto(url + `#${n}x${n}/solver`)
+      await click('manual')
+      do await click('randomize')
+      while ((await grade()) !== '')
+    }
+    await open()
+    const action = n === 5 ? 'big-solve' : 'shuffle'
+    assert.match(await card.locator('strong').innerText(), /^…$/)
+    assert.equal(await main(), action)
+    await card.locator('summary').click()
+    assert.match(await card.locator('details').innerText(), /neighbors: \d+[^]*Turns for centers and edges: …/)
+    // Another language draws the card again, but doesn't count again.
+    const before = (await counts()).length
+    await page.locator('#language').selectOption('de')
+    assert.match(await card.innerHTML(), /Züge für Mittelsteine und Kanten: …/)
+    await page.locator('#language').selectOption('en')
+    assert.equal((await counts()).length, before)
+    await card.locator('summary').click()
+    // The answer fills in the card, and leaves its buttons and details alone.
+    const button = await card.locator('.primary').elementHandle()
+    await count(12)
+    assert.equal(await grade(), 'poor')
+    assert.match(await card.locator('details').innerText(), n === 5 ? /edges: 12 \(40 or more\)/ : /edges: about 12 \(40 or more\)/)
+    assert.ok(await card.locator('details').evaluate((el) => el.open))
+    assert.ok(await button.evaluate((el) => el.isConnected && el.classList.contains('primary')))
+
+    await open()
+    await count(49)
+    assert.equal(await grade(), 'well')
+    assert.match(await card.innerText(), /Well scrambled/)
+    // Without a number the colors decide, and no line is left waiting.
+    await open()
+    await count(null)
+    assert.equal(await grade(), 'well')
+    assert.doesNotMatch(await card.innerHTML(), /Turns for/)
+
+    // Space works while we count, and leaving stops it.
+    await open()
+    await page.keyboard.press('Space')
+    await page.waitForSelector(n === 5 ? '.big-solve' : '[data-action=play]')
+    assert.equal((await counts()).at(-1).cancelled, true)
+    for (const leave of ['shuffle', 'big-rescan', 'big-edit-F', 'cancel', 'home']) {
+      await open()
+      assert.equal((await counts()).at(-1).cancelled, false)
+      await click(leave)
+      assert.equal((await counts()).at(-1).cancelled, true, leave)
+    }
+  }
+})
+
+test('the way found while counting is there when the search begins', async () => {
+  await page.goto(url + '#5x5/solver')
+  await click('manual')
+  const turned = await page.evaluate(async () => {
+    const { turnBig } = await import('/src/big-moves.ts')
+    return turnBig([...'URFDLB'].map((f) => f.repeat(25)).join(''), 'R2')
+  })
+  for (const [i, face] of [...'URFDLB'].entries())
+    for (let k = 0; k < 25; k++) if (turned[25 * i + k] !== face) await paint(face, k, turned[25 * i + k])
+  await page.evaluate(() => window.counts.at(-1).found(0, { stages: [{ kind: 'finish', moves: ['R2'] }] }))
+  await click('big-solve')
+  assert.match(await page.locator('.big-offer').innerText(), /one with 1 turn/)
+  await click('home')
 })
 
 test('both screens fit a phone', async () => {

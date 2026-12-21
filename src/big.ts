@@ -1,12 +1,12 @@
 import { faces, side, startOf, type BigAssembly, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
-import { searchBig, solvable, type BigRoute } from './big-search'
+import { countBig, searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner, type Advice } from './scanner'
-import { mixBig, mixCard, randomTurns } from './shuffle'
+import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
 import { Tracker, centerOf, halfTurn, outline, ring, rotate, type Seen } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
@@ -42,6 +42,9 @@ export type BigCheck = { timeline: string[]; current: number; shuffling: boolean
 // A route belongs to the cube it was found for. Fixing a tile outdates it.
 type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?: boolean }
 
+// How many turns the centers and edges take. Without `turns` we don't know yet.
+type Count = { state: string; turns?: number | null; route?: BigRoute }
+
 export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' = 'scan'
   private tracker = newTracker()
@@ -59,6 +62,8 @@ export class BigSetup {
   private nextAttempt = 0
   private solution?: Solution
   private cancelSearch?: () => void
+  private counted?: Count
+  private cancelCount?: () => void
   private progress = 0
 
   constructor(
@@ -110,12 +115,18 @@ export class BigSetup {
       paint: this.paint,
       manual: this.manual,
       solution: this.solution && { ...this.solution },
+      counted: this.counted, // shared: the number may come later
     })
   }
   dispose() {
     this.rest()
     this.cancelSearch?.()
     this.cancelSearch = undefined
+    this.stopCount()
+  }
+  private stopCount() {
+    this.cancelCount?.()
+    this.cancelCount = undefined
   }
   // Stop the camera, but let a search go on.
   private rest() {
@@ -124,6 +135,7 @@ export class BigSetup {
   }
   render() {
     this.rest()
+    if (this.mode !== 'review') this.stopCount()
     usePalette(this.centers)
     if (this.mode === 'scan') {
       this.scanner = new Scanner(this.engine, this.cb.speak, (views, snapshot) => this.observe(views, snapshot), this.n)
@@ -328,6 +340,23 @@ export class BigSetup {
     this.render()
   }
 
+  // The colors are judged at once. How many turns the cube takes comes later.
+  private mix() {
+    const { state, n } = this
+    if (this.counted?.state !== state) {
+      this.stopCount()
+      this.counted = { state }
+    }
+    const counted = this.counted!
+    if (counted.turns === undefined && !this.cancelCount && !isSolved(state))
+      this.cancelCount = countBig(state, n, (turns, route) => {
+        this.cancelCount = undefined
+        Object.assign(counted, { turns, route })
+        updateMix(mixBig(state, n, turns))
+      })
+    return mixBig(state, n, counted.turns)
+  }
+
   private review() {
     const counts = [...faces].map((f) => [f, [...this.state].filter((c) => c === f).length] as const)
     const problems = this.engine.bigProblems(this.state)
@@ -357,7 +386,7 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length || this.check ? '' : mixCard(mixBig(this.state, this.n), solve, later)}
+      ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${problems.length || this.check ? onward() : ''}</div>
@@ -574,6 +603,9 @@ export class BigSetup {
     if (a === 'big-solve') {
       if (this.solution?.state !== this.state || this.solution.failed) this.solution = { state: this.state }
       if (this.solution.route) return this.begin()
+      // The count has found a way already. There may be a shorter one.
+      const { route } = this.counted?.state === this.state ? this.counted : {}
+      if (route) this.solution.route = follow(this.state, route)
       this.mode = 'solve'
       return this.render()
     }

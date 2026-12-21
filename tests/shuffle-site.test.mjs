@@ -27,6 +27,15 @@ for (const n of sizes)
     const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, locale: 'en-US' })
     page.setDefaultTimeout(8000)
     const errors = []
+    // Counting takes seconds. A well-mixed cube is what it would find.
+    await page.route('**/src/big-search.ts*', (r) =>
+      r.fulfill({
+        contentType: 'text/javascript',
+        body: `export const solvable = (n) => n === 5
+          export const searchBig = () => () => {}
+          export const countBig = (state, n, found) => { const timer = setTimeout(() => found(50), 100); return () => clearTimeout(timer) }`,
+      }),
+    )
     page.on('pageerror', (e) => errors.push(e))
     const button = (a) => page.locator(`[data-action="${a}"]`).first()
     const click = (a) => button(a).click()
@@ -106,7 +115,7 @@ for (const n of sizes)
       }
       await page.keyboard.press('Space')
     }
-    assert.equal(await text('.lesson-copy h2'), 'Well mixed!')
+    assert.equal(await text('.lesson-copy h2'), n === 3 ? 'Well mixed!' : 'Shuffled!')
     await shot('end')
     assert.equal(await page.evaluate(() => localStorage.progress), undefined)
     // Back to the last turn, and on again.

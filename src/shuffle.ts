@@ -4,9 +4,10 @@ import { faces } from './engine'
 import { btn, icon, next, t } from './ui'
 
 // How mixed a cube is, and mixing it further. The 3x3 is judged by the length
-// of the solution we find, big cubes by their colors (see big-grade.ts).
+// of the solution we find, big cubes by their colors (see big-grade.ts) and by
+// how many turns it takes to solve the centers and pair the edges.
 export type Grade = 'solved' | 'near' | 'poor' | 'almost' | 'barely' | 'partly' | 'well'
-type Mix = { grade: Grade; details: string[] }
+type Mix = { grade?: Grade; details: string[] } // without a grade it's still to come
 
 const label = (grade: Grade) =>
   ({
@@ -32,27 +33,43 @@ export const mix3 = (turns: number): Mix => ({
   ],
 })
 
-export function mixBig(state: string, n: 5 | 7): Mix {
+// Striped cubes can look well mixed and be a few turns from solved. Of about 100
+// random cubes of each size, no 5x5 took fewer than 46 turns and no 7x7 fewer
+// than 48; stripes took up to 21. After those turns there is still a 3x3 to
+// solve, so a low number means poorly scrambled, not almost solved.
+export const limitsBig = { almost: 20, well: 40 }
+
+// `turns` is undefined while we are looking and null if we couldn't find out.
+// The colors alone decide then, but they can't promise a well-mixed cube early.
+export function mixBig(state: string, n: 5 | 7, turns?: number | null): Mix {
   const { grade, neighbors, edges, centers, well } = gradeBig(state, n)
   const limit = (k: number) => t(`up to ${k}`, `bis ${k}`)
+  const from = (k: number) => t(`${k} or more`, `ab ${k}`)
+  const about = n === 7 ? t('about ', 'etwa ') : ''
+  const low = turns == null || turns >= limitsBig.well ? grade : turns < limitsBig.almost ? 'poor' : 'almost'
+  const worst = (['solved', 'near', 'poor', 'almost', 'well'] as const).find((g) => g === grade || g === low)
   return {
-    grade,
+    grade: turns === undefined && grade === 'well' ? undefined : worst,
     details: [
       `${t('Same-color neighbors', 'Gleichfarbige Nachbarn')}: <b>${neighbors}</b> (${label('well')}: ${limit(well.neighbors)})`,
       `${t('Matching edge pairs', 'Passende Kantenpaare')}: <b>${edges}</b> (${limit(well.edges)})`,
       `${t('Centers on their side', 'Mittelsteine auf ihrer Seite')}: <b>${centers}</b> (${limit(well.centers)})`,
+      ...(turns === null || grade === 'solved' ? [] : [
+        `${t('Turns for centers and edges', 'Züge für Mittelsteine und Kanten')}: ${turns === undefined ? '…' : `<b>${about}${turns}</b> (${from(limitsBig.well)})`}`,
+      ]),
     ],
   }
 }
 
 // The card on the review screen. Without a mix the grade is still to come:
 // until then no button is the main one. Null means we couldn't find out.
-// The last way to solve the cube is the main one.
+// The last way to solve the cube is the main one. When only the grade is to come,
+// the buttons are settled: the one that Space presses must not change by itself.
 export function mixCard(mix: Mix | null | undefined, solve: [action: string, label: string][], note = '') {
-  const shuffle = !solve.length || (!!mix && mix.grade !== 'well')
+  const shuffle = !solve.length || (!!mix?.grade && mix.grade !== 'well')
   const main = mix === undefined ? '' : shuffle ? 'shuffle' : solve.at(-1)![0]
   const ways = [...solve, ['shuffle', t('Shuffle it', 'Mischen')]]
-  const grade = mix ? label(mix.grade) : mix === null ? t('I can’t tell', 'Weiß ich nicht') : '…'
+  const grade = mix?.grade ? label(mix.grade) : mix === null ? t('I can’t tell', 'Weiß ich nicht') : '…'
   const question = `<span>${t('How mixed is it?', 'Wie gut ist er gemischt?')}</span> <strong aria-live="polite">${grade}</strong>`
   return `<div class="mix-card" data-grade="${mix?.grade ?? ''}">
     ${mix ? `<details><summary>${question}${icon('ChevronDown', 18)}</summary><p>${mix.details.join('<br>')}</p></details>` : `<div class="mix-question">${question}</div>`}
@@ -60,6 +77,15 @@ export function mixCard(mix: Mix | null | undefined, solve: [action: string, lab
       .map(([action, text]) => (action === main ? next(action, text) : btn(action, text, action === 'shuffle' ? 'Shuffle' : undefined)))
       .join('')}</div>
     ${note ? `<small>${note}</small>` : ''}</div>`
+}
+
+// Bring the card on the screen up to date, and leave its buttons alone.
+export function updateMix(mix: Mix) {
+  const card = document.querySelector<HTMLElement>('.mix-card')
+  if (!card) return
+  card.dataset.grade = mix.grade ?? ''
+  card.querySelector('strong')!.textContent = mix.grade ? label(mix.grade) : '…'
+  card.querySelector('details p')!.innerHTML = mix.details.join('<br>')
 }
 
 const axis = (face: string) => faces.indexOf(face) % 3

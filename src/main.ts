@@ -1041,7 +1041,9 @@ function render() {
     forward = next('pll-practice', t(`Practice ${id}`, `${id} üben`))
     words = ['mixReady', colorCue('top', hold[0]), colorCue('front', hold[1])]
   } else if (view === 'done' && shuffling) {
-    content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${t('Well mixed!', 'Gut gemischt!')}</h2>
+    // A big cube's shuffle was only judged by its colors.
+    const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
+    content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
     forward =
       size() === 7
