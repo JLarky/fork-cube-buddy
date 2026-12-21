@@ -134,10 +134,11 @@ function connect(a: View, b: View, snapshot: boolean) {
         second = j
       }
     }
-  if (first < 0) return
+  if (first < 0) return false
   const weight = snapshot || best < 0.065 ? 2 : 1
   a.track.link(b.track, (first + a.turns) % 4, weight)
   b.track.link(a.track, (second + b.turns) % 4, weight)
+  return true
 }
 
 function duplicate(first: Track, second: Track) {
@@ -269,12 +270,18 @@ function identify(tracks: Track[], centers?: RGB[]) {
   return new Map([...chosen].map((f, i) => [f, unique[i]]))
 }
 
+// A side in the last picture. `turns` leads from the picture to the samples;
+// it's missing if this was another exposure of the side.
+export type Seen = { face: string; d: Detection; turns?: number }
+
 export class Tracker {
   private tracks: Track[] = []
   private frame = 0
   private labeled = new Map<string, Track>()
   samples: Record<string, RGB[]> = {}
   up = '??????'
+  seen: Seen[] = []
+  joined = false // did two sides in the last picture share an edge?
   // `enough` votes settle how a side is turned: a good picture has two.
   constructor(
     private centers?: RGB[],
@@ -314,6 +321,7 @@ export class Tracker {
   update(detections: Detection[], snapshot = false, retry = false) {
     this.frame++
     const views: View[] = []
+    this.joined = false
     for (const d of detections) {
       if (d.confidence < 0.56 || Math.max(...d.colors[centerOf(d.colors.length)]) < 42) continue
       let best = 12,
@@ -334,7 +342,7 @@ export class Tracker {
       }
       match.add(d, turns, snapshot, this.frame, retry)
       const view = { d, track: match, turns }
-      for (const other of views) connect(view, other, snapshot)
+      for (const other of views) if (connect(view, other, snapshot)) this.joined = true
       views.push(view)
     }
     this.tracks = this.tracks
@@ -349,6 +357,11 @@ export class Tracker {
     )
     this.samples = Object.fromEntries([...this.labeled].map(([f, t]) => [f, t.samples]))
     this.up = orientations(this.labeled, this.enough)
+    this.seen = views.flatMap(({ d, track, turns }): Seen[] => {
+      for (const [face, t] of this.labeled) if (t === track) return [{ face, d, turns }]
+      for (const [face, t] of this.labeled) if (track.samples.length && duplicate(t, track)) return [{ face, d }]
+      return []
+    })
   }
 
   // If the usual opposite pairs are wrong, try other physical schemes. Of
@@ -404,7 +417,7 @@ export class Tracker {
 
 // Does a side look the same upside down? Then its pictures are matched either
 // way, by chance, and so are the edges seen next to other sides. (Big cubes only.)
-const halfTurn = ({ samples }: Track) => {
+export const halfTurn = (samples: RGB[]) => {
   if (samples.length === 9) return false
   const other = rotate(samples, 2)
   const off = samples.map((c, i) => difference(c, other[i]))
@@ -423,7 +436,7 @@ function orientations(labeled: Map<string, Track>, enough: number) {
         t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
       }
       // Both ways give the same cube, so either will do.
-      if (halfTurn(t))
+      if (halfTurn(t.samples))
         for (const k of [0, 1]) {
           votes[k] += votes[k + 2]
           votes[k + 2] = 0

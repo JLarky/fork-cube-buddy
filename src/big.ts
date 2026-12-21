@@ -5,9 +5,9 @@ import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
-import { Scanner } from './scanner'
+import { Scanner, type Advice } from './scanner'
 import { mixBig, mixCard, randomTurns } from './shuffle'
-import { Tracker, centerOf, ring, rotate } from './tracker'
+import { Tracker, centerOf, halfTurn, outline, ring, rotate, type Seen } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
@@ -21,6 +21,9 @@ const order = 'FRBLUD'
 // Shuffle with real turns, not random tiles, so every example is solvable. No
 // turn reaches the middle layer, so the centers stay where they are.
 const randomCube = (solved: string, n: 5 | 7) => traceBig(solved, randomTurns(n, n === 5 ? 60 : 100)).at(-1)!
+
+// A color inside a sentence. German color names are nouns.
+const paint = (f: string, start = false) => (start ? colorName(f) : t(colorName(f).toLowerCase(), colorName(f)))
 
 // One lucky picture of two sides isn't enough: a wrong edge makes a wrong cube.
 const newTracker = () => new Tracker(undefined, 4)
@@ -147,13 +150,13 @@ export class BigSetup {
     const both = this.draft && !this.draft.uncertain ? this.draft.seam : ''
     if (both) {
       // The colors are fine, but the sides fit together in several ways.
-      const [a, b] = [...both].map(colorName)
+      const [a, b] = [...both].map((f) => paint(f))
       target = both[0]
       cues = ['tilt']
       title = t('Show two sides at once', 'Zeig zwei Seiten zugleich')
       hint = t(
-        `The colors are fine. Now find the ${a.toLowerCase()} and the ${b.toLowerCase()} center. Point the edge between those sides at the camera, so I see both.`,
-        `Die Farben stimmen. Such jetzt die Mitten in ${a} und ${b}. Halte die Kante zwischen diesen Seiten zur Kamera, damit ich beide sehe.`,
+        `Hold your cube like the small one, with the ${a} and ${b} centers in view.`,
+        `Halte deinen Würfel wie den kleinen, mit den Mitten in ${a} und ${b} zur Kamera.`,
       )
     } else if (this.draft) {
       target = this.draft.uncertain[0] ?? ''
@@ -179,6 +182,9 @@ export class BigSetup {
     for (const [i, f] of [...faces].entries()) {
       const r = this.draft?.alternatives ? this.draft.rotations[i] : ring[f].indexOf(this.tracker.up[i])
       if (display[f] && r > 0) display[f] = rotate(display[f], r)
+      // Once the colors add up, draw what each tile is, not how it looked.
+      if (this.draft?.alternatives && !this.draft.uncertain.includes(f))
+        display[f] = [...this.draft.state.slice(i * this.count, (i + 1) * this.count)].map((c) => this.samples[c][middle])
     }
     this.scanner?.update({
       samples: display,
@@ -188,12 +194,66 @@ export class BigSetup {
       cues,
       target,
       uncertain: this.draft?.uncertain,
-      both: !!both,
+      both,
+      advice: both ? (mirrored) => this.advice(mirrored) : undefined,
       several: !!this.draft && this.draft.alternatives > 1,
       loose: this.draft?.alternatives
         ? this.draft.loose
         : [...faces].filter((_, i) => this.tracker.up[i] === '?').join(''),
     })
+  }
+
+  // Six sides are read, but some may be turned another way. Seeing one of
+  // those next to any neighbor tells; seeing two settled sides doesn't.
+  private advice(mirrored: boolean): Advice {
+    const { loose, seam } = this.draft!
+    const { seen, joined } = this.tracker
+    const sides = seen.map((s) => s.face)
+    const helps = (a: string, b: string) => ring[a].includes(b) && (loose.includes(a) || loose.includes(b))
+    const list = (faces: Iterable<string>) => [...faces].map((f) => paint(f)).join(t(' and ', ' und '))
+    if (sides.some((a) => sides.some((b) => helps(a, b))))
+      return {
+        text: joined
+          ? t(`${paint(sides[0], true)} and ${list(sides.slice(1))}! Hold it there…`, `${list(sides)}! Halt ihn so…`)
+          : t('Almost! Show both sides equally.', 'Fast! Zeig beide Seiten gleich gut.'),
+      }
+    // The side to add: the other one asked for, or any that helps.
+    const need = (a: string) =>
+      seam.includes(a) ? seam.replace(a, '') : ([...seam, ...faces].find((b) => helps(a, b)) ?? '')
+    const from = seen.find((s) => seam.includes(s.face)) ?? seen.find((s) => need(s.face))
+    if (!from)
+      return {
+        text: sides.length
+          ? t(`That’s ${list(sides)}. Now show ${list(seam)}.`, `Das ist ${list(sides)}. Zeig jetzt ${list(seam)}.`)
+          : t(`Now show ${list(seam)}.`, `Zeig jetzt ${list(seam)}.`),
+      }
+    const next = need(from.face)
+    const { where = '', edge } = this.direction(from, next, mirrored) ?? {}
+    return {
+      edge,
+      text:
+        (sides.length > 1
+          ? t(`That’s ${list(sides)}. Now show ${list([from.face, next])}.`, `Das ist ${list(sides)}. Zeig jetzt ${list([from.face, next])}.`)
+          : t(`I see ${paint(from.face)}. Now tilt it until ${paint(next)} shows too.`, `Ich sehe ${paint(from.face)}. Kipp ihn, bis auch ${paint(next)} zu sehen ist.`)) +
+        (where && ` ${t(`${paint(next, true)} is ${where}.`, `${paint(next)} ist ${where}.`)}`),
+    }
+  }
+  // Where in the picture is the neighbor of a side whose turn is known?
+  private direction({ face, d, turns }: Seen, next: string, mirrored: boolean) {
+    // A side that looks the same upside down may be read either way.
+    if (turns === undefined || this.draft!.loose.includes(face) || halfTurn(this.samples[face])) return
+    const i = (ring[face].indexOf(next) + 8 - turns - this.draft!.rotations[faces.indexOf(face)]) % 4
+    const corners = outline(d.points, d.outer)
+    const edge = [corners[i], corners[(i + 1) % 4]]
+    const [x, y] = [0, 1].map((k) => (edge[0][k] + edge[1][k]) / 2 - corners.reduce((sum, p) => sum + p[k] / 4, 0))
+    const [small, large] = [Math.abs(x), Math.abs(y)].sort((a, b) => a - b)
+    const where =
+      small > 0.6 * large
+        ? t('at the marked edge', 'an der markierten Kante')
+        : Math.abs(y) > Math.abs(x)
+          ? y > 0 ? t('at the bottom', 'unten') : t('at the top', 'oben')
+          : x > 0 !== mirrored ? t('on the right', 'rechts') : t('on the left', 'links')
+    return { where, edge }
   }
 
   private observe(views: Detection[], snapshot: boolean) {

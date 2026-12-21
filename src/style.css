@@ -119,6 +119,7 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:600 }
 .tool[data-action=mirror][aria-pressed=true] { color:var(--on-accent); background:var(--accent); border-color:var(--accent); box-shadow:none }
 .samples { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 1px 2px #000000aa) }
 .samples polygon {stroke:#66ffc8; fill:none; stroke-width:2.5;stroke-linejoin:round}
+.samples polyline {stroke:#ffda32; stroke-width:9; stroke-linecap:round}
 .samples circle {stroke:white;stroke-width:1.75}
 .status { position:absolute; left:50%; bottom:3%; transform:translateX(-50%); width:max-content; max-width:92%; background:#000000cc; padding:6px 16px; border-radius:6px; font-size:16px }
 #prompt p {min-height:3lh;font-size:clamp(17px,1.5vw,21px);margin-top:12px;max-width:22em;text-wrap:balance}
@@ -535,6 +536,9 @@ body {
 .grid.big i:nth-child(5):not(.mid) { transform:none; z-index:auto }
 .empty .grid.big i:nth-child(5):not(.mid) { background:#55555c }
 .thumbnail.empty .grid.big i:nth-child(5):not(.mid) { background:#3a3a40; box-shadow:none }
+/* The two sides to show at once, and the small cube held that way. */
+.thumbnail.asked .grid { outline:3px solid var(--accent); outline-offset:1px }
+.scan .mini-view.both { transform:rotateX(-12deg) rotateY(-12deg) }
 /* Seen, but not yet known which way it is turned. */
 .panel.loose .grid i:not(.mid) { opacity:.35 }
 .panel .grid.big i.mid,.thumbnail.empty .grid.big i.mid { z-index:1; transform:scale(1.12) }

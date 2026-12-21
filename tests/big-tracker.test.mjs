@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
-import { camera, faces, see, striped } from './cube-view.mjs'
+import { axes, camera, faces, project, see, striped } from './cube-view.mjs'
 
 // Scanning a 7x7 from what a camera would find in each picture, up to the
 // review: which cubes one side at a time is enough for, and what to ask then.
@@ -23,7 +23,7 @@ const day = { U: [239, 239, 231], R: [211, 25, 31], F: [15, 168, 80], D: [246, 2
 const lamp = Object.fromEntries(Object.entries(day).map(([f, c]) => [f, c.map((v, i) => Math.round(v * [0.85, 0.71, 0.57][i]))]))
 const solved = [...faces].map((f) => f.repeat(49)).join('')
 
-function scan(state, seed = 7) {
+function scan(state, seed = 7, lights = [day, lamp]) {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   const nothing = () => {}
   const setup = new BigSetup(engine, { changed: nothing, speak: nothing, cancel: nothing, show: nothing }, 7)
@@ -32,9 +32,9 @@ function scan(state, seed = 7) {
   setup.scanner = { update: (p) => (run.prompt = p), dispose: nothing }
   // One picture of these sides, turned any way and in changing light.
   run.show = (sides) => {
-    const cam = camera(Object.fromEntries([...sides].map((f) => [f, 0.8 + 0.4 * random()])), random() * 6.28)
+    const cam = run.cam = camera(Object.fromEntries([...sides].map((f) => [f, 0.8 + 0.4 * random()])), random() * 6.28)
     const views = [...sides].map((f) =>
-      see(cam, state, f, random() < 0.5 ? day : lamp, { turns: Math.floor(random() * 4), noise: 24, random }))
+      see(cam, state, f, lights[Math.floor(random() * lights.length)], { turns: Math.floor(random() * 4), noise: 24, random }))
     setup.nextAttempt = 0
     if (setup.mode === 'scan') setup.observe(views, false)
   }
@@ -59,7 +59,7 @@ test('stripes seen one side at a time ask for two sides, and never finish', () =
     run.round()
     assert.equal(run.setup.mode, 'scan')
     assert.match(run.prompt.title, /two sides at once/)
-    assert.match(run.prompt.hint, /The colors are fine.* find the \w+ and the \w+ center/)
+    assert.match(run.prompt.hint, /like the small one, with the \w+ and \w+ centers/)
     assert.equal(run.prompt.uncertain, '')
     assert.ok(run.prompt.both && run.prompt.several && run.prompt.loose.length > 2)
   }
@@ -83,6 +83,46 @@ test('the edges asked for lead to the right cube', () => {
     // Each edge once, then the next.
     assert.equal(new Set(asked).size, asked.length)
     assert.ok(asked.length > 1)
+  }
+})
+
+// All sides are settled but the yellow one.
+function onlyYellowLeft(seed) {
+  const run = scan(striped, seed, [day])
+  run.round()
+  for (const pair of ['FR', 'RB', 'BL', 'LF', 'UF', 'UR', 'UB', 'UL'].flatMap((p) => [p, p, p])) run.show(pair)
+  assert.equal(run.setup.draft.loose, 'D')
+  assert.match(run.prompt.both, /D/)
+  return run
+}
+
+test('two settled sides are named, and never held', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const run = onlyYellowLeft(seed * 500)
+    for (const sides of ['FR', 'RF', 'UF', 'BL', 'F', 'R', 'U']) {
+      run.show(sides)
+      const { text, edge } = run.prompt.advice(false)
+      assert.match(text, /yellow/i)
+      assert.doesNotMatch(text, /hold|equally/i)
+      if (sides === 'FR') assert.match(text, /^That’s green and red\. Now show \w+ and yellow\./)
+      if (sides === 'F') assert.match(text, /^I see green\. Now tilt it until yellow shows too\./)
+      assert.equal(!!edge, sides !== 'U')
+      if (!edge) continue
+      // The marked edge is where the yellow side really is.
+      const near = [...sides].map((f) => project(run.cam, axes(f).out.map((v, i) => v + axes('D').out[i])))
+      const middle = [0, 1].map((k) => (edge[0][k] + edge[1][k]) / 2)
+      assert.ok(near.some((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1]) < 12), `${sides} ${near} ${middle}`)
+      const other = run.prompt.advice(true).text
+      assert.equal(/left|right/.test(text), other !== text)
+    }
+    for (const pair of ['RD', 'FD']) {
+      const last = onlyYellowLeft(seed * 500 + 1)
+      last.show(pair)
+      if (last.setup.mode === 'scan') assert.match(last.prompt.advice(false).text, /yellow! Hold it there/)
+      for (let i = 0; i < 6 && last.setup.mode === 'scan'; i++) last.show(pair)
+      assert.equal(last.setup.mode, 'review')
+      assert.equal(last.setup.state, striped)
+    }
   }
 })
 
