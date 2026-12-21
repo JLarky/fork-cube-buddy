@@ -154,7 +154,11 @@ export class BigSetup {
       target = both[0]
       cues = ['tilt']
       title = t('Show two sides at once', 'Zeig zwei Seiten zugleich')
-      hint = t(
+      const open = this.openSide()
+      hint = open ? t(
+        `Show the side with the ${paint(open)} center together with any side next to it.`,
+        `Zeig die Seite mit der Mitte in ${paint(open)} zusammen mit irgendeiner Seite daneben.`,
+      ) : t(
         `Hold your cube like the small one, with the ${a} and ${b} centers in view.`,
         `Halte deinen Würfel wie den kleinen, mit den Mitten in ${a} und ${b} zur Kamera.`,
       )
@@ -195,6 +199,7 @@ export class BigSetup {
       target,
       uncertain: this.draft?.uncertain,
       both,
+      asked: both && (this.openSide() || both),
       advice: both ? (mirrored) => this.advice(mirrored) : undefined,
       several: !!this.draft && this.draft.alternatives > 1,
       loose: this.draft?.alternatives
@@ -203,6 +208,10 @@ export class BigSetup {
     })
   }
 
+  // The only side whose turn is still unknown: any neighbor settles it.
+  private openSide() {
+    return this.draft?.loose.length === 1 ? this.draft.loose : ''
+  }
   // Six sides are read, but some may be turned another way. Seeing one of
   // those next to any neighbor tells; seeing two settled sides doesn't.
   private advice(mirrored: boolean): Advice {
@@ -217,23 +226,36 @@ export class BigSetup {
           ? t(`${paint(sides[0], true)} and ${list(sides.slice(1))}! Hold it there…`, `${list(sides)}! Halt ihn so…`)
           : t('Almost! Show both sides equally.', 'Fast! Zeig beide Seiten gleich gut.'),
       }
+    const open = this.openSide()
+    if (open && sides.includes(open))
+      return {
+        text: t(
+          `I see ${paint(open)}. Now tilt it until a side next to it shows too.`,
+          `Ich sehe ${paint(open)}. Kipp ihn, bis auch eine Seite daneben zu sehen ist.`,
+        ),
+      }
     // The side to add: the other one asked for, or any that helps.
     const need = (a: string) =>
-      seam.includes(a) ? seam.replace(a, '') : ([...seam, ...faces].find((b) => helps(a, b)) ?? '')
-    const from = seen.find((s) => seam.includes(s.face)) ?? seen.find((s) => need(s.face))
+      open ? (helps(a, open) ? open : '') : seam.includes(a) ? seam.replace(a, '') : ([...seam, ...faces].find((b) => helps(a, b)) ?? '')
+    const near = seen.filter((s) => need(s.face))
+    const from = open
+      ? (near.find((s) => this.direction(s, open, mirrored)) ?? near[0])
+      : (near.find((s) => seam.includes(s.face)) ?? near[0])
+    const wanted = open ? t(`${paint(open)} with a side next to it`, `${paint(open)} mit einer Seite daneben`) : list(seam)
     if (!from)
       return {
         text: sides.length
-          ? t(`That’s ${list(sides)}. Now show ${list(seam)}.`, `Das ist ${list(sides)}. Zeig jetzt ${list(seam)}.`)
-          : t(`Now show ${list(seam)}.`, `Zeig jetzt ${list(seam)}.`),
+          ? t(`That’s ${list(sides)}. Now show ${wanted}.`, `Das ist ${list(sides)}. Zeig jetzt ${wanted}.`)
+          : t(`Now show ${wanted}.`, `Zeig jetzt ${wanted}.`),
       }
     const next = need(from.face)
+    const pair = open ? t(`${paint(open)} too`, `auch ${paint(open)}`) : list([from.face, next])
     const { where = '', edge } = this.direction(from, next, mirrored) ?? {}
     return {
       edge,
       text:
         (sides.length > 1
-          ? t(`That’s ${list(sides)}. Now show ${list([from.face, next])}.`, `Das ist ${list(sides)}. Zeig jetzt ${list([from.face, next])}.`)
+          ? t(`That’s ${list(sides)}. Now show ${pair}.`, `Das ist ${list(sides)}. Zeig jetzt ${pair}.`)
           : t(`I see ${paint(from.face)}. Now tilt it until ${paint(next)} shows too.`, `Ich sehe ${paint(from.face)}. Kipp ihn, bis auch ${paint(next)} zu sehen ist.`)) +
         (where && ` ${t(`${paint(next, true)} is ${where}.`, `${paint(next)} ist ${where}.`)}`),
     }

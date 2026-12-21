@@ -49,15 +49,21 @@ function quarter(n: number, face: string, depth: number) {
   return perm
 }
 
-export function turnBig(state: string, move: string): string {
+export function turnBig(state: string, ...moves: string[]): string {
   const n = sizeOf(state)
-  const turn = parse(move, n)
-  if (!turn) throw Error(`No such turn on a ${n}x${n}: ${move}`)
-  for (const depth of turn.depths) {
-    const perm = quarter(n, turn.face, depth)
-    for (let k = 0; k < turn.quarters; k++) state = perm.map((i) => state[i]).join('')
+  let tiles = [...state]
+  for (const move of moves) {
+    const turn = parse(move, n)
+    if (!turn) throw Error(`No such turn on a ${n}x${n}: ${move}`)
+    for (const depth of turn.depths) {
+      const perm = quarter(n, turn.face, depth)
+      for (let k = 0; k < turn.quarters; k++) {
+        const from = tiles
+        tiles = perm.map((i) => from[i])
+      }
+    }
   }
-  return state
+  return tiles.join('')
 }
 
 // Every position along a list of moves, starting position included.

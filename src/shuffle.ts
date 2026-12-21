@@ -1,5 +1,5 @@
-import { gradeBig } from './big-grade'
-import { traceBig } from './big-moves'
+import { gradeBig, shortfall } from './big-grade'
+import { turnBig } from './big-moves'
 import { faces } from './engine'
 import { btn, icon, next, t } from './ui'
 
@@ -80,15 +80,22 @@ export function randomTurns(n: number, count: number, random = Math.random) {
   })
 }
 
-// The usual number of turns after which a solved cube is well mixed. Try as
-// many sequences as it takes, and make them longer if none is good enough.
+// The usual number of turns after which a solved cube is well mixed. Try many
+// sequences until one is as mixed as a typical random cube, or else take the
+// best. Make them longer if even that isn't good enough.
 const enough = { 5: 30, 7: 50 }
-const tries = 40
+const tries = 150
+const patience = 200 // milliseconds, for slow phones
 export function shuffleBig(state: string, n: 5 | 7, random = Math.random) {
-  for (let count = enough[n]; ; count += 5)
-    for (let i = 0; i < tries; i++) {
+  for (let count = enough[n]; ; count += 5) {
+    const end = performance.now() + patience
+    let best = { moves: '', target: state, off: Infinity }
+    for (let i = 0; i < tries && best.off && (i < 10 || performance.now() < end); i++) {
       const moves = randomTurns(n, count, random)
-      const target = traceBig(state, moves).at(-1)!
-      if (gradeBig(target, n).grade === 'well') return { moves: moves.join(' '), target }
+      const target = turnBig(state, ...moves)
+      const off = shortfall(target, n)
+      if (off < best.off) best = { moves: moves.join(' '), target, off }
     }
+    if (gradeBig(best.target, n).grade === 'well') return { moves: best.moves, target: best.target }
+  }
 }

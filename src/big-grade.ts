@@ -9,6 +9,21 @@ const limits = {
   7: { well: { neighbors: 101, edges: 6, centers: 37 }, almost: { neighbors: 151, edges: 20, centers: 65 }, poor: 294 },
 }
 
+// Average and spread of 4000 solved cubes after 60 (5x5) or 100 (7x7) random turns.
+const typical = {
+  5: { neighbors: [41, 6], edges: [1, 1], centers: [8, 2.6] },
+  7: { neighbors: [85, 9], edges: [2, 1.5], centers: [24, 4.6] },
+} as const
+
+// How much less mixed than a typical random cube: 0 for as good or better.
+export function shortfall(state: string, n: 5 | 7) {
+  const grade = gradeBig(state, n)
+  return (['neighbors', 'edges', 'centers'] as const).reduce((sum, key) => {
+    const [average, spread] = typical[n][key]
+    return sum + Math.max(0, (grade[key] - average) / spread)
+  }, 0)
+}
+
 export function gradeBig(state: string, n: 5 | 7) {
   let neighbors = 0, edges = 0, centers = 0
   const mid = (n * n - 1) / 2

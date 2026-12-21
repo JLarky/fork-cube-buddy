@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
+import { striped } from './cube-view.mjs'
 
 // Mixing a cube: the turns, where they lead, and what they are called.
 globalThis.localStorage = { language: 'en' }
 globalThis.document = { createElementNS: () => ({ setAttribute() {}, append() {}, appendChild() {} }) }
 const load = async (file) => (await runnerImport(file, { configFile: false })).module
 const { shuffleBig, randomTurns, grade3, limits3 } = await load('./src/shuffle.ts')
-const { gradeBig } = await load('./src/big-grade.ts')
+const { gradeBig, shortfall } = await load('./src/big-grade.ts')
 const { traceBig } = await load('./src/big-moves.ts')
 const { phrase } = await load('./src/lines.ts')
 const faces = 'URFDLB'
@@ -31,6 +32,18 @@ for (const [n, count] of [[5, 30], [7, 50]])
         assert.equal(gradeBig(target, n).grade, 'well')
       }
   })
+
+test('a shuffle is as mixed as a typical random cube, not just within the limit', () => {
+  for (const [n, neighbors] of [[5, 41], [7, 85]]) {
+    const solved = [...faces].map((f) => f.repeat(n * n)).join('')
+    const stripes = n === 7 ? striped : traceBig(solved, ['Rw2', 'R2', 'Lw2', 'L2']).at(-1)
+    for (const start of [solved, stripes]) {
+      const all = Array.from({ length: 30 }, () => shuffleBig(start, n, random).target)
+      assert.ok(all.filter((s) => shortfall(s, n) === 0).length >= 27)
+      assert.ok(all.reduce((sum, s) => sum + gradeBig(s, n).neighbors, 0) / all.length <= neighbors)
+    }
+  }
+})
 
 test('no turn is wasted, and each size has its layers', () => {
   for (const [n, kinds] of [[3, ['']], [5, ['', 'w']], [7, ['', '3w', 'w']]]) {

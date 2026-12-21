@@ -16,6 +16,7 @@ export type Prompt = {
   uncertain?: string
   retaking?: boolean
   both?: string // the two sides asked for in one picture
+  asked?: string // which of them to mark: any side next to this one may do
   advice?: (mirrored: boolean) => Advice // what to do with the sides in view
   several?: boolean // more than one cube fits: there is nothing to check yet
   loose?: string // sides that may be turned another way
@@ -189,7 +190,7 @@ export class Scanner {
     this.angle = angle + 360 * Math.round((this.angle - angle) / 360)
     $('.mini').style.transform = `rotateX(${tilt}deg) rotateY(${-this.angle}deg)`
   }
-  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', advice, several, loose = '' }: Prompt) {
+  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', asked = '', advice, several, loose = '' }: Prompt) {
     this.advise = advice
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
@@ -214,7 +215,7 @@ export class Scanner {
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])
       panel.classList.toggle('loose', !!samples[f] && loose.includes(f))
-      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''} ${both.includes(f) ? 'asked' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] && !(both && loose.includes(f)) ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
+      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''} ${asked.includes(f) ? 'asked' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] && !(both && loose.includes(f)) ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
     })
     $('.mini-view').classList.toggle('both', !!both)
     if (both && this.lastFace !== both) {

@@ -93,6 +93,8 @@ function onlyYellowLeft(seed) {
   for (const pair of ['FR', 'RB', 'BL', 'LF', 'UF', 'UR', 'UB', 'UL'].flatMap((p) => [p, p, p])) run.show(pair)
   assert.equal(run.setup.draft.loose, 'D')
   assert.match(run.prompt.both, /D/)
+  assert.equal(run.prompt.asked, 'D')
+  assert.equal(run.prompt.hint, 'Show the side with the yellow center together with any side next to it.')
   return run
 }
 
@@ -104,7 +106,8 @@ test('two settled sides are named, and never held', () => {
       const { text, edge } = run.prompt.advice(false)
       assert.match(text, /yellow/i)
       assert.doesNotMatch(text, /hold|equally/i)
-      if (sides === 'FR') assert.match(text, /^That’s green and red\. Now show \w+ and yellow\./)
+      if (sides === 'FR') assert.match(text, /^That’s green and red\. Now show yellow too\./)
+      if (sides === 'U') assert.equal(text, 'That’s white. Now show yellow with a side next to it.')
       if (sides === 'F') assert.match(text, /^I see green\. Now tilt it until yellow shows too\./)
       assert.equal(!!edge, sides !== 'U')
       if (!edge) continue
@@ -115,7 +118,10 @@ test('two settled sides are named, and never held', () => {
       const other = run.prompt.advice(true).text
       assert.equal(/left|right/.test(text), other !== text)
     }
-    for (const pair of ['RD', 'FD']) {
+    run.show('D')
+    assert.equal(run.prompt.advice(false).text, 'I see yellow. Now tilt it until a side next to it shows too.')
+    // Every neighbor settles it.
+    for (const pair of ['RD', 'FD', 'LD', 'BD']) {
       const last = onlyYellowLeft(seed * 500 + 1)
       last.show(pair)
       if (last.setup.mode === 'scan') assert.match(last.prompt.advice(false).text, /yellow! Hold it there/)
