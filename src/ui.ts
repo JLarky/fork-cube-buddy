@@ -36,6 +36,10 @@ import {
   Timer,
   ChartColumn,
   Copy,
+  Video,
+  Square,
+  Download,
+  MicOff,
 } from 'lucide'
 import { outerRow } from './big-moves'
 import { COLORS, hex, paintName } from './palette'
@@ -79,6 +83,10 @@ const icons = {
   Timer,
   ChartColumn,
   Copy,
+  Video,
+  Square,
+  Download,
+  MicOff,
 }
 export type Icon = keyof typeof icons
 export const icon = (name: Icon, size = 23) =>

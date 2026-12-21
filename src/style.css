@@ -583,3 +583,35 @@ body {
   .big-review .split { grid-template-columns:minmax(0,1fr) }
   .big-model .stage { width:min(76vw,36svh) }
 }
+
+/* Filming a solve: the camera as large as it fits, the rest beside it. */
+.film { width:min(100%,1360px); display:grid; grid-template-columns:minmax(0,1fr) 330px; align-items:start; align-content:start; gap:28px }
+.film[data-state=saved] { grid-template-columns:minmax(0,440px); justify-content:center }
+.film[data-state=saved] .film-camera { display:none }
+.film-camera,.film-side,.film-text { display:flex; flex-direction:column; align-items:center; gap:14px; min-width:0 }
+.film .feed { --shape:1.7778; width:min(100%,72svh*var(--shape)); aspect-ratio:var(--shape) }
+.film-sign { position:absolute; z-index:1; top:12px; left:12px; display:flex; align-items:center; gap:9px; padding:7px 14px; border-radius:99px; background:#d3202b; color:#fff; font-weight:900; font-size:18px; font-variant-numeric:tabular-nums }
+.film [hidden],.film #cameras[hidden] { display:none }
+.film-sign i { width:13px; height:13px; border-radius:50%; background:#fff; animation:film-blink 1.4s infinite }
+@keyframes film-blink { 50% { opacity:.25 } }
+@media (prefers-reduced-motion:reduce) { .film-sign i { animation:none } }
+.film-text { width:100% }
+.film-text .btn { width:100% }
+.film-parts { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:0; padding:0; list-style:none; font-size:14px; font-weight:700; color:var(--muted) }
+.film-parts li { display:flex; align-items:center; gap:5px; padding:4px 10px; border:1px solid var(--border); border-radius:99px }
+.film-parts .now { color:#141414; background:var(--accent); border-color:var(--accent) }
+.film-silent svg { display:inline; vertical-align:-.2em }
+.film-silent { color:var(--accent) }
+.film figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:14px; color:var(--muted) }
+.film .stage { width:150px }
+.film-files { display:grid; gap:8px; width:100% }
+.film-files .btn { display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 10px; padding:8px 12px; text-align:left; font-size:13px; overflow-wrap:anywhere }
+.film-files small { grid-column:2; justify-content:start; color:var(--muted) }
+.film-files svg { grid-row:span 2 }
+.film details { width:100% }
+.film summary { cursor:pointer; padding:8px }
+@media (max-width:900px) {
+  .film,.film[data-state=saved] { grid-template-columns:minmax(0,1fr); gap:14px }
+  .film .feed { width:min(100%,42svh*var(--shape)) }
+  .film .stage { width:110px }
+}

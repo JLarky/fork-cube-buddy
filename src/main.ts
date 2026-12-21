@@ -64,6 +64,7 @@ import { findPattern, patterns, picker } from './patterns'
 import { randomCube, Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
+import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf } from './big-moves'
 import { search } from './search'
@@ -1051,6 +1052,7 @@ function render() {
         : (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
           next('fast', t('Solve it', 'Lösen'))
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
+    if (big) footer = `<div class="row">${recordButton('record-shuffled')}</div>${footer}`
     words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
@@ -1200,7 +1202,7 @@ function render() {
 
 document.addEventListener('keydown', (e) => {
   // Of the pages that set up a cube, only these have one way forward.
-  const reviewing = !(setup instanceof Setup2) && /(^|\/)(review|search)$/.test(setup?.page ?? '')
+  const reviewing = !(setup instanceof Setup2) && /(^|\/)(review|search|record)$/.test(setup?.page ?? '')
   if (setup ? !reviewing : view === 'home' && !section) return
   if (e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
@@ -1210,7 +1212,8 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
-  if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+  const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
+  if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select'))
     return
@@ -1236,7 +1239,7 @@ document.addEventListener('keydown', (e) => {
   }
 
   // Follow the visible controls, including the return action in a preview.
-  const prev = e.key === 'ArrowLeft'
+  const prev = leaving || e.key === 'ArrowLeft'
   const shuffling = !!session?.progress.route?.shuffle
   const selector = reviewing || (shuffling && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
@@ -1274,7 +1277,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if (section instanceof Learn && e.detail) control.blur()
+  if ((section instanceof Learn || setup?.page.endsWith('/record')) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1492,6 +1495,11 @@ document.addEventListener('click', (e) => {
     return render()
   }
   if (action === 'shuffle') return startShuffle(fromHere())
+  if (action === 'record-shuffled') {
+    const { timeline, progress } = session
+    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(progress.route!.moves)
+    return render()
+  }
   if (action === 'learn-mixed') {
     const { start, palette } = fromHere()
     return openAnchor(`learn/${learnCube(engine, start, palette)}`)

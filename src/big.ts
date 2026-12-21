@@ -5,6 +5,7 @@ import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
+import { FilmScreen, recordButton, type Origin } from './record-big'
 import { Scanner, type Advice } from './scanner'
 import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
 import { Tracker, centerOf, halfTurn, outline, ring, rotate, type Seen } from './tracker'
@@ -46,9 +47,11 @@ type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?
 type Count = { state: string; turns?: number | null; route?: BigRoute }
 
 export class BigSetup {
-  private mode: 'scan' | 'review' | 'edit' | 'solve' = 'scan'
+  private mode: 'scan' | 'review' | 'edit' | 'solve' | 'record' = 'scan'
   private tracker = newTracker()
   private scanner?: Scanner
+  private film?: FilmScreen
+  private shuffled?: Origin // recording a cube we have just shuffled
   private samples: Record<string, RGB[]> = {}
   private draft?: BigAssembly
   private flagged = ''
@@ -83,6 +86,12 @@ export class BigSetup {
     this.manual = !palette
     return this
   }
+  // Go straight to recording a shuffled cube, and back to where we came from.
+  record(turns: string) {
+    this.shuffled = { from: 'shuffle', turns }
+    this.mode = 'record'
+    return this
+  }
   private toReview(state: string) {
     this.state = state
     this.centers = undefined
@@ -114,12 +123,15 @@ export class BigSetup {
       face: this.face,
       paint: this.paint,
       manual: this.manual,
+      shuffled: this.shuffled,
       solution: this.solution && { ...this.solution },
       counted: this.counted, // shared: the number may come later
     })
   }
   dispose() {
     this.rest()
+    this.film?.dispose() // saves a running recording
+    this.film = undefined
     this.cancelSearch?.()
     this.cancelSearch = undefined
     this.stopCount()
@@ -142,8 +154,23 @@ export class BigSetup {
       this.prompt()
     } else if (this.mode === 'review') this.review()
     else if (this.mode === 'edit') this.editor()
+    else if (this.mode === 'record') this.filming()
     else this.solving()
     this.cb.changed()
+  }
+
+  // Drawing it again, in another language, must not disturb a recording.
+  private filming() {
+    this.film ??= new FilmScreen(this.n, this.state, this.shuffled ?? { from: this.manual ? 'entered' : 'scan' }, () => {
+      this.film?.dispose()
+      this.film = undefined
+      if (this.shuffled) return this.cb.cancel()
+      this.mode = 'review'
+      this.render()
+    })
+    this.film.draw()
+    this.cb.show(this.state)
+    this.cb.speak([])
   }
 
   private prompt() {
@@ -389,7 +416,8 @@ export class BigSetup {
       ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${problems.length || this.check ? onward() : ''}</div>
+        ${problems.length || this.check ? onward() : ''}
+        ${problems.length || isSolved(this.state) ? '' : recordButton('big-record')}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
         <div class="faces">${[...order]
@@ -548,7 +576,12 @@ export class BigSetup {
   }
 
   action(a: string) {
+    if (this.film) return this.film.action(a)
     if (a === 'cancel') return this.cb.cancel()
+    if (a === 'big-record') {
+      this.mode = 'record'
+      return this.render()
+    }
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
     if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()

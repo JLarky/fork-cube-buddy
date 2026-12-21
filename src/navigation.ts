@@ -52,11 +52,12 @@ export class Navigation {
       history.back()
       return
     }
-    // Don't revisit a running search or reopen the camera after a scan. Learn
+    // Don't revisit a running search or reopen the camera after a scan or a
+    // recording. Learn
     // reopens its pages from what is saved, which may lead to another one.
     const replace =
       !current ||
-      /^(\dx\d\/|learn\/)?(search|scan)$/.test(current.name) ||
+      /^(\dx\d\/|learn\/)?(search|scan|record)$/.test(current.name) ||
       (this.restoring && current.name.startsWith('learn'))
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
     const url = location.pathname + location.search + (name ? '#' + name : '')

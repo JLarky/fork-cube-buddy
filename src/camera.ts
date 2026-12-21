@@ -59,7 +59,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   private video = document.createElement('video')
   private mirrorButton?: HTMLButtonElement
   private mirrorKey?: string
-  private stream?: MediaStream
+  stream?: MediaStream
   private worker?: Worker
   private cancelFrames?: () => void
   private request = 0
@@ -84,6 +84,8 @@ export class Camera<T extends Detection | Corner = Detection> {
     // A big cube (5x5, 7x7) is read side by side like a 3x3. Its tiles are
     // small: take the larger crop, and zoom in on a cube further away.
     private big = 0,
+    // Only film, with sound if there is a microphone. Nothing is read.
+    private film = false,
   ) {
     if (big) this.zoom = new Zoom(big)
     this.video.playsInline = true
@@ -127,10 +129,12 @@ export class Camera<T extends Detection | Corner = Detection> {
     }
     try {
       const video = device ? { deviceId: { exact: device } } : { facingMode: { ideal: facing } }
-      const sharpest = this.big ? { width: { ideal: 1920 }, height: { ideal: 1440 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { ...video, ...sharpest },
-        audio: false,
+      const sharpest = this.film ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : this.big ? { width: { ideal: 1920 }, height: { ideal: 1440 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }
+      const open = (audio: boolean) => navigator.mediaDevices.getUserMedia({ video: { ...video, ...sharpest }, audio })
+      const stream = await open(this.film).catch((e) => {
+        // The microphone is missing or refused: the picture alone will do.
+        if (!this.film || id !== this.request || e?.name === 'OverconstrainedError') throw e
+        return open(false)
       })
       if (id !== this.request) {
         stream.getTracks().forEach((t) => t.stop())
@@ -150,7 +154,7 @@ export class Camera<T extends Detection | Corner = Detection> {
       this.device = localStorage.device = settings.deviceId || device
       this.mirrorKey = `mirror:${this.device || this.facing}`
       this.updateMirror()
-      this.capture(id, fail)
+      if (!this.film) this.capture(id, fail)
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       if (id === this.request)
         this.devices(
