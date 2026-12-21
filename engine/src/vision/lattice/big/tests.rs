@@ -22,24 +22,31 @@ struct Scene {
     sides: usize,
     stickerless: bool,
     seed: u32,
-    // Palette index of every tile of the first side, row-major, instead
+    // Palette index of every tile of the first sides, row-major, instead
     // of pseudo-random colours.
     tiles: Option<&'static [usize]>,
     // Width of the outer rows.
     outer: f32,
     // Fingers over the edges.
     fingers: bool,
+    // Lamp light on all sides but the first: white looks beige.
+    warm: bool,
 }
 
 impl Scene {
     // A scrambled-looking colour per tile; neighbours match now and then.
     fn color(&self, k: usize, i: usize) -> usize {
-        if let Some(tiles) = self.tiles.filter(|_| k == 0) {
-            return tiles[i];
+        let k0 = k * self.n * self.n;
+        if let Some(&tile) = self.tiles.and_then(|tiles| tiles.get(k0 + i)) {
+            return tile;
         }
         let mut x = (self.seed ^ (k as u32 * 977 + i as u32 * 7919)).wrapping_mul(2654435761);
         x ^= x >> 15;
         (x.wrapping_mul(2246822519) >> 13) as usize % 6
+    }
+
+    fn lamp(&self, k: usize) -> [f32; 3] {
+        if self.warm && k > 0 { [1., 0.84, 0.67] } else { [1.; 3] }
     }
 
     fn shade(&self, k: usize, u: f32) -> f32 {
@@ -102,7 +109,8 @@ impl Scene {
                     let (dx, dy) = (off(u, cu), off(v, cv));
                     let rgb = PALETTE[self.color(k, i)];
                     let light = self.shade(k, cu as f32 - h);
-                    let tile = rgb.map(|x| (x as f32 * light) as u8);
+                    let lamp = self.lamp(k);
+                    let tile: Rgb = std::array::from_fn(|c| (rgb[c] as f32 * light * lamp[c]) as u8);
                     color = if self.stickerless {
                         // Tiles butt together: a narrow shaded groove and a
                         // dark dimple where four rounded corners meet.
@@ -201,7 +209,8 @@ impl Scene {
             for (i, j) in ids.into_iter().enumerate() {
                 let rgb = PALETTE[self.color(k, j)];
                 let light = self.shade(k, (j % n) as f32 - h);
-                let expected = rgb.map(|x| (x as f32 * light) as u8);
+                let lamp = self.lamp(k);
+                let expected: Rgb = std::array::from_fn(|c| (rgb[c] as f32 * light * lamp[c]) as u8);
                 assert!(
                     difference(face.colors[i], expected) < 30,
                     "{n}: tile {j} of side {k}: {:?} expected {expected:?}",
@@ -227,6 +236,7 @@ const BASE: Scene = Scene {
     tiles: None,
     outer: 1.,
     fingers: false,
+    warm: false,
 };
 
 #[test]
@@ -271,6 +281,32 @@ fn two_and_three_sides() {
         }
         .verify_at_least(2);
     }
+}
+
+// White tiles look beige in lamp light, half a side of them in a pattern.
+#[test]
+fn two_sides_in_lamp_light() {
+    let stripes: Vec<usize> = (0..98)
+        .map(|i| if i % 14 < 7 { [1, 0][i % 7 % 2] } else { [2, 0][i % 7 % 2] })
+        .collect();
+    let tiles: &'static [usize] = Box::leak(stripes.into_boxed_slice());
+    for (tiles, seed) in [(Some(tiles), 1), (None, 3), (None, 8)] {
+        for outer in [1., 1.4] {
+            let pitch = 7. * 25. / (5. + 2. * outer);
+            let scene = Scene { n: 7, pitch, yaw: 0.8, tilt: 0.1, roll: -0.5, distance: 24., sides: 2, stickerless: true, outer, seed, warm: true, tiles, ..BASE };
+            scene.verify();
+        }
+    }
+    Scene { n: 5, pitch: 34., yaw: 0.72, tilt: 0.05, roll: 0.9, distance: 26., sides: 2, seed: 9, warm: true, ..BASE }.verify();
+}
+
+// Beige tiles without a cube's colours around them are wood or stone.
+#[test]
+fn no_side_in_a_beige_floor() {
+    let floor: Vec<usize> = (0..49).map(|i| if i % 11 == 5 { 1 } else { 0 }).collect();
+    let tiles: &'static [usize] = Box::leak([vec![0; 49], floor].concat().into_boxed_slice());
+    let scene = Scene { n: 7, pitch: 25., yaw: 0.8, tilt: 0.1, distance: 24., sides: 2, stickerless: true, warm: true, tiles: Some(tiles), ..BASE };
+    assert!(scene.detect(7).0.len() < 2);
 }
 
 #[test]

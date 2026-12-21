@@ -1,13 +1,13 @@
-import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { gradeBig } from './big-grade'
+import { faces, side, startOf, type BigAssembly, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
-import { searchBig, solvable, type BigRoute } from './big-search'
+import { countBig, searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
-import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
-import { Scanner } from './scanner'
-import { Tracker, centerOf, ring, rotate } from './tracker'
+import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
+import { Scanner, type Advice } from './scanner'
+import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
+import { Tracker, centerOf, halfTurn, outline, ring, rotate, type Seen } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
@@ -20,34 +20,13 @@ const order = 'FRBLUD'
 
 // Shuffle with real turns, not random tiles, so every example is solvable. No
 // turn reaches the middle layer, so the centers stay where they are.
-function randomCube(solved: string, n: 5 | 7) {
-  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
-  let previous = ''
-  const moves = Array.from({ length: n === 5 ? 60 : 100 }, () => {
-    previous = pick([...faces].filter((face) => face !== previous))
-    const layers = [previous, `${previous}w`, ...(n === 7 ? [`3${previous}w`] : [])]
-    return pick(layers) + pick(['', "'", '2'])
-  })
-  return traceBig(solved, moves).at(-1)!
-}
+const randomCube = (solved: string, n: 5 | 7) => traceBig(solved, randomTurns(n, n === 5 ? 60 : 100)).at(-1)!
 
-function scrambleGrade(state: string, n: 5 | 7) {
-  const { grade, neighbors, edges, centers, well } = gradeBig(state, n)
-  const labels = {
-    solved: t('Solved', 'Gelöst'),
-    near: t('Almost solved', 'Fast gelöst'),
-    poor: t('Poorly scrambled', 'Schlecht gemischt'),
-    almost: t('Almost scrambled', 'Fast gut gemischt'),
-    well: t('Well scrambled', 'Gut gemischt'),
-  }
-  const limit = (k: number) => t(`up to ${k}`, `bis ${k}`)
-  return `<span class="scramble-grade" tabindex="0" aria-describedby="grade-details">${labels[grade]}
-    <span id="grade-details" role="tooltip">
-      ${t('Same-color neighbors', 'Gleichfarbige Nachbarn')}: <b>${neighbors}</b> (${labels.well}: ${limit(well.neighbors)})<br>
-      ${t('Matching edge pairs', 'Passende Kantenpaare')}: <b>${edges}</b> (${limit(well.edges)})<br>
-      ${t('Centers on their side', 'Mittelsteine auf ihrer Seite')}: <b>${centers}</b> (${limit(well.centers)})
-    </span></span>`
-}
+// A color inside a sentence. German color names are nouns.
+const paint = (f: string, start = false) => (start ? colorName(f) : t(colorName(f).toLowerCase(), colorName(f)))
+
+// One lucky picture of two sides isn't enough: a wrong edge makes a wrong cube.
+const newTracker = () => new Tracker(undefined, 4)
 
 export type BigCallbacks = {
   changed: () => void
@@ -55,19 +34,23 @@ export type BigCallbacks = {
   cancel: () => void
   show: (state: string, options?: CubeOptions) => void
   begin: (progress: Progress) => void
+  shuffle: (start: string, palette?: RGB[]) => void
   jump: (index: number) => void
 }
-export type BigCheck = { timeline: string[]; current: number }
+export type BigCheck = { timeline: string[]; current: number; shuffling: boolean }
 
 // A route belongs to the cube it was found for. Fixing a tile outdates it.
 type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?: boolean }
 
+// How many turns the centers and edges take. Without `turns` we don't know yet.
+type Count = { state: string; turns?: number | null; route?: BigRoute }
+
 export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' = 'scan'
-  private tracker = new Tracker()
+  private tracker = newTracker()
   private scanner?: Scanner
   private samples: Record<string, RGB[]> = {}
-  private draft?: Assembly
+  private draft?: BigAssembly
   private flagged = ''
   private state = ''
   private centers?: RGB[]
@@ -79,6 +62,8 @@ export class BigSetup {
   private nextAttempt = 0
   private solution?: Solution
   private cancelSearch?: () => void
+  private counted?: Count
+  private cancelCount?: () => void
   private progress = 0
 
   constructor(
@@ -90,6 +75,13 @@ export class BigSetup {
   ) {
     // Start from a solved cube and paint it, side by side.
     if (manual) this.toReview(this.solved)
+  }
+  // Review a cube we already know.
+  open(state: string, palette?: RGB[]) {
+    this.toReview(state)
+    this.centers = palette
+    this.manual = !palette
+    return this
   }
   private toReview(state: string) {
     this.state = state
@@ -123,12 +115,18 @@ export class BigSetup {
       paint: this.paint,
       manual: this.manual,
       solution: this.solution && { ...this.solution },
+      counted: this.counted, // shared: the number may come later
     })
   }
   dispose() {
     this.rest()
     this.cancelSearch?.()
     this.cancelSearch = undefined
+    this.stopCount()
+  }
+  private stopCount() {
+    this.cancelCount?.()
+    this.cancelCount = undefined
   }
   // Stop the camera, but let a search go on.
   private rest() {
@@ -137,6 +135,7 @@ export class BigSetup {
   }
   render() {
     this.rest()
+    if (this.mode !== 'review') this.stopCount()
     usePalette(this.centers)
     if (this.mode === 'scan') {
       this.scanner = new Scanner(this.engine, this.cb.speak, (views, snapshot) => this.observe(views, snapshot), this.n)
@@ -160,7 +159,22 @@ export class BigSetup {
     )
     let target = ''
     let cues: Cue[] = ['scan']
-    if (this.draft) {
+    const both = this.draft && !this.draft.uncertain ? this.draft.seam : ''
+    if (both) {
+      // The colors are fine, but the sides fit together in several ways.
+      const [a, b] = [...both].map((f) => paint(f))
+      target = both[0]
+      cues = ['tilt']
+      title = t('Show two sides at once', 'Zeig zwei Seiten zugleich')
+      const open = this.openSide()
+      hint = open ? t(
+        `Show the side with the ${paint(open)} center together with any side next to it.`,
+        `Zeig die Seite mit der Mitte in ${paint(open)} zusammen mit irgendeiner Seite daneben.`,
+      ) : t(
+        `Hold your cube like the small one, with the ${a} and ${b} centers in view.`,
+        `Halte deinen Würfel wie den kleinen, mit den Mitten in ${a} und ${b} zur Kamera.`,
+      )
+    } else if (this.draft) {
       target = this.draft.uncertain[0] ?? ''
       cues = ['retry']
       title = t('One more look', 'Noch ein Blick')
@@ -182,8 +196,11 @@ export class BigSetup {
     }
     const display = { ...this.samples }
     for (const [i, f] of [...faces].entries()) {
-      const r = ring[f].indexOf(this.tracker.up[i])
+      const r = this.draft?.alternatives ? this.draft.rotations[i] : ring[f].indexOf(this.tracker.up[i])
       if (display[f] && r > 0) display[f] = rotate(display[f], r)
+      // Once the colors add up, draw what each tile is, not how it looked.
+      if (this.draft?.alternatives && !this.draft.uncertain.includes(f))
+        display[f] = [...this.draft.state.slice(i * this.count, (i + 1) * this.count)].map((c) => this.samples[c][middle])
     }
     this.scanner?.update({
       samples: display,
@@ -193,10 +210,88 @@ export class BigSetup {
       cues,
       target,
       uncertain: this.draft?.uncertain,
+      both,
+      asked: both && (this.openSide() || both),
+      advice: both ? (mirrored) => this.advice(mirrored) : undefined,
+      several: !!this.draft && this.draft.alternatives > 1,
+      loose: this.draft?.alternatives
+        ? this.draft.loose
+        : [...faces].filter((_, i) => this.tracker.up[i] === '?').join(''),
     })
   }
 
+  // The only side whose turn is still unknown: any neighbor settles it.
+  private openSide() {
+    return this.draft?.loose.length === 1 ? this.draft.loose : ''
+  }
+  // Six sides are read, but some may be turned another way. Seeing one of
+  // those next to any neighbor tells; seeing two settled sides doesn't.
+  private advice(mirrored: boolean): Advice {
+    const { loose, seam } = this.draft!
+    const { seen, joined } = this.tracker
+    const sides = seen.map((s) => s.face)
+    const helps = (a: string, b: string) => ring[a].includes(b) && (loose.includes(a) || loose.includes(b))
+    const list = (faces: Iterable<string>) => [...faces].map((f) => paint(f)).join(t(' and ', ' und '))
+    if (sides.some((a) => sides.some((b) => helps(a, b))))
+      return {
+        text: joined
+          ? t(`${paint(sides[0], true)} and ${list(sides.slice(1))}! Hold it there…`, `${list(sides)}! Halt ihn so…`)
+          : t('Almost! Show both sides equally.', 'Fast! Zeig beide Seiten gleich gut.'),
+      }
+    const open = this.openSide()
+    if (open && sides.includes(open))
+      return {
+        text: t(
+          `I see ${paint(open)}. Now tilt it until a side next to it shows too.`,
+          `Ich sehe ${paint(open)}. Kipp ihn, bis auch eine Seite daneben zu sehen ist.`,
+        ),
+      }
+    // The side to add: the other one asked for, or any that helps.
+    const need = (a: string) =>
+      open ? (helps(a, open) ? open : '') : seam.includes(a) ? seam.replace(a, '') : ([...seam, ...faces].find((b) => helps(a, b)) ?? '')
+    const near = seen.filter((s) => need(s.face))
+    const from = open
+      ? (near.find((s) => this.direction(s, open, mirrored)) ?? near[0])
+      : (near.find((s) => seam.includes(s.face)) ?? near[0])
+    const wanted = open ? t(`${paint(open)} with a side next to it`, `${paint(open)} mit einer Seite daneben`) : list(seam)
+    if (!from)
+      return {
+        text: sides.length
+          ? t(`That’s ${list(sides)}. Now show ${wanted}.`, `Das ist ${list(sides)}. Zeig jetzt ${wanted}.`)
+          : t(`Now show ${wanted}.`, `Zeig jetzt ${wanted}.`),
+      }
+    const next = need(from.face)
+    const pair = open ? t(`${paint(open)} too`, `auch ${paint(open)}`) : list([from.face, next])
+    const { where = '', edge } = this.direction(from, next, mirrored) ?? {}
+    return {
+      edge,
+      text:
+        (sides.length > 1
+          ? t(`That’s ${list(sides)}. Now show ${pair}.`, `Das ist ${list(sides)}. Zeig jetzt ${pair}.`)
+          : t(`I see ${paint(from.face)}. Now tilt it until ${paint(next)} shows too.`, `Ich sehe ${paint(from.face)}. Kipp ihn, bis auch ${paint(next)} zu sehen ist.`)) +
+        (where && ` ${t(`${paint(next, true)} is ${where}.`, `${paint(next)} ist ${where}.`)}`),
+    }
+  }
+  // Where in the picture is the neighbor of a side whose turn is known?
+  private direction({ face, d, turns }: Seen, next: string, mirrored: boolean) {
+    // A side that looks the same upside down may be read either way.
+    if (turns === undefined || this.draft!.loose.includes(face) || halfTurn(this.samples[face])) return
+    const i = (ring[face].indexOf(next) + 8 - turns - this.draft!.rotations[faces.indexOf(face)]) % 4
+    const corners = outline(d.points, d.outer)
+    const edge = [corners[i], corners[(i + 1) % 4]]
+    const [x, y] = [0, 1].map((k) => (edge[0][k] + edge[1][k]) / 2 - corners.reduce((sum, p) => sum + p[k] / 4, 0))
+    const [small, large] = [Math.abs(x), Math.abs(y)].sort((a, b) => a - b)
+    const where =
+      small > 0.6 * large
+        ? t('at the marked edge', 'an der markierten Kante')
+        : Math.abs(y) > Math.abs(x)
+          ? y > 0 ? t('at the bottom', 'unten') : t('at the top', 'oben')
+          : x > 0 !== mirrored ? t('on the right', 'rechts') : t('on the left', 'links')
+    return { where, edge }
+  }
+
   private observe(views: Detection[], snapshot: boolean) {
+    views = views.map((d) => ({ ...d, colors: daylight(d.colors) }))
     this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
     const previous = this.samples
     this.samples = this.tracker.samples
@@ -213,14 +308,14 @@ export class BigSetup {
     this.nextAttempt = performance.now() + 400
     this.lastAttempt = key
     const assemble = (samples: RGB[], up: string) => this.engine.assembleBig(samples, this.n, up)
-    let result = assemble(ordered.flat(), up)
+    let result: BigAssembly = assemble(ordered.flat(), up)
     if (!result.alternatives && up !== '??????') {
       // A poor edge fit must not override unambiguous sticker evidence.
       const unconstrained = assemble(ordered.flat(), '??????')
       if (unconstrained.alternatives) result = unconstrained
     }
     if (!result.alternatives) {
-      const alternate = this.tracker.alternateLayout(this.engine, assemble)
+      const alternate = this.tracker.alternateLayout(assemble)
       if (alternate) {
         this.samples = alternate.samples
         result = alternate.result
@@ -245,6 +340,23 @@ export class BigSetup {
     this.render()
   }
 
+  // The colors are judged at once. How many turns the cube takes comes later.
+  private mix() {
+    const { state, n } = this
+    if (this.counted?.state !== state) {
+      this.stopCount()
+      this.counted = { state }
+    }
+    const counted = this.counted!
+    if (counted.turns === undefined && !this.cancelCount && !isSolved(state))
+      this.cancelCount = countBig(state, n, (turns, route) => {
+        this.cancelCount = undefined
+        Object.assign(counted, { turns, route })
+        updateMix(mixBig(state, n, turns))
+      })
+    return mixBig(state, n, counted.turns)
+  }
+
   private review() {
     const counts = [...faces].map((f) => [f, [...this.state].filter((c) => c === f).length] as const)
     const problems = this.engine.bigProblems(this.state)
@@ -263,19 +375,21 @@ export class BigSetup {
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
+    const solve: [string, string][] = solvable(this.n) ? [['big-solve', t('Solve it', 'Lösen')]] : []
+    const onward = () => {
+      if (found >= 0)
+        return `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', this.check!.shuffling ? t('Keep shuffling', 'Weiter mischen') : t('Keep solving', 'Weitermachen'))}`
+      if (this.check?.shuffling) return next('shuffle', t('Shuffle from here', 'Von hier aus mischen'), !!problems.length)
+      return solve.map(([action, label]) => next(action, label, !!problems.length)).join('')
+    }
+    const later = solve.length ? '' : t('Solving a 7×7 is still to come.', 'Lösen kann ich den 7×7 noch nicht.')
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length ? '' : scrambleGrade(this.state, this.n)}
+      ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${
-          found >= 0
-            ? `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', t('Keep solving', 'Weitermachen'))}`
-            : solvable(this.n)
-            ? btn('big-solve', t('Solve it', 'Lösen') + icon('ArrowRight'), undefined, 'primary', !!problems.length)
-            : `<p class="muted">${t('I can only solve a 5×5 for now. The 7×7 is still to come.', 'Lösen kann ich bisher nur den 5×5. Der 7×7 kommt noch.')}</p>`
-        }</div>
+        ${problems.length || this.check ? onward() : ''}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
         <div class="faces">${[...order]
@@ -437,7 +551,7 @@ export class BigSetup {
     if (a === 'cancel') return this.cb.cancel()
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
-    if (a === 'review-scan' && this.draft) return this.finish()
+    if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
       this.tracker.forget(a.at(-1)!)
       this.samples = this.tracker.samples
@@ -454,7 +568,7 @@ export class BigSetup {
       return this.render()
     }
     if (a === 'big-rescan') {
-      this.tracker = new Tracker()
+      this.tracker = newTracker()
       this.samples = {}
       this.draft = undefined
       this.lastAttempt = ''
@@ -489,9 +603,13 @@ export class BigSetup {
     if (a === 'big-solve') {
       if (this.solution?.state !== this.state || this.solution.failed) this.solution = { state: this.state }
       if (this.solution.route) return this.begin()
+      // The count has found a way already. There may be a shorter one.
+      const { route } = this.counted?.state === this.state ? this.counted : {}
+      if (route) this.solution.route = follow(this.state, route)
       this.mode = 'solve'
       return this.render()
     }
+    if (a === 'shuffle' && !this.engine.bigProblems(this.state).length) return this.cb.shuffle(this.state, this.centers)
     if (a === 'big-begin' && this.solution?.route) return this.begin()
     if (a === 'big-go-on' && this.place >= 0) return this.cb.jump(this.place)
     if (a === 'big-review') {

@@ -1,4 +1,5 @@
 import type { BigAnswer } from './big-search-worker'
+import { faces, side } from './engine'
 
 // Find a short solution for a scanned big cube, in the background.
 
@@ -25,6 +26,8 @@ const giveUp = 240_000
 
 const turns = ({ stages }: BigRoute) => stages.reduce((sum, { moves }) => sum + moves.length, 0)
 
+const newWorker = () => new Worker(new URL('./big-search-worker.ts', import.meta.url), { type: 'module' })
+
 // Returns a function that cancels the search. Nothing is called after that.
 export function searchBig(state: string, n: number, { progress, found }: BigSearch): () => void {
   let worker: Worker | undefined
@@ -47,7 +50,7 @@ export function searchBig(state: string, n: number, { progress, found }: BigSear
     return cancel
   }
   timer = setTimeout(finish, giveUp)
-  worker = new Worker(new URL('./big-search-worker.ts', import.meta.url), { type: 'module' })
+  worker = newWorker()
   worker.onerror = finish
   worker.onmessage = ({ data: step }: MessageEvent<BigAnswer>) => {
     if (stopped) return
@@ -66,5 +69,50 @@ export function searchBig(state: string, n: number, { progress, found }: BigSear
     if (!step.more) finish()
   }
   worker.postMessage(state)
+  return cancel
+}
+
+// Two 5x5s inside a 7x7: without two layers on each side of the middle one, it
+// still turns like a cube.
+const inside = [[0, 1, 3, 5, 6], [0, 2, 3, 4, 6]]
+const cut = (state: string, layers: number[]) =>
+  [...faces].flatMap((f) => layers.flatMap((y) => layers.map((x) => side(state, f)[7 * y + x]))).join('')
+
+// A slow phone needs several times as long as the seconds of a computer.
+const patience = 60_000
+
+// How many turns solve the centers and pair the edges, in the background: those
+// of the first route we find for a 5x5, which comes along. A 7x7 has two 5x5s,
+// and the one closer to solved counts. Null means we couldn't find out.
+// Returns a function that cancels the search. Nothing is called after that.
+export function countBig(state: string, n: 5 | 7, found: (turns: number | null, route?: BigRoute) => void): () => void {
+  const cubes = n === 5 ? [state] : inside.map((layers) => cut(state, layers))
+  const counts: number[] = []
+  let workers: Worker[] = []
+  function cancel() {
+    clearTimeout(timer)
+    workers.forEach((worker) => worker.terminate())
+    workers = []
+  }
+  function finish(turns: number | null, route?: BigRoute) {
+    if (!workers.length) return
+    cancel()
+    found(turns, route)
+  }
+  const timer = setTimeout(() => finish(null), patience)
+  workers = cubes.map((cube) => {
+    const worker = newWorker()
+    worker.onerror = () => finish(null)
+    worker.onmessage = ({ data: step }: MessageEvent<BigAnswer>) => {
+      if (!workers.includes(worker)) return
+      if (step?.stages) {
+        worker.terminate()
+        counts.push(turns({ stages: step.stages.filter((stage) => stage.kind === 'reduce') }))
+        if (counts.length === cubes.length) finish(Math.min(...counts), n === 5 ? { stages: step.stages } : undefined)
+      } else if (!step?.more) finish(null)
+    }
+    worker.postMessage(cube)
+    return worker
+  })
   return cancel
 }

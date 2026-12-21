@@ -16,7 +16,7 @@
 //! how wide the rows around them are. Up to 5x5 all rows are equal.
 use super::evidence::{contrast, sample_uv};
 use super::regions::{vivid, Image, Patch};
-use super::{difference, Frame, Grid, Rgb, V};
+use super::{difference, peak, Frame, Grid, Rgb, V};
 use serde::Serialize;
 
 #[derive(Debug, Serialize, Clone)]
@@ -470,6 +470,22 @@ fn seams(l: &Lattice, image: &Image, g: Grid) -> Option<(f32, f32)> {
     (inner_strong * 10 >= inner_count * 6 && outer_strong * 2 >= outer_count).then_some((inner, outer))
 }
 
+// White tiles in lamp light: one pale warm colour, beside at least two vivid ones.
+fn beige(muted: &[Rgb], colors: &[Rgb]) -> bool {
+    let pale = |c: Rgb| c[0] > 96 && c[0] >= c[1] && c[1] >= c[2] && c[2] as f32 > c[0] as f32 * 0.52;
+    let mut middle = muted.to_vec();
+    middle.sort_unstable_by_key(|&c| c.iter().map(|&x| x as u16).sum::<u16>());
+    let middle = middle[middle.len() / 2];
+    let bright: Vec<Rgb> = colors
+        .iter()
+        .copied()
+        .filter(|&c| vivid(c) && (peak(c) as f32) * 0.55 > c.into_iter().min().unwrap() as f32)
+        .collect();
+    muted.iter().all(|&c| pale(c) && difference(c, middle) < 42)
+        && bright.len() * 3 >= colors.len()
+        && bright.iter().filter(|&&c| difference(c, bright[0]) > 60).count() >= 3
+}
+
 fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> Option<BigDetection> {
     let g = proposal.grid;
     let e = l.half() + 0.5;
@@ -534,9 +550,14 @@ fn check(l: &Lattice, image: &Image, patches: &[Patch], proposal: Proposal) -> O
     }
     let (inner, outer) = seams(l, image, g)?;
     // Cube colours are vivid or bright white. Allow a few muted tiles (a
-    // white side in shadow), not a whole row of wood or skin.
-    let muted = colors.iter().filter(|&&c| !vivid(c)).count();
-    if muted > l.n / 2 && (muted >= l.n || inner < 0.7 || outer < 0.55 || proposal.support < 0.75 * count as f32) {
+    // white side in shadow), not a whole row of wood or skin. A side in
+    // warm shade shows all its white tiles in one beige: allow any number
+    // of those, on a clean grid with enough vivid colours around them.
+    let muted: Vec<Rgb> = colors.iter().copied().filter(|&c| !vivid(c)).collect();
+    if muted.len() > l.n / 2
+        && (muted.len() >= l.n || inner < 0.7 || outer < 0.55 || proposal.support < 0.75 * count as f32)
+        && !(inner > 0.75 && outer > 0.7 && proposal.support > 0.7 * count as f32 && beige(&muted, &colors))
+    {
         return None;
     }
     // One colour across the whole grid: nothing proves these are tiles.

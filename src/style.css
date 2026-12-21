@@ -119,6 +119,7 @@ small { font-size:15px; color:var(--muted); gap:6px; font-weight:600 }
 .tool[data-action=mirror][aria-pressed=true] { color:var(--on-accent); background:var(--accent); border-color:var(--accent); box-shadow:none }
 .samples { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 1px 2px #000000aa) }
 .samples polygon {stroke:#66ffc8; fill:none; stroke-width:2.5;stroke-linejoin:round}
+.samples polyline {stroke:#ffda32; stroke-width:9; stroke-linecap:round}
 .samples circle {stroke:white;stroke-width:1.75}
 .status { position:absolute; left:50%; bottom:3%; transform:translateX(-50%); width:max-content; max-width:92%; background:#000000cc; padding:6px 16px; border-radius:6px; font-size:16px }
 #prompt p {min-height:3lh;font-size:clamp(17px,1.5vw,21px);margin-top:12px;max-width:22em;text-wrap:balance}
@@ -535,6 +536,11 @@ body {
 .grid.big i:nth-child(5):not(.mid) { transform:none; z-index:auto }
 .empty .grid.big i:nth-child(5):not(.mid) { background:#55555c }
 .thumbnail.empty .grid.big i:nth-child(5):not(.mid) { background:#3a3a40; box-shadow:none }
+/* The two sides to show at once, and the small cube held that way. */
+.thumbnail.asked .grid { outline:3px solid var(--accent); outline-offset:1px }
+.scan .mini-view.both { transform:rotateX(-12deg) rotateY(-12deg) }
+/* Seen, but not yet known which way it is turned. */
+.panel.loose .grid i:not(.mid) { opacity:.35 }
 .panel .grid.big i.mid,.thumbnail.empty .grid.big i.mid { z-index:1; transform:scale(1.12) }
 .empty .grid.big i.mid { background:var(--c) }
 .thumbnail .grid.big { padding:2px; gap:1px }
@@ -549,12 +555,24 @@ body {
 .big-model,.big-sides { display:flex; flex-direction:column; align-items:center; gap:18px; min-width:0 }
 .big-model .stage { width:min(100%,46svh,420px) }
 .big-model .primary { min-width:190px }
-.scramble-grade { position:relative; margin-top:-10px; padding:5px 12px; border-radius:20px; background:var(--panel-2); font-size:14px; cursor:help; text-decoration:underline dotted var(--muted); text-underline-offset:3px }
-.scramble-grade [role=tooltip] { display:none; position:absolute; z-index:5; top:100%; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 40px); background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:10px 14px; text-align:left; line-height:1.6; box-shadow:0 6px 20px #0005 }
-.scramble-grade:focus [role=tooltip] { display:block }
-@media (hover:hover) {
-  .scramble-grade:hover [role=tooltip] { display:block }
+.mix-card { width:min(100%,560px); display:grid; justify-items:center; gap:14px; padding:14px 18px 18px; background:var(--panel); border:1px solid var(--border); border-radius:14px }
+.mix-card summary,.mix-question { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px 10px; min-height:32px; font-size:17px }
+.mix-card summary { cursor:pointer; list-style:none }
+.mix-card summary::-webkit-details-marker { display:none }
+.mix-card summary span,.mix-question span { color:var(--muted) }
+.mix-card summary svg { color:var(--muted); transition:transform .2s }
+.mix-card [open] summary svg { transform:rotate(180deg) }
+.mix-card strong { font-size:20px; font-weight:900 }
+.mix-card details p { margin:8px auto 0; font-size:14px; line-height:1.6; color:var(--muted) }
+.mix-card .row { flex-wrap:wrap; justify-content:center }
+.mix-card[data-grade=well] strong { color:#22c499 }
+@media (max-width:560px) {
+  .mix-card { padding-inline:12px }
+  .mix-card .row { gap:10px }
+  .mix-card .btn { padding-inline:10px; font-size:14px; min-height:48px }
 }
+.step-buttons:has([data-action=learn-mixed]) { display:flex; flex-wrap:wrap; justify-content:center }
+.step-buttons:has([data-action=learn-mixed]) .btn { flex:1 1 200px; white-space:nowrap }
 .big-review .faces { gap:14px }
 .big-review .faces .grid { width:min(21svh,26vw,135px) }
 .big-alone { width:min(100%,440px) }

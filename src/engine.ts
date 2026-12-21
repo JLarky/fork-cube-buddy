@@ -17,6 +17,9 @@ export type Detection = { colors: RGB[]; points: [number, number][]; confidence:
 // Black colors are unread (covered, glare or seen edge-on).
 export type Corner = { faces: { colors: RGB[]; points: [number, number][] }[]; vertex: [number, number]; confidence: number }
 export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
+// For a big cube: colors alone may fit several cubes. `loose` are the sides
+// that differ among them, `seam` two neighbors to see together next.
+export type BigAssembly = Assembly & { loose: string; seam: string }
 export type Trick = {
   id: string
   stage: number
@@ -97,7 +100,7 @@ export async function createEngine() {
       return read(wasm.assemble())
     },
     // Odd big cubes (5x5, 7x7): n×n samples per side, URFDLB centre order.
-    assembleBig(samples: RGB[], n: number, up: string): Assembly {
+    assembleBig(samples: RGB[], n: number, up: string): BigAssembly {
       if (samples.length !== 6 * n * n || up.length !== 6) throw Error('Expected six faces')
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
       return read(wasm.assemble_big(n))

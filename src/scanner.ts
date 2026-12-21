@@ -15,7 +15,14 @@ export type Prompt = {
   centers: RGB[]
   uncertain?: string
   retaking?: boolean
+  both?: string // the two sides asked for in one picture
+  asked?: string // which of them to mark: any side next to this one may do
+  advice?: (mirrored: boolean) => Advice // what to do with the sides in view
+  several?: boolean // more than one cube fits: there is nothing to check yet
+  loose?: string // sides that may be turned another way
 }
+
+export type Advice = { text: string; edge?: [number, number][] } // `edge` leads to the side to show
 
 // Owns only the live view. A language or camera change must not discard the
 // observations that were already made by the tracker.
@@ -28,6 +35,7 @@ export class Scanner {
   private lastSeen = performance.now()
   private lastFound = performance.now()
   private found = ''
+  private advise?: Prompt['advice']
   private lastFace = ''
   private angle = 0
   // `big` is the size of a 5x5 or 7x7 cube; 0 scans a 3x3.
@@ -58,13 +66,15 @@ export class Scanner {
     this.camera = new Camera(
       (detections, snapshot) => {
         if (this.closed || this.readingPhotos) return
+        // Reading the picture first lets the advice be about this one.
+        if (detections.length) receive(detections, snapshot)
+        if (this.closed) return
         this.overlay(detections)
         if (!detections.length && snapshot)
           this.notice(
             big ? this.advice() : t('Move closer and show a whole side.', 'Komm näher und zeig eine ganze Seite.'),
             2200,
           )
-        if (detections.length) receive(detections, snapshot)
       },
       (devices, selected) => {
         const picker = $<HTMLSelectElement>('#cameras')
@@ -144,6 +154,7 @@ export class Scanner {
   private overlay(detections: Detection[]) {
     const now = performance.now()
     if (detections.length) this.lastSeen = now
+    const advice = detections.length ? this.advise?.(!!$('.feed').classList.contains('mirrored')) : undefined
     if (detections.length || now - this.lastSeen > 150)
       $('.samples').innerHTML = detections
         .map((d) => {
@@ -158,8 +169,10 @@ export class Scanner {
           )
           return `<polygon points="${quad.map((p) => p.join(',')).join(' ')}"/>${d.points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hex(correct(d.colors[i]))}"/>`).join('')}`
         })
-        .join('')
+        .join('') + (advice?.edge ? `<polyline points="${advice.edge.map((p) => p.join(',')).join(' ')}"/>` : '')
     if (now < this.holdUntil) return
+    // Long enough to read, even if a side is lost for a moment.
+    if (advice) return advice.text === $('.status').textContent ? undefined : this.notice(advice.text, 700)
     this.notice(
       now - this.lastSeen > 3500
         ? this.big
@@ -172,10 +185,16 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking }: Prompt) {
+  // Turn the small cube the short way.
+  private spin(tilt: number, angle: number) {
+    this.angle = angle + 360 * Math.round((this.angle - angle) / 360)
+    $('.mini').style.transform = `rotateX(${tilt}deg) rotateY(${-this.angle}deg)`
+  }
+  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', asked = '', advice, several, loose = '' }: Prompt) {
+    this.advise = advice
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
-    const face = target || added.at(-1) || this.lastFace || 'F'
+    const face = target || added.at(-1) || this.lastFace[0] || 'F'
     if (added.length && !retaking && !uncertain) {
       this.notice(`✓ ${added.map(colorName).join(' + ')}!`, 1000)
       this.lastFound = performance.now()
@@ -195,15 +214,20 @@ export class Scanner {
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])
-      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
+      panel.classList.toggle('loose', !!samples[f] && loose.includes(f))
+      return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''} ${asked.includes(f) ? 'asked' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] && !(both && loose.includes(f)) ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
     })
-    if (this.lastFace !== face) {
+    $('.mini-view').classList.toggle('both', !!both)
+    if (both && this.lastFace !== both) {
+      this.lastFace = both
+      // The edge between the two sides points at the viewer.
+      const spins = [...both].map((f) => order.indexOf(f)).filter((i) => i < 4)
+      const next = spins.includes(0) && spins.includes(3) ? 3 : Math.min(...spins)
+      this.spin(both.includes('U') ? -45 : both.includes('D') ? 45 : 0, next * 90 + (spins.length > 1 ? 45 : 0))
+    } else if (!both && this.lastFace !== face) {
       this.lastFace = face
       const spin = order.indexOf(face)
-      const targetAngle = (spin < 4 ? spin : 0) * 90
-      this.angle = targetAngle + 360 * Math.round((this.angle - targetAngle) / 360)
-      $('.mini').style.transform =
-        `rotateX(${face === 'U' ? -90 : face === 'D' ? 90 : 0}deg) rotateY(${-this.angle}deg)`
+      this.spin(face === 'U' ? -90 : face === 'D' ? 90 : 0, (spin < 4 ? spin : 0) * 90)
     }
     const collection = $('.collection')
     collection.dataset.count = String(found.length)
@@ -213,7 +237,7 @@ export class Scanner {
     collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${count}</small>`
     $('#scan-help').innerHTML = retaking
       ? ''
-      : uncertain
+      : uncertain && !several
         ? btn('review-scan', t('Check colors', 'Farben prüfen'), 'Palette')
         : btn('switch-manual', t('Enter colors instead', 'Farben selbst wählen'), 'Palette', 'link')
   }

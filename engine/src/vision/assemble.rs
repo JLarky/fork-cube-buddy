@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 const FACES: &[u8; 6] = b"URFDLB";
 // Neighbors clockwise from 12 o'clock, viewed from outside. A neighbor at
 // the top of a photo must rotate clockwise to its index in this list.
-const AROUND: [&[u8; 4]; 6] = [b"BRFL", b"UBDF", b"URDL", b"FRBL", b"UFDB", b"ULDR"];
+pub(super) const AROUND: [&[u8; 4]; 6] = [b"BRFL", b"UBDF", b"URDL", b"FRBL", b"UFDB", b"ULDR"];
 const CW: [usize; 9] = [6, 3, 0, 7, 4, 1, 8, 5, 2];
 
 #[derive(Debug, Serialize)]

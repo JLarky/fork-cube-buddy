@@ -61,9 +61,10 @@ import {
 } from './teach'
 import type { Trick } from './engine'
 import { findPattern, patterns, picker } from './patterns'
-import { Setup, type SetupCallbacks } from './setup'
+import { randomCube, Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
+import { limits3, shuffleBig } from './shuffle'
 import { sizeOf } from './big-moves'
 import { search } from './search'
 import { Live } from './live'
@@ -71,8 +72,8 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
-import { Learn } from './learn/learn'
-import { bigMix, home, startPage } from './home'
+import { Learn, learnCube } from './learn/learn'
+import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
 
 const main = $('main')
@@ -113,7 +114,7 @@ let narration: (Cue | Wide)[] = []
 let live: Live | Live2 | undefined
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
-let searching: { cancel: () => void; retry: () => void; failed?: boolean } | undefined
+let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let section: Library | Speed | Learn | PosePage | undefined
@@ -204,7 +205,9 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck) {
     closeSetup()
     render()
   }
-  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, jump }, n, check, manual)
+  const shuffle = (start: string, palette?: Progress['palette']) =>
+    startShuffle({ start, practice: false, index: 0, palette })
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump }, n, check, manual)
 }
 
 function pageName() {
@@ -305,11 +308,12 @@ function show(state: string, options: CubeOptions = {}) {
   }
 }
 // A saved solve only resumes on the cube it was made for.
-const resumable = () => {
+const resumable = (): Resume => {
   try {
-    return sizeOf(JSON.parse(localStorage.progress ?? 'null')?.start ?? '') === size()
+    const saved: Progress | null = JSON.parse(localStorage.progress ?? 'null')
+    if (sizeOf(saved?.start ?? '') === size()) return saved!.route?.shuffle ? 'shuffle' : 'solve'
   } catch {
-    return false
+    // Nothing we can go on with.
   }
 }
 function resume() {
@@ -342,21 +346,22 @@ function prepare(drill: Drill, palette?: Progress['palette']) {
   const target = engine.apply(solved, drill.moves)
   start({ start: solved, practice: drill, index: 0, palette, route: { target, moves: drill.moves } })
 }
-function startFast(progress: Progress, target = solvedCube(), pattern?: string) {
+function startFast(progress: Progress, target = solvedCube(), kind: { pattern?: string; shuffle?: boolean } = {}) {
   if (progress.start.length === 24) {
     // The 2x2 is small enough to solve exactly, right away, held any way.
     const moves = engine.two(progress.start, target)
     if (moves === null) {
-      searching = { retry: () => startFast(progress, target, pattern), cancel: () => {}, failed: true }
+      searching = { retry: () => startFast(progress, target, kind), cancel: () => {}, failed: true }
       return render()
     }
     const end = engine.apply(progress.start, moves)
-    return start({ ...progress, route: { moves, target: end, pattern, optimal: true } })
+    return start({ ...progress, route: { moves, target: end, ...kind, optimal: true } })
   }
   // Keep the inverse recipe as a verified fallback, especially for Superflip.
   const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
-    retry: () => startFast(progress, target, pattern),
+    shuffle: kind.shuffle,
+    retry: () => startFast(progress, target, kind),
     cancel: search(
       progress.start,
       target,
@@ -367,12 +372,38 @@ function startFast(progress: Progress, target = solvedCube(), pattern?: string) 
           return
         }
         searching = undefined
-        start({ ...progress, route: { ...result, target, pattern } })
+        start({ ...progress, route: { ...result, target, ...kind } })
       },
       preset ? inverse(preset.moves) : undefined,
     ),
   }
   render()
+}
+// From this cube to a well-mixed one.
+function startShuffle(cube: Progress) {
+  const n = bigSize()
+  if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n), shuffle: true } })
+  // Now and then a random cube has a short solution. Pick another one then,
+  // with a turn to spare: the search may do better next time.
+  const target = randomCube(engine)
+  searching = {
+    shuffle: true,
+    retry: () => startShuffle(cube),
+    cancel: search(target, solved, (route) => {
+      if (route && route.moves.split(' ').length <= limits3.well) startShuffle(cube)
+      else startFast(cube, target, { shuffle: true })
+    }),
+  }
+  render()
+}
+// The review of a cube we already know, with its choices.
+function reviewCube({ start, palette }: Progress) {
+  stopLive()
+  session = undefined
+  view = 'solver'
+  detail = 'play'
+  const n = bigSize()
+  return (setup = n ? scanBig(n, true).open(start, palette) : new Setup(engine, setupCallbacks('manual'), 'manual', undefined, true).open(start, palette))
 }
 function setupPll(speed: Speed, action: string) {
   const goal = speed.setupGoal
@@ -408,7 +439,7 @@ function pickPattern(id: string) {
   const { source, cube } = choices!
   const { moves } = findPattern(id)!
   const target = engine.apply(solvedCube(), moves)
-  if (source === 'scanned') return startFast(cube, target, id)
+  if (source === 'scanned') return startFast(cube, target, { pattern: id })
   if (source === 'pattern')
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
@@ -525,21 +556,10 @@ function advance() {
   if (explanation === 'teacher' && !progress.route && canPick(turns, now)) return go('tricks')
   go(turns[now] && turns[now].stage !== turns[now - 1].stage ? 'milestone' : 'turn')
 }
-function openSetup(mode: string) {
-  stopLive()
-  choices = undefined
-  closeSetup()
-  const n = bigSize()
-  if (n) {
-    const check = mode === 'check' && session ? { timeline: session.timeline, current: session.progress.index } : undefined
-    setup = scanBig(n, mode === 'manual', check)
-    return render()
-  }
+function setupCallbacks(mode: string): SetupCallbacks {
   const interactive =
     mode === 'check' && (pickerState || (session && session.turns[session.progress.index]?.trick))
-  // Stop the render loop while the camera is in use.
-  model?.show(solvedCube())
-  const callbacks: SetupCallbacks = {
+  return {
       speak,
       changed: rememberPage,
       cancel: () => {
@@ -556,9 +576,10 @@ function openSetup(mode: string) {
           index: 0,
           palette,
         }
+        if (action === 'shuffle') return startShuffle(progress)
         if (action === 'patterns') return showPatterns(progress)
         const route = mode === 'check' ? session?.progress.route : undefined
-        if (action === 'fast' || route) startFast(progress, route?.target, route?.pattern)
+        if (action === 'fast' || route) startFast(progress, route?.target, { pattern: route?.pattern, shuffle: route?.shuffle })
         else start(interactive ? { ...progress, choosing: true } : progress)
       },
       jump: (index, palette) => {
@@ -569,6 +590,23 @@ function openSetup(mode: string) {
         go(interactive && canPick(session!.turns, index) ? 'tricks' : view === 'try' ? 'try' : 'hold')
       },
     }
+}
+function openSetup(mode: string) {
+  stopLive()
+  choices = undefined
+  closeSetup()
+  const n = bigSize()
+  if (n) {
+    const check =
+      mode === 'check' && session
+        ? { timeline: session.timeline, current: session.progress.index, shuffling: !!session.progress.route?.shuffle }
+        : undefined
+    setup = scanBig(n, mode === 'manual', check)
+    return render()
+  }
+  // Stop the render loop while the camera is in use.
+  model?.show(solvedCube())
+  const callbacks = setupCallbacks(mode)
   if (small()) {
     const check = mode === 'check' && session ? { timeline: session.timeline, current: session.progress.index } : undefined
     setup = new Setup2(engine, callbacks, mode, check)
@@ -582,6 +620,7 @@ function openSetup(mode: string) {
       ? {
           preparing: session.preparing,
           trying: view === 'try',
+          shuffling: !!session.progress.route?.shuffle,
           timeline: session.timeline,
           current: session.progress.index,
           palette: session.progress.palette,
@@ -684,10 +723,14 @@ function render() {
   header(sound)
   if (searching || choices || !setup) rememberPage()
   if (searching) {
-    const title = searching.failed
+    const title = searching.shuffle
+      ? searching.failed
+        ? t('I couldn’t find a way to mix it.', 'Ich weiß nicht, wie ich ihn mischen soll.')
+        : t('Picking a good shuffle…', 'Ich suche eine gute Mischung…')
+      : searching.failed
       ? t('I couldn’t find a shortcut.', 'Ich habe keine Abkürzung gefunden.')
       : t('Looking for a shortcut…', 'Ich suche eine Abkürzung…')
-    main.innerHTML = `<section class="work">${back('stop-search')}${icon('Zap', 44)}<h2 role="status">${title}</h2></section>`
+    main.innerHTML = `<section class="work">${back('stop-search')}${icon(searching.shuffle ? 'Shuffle' : 'Zap', 44)}<h2 role="status">${title}</h2></section>`
     return
   }
   if (choices) {
@@ -742,7 +785,8 @@ function render() {
   const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
   const notation = pllSetup?.notation ?? preferNotation
-  const symbol = drill || pllSetup ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
+  const shuffling = !!route?.shuffle
+  const symbol = drill || pllSetup || shuffling ? 'Shuffle' : pattern ? 'Puzzle' : 'Zap'
   const demo = practice === 'demo'
   const more = btn('more-patterns', t('Patterns', 'Muster'), 'Puzzle', 'link')
   const check = demo ? '' : btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'link')
@@ -959,16 +1003,16 @@ function render() {
       footer = btn('check', t('Already mixed? Scan it', 'Schon gemischt? Scannen'), 'ScanLine', 'link')
     else if (pattern) footer = more
     else if (demo) footer = changeMode
-    else if (big) footer = check
+    else if (big || shuffling) footer = check
     else if (!drill && !pllSetup)
       footer = `<div class="row extras">${changeMode}${more}${guide ? check : ''}</div>`
     if (entry) forward = next('tricks', t('Let’s go!', 'Los geht’s!'))
     if (route) {
       const count = turns.length - index
       const label =
-        route.optimal && !pattern && !drill && !pllSetup
+        route.optimal && !shuffling && !pattern && !drill && !pllSetup
           ? t('Shortest solution', 'Kürzeste Lösung')
-          : (pllLabel ?? stageName(7, big ? 'fast' : turns[index].goal))
+          : (pllLabel ?? stageName(7, big && !shuffling ? 'fast' : turns[index].goal))
       content =
         `<span class="goal">${icon(symbol)} ${label} · ${count} ${count === 1 ? t('turn', 'Zug') : t('turns', 'Züge')}</span>` +
         content
@@ -996,6 +1040,18 @@ function render() {
       ${holdLabel(hold)}`
     forward = next('pll-practice', t(`Practice ${id}`, `${id} üben`))
     words = ['mixReady', colorCue('top', hold[0]), colorCue('front', hold[1])]
+  } else if (view === 'done' && shuffling) {
+    // A big cube's shuffle was only judged by its colors.
+    const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
+    content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
+      <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
+    forward =
+      size() === 7
+        ? btn('home', t('Done', 'Fertig'), 'Check', 'primary')
+        : (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
+          next('fast', t('Solve it', 'Lösen'))
+    footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
+    words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
     const note = pattern
@@ -1098,7 +1154,7 @@ function render() {
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
       words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
-      if (detail === 'play' && newStage && !pattern && !drill && !pllSetup)
+      if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
   }
@@ -1111,6 +1167,8 @@ function render() {
           ? 'home'
           : pllSetup
             ? 'pll-cancel'
+            : shuffling && view === 'hold' && !index
+              ? 'review-start'
             : route && !demo
               ? 'solver'
               : 'lessons'
@@ -1141,7 +1199,10 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (setup || (view === 'home' && !section) || e.defaultPrevented || e.isComposing) return
+  // Of the pages that set up a cube, only these have one way forward.
+  const reviewing = !(setup instanceof Setup2) && /(^|\/)(review|search)$/.test(setup?.page ?? '')
+  if (setup ? !reviewing : view === 'home' && !section) return
+  if (e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (section instanceof Learn && [' ', 'ArrowRight', 'Enter'].includes(e.key) &&
       section.blockAdvance(e.repeat) && !(e.target as HTMLElement).closest('dialog, input, textarea, select, button:not(.primary)')) {
@@ -1176,7 +1237,12 @@ document.addEventListener('keydown', (e) => {
 
   // Follow the visible controls, including the return action in a preview.
   const prev = e.key === 'ArrowLeft'
-  const selector = main.querySelector('.example-controls')
+  const shuffling = !!session?.progress.route?.shuffle
+  const selector = reviewing || (shuffling && view === 'hold' && prev)
+    ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
+    : shuffling && view === 'done' && !prev
+    ? '.step-buttons .primary'
+    : main.querySelector('.example-controls')
     ? `.example-controls button:${prev ? 'first' : 'last'}-child`
     : main.querySelector('.guide')
       ? view === 'turn' && detail !== 'play'
@@ -1421,6 +1487,17 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'more-patterns') return showPatterns(fromHere())
   if ((action === 'regrip-x' || action === 'regrip-y') && session.progress.route) return regrip(action[7])
+  if (action === 'review-start') {
+    reviewCube(session.progress)
+    return render()
+  }
+  if (action === 'shuffle') return startShuffle(fromHere())
+  if (action === 'learn-mixed') {
+    const { start, palette } = fromHere()
+    return openAnchor(`learn/${learnCube(engine, start, palette)}`)
+  }
+  // A big cube's search has a screen of its own.
+  if (action === 'fast' && bigSize()) return reviewCube(fromHere()).action('big-solve')
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'advance') return advance()

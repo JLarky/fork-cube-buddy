@@ -26,8 +26,8 @@ export type Progress = {
   palette?: RGB[]
   lessons?: Lesson[]
   choosing?: boolean
-  // A big cube's route turns it into a 3x3 first: that takes `split` turns.
-  route?: { moves: string; target: string; pattern?: string; optimal?: boolean; split?: number }
+  // `shuffle` leads to a mixed cube, not a solved one. Otherwise a big cube's route turns it into a 3x3 first: that takes `split` turns.
+  route?: { moves: string; target: string; pattern?: string; optimal?: boolean; split?: number; shuffle?: boolean }
 }
 export const isBig = (state: string) => state.length > 54
 export function plan(engine: Engine, progress: Progress) {
@@ -36,7 +36,7 @@ export function plan(engine: Engine, progress: Progress) {
   const preparing = practice === 'pll' || (!!drill && route?.target !== solved)
   const big = isBig(progress.start)
   const all = route?.moves.split(' ') ?? []
-  const lessons: Lesson[] | null = route && big
+  const lessons: Lesson[] | null = route && big && !route.shuffle
     ? [
         { stage: 7, goal: 'reduce', piece: '', moves: all.slice(0, route.split).join(' ') },
         { stage: 8, goal: 'like3', piece: '', moves: all.slice(route.split).join(' ') },
@@ -45,7 +45,7 @@ export function plan(engine: Engine, progress: Progress) {
     ? [
         {
           stage: 7,
-          goal: practice === 'pll' ? 'pll' : preparing ? 'mix' : drill ? 'answer' : (route.pattern ?? 'fast'),
+          goal: route.shuffle ? 'shuffle' : practice === 'pll' ? 'pll' : preparing ? 'mix' : drill ? 'answer' : (route.pattern ?? 'fast'),
           piece: '',
           moves: route.moves,
         },
@@ -57,7 +57,7 @@ export function plan(engine: Engine, progress: Progress) {
   for (const { moves, stage, goal, piece, trick } of lessons) {
     if (!moves) continue
     const group = moves.split(' ')
-    if (group.some((move) => !(big ? /^[URFDLB]w?['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
+    if (group.some((move) => !(big ? /^(3?[URFDLB]w|[URFDLB])['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
     const start = timeline.length - 1
     for (const move of group)
       timeline.push(big ? turnBig(timeline.at(-1)!, move) : engine.apply(timeline.at(-1)!, move))
@@ -137,6 +137,7 @@ export function branch(engine: Engine, session: ReturnType<typeof plan>, choice?
 export function stageName(stage: number, goal?: string) {
   if (goal === 'pll') return t('PLL setup', 'PLL vorbereiten')
   if (goal === 'mix') return t('Mix your cube', 'Würfel mischen')
+  if (goal === 'shuffle') return t('Shuffle', 'Mischen')
   if (goal === 'answer') return t('Solve it', 'Würfel lösen')
   if (goal === 'reduce') return t('Make it a 3×3', 'Mach einen 3×3 daraus')
   if (goal === 'like3') return t('Finish like a 3×3', 'Fertig wie beim 3×3')

@@ -6,9 +6,10 @@
 //! the pieces that must be there: each inner-centre orbit holds four of
 //! every colour, and each wing orbit holds each of its 24 wings exactly
 //! once. A wing can't flip in place, so its colours have a fixed order.
-use super::assemble::{assemble, Assembly};
+use super::assemble::{assemble, AROUND};
 use super::classify::Color;
-use crate::cube::big::{Big, FACES};
+use crate::cube::{self, big::{Big, FACES}};
+use serde::Serialize;
 
 // Squared hue-equivalent distance at which a sample no longer credibly
 // shows a colour, and the extra cost at which a forced choice is unsure.
@@ -113,118 +114,283 @@ fn palette(colors: &[Color], labels: &[(usize, usize)]) -> [Color; 6] {
     })
 }
 
+/// The 3x3's `Assembly`, for which more than one cube may fit because the
+/// colours alone don't tell how the pictures are turned.
+#[derive(Debug, Serialize)]
+pub struct BigAssembly {
+    pub state: String,
+    pub rotations: [u8; 6],
+    /// Sides with doubtful colours.
+    pub uncertain: String,
+    pub alternatives: usize,
+    /// Sides that differ among the cubes that fit.
+    pub loose: String,
+    /// Two neighbours whose shared edge would rule out the most cubes.
+    pub seam: String,
+}
+
+// What a cube has where, for checking many states of it.
+struct Plan {
+    n: usize,
+    skeleton: [usize; 54],
+    /// Pieces of two and three stickers, by the last side they touch.
+    joints: [Vec<Vec<usize>>; 6],
+    /// Inner centres and wings, as slots and the pieces that must fill them.
+    centres: Vec<Vec<Vec<usize>>>,
+    wings: Vec<(Vec<Vec<usize>>, Vec<Vec<usize>>)>,
+}
+
+impl Plan {
+    fn new(big: &Big) -> Self {
+        let nn = big.n * big.n;
+        let skeleton = big.skeleton();
+        let pieces = big.pieces();
+        let orbits = big.orbits();
+        let mut orbit_of = vec![0; big.len()];
+        for (k, orbit) in orbits.iter().enumerate() {
+            for &i in orbit {
+                orbit_of[i] = k;
+            }
+        }
+        let mut joints: [Vec<Vec<usize>>; 6] = Default::default();
+        for p in pieces.iter().filter(|p| p.len() > 1) {
+            joints[p.iter().map(|i| i / nn).max().unwrap()].push(p.clone());
+        }
+        let centres = orbits
+            .iter()
+            .filter(|o| o.len() == 24 && !skeleton.contains(&o[0]) && pieces.iter().any(|p| p.len() == 1 && p[0] == o[0]))
+            .map(|o| o.iter().map(|&i| vec![i]).collect())
+            .collect();
+        // Each wing slot has one sticker in each of two orbits. Order them
+        // by orbit, so a wing's colours line up with every slot.
+        let mut groups: Vec<(usize, Vec<Vec<usize>>)> = vec![];
+        for p in pieces.iter().filter(|p| p.len() == 2 && !skeleton.contains(&p[0])) {
+            let slot = if orbit_of[p[0]] < orbit_of[p[1]] { vec![p[0], p[1]] } else { vec![p[1], p[0]] };
+            match groups.iter_mut().find(|(k, _)| *k == orbit_of[slot[0]]) {
+                Some((_, slots)) => slots.push(slot),
+                None => groups.push((orbit_of[slot[0]], vec![slot])),
+            }
+        }
+        let wings = groups
+            .into_iter()
+            .map(|(_, slots)| {
+                let home = slots.iter().map(|s| s.iter().map(|i| i / nn).collect()).collect();
+                (slots, home)
+            })
+            .collect();
+        Plan { n: big.n, skeleton, joints, centres, wings }
+    }
+
+    /// All ways to turn six labelled pictures into a cube whose pieces exist
+    /// (with `whole`, its wings too). Ways that look the same count once.
+    fn rolls(&self, pictures: &[usize], up: &[u8], whole: bool) -> Vec<[u8; 6]> {
+        let nn = self.n * self.n;
+        let options: Vec<Vec<(u8, Vec<usize>)>> = (0..6)
+            .map(|f| {
+                let hint = up.get(f).and_then(|t| AROUND[f].iter().position(|n| n == t));
+                let mut face = pictures[f * nn..(f + 1) * nn].to_vec();
+                let mut result: Vec<(u8, Vec<usize>)> = vec![];
+                for r in 0..4 {
+                    if hint.is_none_or(|h| h == r) && !result.iter().any(|(_, known)| *known == face) {
+                        result.push((r as u8, face.clone()));
+                    }
+                    face = roll(&face, self.n);
+                }
+                result
+            })
+            .collect();
+        let mut found = vec![];
+        self.visit(0, &options, &mut vec![0; 6 * nn], [0; 6], whole, &mut found);
+        found
+    }
+
+    fn visit(&self, f: usize, options: &[Vec<(u8, Vec<usize>)>], state: &mut [usize], mut rolls: [u8; 6], whole: bool, found: &mut Vec<[u8; 6]>) {
+        if f == 6 {
+            if self.legal(state, whole) {
+                found.push(rolls);
+            }
+            return;
+        }
+        let nn = self.n * self.n;
+        for (r, face) in &options[f] {
+            state[f * nn..(f + 1) * nn].copy_from_slice(face);
+            rolls[f] = *r;
+            // No piece has a colour twice or two opposite ones.
+            let possible = self.joints[f]
+                .iter()
+                .filter(|p| whole || self.skeleton.contains(&p[0]))
+                .all(|p| (0..p.len()).all(|i| (0..i).all(|j| state[p[i]] % 3 != state[p[j]] % 3)));
+            if possible {
+                self.visit(f + 1, options, state, rolls, whole, found);
+            }
+        }
+    }
+
+    fn legal(&self, state: &[usize], whole: bool) -> bool {
+        let outline: String = self.skeleton.iter().map(|&i| FACES[state[i]] as char).collect();
+        cube::valid(&outline)
+            && (!whole
+                || self.wings.iter().all(|(slots, wings)| {
+                    let mut have: Vec<Vec<usize>> = slots.iter().map(|s| s.iter().map(|&i| state[i]).collect()).collect();
+                    let mut want = wings.clone();
+                    have.sort_unstable();
+                    want.sort_unstable();
+                    have == want
+                })
+                    && self.centres.iter().all(|slots| {
+                        let mut count = [0; 6];
+                        slots.iter().for_each(|s| count[state[s[0]]] += 1);
+                        count == [4; 6]
+                    }))
+    }
+}
+
+// Of neighbouring sides, the two whose shared edge leaves the fewest cubes
+// in the worst case. Empty if no edge tells them apart.
+fn best_seam(ways: &[[u8; 6]]) -> String {
+    let mut best = (ways.len(), String::new());
+    for a in 0..6 {
+        for b in (a + 1..6).filter(|b| b % 3 != a % 3) {
+            let mut classes = [0; 16];
+            for way in ways {
+                classes[(way[a] * 4 + way[b]) as usize] += 1;
+            }
+            let most = *classes.iter().max().unwrap();
+            if most < best.0 {
+                best = (most, letters(1 << a | 1 << b));
+            }
+        }
+    }
+    best.1
+}
+
 /// `samples`: six faces of n×n colours, row-major in URFDLB centre order.
 /// `up` names the neighbour above each picture, or '?', as for the 3x3.
-/// The rotations, uncertain faces and alternatives mean the same as there.
-pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> Assembly {
+/// The rotations and alternatives mean the same as there.
+pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> BigAssembly {
     let big = Big::new(n.clamp(3, 9));
     if n % 2 == 0 || !(3..=9).contains(&n) || samples.len() != big.len() {
-        return Assembly {
+        return BigAssembly {
             state: big.solved(),
             rotations: [0; 6],
             uncertain: letters(63),
             alternatives: 0,
+            loose: String::new(),
+            seam: String::new(),
         };
     }
     let nn = n * n;
-    let skeleton = big.skeleton();
-    let small: Vec<[u8; 3]> = skeleton.iter().map(|&i| samples[i]).collect();
+    let plan = Plan::new(&big);
+    let small: Vec<[u8; 3]> = plan.skeleton.iter().map(|&i| samples[i]).collect();
     let outline = assemble(&small, up);
-    // Orient every picture as the 3x3 step decided.
-    let mut oriented = samples.to_vec();
-    for f in 0..6 {
-        let mut face = samples[f * nn..(f + 1) * nn].to_vec();
-        for _ in 0..outline.rotations[f] {
-            face = roll(&face, n);
-        }
-        oriented[f * nn..(f + 1) * nn].copy_from_slice(&face);
-    }
-    let colors: Vec<Color> = oriented.iter().map(|&rgb| Color::new(rgb)).collect();
-    let small = outline.state.as_bytes();
     let face = |b: u8| FACES.iter().position(|&f| f == b).unwrap();
-    let known: Vec<(usize, usize)> = skeleton.iter().enumerate().map(|(k, &i)| (i, face(small[k]))).collect();
+    // Name every tile as it lies in its picture: those of the outline as the
+    // 3x3 step did, the rest by the nearest colour.
+    let colors: Vec<Color> = samples.iter().map(|&rgb| Color::new(rgb)).collect();
+    let mut small = vec![];
+    for (f, side) in outline.state.as_bytes().chunks(9).enumerate() {
+        let mut side = side.to_vec();
+        for _ in 0..(4 - outline.rotations[f]) % 4 {
+            side = roll(&side, 3);
+        }
+        small.extend(side.into_iter().map(face));
+    }
+    let known: Vec<(usize, usize)> = plan.skeleton.iter().copied().zip(small.iter().copied()).collect();
     let references = palette(&colors, &known);
     let costs: Vec<[f32; 6]> = colors.iter().map(|c| references.map(|r| c.cost(r))).collect();
     let nearest = |i: usize| (0..6).min_by(|&a, &b| costs[i][a].total_cmp(&costs[i][b])).unwrap();
-
-    let mut labels = vec![usize::MAX; big.len()];
+    let mut pictures: Vec<usize> = (0..big.len()).map(nearest).collect();
     for &(i, l) in &known {
-        labels[i] = l;
+        pictures[i] = l;
     }
-    // Match one orbit's slots (one or two facelets each) to the pieces that
-    // must fill it, given as the colour on each of those facelets.
-    let mut unsure = 0u8;
-    let mut settle = |labels: &mut Vec<usize>, slots: &[Vec<usize>], pieces: &[Vec<usize>]| {
-        let fit = |s: &[usize], p: &[usize]| s.iter().zip(p).map(|(&i, &c)| costs[i][c]).sum::<f32>();
-        let matrix: Vec<Vec<f32>> = slots.iter().map(|s| pieces.iter().map(|p| fit(s, p)).collect()).collect();
-        let chosen = hungarian(&matrix);
-        let wishes: Vec<Vec<usize>> = slots.iter().map(|s| s.iter().map(|&i| nearest(i)).collect()).collect();
-        for (k, slot) in slots.iter().enumerate() {
-            let piece = &pieces[chosen[k]];
-            for (&i, &c) in slot.iter().zip(piece) {
-                labels[i] = c;
-                if costs[i][c] > CREDIBLE {
-                    unsure |= 1 << (i / nn);
-                }
+    // With the pictures turned, match each orbit's slots (one or two tiles
+    // each) to the pieces that must fill it. Returns the labels, the sides
+    // in doubt, and how much worse than the nearest colours these are.
+    let settle = |rolls: [u8; 6]| {
+        let mut from: Vec<usize> = (0..big.len()).collect();
+        for f in 0..6 {
+            let mut side = from[f * nn..(f + 1) * nn].to_vec();
+            for _ in 0..rolls[f] {
+                side = roll(&side, n);
             }
-            // A forced choice: some other slot showing what this one seems
-            // to show may be the misread one instead. Flag them all.
-            if fit(slot, piece) - fit(slot, &wishes[k]) > FORCED {
-                for (j, other) in slots.iter().enumerate() {
-                    if j == k || pieces[chosen[j]] == wishes[k] {
-                        for &i in other {
-                            unsure |= 1 << (i / nn);
+            from[f * nn..(f + 1) * nn].copy_from_slice(&side);
+        }
+        let mut labels: Vec<usize> = from.iter().map(|&i| pictures[i]).collect();
+        let (mut unsure, mut excess) = (0u8, 0f32);
+        let fours: Vec<Vec<usize>> = (0..24).map(|j| vec![j / 4]).collect();
+        let orbits = plan.centres.iter().map(|slots| (slots, &fours)).chain(plan.wings.iter().map(|(s, w)| (s, w)));
+        for (slots, pieces) in orbits {
+            let fit = |s: &[usize], p: &[usize]| s.iter().zip(p).map(|(&i, &c)| costs[from[i]][c]).sum::<f32>();
+            let matrix: Vec<Vec<f32>> = slots.iter().map(|s| pieces.iter().map(|p| fit(s, p)).collect()).collect();
+            let chosen = hungarian(&matrix);
+            let wishes: Vec<Vec<usize>> = slots.iter().map(|s| s.iter().map(|&i| nearest(from[i])).collect()).collect();
+            for (k, slot) in slots.iter().enumerate() {
+                let piece = &pieces[chosen[k]];
+                for (&i, &c) in slot.iter().zip(piece) {
+                    labels[i] = c;
+                    if costs[from[i]][c] > CREDIBLE {
+                        unsure |= 1 << (i / nn);
+                    }
+                }
+                let extra = fit(slot, piece) - fit(slot, &wishes[k]);
+                excess += extra;
+                // A forced choice: some other slot showing what this one seems
+                // to show may be the misread one instead. Flag them all.
+                if extra > FORCED {
+                    for (j, other) in slots.iter().enumerate() {
+                        if j == k || pieces[chosen[j]] == wishes[k] {
+                            for &i in other {
+                                unsure |= 1 << (i / nn);
+                            }
                         }
                     }
                 }
             }
         }
+        (labels, unsure, excess)
     };
-    let orbits = big.orbits();
-    let mut orbit_of = vec![0; big.len()];
-    for (k, orbit) in orbits.iter().enumerate() {
-        for &i in orbit {
-            orbit_of[i] = k;
+    let mut rotations = outline.rotations;
+    let mut alternatives = outline.alternatives;
+    let mut uncertain = 0;
+    let mut ways = vec![];
+    let doubtful = outline.alternatives > 1
+        && outline.alternatives > Plan::new(&Big::new(3)).rolls(&small, up, false).len();
+    if outline.alternatives == 0 || doubtful {
+        // Without a settled 3x3 outline the rest is only a draft.
+        for c in outline.uncertain.bytes() {
+            uncertain |= 1 << face(c);
         }
-    }
-    let pieces = big.pieces();
-    let solved = big.solved();
-    let home = |i: usize| face(solved.as_bytes()[i]);
-    // Inner centres: four of each colour per orbit, anywhere in it.
-    let fours: Vec<Vec<usize>> = (0..24).map(|j| vec![j / 4]).collect();
-    for orbit in &orbits {
-        let single = pieces.iter().any(|p| p.len() == 1 && p[0] == orbit[0]);
-        if orbit.len() == 24 && labels[orbit[0]] == usize::MAX && single {
-            let slots: Vec<Vec<usize>> = orbit.iter().map(|&i| vec![i]).collect();
-            settle(&mut labels, &slots, &fours);
+    } else {
+        // The outline alone may fit in more ways than the whole cube does,
+        // or in fewer: its sides can look the same turned when these don't.
+        ways = plan.rolls(&pictures, up, true);
+        if ways.is_empty() {
+            // Some tile was misread. Which ways explain the colours best?
+            ways = plan.rolls(&pictures, up, false);
+            if ways.len() <= 64 {
+                let excess: Vec<f32> = ways.iter().map(|&w| settle(w).2).collect();
+                let least = excess.iter().copied().fold(f32::INFINITY, f32::min);
+                let mut k = 0;
+                ways.retain(|_| {
+                    k += 1;
+                    excess[k - 1] <= least + FORCED
+                });
+            }
         }
-    }
-    // Wings: each slot is a piece with one sticker in each of two orbits.
-    // Order them by orbit, so a wing's colours line up with every slot.
-    let mut groups: Vec<(usize, Vec<Vec<usize>>)> = vec![];
-    for p in pieces.iter().filter(|p| p.len() == 2 && labels[p[0]] == usize::MAX) {
-        let slot = if orbit_of[p[0]] < orbit_of[p[1]] { vec![p[0], p[1]] } else { vec![p[1], p[0]] };
-        match groups.iter_mut().find(|(k, _)| *k == orbit_of[slot[0]]) {
-            Some((_, slots)) => slots.push(slot),
-            None => groups.push((orbit_of[slot[0]], vec![slot])),
+        if !ways.contains(&rotations) {
+            rotations = ways.first().copied().unwrap_or(rotations);
         }
+        alternatives = ways.len().max(1);
     }
-    for (_, slots) in &groups {
-        let wings: Vec<Vec<usize>> = slots.iter().map(|s| s.iter().map(|&i| home(i)).collect()).collect();
-        settle(&mut labels, slots, &wings);
-    }
-    let state: String = labels.iter().map(|&l| FACES[l.min(5)] as char).collect();
-    let mut uncertain = unsure;
-    for c in outline.uncertain.bytes() {
-        uncertain |= 1 << face(c);
-    }
-    // Without a settled 3x3 outline the rest is only a draft.
-    let alternatives = if outline.alternatives == 0 { 0 } else { outline.alternatives };
-    Assembly {
-        state,
-        rotations: outline.rotations,
-        uncertain: letters(uncertain),
+    let (labels, unsure, _) = settle(rotations);
+    let loose = (0..6).filter(|&f| ways.iter().any(|w| w[f] != rotations[f])).fold(0, |m, f| m | 1 << f);
+    BigAssembly {
+        state: labels.iter().map(|&l| FACES[l] as char).collect(),
+        rotations,
+        uncertain: letters(uncertain | unsure),
         alternatives,
+        loose: letters(loose),
+        seam: if ways.len() > 1 { best_seam(&ways) } else { String::new() },
     }
 }
 
@@ -315,6 +481,56 @@ mod tests {
             let a = assemble_big(n, &scan, b"??????");
             assert!(a.uncertain.contains('F'), "{n}: {a:?}");
         }
+    }
+
+    // A real 7x7 with stripes. Its sides look alike turned, but not their
+    // inner rows: many whole cubes fit, more than the 3x3 outline tells.
+    #[test]
+    fn a_striped_cube_needs_its_edges() {
+        let side = |rows: &str| rows.split(' ').map(|r| (0..7).map(|i| r.as_bytes()[i % 2] as char).collect::<String>()).collect::<String>();
+        let seen = [
+            "RW GW RW GW RW GW RW",
+            "YR BR YR BR YR GO YR",
+            "GO WB GO YG GO YG GO",
+            "OY BY OY BY OY BY OY",
+            "WO BR WO GO WO GO WO",
+            "BR WB BR WB BR YG BR",
+        ];
+        let turns = [1, 2, 0, 2, 0, 2];
+        let mut pictures = vec![];
+        let mut truth = String::new();
+        for (rows, turns) in seen.iter().zip(turns) {
+            let mut face: Vec<char> = side(rows).chars().map(|c| "URFDLB".as_bytes()["WRGYOB".find(c).unwrap()] as char).collect();
+            pictures.extend(face.iter().map(|&c| COLORS["URFDLB".find(c).unwrap()]));
+            for _ in 0..turns {
+                face = roll(&face, 7);
+            }
+            truth.extend(face);
+        }
+        assert!(crate::cube::big::problems(&truth).is_empty());
+        let a = assemble_big(7, &pictures, b"??????");
+        assert!(a.alternatives > 10, "{a:?}");
+        assert!(a.uncertain.is_empty() && a.loose.len() > 2 && a.seam.len() == 2, "{a:?}");
+        // Settle the edge it asks for until one cube is left: the right one.
+        let mut up = *b"??????";
+        let mut asked = vec![];
+        let mut a = a;
+        while a.alternatives > 1 {
+            assert!(!asked.contains(&a.seam), "{asked:?} {a:?}");
+            asked.push(a.seam.clone());
+            for f in a.seam.bytes().map(|b| FACES.iter().position(|&f| f == b).unwrap()) {
+                up[f] = AROUND[f][turns[f]];
+            }
+            let next = assemble_big(7, &pictures, &up);
+            assert!(next.alternatives < a.alternatives);
+            a = next;
+        }
+        eprintln!("{asked:?}");
+        assert_eq!(a.state, truth);
+        // A tile hard to read must not hide that several cubes fit.
+        let red = pictures.iter().position(|&c| c == COLORS[1]).unwrap() + 2;
+        pictures[red] = [238, 68, 20];
+        assert!(assemble_big(7, &pictures, b"??????").alternatives > 1);
     }
 
     #[test]
