@@ -87,7 +87,7 @@ function way([white, color]: string, center: string): Way {
 export const compare = (a: number[], b: number[]) => a.map((v, i) => v - b[i]).find(Boolean) ?? 0
 
 // Finish the current edge first. For the next edge, prefer seeing both
-// stickers in the current hold, then seeing white on top or in front.
+// stickers on the top and front, then seeing white on either face.
 export function plan(at: Places, from: string, last?: string): Plan | undefined {
   const placed = sides.filter((c) => at[c] === bottom + c)
   const turned = (hold: string) => [hold === from ? 0 : 1, hold[1] === opposite[from[1]] ? 1 : 0]
@@ -97,7 +97,7 @@ export function plan(at: Places, from: string, last?: string): Plan | undefined 
     const hidden = (hold: string) => (hold.includes(white) ? 0 : 1)
     const hold = holds.filter(fits).sort((a, b) => compare([hidden(a), ...turned(a)], [hidden(b), ...turned(b)]))[0]
     const steps = make(hold)
-    const bothVisible = [...at[center]].every(face => 'UFLR'.includes(placeOf(from, face)))
+    const bothVisible = [...at[center]].every(face => 'UF'.includes(placeOf(from, face)))
     const order = [center === last ? 0 : 1, bothVisible ? 0 : 1, hidden(from), rank, hold === from ? 0 : 1, steps.length]
     return { center, white, part, from, hold, steps, placed, rank: order }
   })

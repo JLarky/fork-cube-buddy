@@ -48,9 +48,9 @@ function feed(coach, full, count, start = 0) {
   return d
 }
 
-test('white cross prefers seeing both stickers of the red edge over just white on the green edge', () => {
+test('white cross prefers the top-front red edge over the top-right green edge', () => {
   const at = { R: 'FD', F: 'DL', L: 'UL', B: 'UB' }
-  const red = plan(at, 'DR')
+  const red = plan(at, 'DF')
   assert.equal(red.center, 'R')
   assert.equal(red.hold, 'DR')
   assert.deepEqual(red.steps.map(s => s.move), ["F'", 'R', 'F'])
