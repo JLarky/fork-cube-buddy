@@ -30,6 +30,19 @@ export function difference(a: RGB, b: RGB) {
   return Math.min(dh, 360 - dh) * chroma + (65 - 25 * chroma) * Math.abs(x.s - y.s)
 }
 
+// In lamp light white looks beige, a different color from the white seen in
+// daylight. Take the white tiles of a side as white, and correct the rest too.
+export function daylight(colors: RGB[]): RGB[] {
+  const beige = colors.filter((c) => {
+    const { h, s } = hue(c)
+    return h >= 12 && h < 60 && s >= 0.12 && s < 0.48 && c[0] > 96
+  })
+  if (beige.length < 3) return colors
+  const white = median(beige)
+  const gain = white.map((v) => white[0] / v)
+  return colors.map((c) => c.map((v, i) => Math.min(255, Math.round(v * gain[i]))) as RGB)
+}
+
 function median(pixels: RGB[]) {
   return [0, 1, 2].map(
     (channel) => pixels.map((rgb) => rgb[channel]).sort((a, b) => a - b)[pixels.length >> 1],

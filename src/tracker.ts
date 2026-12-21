@@ -1,4 +1,4 @@
-import { faces, type Detection, type RGB, type Engine } from './engine'
+import { faces, type Assembly, type Detection, type RGB } from './engine'
 import { difference, hue, pigment } from './palette'
 
 // The four centers around each face, starting above it in solver coordinates.
@@ -118,8 +118,8 @@ type View = { d: Detection; track: Track; turns: number }
 // Adjacent faces share a physical edge, traversed in opposite directions.
 // This constrains roll even on a nearly solved cube with repetitive colors.
 function connect(a: View, b: View, snapshot: boolean) {
-  const x = outline(a.d.points),
-    y = outline(b.d.points)
+  const x = outline(a.d.points, a.d.outer),
+    y = outline(b.d.points, b.d.outer)
   let best = 0.18,
     first = -1,
     second = -1
@@ -275,7 +275,11 @@ export class Tracker {
   private labeled = new Map<string, Track>()
   samples: Record<string, RGB[]> = {}
   up = '??????'
-  constructor(private centers?: RGB[]) {}
+  // `enough` votes settle how a side is turned: a good picture has two.
+  constructor(
+    private centers?: RGB[],
+    private enough = 2,
+  ) {}
 
   // Every side we are sure of, to continue the same scan after a reload.
   save(): Tracked {
@@ -344,14 +348,14 @@ export class Tracker {
       this.centers,
     )
     this.samples = Object.fromEntries([...this.labeled].map(([f, t]) => [f, t.samples]))
-    this.up = orientations(this.labeled)
+    this.up = orientations(this.labeled, this.enough)
   }
 
   // If the usual opposite pairs are wrong, try other physical schemes. Of
   // 6! labelings only 30 differ by more than rotating the whole cube. Keep
   // the most familiar orientation per scheme, then require a unique legal
   // reconstruction. Never reinterpret a saved palette during a check.
-  alternateLayout(engine: Engine, assemble = engine.assemble) {
+  alternateLayout<A extends Assembly>(assemble: (samples: RGB[], up: string) => A) {
     if (this.centers || this.labeled.size !== 6) return
     const tracks = [...faces].map((f) => this.labeled.get(f)!)
     const costs = tracks.map((t) => preferences(t.samples[centerOf(t.samples.length)]))
@@ -388,7 +392,7 @@ export class Tracker {
       const samples = Object.fromEntries([...labeled].map(([f, t]) => [f, t.samples]))
       const result = assemble(
         [...faces].flatMap((f) => samples[f]),
-        orientations(labeled),
+        orientations(labeled, this.enough),
       )
       if (!result.alternatives) continue
       if (match || result.alternatives !== 1) return
@@ -398,7 +402,16 @@ export class Tracker {
   }
 }
 
-function orientations(labeled: Map<string, Track>) {
+// Does a side look the same upside down? Then its pictures are matched either
+// way, by chance, and so are the edges seen next to other sides. (Big cubes only.)
+const halfTurn = ({ samples }: Track) => {
+  if (samples.length === 9) return false
+  const other = rotate(samples, 2)
+  const off = samples.map((c, i) => difference(c, other[i]))
+  return off.filter((d) => d > 15).length <= samples.length * 0.03 && off.reduce((a, b) => a + b) < 5 * samples.length
+}
+
+function orientations(labeled: Map<string, Track>, enough: number) {
   return [...faces]
     .map((f) => {
       const t = labeled.get(f)
@@ -409,8 +422,14 @@ function orientations(labeled: Map<string, Track>) {
         if (index < 0) continue
         t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
       }
+      // Both ways give the same cube, so either will do.
+      if (halfTurn(t))
+        for (const k of [0, 1]) {
+          votes[k] += votes[k + 2]
+          votes[k + 2] = 0
+        }
       const max = Math.max(...votes)
-      return max >= 2 && 2 * max > votes.reduce((a, b) => a + b) ? ring[f][votes.indexOf(max)] : '?'
+      return max >= enough && 2 * max > votes.reduce((a, b) => a + b) ? ring[f][votes.indexOf(max)] : '?'
     })
     .join('')
 }

@@ -15,6 +15,9 @@ export type Prompt = {
   centers: RGB[]
   uncertain?: string
   retaking?: boolean
+  both?: boolean // asks for two sides in one picture
+  several?: boolean // more than one cube fits: there is nothing to check yet
+  loose?: string // sides that may be turned another way
 }
 
 // Owns only the live view. A language or camera change must not discard the
@@ -28,6 +31,7 @@ export class Scanner {
   private lastSeen = performance.now()
   private lastFound = performance.now()
   private found = ''
+  private both = false
   private lastFace = ''
   private angle = 0
   // `big` is the size of a 5x5 or 7x7 cube; 0 scans a 3x3.
@@ -169,10 +173,15 @@ export class Scanner {
           ? t('Show me the cube', 'Zeig mir den Würfel')
           : now - this.lastFound > 3500 && this.found.length < 6
             ? t('Show a new center color', 'Zeig eine neue Farbe in der Mitte')
+            : this.both
+              ? detections.length === 1
+                ? t('I see one side. Turn a little, so I see two.', 'Ich sehe eine Seite. Dreh ein wenig, damit ich zwei sehe.')
+                : t('Two sides! Hold it there…', 'Zwei Seiten! Halt ihn so…')
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
-  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking }: Prompt) {
+  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = false, several, loose = '' }: Prompt) {
+    this.both = both
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace || 'F'
@@ -195,6 +204,7 @@ export class Scanner {
       const panel = $(`[data-panel=${f}]`)
       panel.innerHTML = grid(s)
       panel.classList.toggle('empty', !samples[f])
+      panel.classList.toggle('loose', !!samples[f] && loose.includes(f))
       return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`
     })
     if (this.lastFace !== face) {
@@ -213,7 +223,7 @@ export class Scanner {
     collection.innerHTML = `<div class="row">${tiles.join('')}</div><small>${count}</small>`
     $('#scan-help').innerHTML = retaking
       ? ''
-      : uncertain
+      : uncertain && !several
         ? btn('review-scan', t('Check colors', 'Farben prüfen'), 'Palette')
         : btn('switch-manual', t('Enter colors instead', 'Farben selbst wählen'), 'Palette', 'link')
   }

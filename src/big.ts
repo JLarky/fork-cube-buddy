@@ -1,10 +1,10 @@
-import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { faces, side, startOf, type BigAssembly, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
 import { searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
-import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
 import { mixBig, mixCard, randomTurns } from './shuffle'
 import { Tracker, centerOf, ring, rotate } from './tracker'
@@ -22,6 +22,9 @@ const order = 'FRBLUD'
 // turn reaches the middle layer, so the centers stay where they are.
 const randomCube = (solved: string, n: 5 | 7) => traceBig(solved, randomTurns(n, n === 5 ? 60 : 100)).at(-1)!
 
+// One lucky picture of two sides isn't enough: a wrong edge makes a wrong cube.
+const newTracker = () => new Tracker(undefined, 4)
+
 export type BigCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
@@ -38,10 +41,10 @@ type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?
 
 export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' = 'scan'
-  private tracker = new Tracker()
+  private tracker = newTracker()
   private scanner?: Scanner
   private samples: Record<string, RGB[]> = {}
-  private draft?: Assembly
+  private draft?: BigAssembly
   private flagged = ''
   private state = ''
   private centers?: RGB[]
@@ -141,7 +144,18 @@ export class BigSetup {
     )
     let target = ''
     let cues: Cue[] = ['scan']
-    if (this.draft) {
+    const both = this.draft && !this.draft.uncertain ? this.draft.seam : ''
+    if (both) {
+      // The colors are fine, but the sides fit together in several ways.
+      const [a, b] = [...both].map(colorName)
+      target = both[0]
+      cues = ['tilt']
+      title = t('Show two sides at once', 'Zeig zwei Seiten zugleich')
+      hint = t(
+        `The colors are fine. Now find the ${a.toLowerCase()} and the ${b.toLowerCase()} center. Point the edge between those sides at the camera, so I see both.`,
+        `Die Farben stimmen. Such jetzt die Mitten in ${a} und ${b}. Halte die Kante zwischen diesen Seiten zur Kamera, damit ich beide sehe.`,
+      )
+    } else if (this.draft) {
       target = this.draft.uncertain[0] ?? ''
       cues = ['retry']
       title = t('One more look', 'Noch ein Blick')
@@ -163,7 +177,7 @@ export class BigSetup {
     }
     const display = { ...this.samples }
     for (const [i, f] of [...faces].entries()) {
-      const r = ring[f].indexOf(this.tracker.up[i])
+      const r = this.draft?.alternatives ? this.draft.rotations[i] : ring[f].indexOf(this.tracker.up[i])
       if (display[f] && r > 0) display[f] = rotate(display[f], r)
     }
     this.scanner?.update({
@@ -174,10 +188,16 @@ export class BigSetup {
       cues,
       target,
       uncertain: this.draft?.uncertain,
+      both: !!both,
+      several: !!this.draft && this.draft.alternatives > 1,
+      loose: this.draft?.alternatives
+        ? this.draft.loose
+        : [...faces].filter((_, i) => this.tracker.up[i] === '?').join(''),
     })
   }
 
   private observe(views: Detection[], snapshot: boolean) {
+    views = views.map((d) => ({ ...d, colors: daylight(d.colors) }))
     this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
     const previous = this.samples
     this.samples = this.tracker.samples
@@ -194,14 +214,14 @@ export class BigSetup {
     this.nextAttempt = performance.now() + 400
     this.lastAttempt = key
     const assemble = (samples: RGB[], up: string) => this.engine.assembleBig(samples, this.n, up)
-    let result = assemble(ordered.flat(), up)
+    let result: BigAssembly = assemble(ordered.flat(), up)
     if (!result.alternatives && up !== '??????') {
       // A poor edge fit must not override unambiguous sticker evidence.
       const unconstrained = assemble(ordered.flat(), '??????')
       if (unconstrained.alternatives) result = unconstrained
     }
     if (!result.alternatives) {
-      const alternate = this.tracker.alternateLayout(this.engine, assemble)
+      const alternate = this.tracker.alternateLayout(assemble)
       if (alternate) {
         this.samples = alternate.samples
         result = alternate.result
@@ -420,7 +440,7 @@ export class BigSetup {
     if (a === 'cancel') return this.cb.cancel()
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
-    if (a === 'review-scan' && this.draft) return this.finish()
+    if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
       this.tracker.forget(a.at(-1)!)
       this.samples = this.tracker.samples
@@ -437,7 +457,7 @@ export class BigSetup {
       return this.render()
     }
     if (a === 'big-rescan') {
-      this.tracker = new Tracker()
+      this.tracker = newTracker()
       this.samples = {}
       this.draft = undefined
       this.lastAttempt = ''

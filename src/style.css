@@ -535,6 +535,8 @@ body {
 .grid.big i:nth-child(5):not(.mid) { transform:none; z-index:auto }
 .empty .grid.big i:nth-child(5):not(.mid) { background:#55555c }
 .thumbnail.empty .grid.big i:nth-child(5):not(.mid) { background:#3a3a40; box-shadow:none }
+/* Seen, but not yet known which way it is turned. */
+.panel.loose .grid i:not(.mid) { opacity:.35 }
 .panel .grid.big i.mid,.thumbnail.empty .grid.big i.mid { z-index:1; transform:scale(1.12) }
 .empty .grid.big i.mid { background:var(--c) }
 .thumbnail .grid.big { padding:2px; gap:1px }

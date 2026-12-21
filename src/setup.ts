@@ -274,7 +274,7 @@ export class Setup {
       if (unconstrained.alternatives) result = unconstrained
     }
     if (!result.alternatives && !this.retaking) {
-      const alternate = this.tracker.alternateLayout(this.engine)
+      const alternate = this.tracker.alternateLayout(this.engine.assemble)
       if (alternate) {
         this.samples = alternate.samples
         result = alternate.result
