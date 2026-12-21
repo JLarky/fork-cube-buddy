@@ -423,7 +423,7 @@ test('a solved cube needs no search, and a 7x7 is only scanned', async () => {
   assert.match(await page.locator('.hero').innerText(), /7×7 is still to come/)
   await click('manual')
   assert.equal(await page.locator('[data-action=big-solve]').count(), 0)
-  assert.match(await page.locator('.big-review').innerText(), /only solve a 5×5/)
+  assert.match(await page.locator('.big-review').innerText(), /Solving a 7×7 is still to come/)
   assert.ok(await page.locator('.big-review #model canvas').isVisible())
 })
 

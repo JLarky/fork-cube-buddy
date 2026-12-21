@@ -4,6 +4,8 @@ import { Tracker, rotate, ring, type Tracked } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
 import { COLORS, colorCue, difference, measuredPalette, missingColor, usePalette } from './palette'
+import { search } from './search'
+import { mix3, mixCard, randomTurns } from './shuffle'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
 
 export const order = 'FRBLUD'
@@ -12,15 +14,7 @@ export const blank = [...faces].map((f) => `????${f}????`).join('')
 const randomize = () => btn('randomize', t('Randomize', 'Zufallswürfel'), 'Shuffle', 'link randomize')
 
 // Shuffle with real turns, not random stickers, so every example is solvable.
-function randomCube(engine: Engine) {
-  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
-  let previous = ''
-  const moves = Array.from({ length: 25 }, () => {
-    previous = pick([...faces].filter((face) => face !== previous))
-    return previous + pick(['', "'", '2'])
-  })
-  return engine.apply(solved, moves.join(' '))
-}
+export const randomCube = (engine: Engine) => engine.apply(solved, randomTurns(3, 25).join(' '))
 
 const steps = (n: number) =>
   `<div class="steps">${[...order].map((c, i) => `<i class="${i === n ? 'current' : ''}" style="--c:${COLORS[c]}">${i < n ? icon('Check', 16) : ''}</i>`).join('')}</div>`
@@ -33,7 +27,7 @@ export type SetupCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
   cancel: () => void
-  begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns') => void
+  begin: (state: string, palette: RGB[] | undefined, action: 'solve' | 'fast' | 'accept' | 'patterns' | 'shuffle') => void
   jump: (index: number, palette?: RGB[]) => void
   captured?: () => void // the scanner learned something about a side
 }
@@ -69,6 +63,8 @@ export class Setup {
   private centers?: RGB[]
   private retaking = false
   private lowConfidence = false
+  private solution?: { state: string; turns: number | null } // null if none was found
+  private cancelSearch?: () => void
 
   constructor(
     private engine: Engine,
@@ -79,6 +75,7 @@ export class Setup {
       current: number
       preparing: boolean
       trying: boolean
+      shuffling: boolean
       palette?: RGB[]
     },
     private preferFast = false,
@@ -109,6 +106,7 @@ export class Setup {
       centers: this.centers,
       lowConfidence: this.lowConfidence,
       retaking: this.retaking,
+      solution: this.solution,
     })
   }
   save(): Draft {
@@ -128,9 +126,19 @@ export class Setup {
     this.tracker.restore(tracker)
     this.samples = this.tracker.samples
   }
+  // Review a cube we already know.
+  open(state: string, centers?: RGB[]) {
+    Object.assign(this, { mode: 'review', state, centers })
+    return this
+  }
   dispose() {
     this.scanner?.dispose()
     this.scanner = undefined
+    this.stopSearch()
+  }
+  private stopSearch() {
+    this.cancelSearch?.()
+    this.cancelSearch = undefined
   }
   render() {
     this.dispose()
@@ -325,10 +333,12 @@ export class Setup {
       }
     if (step === timeline.length - 1)
       return {
-        cue: this.state === solved ? 'done' : 'patternDone',
-        title: t('You solved it!', 'Geschafft!'),
+        cue: this.check.shuffling ? 'mixReady' : this.state === solved ? 'done' : 'patternDone',
+        title: this.check.shuffling ? t('Well mixed!', 'Gut gemischt!') : t('You solved it!', 'Geschafft!'),
         hint:
-          this.state === solved
+          this.check.shuffling
+            ? t('That was the last turn.', 'Das war der letzte Zug.')
+            : this.state === solved
             ? t('All six sides are one color each.', 'Jede Seite hat nur noch eine Farbe.')
             : t('Your pattern matches!', 'Dein Muster stimmt!'),
         action: t('Finish', 'Fertig'),
@@ -392,7 +402,26 @@ export class Setup {
     $<HTMLButtonElement>('[data-action=paint-next]').disabled = s.includes('?')
     $<HTMLButtonElement>('[data-action=undo]').disabled = !this.history.length
   }
+  // The length of the solution tells how mixed the cube is. The card is there
+  // at once, and the grade follows.
+  private mixCard(solve: [string, string][]) {
+    const { state } = this
+    const card = () => {
+      const { turns } = this.solution!
+      return mixCard(turns === null ? null : mix3(turns), solve)
+    }
+    if (state === solved) this.solution = { state, turns: 0 }
+    if (this.solution?.state === state) return card()
+    this.cancelSearch = search(state, solved, (route) => {
+      this.cancelSearch = undefined
+      this.solution = { state, turns: route && route.moves.split(' ').length }
+      const place = document.querySelector('.mix-card')
+      if (place) place.outerHTML = card()
+    })
+    return mixCard(undefined, solve)
+  }
   private review() {
+    this.stopSearch()
     this.cb.changed()
     const valid = this.engine.valid(this.state)
     const counts = [...faces]
@@ -454,11 +483,13 @@ export class Setup {
       : fast
         ? next('fast', quick, !valid)
         : next(this.check || this.use ? 'accept' : 'solve', this.use ?? result?.action ?? teach, !valid)
+    const solves: [string, string][] = [['solve', teach], ['fast', quick]]
+    const card = alternatives ? this.mixCard(fast ? solves : solves.reverse()) : ''
     $('main').innerHTML =
       `<section class="work review">${back('review-back')}${this.beforeRandom ? randomize() : ''}<h2>${title}</h2>
-      <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
+      <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}${card}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
-      <div class="row">${alternatives ? (fast ? btn('solve', teach, 'BookOpen') : btn('fast', quick, 'Zap')) : ''}${primary}</div>
+      ${card ? '' : `<div class="row">${primary}</div>`}
       <div class="row extras">${alternatives ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
     this.cb.speak(cues)
   }
@@ -588,7 +619,9 @@ export class Setup {
       this.state = this.history.pop() ?? this.state
       this.drawBoard()
     }
-    if (a === 'solve' || a === 'accept' || a === 'fast' || a === 'patterns') {
+    if (a === 'solve' || a === 'accept' || a === 'fast' || a === 'patterns' || a === 'shuffle') {
+      if (a === 'shuffle' && !this.engine.valid(this.state)) return
+      this.stopSearch()
       const step = this.matchedStep()
       if (step !== undefined) return this.cb.jump(step, this.centers)
       this.cb.begin(this.state, this.check?.palette ?? this.centers, a)

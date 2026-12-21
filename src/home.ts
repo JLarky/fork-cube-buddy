@@ -13,6 +13,11 @@ const footer = `<footer class="source">
       <span>${t('Made by Armin Ronacher', 'Von Armin Ronacher')}<span aria-hidden="true">·</span><a href="https://github.com/mitsuhiko/cube-buddy/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></span>
     </footer>`
 
+// What a saved walk was doing, if there is one.
+export type Resume = 'solve' | 'shuffle' | undefined
+const resumeButton = (resume: Resume) =>
+  resume ? next('resume', resume === 'shuffle' ? t('Keep shuffling', 'Weiter mischen') : t('Keep solving', 'Weitermachen')) : ''
+
 function destination(number: number, action: string, title: string, subtitle: string, state: string) {
   return `<button class="btn destination" data-action="${action}">
     <em aria-hidden="true">0${number}</em>
@@ -32,7 +37,7 @@ function sizeSwitch() {
 export const bigMix = (n: Big) =>
   traceBig([...faces].map((f) => f.repeat(n * n)).join(''), bigScramble).at(-1)!
 const bigScramble = "R Uw2 F' Rw U Fw' D2 Lw B' Uw R2 Fw L' Dw F Rw2 U' Bw R".split(' ')
-function bigHome(n: Big, resume: boolean) {
+function bigHome(n: Big, resume: Resume) {
   return `<section class="welcome">
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${n === 5 ? t('Over 10<sup>74</sup> combinations · one buddy', 'Über 10<sup>74</sup> Kombinationen · ein Buddy') : t('Over 10<sup>160</sup> combinations · one buddy', 'Über 10<sup>160</sup> Kombinationen · ein Buddy')}</p>
@@ -56,13 +61,13 @@ function bigHome(n: Big, resume: boolean) {
             )
       }
     </div>
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
+    ${resumeButton(resume)}
     ${footer}
   </section>`
 }
 
 // The 2x2 has no centers to teach with: just solving and patterns.
-function small2(engine: Engine, resume: boolean) {
+function small2(engine: Engine, resume: Resume) {
   const checker = patterns2.find((p) => p.id === 'checkerboard')!
   return `<section class="welcome">
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
@@ -84,7 +89,7 @@ function small2(engine: Engine, resume: boolean) {
         engine.apply(solved2, checker.moves),
       )}
     </div>
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
+    ${resumeButton(resume)}
     ${footer}
   </section>`
 }
@@ -92,7 +97,7 @@ function small2(engine: Engine, resume: boolean) {
 // Only the centers have their colors yet.
 const blank = [...solved].map((c, i) => (i % 9 === 4 ? c : '?')).join('')
 
-export function home(engine: Engine, resume: boolean) {
+export function home(engine: Engine, resume: Resume) {
   if (small()) return small2(engine, resume)
   const n = bigSize()
   if (n) return bigHome(n, resume)
@@ -138,7 +143,7 @@ export function home(engine: Engine, resume: boolean) {
         blank,
       )}
     </div>
-    ${resume ? next('resume', t('Keep solving', 'Weitermachen')) : ''}
+    ${resumeButton(resume)}
     ${footer}
   </section>`
 }

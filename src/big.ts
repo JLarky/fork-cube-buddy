@@ -1,5 +1,4 @@
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { gradeBig } from './big-grade'
 import { isSolved, traceBig } from './big-moves'
 import { searchBig, solvable, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
@@ -7,6 +6,7 @@ import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, measuredPalette, missingColor, usePalette } from './palette'
 import { Scanner } from './scanner'
+import { mixBig, mixCard, randomTurns } from './shuffle'
 import { Tracker, centerOf, ring, rotate } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
@@ -20,34 +20,7 @@ const order = 'FRBLUD'
 
 // Shuffle with real turns, not random tiles, so every example is solvable. No
 // turn reaches the middle layer, so the centers stay where they are.
-function randomCube(solved: string, n: 5 | 7) {
-  const pick = (choices: string[]) => choices[Math.floor(Math.random() * choices.length)]
-  let previous = ''
-  const moves = Array.from({ length: n === 5 ? 60 : 100 }, () => {
-    previous = pick([...faces].filter((face) => face !== previous))
-    const layers = [previous, `${previous}w`, ...(n === 7 ? [`3${previous}w`] : [])]
-    return pick(layers) + pick(['', "'", '2'])
-  })
-  return traceBig(solved, moves).at(-1)!
-}
-
-function scrambleGrade(state: string, n: 5 | 7) {
-  const { grade, neighbors, edges, centers, well } = gradeBig(state, n)
-  const labels = {
-    solved: t('Solved', 'Gelöst'),
-    near: t('Almost solved', 'Fast gelöst'),
-    poor: t('Poorly scrambled', 'Schlecht gemischt'),
-    almost: t('Almost scrambled', 'Fast gut gemischt'),
-    well: t('Well scrambled', 'Gut gemischt'),
-  }
-  const limit = (k: number) => t(`up to ${k}`, `bis ${k}`)
-  return `<span class="scramble-grade" tabindex="0" aria-describedby="grade-details">${labels[grade]}
-    <span id="grade-details" role="tooltip">
-      ${t('Same-color neighbors', 'Gleichfarbige Nachbarn')}: <b>${neighbors}</b> (${labels.well}: ${limit(well.neighbors)})<br>
-      ${t('Matching edge pairs', 'Passende Kantenpaare')}: <b>${edges}</b> (${limit(well.edges)})<br>
-      ${t('Centers on their side', 'Mittelsteine auf ihrer Seite')}: <b>${centers}</b> (${limit(well.centers)})
-    </span></span>`
-}
+const randomCube = (solved: string, n: 5 | 7) => traceBig(solved, randomTurns(n, n === 5 ? 60 : 100)).at(-1)!
 
 export type BigCallbacks = {
   changed: () => void
@@ -55,9 +28,10 @@ export type BigCallbacks = {
   cancel: () => void
   show: (state: string, options?: CubeOptions) => void
   begin: (progress: Progress) => void
+  shuffle: (start: string, palette?: RGB[]) => void
   jump: (index: number) => void
 }
-export type BigCheck = { timeline: string[]; current: number }
+export type BigCheck = { timeline: string[]; current: number; shuffling: boolean }
 
 // A route belongs to the cube it was found for. Fixing a tile outdates it.
 type Solution = { state: string; route?: NonNullable<Progress['route']>; failed?: boolean }
@@ -90,6 +64,13 @@ export class BigSetup {
   ) {
     // Start from a solved cube and paint it, side by side.
     if (manual) this.toReview(this.solved)
+  }
+  // Review a cube we already know.
+  open(state: string, palette?: RGB[]) {
+    this.toReview(state)
+    this.centers = palette
+    this.manual = !palette
+    return this
   }
   private toReview(state: string) {
     this.state = state
@@ -263,19 +244,21 @@ export class BigSetup {
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
+    const solve: [string, string][] = solvable(this.n) ? [['big-solve', t('Solve it', 'Lösen')]] : []
+    const onward = () => {
+      if (found >= 0)
+        return `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', this.check!.shuffling ? t('Keep shuffling', 'Weiter mischen') : t('Keep solving', 'Weitermachen'))}`
+      if (this.check?.shuffling) return next('shuffle', t('Shuffle from here', 'Von hier aus mischen'), !!problems.length)
+      return solve.map(([action, label]) => next(action, label, !!problems.length)).join('')
+    }
+    const later = solve.length ? '' : t('Solving a 7×7 is still to come.', 'Lösen kann ich den 7×7 noch nicht.')
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length ? '' : scrambleGrade(this.state, this.n)}
+      ${problems.length || this.check ? '' : mixCard(mixBig(this.state, this.n), solve, later)}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${
-          found >= 0
-            ? `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', t('Keep solving', 'Weitermachen'))}`
-            : solvable(this.n)
-            ? btn('big-solve', t('Solve it', 'Lösen') + icon('ArrowRight'), undefined, 'primary', !!problems.length)
-            : `<p class="muted">${t('I can only solve a 5×5 for now. The 7×7 is still to come.', 'Lösen kann ich bisher nur den 5×5. Der 7×7 kommt noch.')}</p>`
-        }</div>
+        ${problems.length || this.check ? onward() : ''}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
         <div class="faces">${[...order]
@@ -492,6 +475,7 @@ export class BigSetup {
       this.mode = 'solve'
       return this.render()
     }
+    if (a === 'shuffle' && !this.engine.bigProblems(this.state).length) return this.cb.shuffle(this.state, this.centers)
     if (a === 'big-begin' && this.solution?.route) return this.begin()
     if (a === 'big-go-on' && this.place >= 0) return this.cb.jump(this.place)
     if (a === 'big-review') {

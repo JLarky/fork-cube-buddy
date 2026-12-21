@@ -451,10 +451,10 @@ export const lines = {
 
 export type Cue = keyof typeof lines
 export type Move = `${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}${'' | "'" | '2'}`
-// Two outer layers of a big cube together, like Rw.
-export type Wide = `${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}w${'' | "'" | '2'}`
+// Two or three outer layers of a big cube together, like Rw and 3Rw.
+export type Wide = `${'' | '3'}${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}w${'' | "'" | '2'}`
 
-// A wide turn says the same as the plain one, about two layers instead of one.
+// A wide turn says the same as the plain one, about more layers than one.
 const two: Record<string, [one: Line, two: Line]> = {
   U: [['the top', 'die obere Reihe'], ['the top two rows', 'die oberen zwei Reihen']],
   D: [['the bottom', 'die untere Reihe'], ['the bottom two rows', 'die unteren zwei Reihen']],
@@ -465,9 +465,11 @@ const two: Record<string, [one: Line, two: Line]> = {
 }
 export function phrase(key: Cue | Wide): Line {
   if (key in lines) return lines[key as Cue]
-  const [one, both] = two[key[0]]
-  const [en, de] = lines[key.replace('w', '') as Move]
-  return [en.replace(one[0], both[0]), de.replace(one[1], both[1])]
+  const move = key.replace(/[3w]/g, '') as Move
+  const [one, both] = two[move[0]]
+  const more = key[0] === '3' ? [both[0].replace('two', 'three'), both[1].replace('zwei', 'drei')] : both
+  const [en, de] = lines[move]
+  return [en.replace(one[0], more[0]), de.replace(one[1], more[1])]
 }
 
 export const stages: Cue[] = ['stage0', 'stage1', 'stage2', 'stage3', 'stage4', 'stage5', 'stage6']

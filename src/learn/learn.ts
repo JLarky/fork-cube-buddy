@@ -1,5 +1,5 @@
 import './learn.css'
-import { solved, startOf, type Engine } from '../engine'
+import { solved, startOf, type Engine, type RGB } from '../engine'
 import { halfway, type CubeOptions } from '../cube'
 import { hero } from '../home'
 import type { Cue } from '../lines'
@@ -27,6 +27,14 @@ type Callbacks = {
 // back to a page from before brings back how far we were then.
 type Run = { cube?: Cube }
 let latest: Run = {}
+
+// Begin with this cube. Returns its page.
+export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft) {
+  const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup }
+  save(engine, { cube, draft: undefined })
+  latest = {}
+  return address(cube)
+}
 
 // The new lessons, built from scratch next to the old ones (lessons.ts and
 // teach.ts). So far: enter a cube, keep it, show it. Every page opens from its
@@ -270,12 +278,11 @@ export class Learn {
             save(this.engine, { draft: undefined })
             return this.observed({ status: 'got', state: start })
           }
-          const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: this.setup!.save() }
-          save(this.engine, { cube, draft: undefined })
-          this.run = latest = {}
+          const path = learnCube(this.engine, start, palette, this.setup!.save())
+          this.run = latest
           this.setup!.dispose()
           this.setup = undefined
-          this.go(address(cube))
+          this.go(path)
         },
         jump: () => {}, // only for checks against a plan
       },
