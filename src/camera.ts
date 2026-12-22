@@ -11,7 +11,7 @@ const sizeOf = (image: HTMLVideoElement | ImageBitmap) =>
 function crop(image: HTMLVideoElement | ImageBitmap, contain = false, side = size, area: Area = { x: 0.5, y: 0.5, side: 1 }) {
   if (canvas.width !== side) canvas.width = canvas.height = side
   const [w, h] = sizeOf(image)
-  // Match object-fit:cover in the scanner and contain for live mode and photos.
+  // Match object-fit:cover in the scanner and big Live (same square as Zoom), contain elsewhere.
   const all = contain ? Math.max(w, h) : Math.min(w, h)
   const s = all * area.side
   ctx.fillStyle = '#171a20'
@@ -202,10 +202,10 @@ export class Camera<T extends Detection | Corner = Detection> {
       try {
         const { corners, big } = this
         const look = this.zoom?.look
-        const frame = crop(video, live, live || corners || big ? liveSize : size, look?.area)
+        const frame = crop(video, live && !big, live || corners || big ? liveSize : size, look?.area)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
-        const detail = live && !corners ? crop(video, true, liveSize, { x: 0.5, y: 0.5, side: 0.5 }) : undefined
+        const detail = live && !corners && !big ? crop(video, true, liveSize, { x: 0.5, y: 0.5, side: 0.5 }) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
         worker.postMessage({ frame, live, detail, corners, big, look }, transfer)

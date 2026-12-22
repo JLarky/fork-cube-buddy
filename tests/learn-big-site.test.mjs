@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
@@ -92,5 +93,128 @@ for (const n of [5, 7]) {
     await press('ArrowRight')
     await step('review')
     assert.equal(await state(), result)
+  })
+}
+
+// Send real pixels through the camera worker, including detectBig and Zoom.
+// Only one square side is ever in view.
+for (const n of [5, 7]) {
+  test(`Live on a ${n}x${n} confirms the hold, rejects a wrong turn and follows one visible side`, async () => {
+    await page.setViewportSize(n === 5 ? { width: 1440, height: 900 } : { width: 390, height: 844 })
+    const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+    const { hold, states, moves } = whiteLine(start, n)
+    const { turnBig } = (await runnerImport('./src/big-moves.ts', { configFile: false })).module
+    const { defaultPalette } = (await runnerImport('./src/palette.ts', { configFile: false })).module
+    const { camera, see, faces } = await import('./cube-view.mjs')
+    const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+    const show = async (at, face = 'U', turns = 0) => {
+      const outer = n === 7 ? 1.5 : 1
+      const { colors } = see(camera({ [face]: 1 }, 0), at, face, paints, { turns, outer })
+      await page.evaluate(({ colors, outer, n }) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 480
+        const pen = canvas.getContext('2d')
+        pen.fillStyle = '#888'
+        pen.fillRect(0, 0, 480, 480)
+        const width = n === 5 ? 60 : 40
+        const edge = i => 240 + (i - n / 2 + (i === 0 ? 1 - outer : i === n ? outer - 1 : 0)) * width
+        pen.fillStyle = '#171717'
+        pen.fillRect(edge(0), edge(0), edge(n) - edge(0), edge(n) - edge(0))
+        colors.forEach((rgb, i) => {
+          const x = i % n, y = Math.floor(i / n)
+          pen.fillStyle = 'rgb(' + rgb.join(',') + ')'
+          pen.beginPath()
+          pen.roundRect(edge(x) + 2, edge(y) + 2, edge(x + 1) - edge(x) - 4, edge(y + 1) - edge(y) - 4, 5)
+          pen.fill()
+        })
+        window.picture = canvas
+      }, { colors, outer, n })
+    }
+
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
+    await page.waitForSelector('.white-line')
+    await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      const pen = canvas.getContext('2d')
+      setInterval(() => window.picture && pen.drawImage(window.picture, 0, 0), 45)
+      navigator.mediaDevices.getUserMedia = async () => canvas.captureStream(20)
+      navigator.mediaDevices.enumerateDevices = async () => []
+    })
+    await show(states[0], 'F', 2)
+    await click('learn-live')
+    await page.waitForSelector('.live-feed video')
+    await page.waitForTimeout(850)
+    assert.ok(page.url().endsWith('/hold'), 'upside down')
+    await click('learn-record')
+    await page.waitForSelector('.record.on')
+    await show(states[0], 'F')
+    await step('0')
+    await show(states[1], 'F')
+    await page.waitForSelector('.live-panel[data-phase=show]')
+    assert.match(await page.locator('.live-status').innerText(), /white center/)
+    await page.waitForTimeout(650)
+    assert.ok(page.url().endsWith('/0'), 'only the spinning face was visible')
+    assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
+    await show(turnBig(states[0], 'R'))
+    await page.waitForSelector('.live-panel[data-phase=lost]')
+    assert.ok(page.url().endsWith('/0'), 'wrong turn')
+    await show(states[1], 'U', 1)
+    if (moves.length > 1) {
+      await step('1')
+      await show(states[2])
+      await step('2')
+      await show(states[3])
+    }
+    await step('done')
+    const movie = page.waitForEvent('download', file => /\.(webm|mp4)$/.test(file.suggestedFilename()))
+    const notes = page.waitForEvent('download', file => file.suggestedFilename().endsWith('.json'))
+    await click('learn-record')
+    const replay = async file => {
+      const result = execFileSync(process.execPath, ['scripts/replay-learn-big-live.mjs', await file.path()], { encoding: 'utf8' })
+      assert.match(result, /differences: 0/)
+    }
+    await replay(await notes)
+    assert.ok((await readFile(await (await movie).path())).length > 0)
+    const download = page.waitForEvent('download')
+    await click('learn-log')
+    const file = await download
+    await replay(file)
+    const log = JSON.parse(await readFile(await file.path(), 'utf8'))
+    assert.equal(log.n, n)
+    assert.equal(log.frames.filter(f => f.decision.advance).length, 1 + moves.length)
+    assert.ok(log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
+    await press('Space')
+    await step('review')
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
+    await show(states[0], 'F', 2)
+    await click('learn-live')
+    if (n === 7) {
+      await press('Space')
+      await step('0')
+      await show(states[2])
+      await step('2')
+      await show(states[0], 'F', 2)
+      for (const name of ['1', '0', 'hold']) {
+        await press('ArrowLeft')
+        await step(name)
+      }
+    }
+    for (let i = 0; i < moves.length; i++) {
+      await press('Space')
+      await step(String(i))
+    }
+    await press('Space')
+    await step('done')
+    await page.goBack()
+    await step(String(moves.length - 1))
+    await page.waitForSelector('.live-panel')
+    await page.goForward()
+    await step('done')
+    for (let i = 0; i <= moves.length; i++) await press('ArrowLeft')
+    await step('hold')
+    await click('learn-rescan')
+    await page.waitForSelector('.big-scan')
+    await click('cancel')
   })
 }

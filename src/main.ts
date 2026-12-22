@@ -149,7 +149,7 @@ const scramble2 = engine.apply(solved2, "R U2 F' R U' F2 R' U R2 F")
 const navigation = new Navigation(openAnchor)
 
 function closeSection() {
-  if (!(section instanceof Library || section instanceof BigLearn)) section?.dispose()
+  if (!(section instanceof Library)) section?.dispose()
   section = undefined
 }
 function leavePage(withinGuide = false) {
@@ -274,6 +274,7 @@ function rememberPage() {
     hunting: { ...hunting },
   }
   navigation.show(pageName(), () => {
+    if (section instanceof BigLearn && saved.section instanceof BigLearn && section.restoreLive(saved.section)) return
     // A browser Back from an in-guide example is still the same camera session.
     leavePage(
       !!session &&
@@ -1308,6 +1309,11 @@ document.addEventListener('click', (e) => {
   if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
     return setupPll(section, action)
+  if (section instanceof BigLearn && action === 'learn-rescan') {
+    closeSection()
+    view = 'solver'
+    return openSetup('scan')
+  }
   if (section) return section.action(action)
   if (pllSetup && (action === 'pll-practice' || action === 'pll-cancel'))
     return returnToSpeed(action === 'pll-practice')
@@ -1548,7 +1554,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => {
-  if (!(section instanceof Library || section instanceof BigLearn)) section?.dispose()
+  if (!(section instanceof Library)) section?.dispose()
   stopLive()
   closeSetup()
   speak([])

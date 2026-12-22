@@ -41,9 +41,10 @@ export class Recording {
     private tick: (time?: string) => void, // without a time it's over
     private log: (since: number) => object,
     private earlier: object,
+    prefix = 'cross',
   ) {
     this.here = from
-    this.name = 'cross-' + nameTime()
+    this.name = prefix + '-' + nameTime()
     this.recorder = new MediaRecorder(stream, { mimeType: videoType(), videoBitsPerSecond: 8_000_000 })
     this.recorder.ondataavailable = ({ data }) => this.chunks.push(data)
     // This also comes when the camera goes away.

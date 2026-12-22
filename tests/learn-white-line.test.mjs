@@ -5,6 +5,7 @@ import { runnerImport } from 'vite'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport(file, { configFile: false })).module
 const { whiteLine } = await load('./src/learn/white-line.ts')
+const { checkable, rivals } = await load('./src/learn/big-visibility.ts')
 const { randomTurns } = await load('./src/shuffle.ts')
 const { turnBig, parse } = await load('./src/big-moves.ts')
 
@@ -34,6 +35,9 @@ for (const n of [5, 7]) {
         assert.equal(at[middle], 'U')
         if (i) {
           assert.equal(at, turnBig(states[i - 1], moves[i - 1]))
+          const others = rivals(n, states[i - 1], moves[i - 1])
+          assert.ok(['U', 'F'].some(face => checkable(face, states[i - 1], at, others)),
+            `cube ${k}, turn ${i} needs a hidden side`)
           const onTop = s => s < n * n
           assert.ok(marks[i].filter(onTop).length >= marks[i - 1].filter(onTop).length)
           assert.ok(focus[i - 1].length && focus[i - 1].every(s => marks[i - 1].includes(s)))

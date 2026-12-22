@@ -6,6 +6,7 @@ import type { Move, Wide } from '../lines'
 import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
+import { BigLive } from './big-live'
 import { whiteLine, type WhiteLine } from './white-line'
 
 type Review = (state: string, palette?: RGB[]) => void
@@ -53,6 +54,7 @@ function purpose({ marks, moves, n, states, focus }: WhiteLine, index: number) {
 // The deterministic plan and all its pictures are shared across snapshots.
 export class BigLearn {
   private replay = false
+  private live?: BigLive
 
   constructor(
     private plan: WhiteLine,
@@ -83,7 +85,34 @@ export class BigLearn {
     return new BigLearn(this.plan, this.redraw, this.review, this.palette, this.index)
   }
 
+  // History can also arrive between two quick Left presses. Stay in
+  // the running camera session while navigating within this same lesson.
+  restoreLive(saved: BigLearn) {
+    if (!this.live || saved.plan !== this.plan) return false
+    this.index = saved.index
+    this.replay = false
+    this.redraw()
+    return true
+  }
+
+  dispose() {
+    this.live?.dispose()
+    this.live = undefined
+  }
+
   action(action: string) {
+    if (action === 'learn-log') return this.live?.save()
+    if (action === 'learn-record') return this.live?.record()
+    if (action === 'learn-flip') return this.live?.flip()
+    if (action === 'learn-live') {
+      if (this.live) this.dispose()
+      else this.live = new BigLive(this.plan.n, this.palette, count => {
+        this.index += count
+        this.replay = false
+        this.redraw()
+      })
+      return this.redraw()
+    }
     if (action === 'line-back') {
       if (this.index < 0) return this.review(this.plan.start, this.palette)
       this.index--
@@ -119,6 +148,10 @@ export class BigLearn {
     const replay = btn('line-again', t('Show me again', 'Nochmal zeigen'), 'RotateCcw')
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
+      <div class="learn-live">
+        ${this.live ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
+        <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>
+      </div>
       <div class="line-steps"><b>${size}</b>
         <span ${holding ? 'aria-current="step"' : ''}>${holding ? dot('U') : icon('Check', 17)}${t('White center', 'Weiße Mitte')}</span>
         <span ${holding ? '' : 'aria-current="step"'}>${done ? icon('Check', 17) : ''}${t('First line', 'Erste Linie')}</span>
@@ -126,6 +159,7 @@ export class BigLearn {
       ${move ? `<p class="plan">${turns}</p>` : ''}
       <h2>${title}</h2><p>${text}</p>
       ${holding ? '' : `<small>${dot('U')}${t('White on top', 'Weiß oben')} · ${dot(hold[1])}${t(front + ' in front', front + ' vorne')}</small>`}
+      ${this.live && !done ? `<small class="match">${t('Keep the white top and the front towards the camera.', 'Halte die weiße Oberseite und die Vorderseite zur Kamera.')}</small>` : ''}
       <div class="cubes">
         <div class="stage"><div id="model"></div></div>
         <div class="small-views">
@@ -135,6 +169,10 @@ export class BigLearn {
       </div>
       <div class="row">${done ? '' : replay}${next('line-next', label)}</div>
     </section>`
+    this.live?.show($('.white-line .cubes'), {
+      phase: holding ? 'grasp' : done ? 'done' : 'turn',
+      state: states[index], hold, move, nextMoves: move ? moves.slice(index + 1, index + 2) : undefined,
+    }, this.page)
     const top = $('.line-top .grid')
     for (let row = 1; row < n - 1; row++) {
       const slot = row * n + (n >> 1)

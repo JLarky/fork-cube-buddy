@@ -1,11 +1,7 @@
 import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
+import { checkable, lineTurns, rivals } from './big-visibility'
 import type { Big } from '../size'
-
-const moves = (n: Big) => [...'FRULDB'].flatMap(f =>
-  [f, f + 'w', '2' + f, ...(n === 7 ? ['3' + f + 'w', '3' + f] : [])]
-    .flatMap(base => ['', "'", '2'].map(tail => base + tail)),
-)
 
 // A piece one step from a fixed middle can only go to one of 24 such
 // places (four per face). So can a piece two steps away, independently.
@@ -38,7 +34,7 @@ function orbit(n: Big, distance: number, permutations: string[]) {
 }
 
 function search(n: Big) {
-  const turns = moves(n)
+  const turns = lineTurns(n)
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(move => turnBig(labels, move))
   const inner = orbit(n, 1, permutations)
@@ -115,10 +111,16 @@ export function whiteLine(start: string, n: Big) {
   const middle = (n * n - 1) / 2
   const plans = [[], ['y'], ["y'"], ['y2']].map(rotation => {
     const state = turnBig(start, ...rotation)
-    return { ...find(state), state, rotation, hold: 'U' + state[2 * n * n + middle] }
+    const plan = find(state)
+    const states = traceBig(state, plan.moves)
+    return { ...plan, states, rotation, hold: 'U' + state[2 * n * n + middle] }
   })
-  const { state, rotation, hold, moves, marks, focus } = plans.sort((a, b) => a.cost - b.cost)[0]
-  const states = traceBig(state, moves)
+  plans.sort((a, b) => a.cost - b.cost)
+  const visible = plans.find(({ states, moves }) => moves.every((move, i) => {
+    const others = rivals(n, states[i], move)
+    return ['U', 'F'].some(f => checkable(f, states[i], states[i + 1], others))
+  }))
+  const { states, rotation, hold, moves, marks, focus } = visible ?? plans[0]
   const result = turnBig(states.at(-1)!, ...rotation.map(inverseOf))
   return { start, n, hold, moves, marks, focus, states, result }
 }
