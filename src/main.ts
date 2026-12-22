@@ -73,6 +73,8 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
+import { BigLearn } from './learn/big-learn'
+import { whiteLine } from './learn/white-line'
 import { Learn, learnCube } from './learn/learn'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
@@ -118,7 +120,7 @@ let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | unde
 let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | Speed | Learn | PosePage | undefined
+let section: Library | Speed | Learn | BigLearn | PosePage | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
 let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
@@ -147,7 +149,7 @@ const scramble2 = engine.apply(solved2, "R U2 F' R U' F2 R' U R2 F")
 const navigation = new Navigation(openAnchor)
 
 function closeSection() {
-  if (!(section instanceof Library)) section?.dispose()
+  if (!(section instanceof Library || section instanceof BigLearn)) section?.dispose()
   section = undefined
 }
 function leavePage(withinGuide = false) {
@@ -176,6 +178,8 @@ function openAnchor(name: string) {
   } else if (first === '2x2') {
     name = rest.join('/')
     setSize(['', 'solver', 'patterns', 'patterns/undo', 'colors'].includes(name) ? 2 : 3)
+  } else if (first === 'learn' && (rest[0] === '5x5' || rest[0] === '7x7')) {
+    setSize(rest[0] === '5x5' ? 5 : 7)
   } else if (name) setSize(3)
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
@@ -183,7 +187,10 @@ function openAnchor(name: string) {
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
   if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
-  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
+  if (place === 'learn' && bigSize()) {
+    section = BigLearn.open(engine, bigSize()!, path.slice(1), render, finishBigLesson)
+    if (!section) view = 'solver'
+  } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -194,6 +201,12 @@ function openAnchor(name: string) {
       cube: { start: solvedCube(), practice: false, index: 0 },
     }
   }
+  render()
+}
+
+function finishBigLesson(start: string, palette?: Progress['palette']) {
+  closeSection()
+  reviewCube({ start, palette, index: 0, practice: false })
   render()
 }
 
@@ -208,10 +221,16 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck) {
   }
   const shuffle = (start: string, palette?: Progress['palette']) =>
     startShuffle({ start, practice: false, index: 0, palette })
-  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump }, n, check, manual)
+  const learn = (state: string, palette?: Progress['palette']) => {
+    leavePage()
+    section = new BigLearn(whiteLine(state, n), render, finishBigLesson, palette)
+    render()
+  }
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual)
 }
 
 function pageName() {
+  if (section instanceof BigLearn) return section.page
   if (setup instanceof BigSetup) return setup.page
   const name = screenName()
   if (size() === 3) return name
@@ -743,7 +762,7 @@ function render() {
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (section instanceof PosePage) return section.mount(main)
-  if (section instanceof Learn) return section.mount(show)
+  if (section instanceof Learn || section instanceof BigLearn) return section.mount(show)
   if (section) {
     main.innerHTML = section.render()
     if (section instanceof Speed)
@@ -1227,7 +1246,7 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) button.click()
     return
   }
-  if (section instanceof Learn) {
+  if (section instanceof Learn || section instanceof BigLearn) {
     // Every screen has one way forward. The camera or review pages don't.
     const button = main.querySelector<HTMLButtonElement>(
       e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary',
@@ -1277,7 +1296,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if ((section instanceof Learn || setup?.page.endsWith('/record')) && e.detail) control.blur()
+  if ((section instanceof Learn || section instanceof BigLearn || setup?.page.endsWith('/record')) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1529,7 +1548,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => {
-  if (!(section instanceof Library)) section?.dispose()
+  if (!(section instanceof Library || section instanceof BigLearn)) section?.dispose()
   stopLive()
   closeSetup()
   speak([])

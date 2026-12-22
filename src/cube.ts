@@ -21,6 +21,7 @@ export type CubeOptions = {
   selectable?: string[]
   onPick?: (piece: string) => void
   marks?: Mark[]
+  markedTiles?: number[] // big centers share colors, so point by sticker index
   spot?: { at: string; ride?: boolean }
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
@@ -672,6 +673,7 @@ export class Cube {
       selectable,
       onPick,
       marks = [],
+      markedTiles,
       spot,
       look = [0, 0],
       glide = false,
@@ -743,9 +745,10 @@ export class Cube {
       // Mark pieces with outlines only. Every sticker must still match the physical cube.
       const tone = tones.get(ids[i])
       const marked = ids[i] === target || tone !== undefined || (this.picker?.outlined && this.picker.ids[i])
+      const tile = markedTiles && stickers.some(s => markedTiles.includes(s.index))
       const matchingCenter = stickers.length === 1 && target?.includes(ids[i])
-      borders.setX(i, marked ? 0.05 : matchingCenter ? 0.018 : 0)
-      inks.setX(i, tone ?? 0)
+      borders.setX(i, tile ? 0.10 : marked ? 0.05 : matchingCenter ? 0.018 : 0)
+      inks.setX(i, tile ? 1 : tone ?? 0)
       for (const { axis, index } of stickers) {
         const color = new T.Color((!kept || kept.has(ids[i]) ? COLORS[state[index]] : undefined) ?? COLORS['?'])
         paints[axis].setXYZ(i, color.r, color.g, color.b)

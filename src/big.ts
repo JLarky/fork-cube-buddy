@@ -35,6 +35,7 @@ export type BigCallbacks = {
   cancel: () => void
   show: (state: string, options?: CubeOptions) => void
   begin: (progress: Progress) => void
+  learn: (state: string, palette?: RGB[]) => void
   shuffle: (start: string, palette?: RGB[]) => void
   jump: (index: number) => void
 }
@@ -414,6 +415,7 @@ export class BigSetup {
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
       ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
+      ${problems.length || this.check ? '' : btn('big-learn', t('Learn v2 · First white line', 'Learn v2 · Erste weiße Linie'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${problems.length || this.check ? onward() : ''}
@@ -578,6 +580,7 @@ export class BigSetup {
   action(a: string) {
     if (this.film) return this.film.action(a)
     if (a === 'cancel') return this.cb.cancel()
+    if (a === 'big-learn') return this.cb.learn(this.state, this.centers)
     if (a === 'big-record') {
       this.mode = 'record'
       return this.render()
