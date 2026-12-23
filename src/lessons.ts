@@ -1,7 +1,7 @@
 import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from './engine'
 import { colorName, t } from './ui'
 import { turnBig } from './big-moves'
-import { phrase, type Move, type Cue, type Wide } from './lines'
+import { phrase, type Move, type Cue, type LayerMove } from './lines'
 import type { Drill } from './practice'
 import { findPattern } from './patterns'
 import { pieceLocation } from './cube'
@@ -13,8 +13,8 @@ export type Turn = {
   stage: number
   goal: string
   piece: string
-  move: Move | Wide // canonical for simulation, rendering and live matching
-  local: Move | Wide // relative to the centers the child is holding up and in front
+  move: Move | LayerMove // canonical for simulation, rendering and live matching
+  local: Move | LayerMove // relative to the centers the child is holding up and in front
   trick?: Trick
   guided?: Trick // explanation only; never change the guide’s grip or route
   beat?: Beat
@@ -57,7 +57,7 @@ export function plan(engine: Engine, progress: Progress) {
   for (const { moves, stage, goal, piece, trick } of lessons) {
     if (!moves) continue
     const group = moves.split(' ')
-    if (group.some((move) => !(big ? /^(3?[URFDLB]w|[URFDLB])['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
+    if (group.some((move) => !(big ? /^(3?[URFDLB]w|[23]?[URFDLB])['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
     const start = timeline.length - 1
     for (const move of group)
       timeline.push(big ? turnBig(timeline.at(-1)!, move) : engine.apply(timeline.at(-1)!, move))
@@ -263,7 +263,7 @@ export function explain(turn: Turn, before: string, after: string) {
   throw Error('Unknown lesson')
 }
 
-export function instruction(move: Move | Wide) {
+export function instruction(move: Move | LayerMove) {
   const [en, de] = phrase(move)
   return t(en, de)
 }

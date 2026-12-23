@@ -124,7 +124,45 @@ test('no route for a state that is no 5x5', async () => {
     assert.deepEqual((await search(state, n)).routes, [null])
     assert.equal(running, 0)
   }
-  assert.ok(big.solvable(5) && !big.solvable(7))
+  assert.ok(big.solvable(5) && big.solvable(7) && !big.solvable(6))
+})
+
+test('7x7 solutions replay with the player, including stripes and parity in each orbit', async () => {
+  const { module: { turnBig } } = await runnerImport('./src/big-moves.ts', { configFile: false })
+  const home = [...cube.faces].map(f => f.repeat(49)).join('')
+  const check = async (state, exact) => {
+    const { routes, progress } = await search(state, 7)
+    assert.equal(running, 0)
+    assert.deepEqual(progress, [...progress].sort((a, b) => a - b))
+    assert.equal(progress.at(-1), 1)
+    for (const { stages } of routes) {
+      const turns = stages.flatMap(s => s.moves)
+      assert.equal(turnBig(state, ...turns), home)
+      if (exact !== undefined) assert.equal(turns.length, exact)
+      assert.equal(stages.at(-1).kind, 'finish')
+      assert.ok(stages.at(-1).moves.every(m => /^[URFDLB]['2]?$/.test(m)))
+      assert.ok(stages.slice(0, -1).every(s => s.kind === 'reduce'))
+    }
+  }
+  await check(home, 0)
+  for (const m of ['U', 'Fw2', "3Bw'", '2R2', "3D'"]) await check(turnBig(home, m), 1)
+  await check(turnBig(home, ..."3F' 5F' 3U 5U 2F2 6F2 2R' 4R' 6R' x".split(' ')))
+  // Exchange two same-edge wings at both depths. Each pair looks flipped.
+  const tiles = [...home]
+  for (const x of [1, 2, 4, 5]) {
+    tiles[42 + x] = 'F'
+    tiles[98 + x] = 'U'
+  }
+  await check(tiles.join(''))
+  // One swap in each oblique orbit. Equal-colour centres absorb odd parity.
+  const centers = [...home]
+  for (const i of [9, 11]) {
+    centers[i] = 'R'
+    centers[49 + i] = 'U'
+  }
+  await check(centers.join(''))
+  centers[9] = 'U'
+  assert.deepEqual((await search(centers.join(''), 7)).routes, [null])
 })
 
 test('a cancelled search stays silent', async () => {
