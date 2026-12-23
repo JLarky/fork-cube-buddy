@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 
-const { whiteLine } = (await runnerImport('./src/learn/white-line.ts', { configFile: false })).module
+const { whiteCenter } = (await runnerImport('./src/learn/white-center.ts', { configFile: false })).module
+const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
 let server, browser, page
 const errors = []
 const press = key => page.keyboard.press(key)
@@ -47,7 +48,7 @@ for (const n of [5, 7]) {
     let plan
     do {
       await click('randomize')
-      plan = whiteLine(await state(), n)
+      plan = whiteCenter(await state(), n)
     } while (!plan.moves.length)
     await click('big-learn')
     const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/`
@@ -61,7 +62,8 @@ for (const n of [5, 7]) {
     }
     await press('Space')
     await step('done')
-    assert.match(await page.locator('main h2').innerText(), /first white line is done/)
+    assert.match(await page.locator('main h2').innerText(), /white center is done/)
+    assert.equal(await page.locator('.line-top .target').count(), (n - 2) ** 2)
     await press('Space')
     await step('review')
     assert.equal(await state(), plan.result)
@@ -69,7 +71,7 @@ for (const n of [5, 7]) {
 
   test(`${n}x${n} lesson links, reload, Back and arrow keys`, async () => {
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-    const { hold, moves, result } = whiteLine(start, n)
+    const { hold, moves, result } = whiteCenter(start, n)
     const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/`
     await page.goto(url + 'hold')
     await page.waitForSelector('.white-line')
@@ -87,7 +89,18 @@ for (const n of [5, 7]) {
     await press('ArrowLeft')
     await step('review')
     assert.equal(await state(), start)
-    await click('big-learn')
+    await page.goto(url + (moves.length - 1))
+    await page.waitForSelector('.white-line')
+    await page.reload()
+    await page.waitForSelector('.white-line')
+    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /Lift the whole line/)
+    await click('line-again')
+    assert.equal(page.url(), url + (moves.length - 1))
+    await page.locator('#language').selectOption('de')
+    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Spalte/)
+    await page.locator('#language').selectOption('en')
+    await click('line-restart')
+    await step('hold')
     for (let i = 0; i <= moves.length; i++) await press('ArrowRight')
     await step('done')
     await press('ArrowRight')
@@ -100,9 +113,10 @@ for (const n of [5, 7]) {
 // Only one square side is ever in view.
 for (const n of [5, 7]) {
   test(`Live on a ${n}x${n} confirms the hold, rejects a wrong turn and follows one visible side`, async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize(n === 5 ? { width: 1440, height: 900 } : { width: 390, height: 844 })
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-    const { hold, states, moves } = whiteLine(start, n)
+    const { hold, states, moves } = whiteCenter(start, n)
     const { turnBig } = (await runnerImport('./src/big-moves.ts', { configFile: false })).module
     const { defaultPalette } = (await runnerImport('./src/palette.ts', { configFile: false })).module
     const { camera, see, faces } = await import('./cube-view.mjs')
@@ -160,11 +174,13 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-panel[data-phase=lost]')
     assert.ok(page.url().endsWith('/0'), 'wrong turn')
     await show(states[1], 'U', 1)
-    if (moves.length > 1) {
-      await step('1')
-      await show(states[2])
-      await step('2')
-      await show(states[3])
+    for (let i = 1; i < moves.length; i++) {
+      await step(String(i))
+      const state = states[i]
+      const { show: color } = new BigFollow({ state, hold, move: moves[i], phase: 'turn' }).prompt()
+      const face = [...faces].find((_, j) => state[j * n * n + (n * n >> 1)] === color)
+      assert.ok(face, `no visible side for turn ${i}`)
+      await show(states[i + 1], face)
     }
     await step('done')
     const movie = page.waitForEvent('download', file => /\.(webm|mp4)$/.test(file.suggestedFilename()))

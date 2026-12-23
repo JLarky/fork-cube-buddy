@@ -122,7 +122,7 @@ export function whiteLine(start: string, n: Big) {
   }))
   const { states, rotation, hold, moves, marks, focus } = visible ?? plans[0]
   const result = turnBig(states.at(-1)!, ...rotation.map(inverseOf))
-  return { start, n, hold, moves, marks, focus, states, result }
+  return { start, n, hold, moves, marks, focus, states, result, rotation }
 }
 
 export type WhiteLine = ReturnType<typeof whiteLine>
