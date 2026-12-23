@@ -1,4 +1,5 @@
 import type { Quaternion } from 'three'
+import { isRear } from '../camera'
 import { faces, type RGB } from '../engine'
 import { defaultPalette } from '../palette'
 import type { Name } from '../pose/pipeline'
@@ -46,12 +47,7 @@ export class Hands {
   private start = () => {
     if (this.stop) return
     const track = (this.video.srcObject as MediaStream | null)?.getVideoTracks()[0]
-    const mode = track?.getSettings().facingMode
-    const rear = mode
-      ? mode === 'environment'
-      : /rear|back|environment/i.test(track?.label ?? '') ||
-        (/Android|iPhone|iPad/.test(navigator.userAgent) && localStorage.facing === 'environment')
-    this.view = new View(rear)
+    this.view = new View(isRear(track))
     this.stop = watch(
       this.video,
       3,
