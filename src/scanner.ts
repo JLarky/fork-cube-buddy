@@ -1,8 +1,8 @@
 import type { Cue } from './lines'
 import { bigPhoto, Camera, liveSize, photo, size } from './camera'
-import { displayCorrection, hex, scanPreview } from './palette'
-import { type Detection, type Engine, type RGB } from './engine'
-import { centerOf, outline } from './tracker'
+import { displayCorrection, hex, painted, scanPreview } from './palette'
+import { faces, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { centerOf, halfTurn, outline, ring, type Seen, type Tracker } from './tracker'
 import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -22,7 +22,103 @@ export type Prompt = {
   loose?: string // sides that may be turned another way
 }
 
-export type Advice = { text: string; edge?: [number, number][] } // `edge` leads to the side to show
+type Advice = { text: string; edge?: [number, number][] } // `edge` leads to the side to show
+
+// A color inside a sentence. German color names are nouns.
+const paint = (f: string, start = false) => (start ? colorName(f) : t(colorName(f).toLowerCase(), colorName(f)))
+
+// The colors fit more than one cube. Show the best shared edge, but
+// recognize any useful pair the camera sees while the cube is turning.
+export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], retaking = false): Prompt {
+  const { loose, seam: both } = draft
+  const open = loose.length === 1 ? loose : ''
+  const [a, b] = [...both].map((f) => paint(f))
+  const hint = open ? t(
+    `Show the side with the ${paint(open)} center together with any side next to it.`,
+    `Zeig die Seite mit der Mitte in ${paint(open)} zusammen mit irgendeiner Seite daneben.`,
+  ) : t(
+    `Hold your cube like the small one, with the ${a} and ${b} centers in view.`,
+    `Halte deinen Würfel wie den kleinen, mit den Mitten in ${a} und ${b} zur Kamera.`,
+  )
+  const samples = painted(draft.state, centers)
+  return {
+    samples, centers, both, loose, hint, advice, retaking,
+    title: t('Show two sides at once', 'Zeig zwei Seiten zugleich'),
+    target: both[0],
+    cues: ['tilt'],
+    asked: open || both,
+    several: true,
+    uncertain: '',
+  }
+
+  // Six sides are read, but some may be turned another way. Seeing one of
+  // those next to any neighbor tells; seeing two settled sides doesn't.
+  function advice(mirrored: boolean): Advice {
+    const { seen, joined } = tracker
+    const sides = seen.map((s) => s.face)
+    const helps = (a: string, b: string) => ring[a].includes(b) && (loose.includes(a) || loose.includes(b))
+    const list = (faces: Iterable<string>) => [...faces].map((f) => paint(f)).join(t(' and ', ' und '))
+    if (sides.some((a) => sides.some((b) => helps(a, b))))
+      return {
+        text: joined
+          ? t(`${paint(sides[0], true)} and ${list(sides.slice(1))}! Hold it there…`, `${list(sides)}! Halt ihn so…`)
+          : t('Almost! Show both sides equally.', 'Fast! Zeig beide Seiten gleich gut.'),
+      }
+    if (open && sides.includes(open))
+      return {
+        text: t(
+          `I see ${paint(open)}. Now tilt it until a side next to it shows too.`,
+          `Ich sehe ${paint(open)}. Kipp ihn, bis auch eine Seite daneben zu sehen ist.`,
+        ),
+      }
+    // The side to add: the other one asked for or, on a big cube, any that
+    // helps. On a 3x3 another pair may leave one more picture to take.
+    const need = (a: string) =>
+      open ? (helps(a, open) ? open : '')
+        : both.includes(a) ? both.replace(a, '')
+        : draft.state.length > 54 ? ([...both, ...faces].find((b) => helps(a, b)) ?? '') : ''
+    const near = seen.filter((s) => need(s.face))
+    const from = open
+      ? (near.find((s) => direction(s, open, mirrored)) ?? near[0])
+      : (near.find((s) => both.includes(s.face)) ?? near[0])
+    const wanted = open ? t(`${paint(open)} with a side next to it`, `${paint(open)} mit einer Seite daneben`) : list(both)
+    if (!from)
+      return {
+        text: sides.length
+          ? t(`That’s ${list(sides)}. Now show ${wanted}.`, `Das ist ${list(sides)}. Zeig jetzt ${wanted}.`)
+          : t(`Now show ${wanted}.`, `Zeig jetzt ${wanted}.`),
+      }
+    const next = need(from.face)
+    const pair = open ? t(`${paint(open)} too`, `auch ${paint(open)}`) : list([from.face, next])
+    const { where = '', edge } = direction(from, next, mirrored) ?? {}
+    return {
+      edge,
+      text:
+        (sides.length > 1
+          ? t(`That’s ${list(sides)}. Now show ${pair}.`, `Das ist ${list(sides)}. Zeig jetzt ${pair}.`)
+          : t(`I see ${paint(from.face)}. Now tilt it until ${paint(next)} shows too.`, `Ich sehe ${paint(from.face)}. Kipp ihn, bis auch ${paint(next)} zu sehen ist.`)) +
+        (where && ` ${t(`${paint(next, true)} is ${where}.`, `${paint(next)} ist ${where}.`)}`),
+    }
+  }
+  // Where in the picture is the neighbor of a side whose turn is known?
+  function direction({ face, d, turns }: Seen, next: string, mirrored: boolean) {
+    // A side that looks the same upside down may be read either way.
+    // On a retake only the requested side is aligned to the saved pictures.
+    if (retaking || turns === undefined || loose.includes(face) || halfTurn(samples[face])) return
+    const i = (ring[face].indexOf(next) + 8 - turns - draft.rotations[faces.indexOf(face)]) % 4
+    const corners = outline(d.points, d.outer)
+    const edge = [corners[i], corners[(i + 1) % 4]]
+    const [x, y] = [0, 1].map((k) => (edge[0][k] + edge[1][k]) / 2 - corners.reduce((sum, p) => sum + p[k] / 4, 0))
+    const [small, large] = [Math.abs(x), Math.abs(y)].sort((a, b) => a - b)
+    const where =
+      small > 0.6 * large
+        ? t('at the marked edge', 'an der markierten Kante')
+        : Math.abs(y) > Math.abs(x)
+          ? y > 0 ? t('at the bottom', 'unten') : t('at the top', 'oben')
+          : x > 0 !== mirrored ? t('on the right', 'rechts') : t('on the left', 'links')
+    return { where, edge }
+  }
+}
 
 // Owns only the live view. A language or camera change must not discard the
 // observations that were already made by the tracker.

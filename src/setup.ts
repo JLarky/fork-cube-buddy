@@ -1,9 +1,9 @@
 import { lines, type Cue } from './lines'
-import { Scanner } from './scanner'
+import { Scanner, pairPrompt } from './scanner'
 import { Tracker, rotate, ring, type Tracked } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
-import { COLORS, colorCue, difference, measuredPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, difference, measuredPalette, missingColor, painted, usePalette } from './palette'
 import { search } from './search'
 import { mix3, mixCard, randomTurns } from './shuffle'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
@@ -162,6 +162,8 @@ export class Setup {
     const lastColor = !retaking && missing.length === 1 ? missingColor(this.samples) : undefined
     const centers = [...faces].map((f, i) => this.samples[f]?.[4] ?? this.check?.palette?.[i] ?? lastColor)
     if (!retaking) usePalette(centers)
+    const known = centers.filter((c): c is RGB => !!c)
+    if (this.draft?.seam) return this.scanner?.update(pairPrompt(this.draft, this.tracker, known, retaking))
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
       'Start on any side. Turn slowly and I’ll take the pictures.',
@@ -176,18 +178,12 @@ export class Setup {
       hint = t('Show me this side. Either way up works!', 'Zeig mir diese Seite. Egal, was oben ist!')
     } else if (this.draft) {
       target = this.draft.uncertain[0]
-      cues = this.draft.alternatives > 1 ? [colorCue('center', target), 'tilt'] : ['retry']
+      cues = ['retry']
       title = t('One more look', 'Noch ein Blick')
-      hint =
-        this.draft.alternatives > 1
-          ? t(
-              `Tilt the ${colorName(target).toLowerCase()} side so I can see the side next to it, too.`,
-              `Kipp den Würfel so, dass ich die Mitte in ${colorName(target)} und eine Seite daneben sehe.`,
-            )
-          : t(
-              'Turn slowly and keep the stickers uncovered. I’ll update the marked sides.',
-              'Dreh langsam und lass die Farben frei. Ich prüfe die markierten Seiten noch mal.',
-            )
+      hint = t(
+        'Show the marked sides again. Keep the colors clear.',
+        'Zeig die markierten Seiten noch mal. Lass die Farben frei.',
+      )
     } else if (missing.length <= 2) {
       target = missing[0]
       title =
@@ -218,21 +214,21 @@ export class Setup {
     }
     this.scanner?.update({
       samples: display,
-      centers: centers.filter((c): c is RGB => !!c),
+      centers: known,
       title,
       hint,
       cues,
       target,
       uncertain: this.draft?.uncertain,
+      several: !!this.draft && this.draft.alternatives > 1,
       retaking,
     })
   }
   private observe(views: Detection[], snapshot: boolean) {
-    this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
+    this.tracker.update(views, snapshot, !!this.draft?.uncertain)
     const tracked = this.tracker.samples
     if (this.retaking) {
       if (!tracked[this.face]) return
-      this.samples[this.face] = tracked[this.face]
     } else {
       const previous = this.samples
       this.samples = tracked
@@ -254,35 +250,44 @@ export class Setup {
   private assemble(snapshot: boolean) {
     // Match all six pictures at once. The initial solution can be ambiguous
     // (especially a nearly solved cube). Keep collecting shared edges then.
-    const up = this.retaking
-      ? [...faces].map((f) => (f === this.face ? '?' : ring[f][0])).join('')
-      : this.tracker.up
-    const ordered = [...faces].map((f) => this.samples[f])
+    // A retaken side has to fit the cube on screen, which may have been
+    // corrected by hand. Until it does, keep the old picture.
+    const { retaking, face } = this
+    let samples = retaking
+      ? { ...painted(this.state, this.centers!), [face]: this.tracker.samples[face] }
+      : this.samples
+    const anyWay = [...faces].map((f) => (retaking && f !== face ? ring[f][0] : '?')).join('')
+    const up = retaking ? anyWay.replace('?', this.tracker.up[faces.indexOf(face)]) : this.tracker.up
+    const ordered = [...faces].map((f) => samples[f])
     const key =
       up +
       ordered
         .flat(2)
         .map((x) => x >> 3)
         .join(',')
-    if (!snapshot && (key === this.lastAttempt || performance.now() < this.nextAttempt)) return
+    // A single frame may be the only one showing the requested edge.
+    const newEdge = this.draft?.seam && !this.lastAttempt.startsWith(up)
+    if (!snapshot && !newEdge && (key === this.lastAttempt || performance.now() < this.nextAttempt)) return
     this.nextAttempt = performance.now() + 360
     this.lastAttempt = key
     let result = this.engine.assemble(ordered.flat(), up)
-    if (!result.alternatives && up !== '??????' && !this.retaking) {
+    if (!result.alternatives && up !== anyWay) {
       // A poor edge fit must not override unambiguous sticker evidence.
-      const unconstrained = this.engine.assemble(ordered.flat(), '??????')
+      const unconstrained = this.engine.assemble(ordered.flat(), anyWay)
       if (unconstrained.alternatives) result = unconstrained
     }
-    if (!result.alternatives && !this.retaking) {
+    if (!result.alternatives && !retaking) {
       const alternate = this.tracker.alternateLayout(this.engine.assemble)
       if (alternate) {
-        this.samples = alternate.samples
+        samples = this.samples = alternate.samples
         result = alternate.result
       }
     }
     this.draft = result
-    if (result.alternatives === 1 || this.retaking) this.finishScan()
-    else this.prompt()
+    // One side can't clear up doubts about the others: check those by eye.
+    if (result.alternatives !== 1 && !(retaking && !result.seam)) return this.prompt()
+    this.samples = samples
+    this.finishScan()
   }
   private finishScan() {
     const result = this.draft!
@@ -502,7 +507,7 @@ export class Setup {
       }
       return
     }
-    if (a === 'review-scan' && this.draft) {
+    if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) {
       this.finishScan()
       return
     }
@@ -525,6 +530,7 @@ export class Setup {
       return
     }
     if (a === 'cancel' && this.retaking) {
+      this.draft = undefined
       this.retaking = false
       this.mode = 'paint'
       this.render()
