@@ -1,4 +1,4 @@
-import { faces, type RGB } from './engine'
+import { faces, side, type RGB } from './engine'
 import { names, type Cue } from './lines'
 
 // Solver letters describe positions, not pigments. Only use the illustrated
@@ -190,6 +190,10 @@ export function scanPreview(samples: Record<string, RGB[]>, centers: RGB[]) {
     return match && correct(match)
   }
 }
+
+// The sides of a known cube, as if seen in these colors.
+export const painted = (state: string, centers: RGB[]): Record<string, RGB[]> =>
+  Object.fromEntries([...faces].map((f) => [f, [...side(state, f)].map((c) => centers[faces.indexOf(c)])]))
 
 // Use all nine stickers in their final, solver-verified orientation. A logo,
 // reflection or shadow on one center shouldn't tint the whole virtual cube.

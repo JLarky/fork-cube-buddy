@@ -14,11 +14,57 @@ const CW: [usize; 9] = [6, 3, 0, 7, 4, 1, 8, 5, 2];
 pub struct Assembly {
     pub state: String,
     pub rotations: [u8; 6],
+    /// Sides with doubtful colors, even after accounting for camera roll.
     pub uncertain: String,
     pub alternatives: usize,
+    /// Sides whose rolls differ among the cubes that fit.
+    pub loose: String,
+    /// Two neighbors to see together next.
+    pub seam: String,
 }
 
-fn letters(mask: u8) -> String {
+impl Assembly {
+    pub(super) fn new(
+        state: String,
+        rotations: [u8; 6],
+        uncertain: u8,
+        alternatives: usize,
+        ways: &[[u8; 6]],
+    ) -> Self {
+        let loose = (0..6)
+            .filter(|&f| ways.iter().any(|w| w[f] != rotations[f]))
+            .fold(0, |m, f| m | 1 << f);
+        Self {
+            state,
+            rotations,
+            uncertain: letters(uncertain),
+            alternatives,
+            loose: letters(loose),
+            seam: if ways.len() > 1 { best_seam(ways) } else { String::new() },
+        }
+    }
+}
+
+// Of neighbouring sides, the two whose shared edge leaves the fewest cubes
+// in the worst case. Empty if no edge tells them apart.
+fn best_seam(ways: &[[u8; 6]]) -> String {
+    let mut best = (ways.len(), String::new());
+    for a in 0..6 {
+        for b in (a + 1..6).filter(|b| b % 3 != a % 3) {
+            let mut classes = [0; 16];
+            for way in ways {
+                classes[(way[a] * 4 + way[b]) as usize] += 1;
+            }
+            let most = *classes.iter().max().unwrap();
+            if most < best.0 {
+                best = (most, letters(1 << a | 1 << b));
+            }
+        }
+    }
+    best.1
+}
+
+pub(super) fn letters(mask: u8) -> String {
     (0..6)
         .filter(|i| mask & (1 << i) != 0)
         .map(|i| FACES[i] as char)
@@ -244,6 +290,8 @@ pub fn assemble(samples: &[[u8; 3]], up: &[u8]) -> Assembly {
             rotations: [0; 6],
             uncertain: letters(63),
             alternatives: 0,
+            loose: String::new(),
+            seam: String::new(),
         };
     };
     let mut bad = if up.is_empty() || up.len() == 6 {
@@ -310,32 +358,51 @@ pub fn assemble(samples: &[[u8; 3]], up: &[u8]) -> Assembly {
     let (_, mut state, mut rotations, conflicts) = draft;
     let mut uncertain = if bad != 0 { bad } else { weak | conflicts };
     let mut alternatives = 0;
+    let mut ways = Vec::new();
     if let Some((&best, &(score, rolls))) = search.states.iter().min_by_key(|(_, value)| **value) {
         state = best;
         rotations = rolls;
         if bad == 0 && score <= MAX_COST && search.remaining > 0 {
             uncertain = 0;
-            for (other, &(cost, _)) in &search.states {
-                if cost <= score + MARGIN {
-                    alternatives += 1;
-                    for i in 0..54 {
-                        if other[i] != state[i] {
-                            uncertain |= 1 << (i / 9);
-                        }
+            for (other, &(cost, turns)) in &search.states {
+                if cost > score + MARGIN {
+                    continue;
+                }
+                alternatives += 1;
+                if other == &state {
+                    continue;
+                }
+                // Compare colors in the same camera roll. A shared edge
+                // settles orientation, but cannot settle a color tie.
+                for f in 0..6 {
+                    let start = f * 9;
+                    let mut face: [u8; 9] = state[start..start + 9].try_into().unwrap();
+                    for _ in 0..(turns[f] + 4 - rotations[f]) % 4 {
+                        face = CW.map(|k| face[k]);
+                    }
+                    if face != other[start..start + 9] {
+                        uncertain |= 1 << f;
                     }
                 }
+                ways.push(turns);
+            }
+            if uncertain != 0 {
+                ways.clear();
+            } else if alternatives > 1 {
+                ways.push(rotations);
             }
         }
     }
     if alternatives == 0 && uncertain == 0 {
         uncertain = 63;
     }
-    Assembly {
-        state: String::from_utf8(state.to_vec()).unwrap(),
+    Assembly::new(
+        String::from_utf8(state.to_vec()).unwrap(),
         rotations,
-        uncertain: letters(uncertain),
+        uncertain,
         alternatives,
-    }
+        &ways,
+    )
 }
 
 #[cfg(test)]
@@ -462,7 +529,9 @@ mod tests {
         let scan = photos(&state, ROLLS);
         let a = assemble(&scan, UNKNOWN);
         assert_eq!(a.alternatives, 2);
-        assert_eq!(a.uncertain, "UFDB");
+        assert_eq!(a.loose, "UFDB");
+        assert!(a.uncertain.is_empty());
+        assert_eq!(a.seam.len(), 2);
         assert!(cube::valid(&a.state));
         let a = assemble(&scan, b"R?????");
         assert_eq!(a.alternatives, 1);
@@ -533,5 +602,6 @@ mod tests {
         let a = assemble(&scan, UPRIGHT);
         assert_eq!(a.alternatives, 2, "{a:?}");
         assert_eq!(a.uncertain, "RL");
+        assert!(a.seam.is_empty() && a.loose.is_empty());
     }
 }
