@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 
-const { whiteCenter } = (await runnerImport('./src/learn/white-center.ts', { configFile: false })).module
+const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
 const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
 let server, browser, page
 const errors = []
@@ -31,6 +31,9 @@ after(async () => {
   assert.deepEqual(errors, [])
 })
 
+// Where the lesson ends: with all centers, or on a 7×7 with white.
+const end = n => n === 5 ? 'centers' : 'done'
+
 for (const n of [5, 7]) {
   test(`Space alone plays the ${n}x${n} lesson from the hold through review`, async () => {
     await page.setViewportSize(n === 5 ? { width: 1440, height: 900 } : { width: 390, height: 844 })
@@ -39,7 +42,7 @@ for (const n of [5, 7]) {
     assert.equal(await page.locator('.big-review .primary').getAttribute('data-action'), 'shuffle')
     await click('big-learn')
     await press('Space')
-    await step('done')
+    await step(end(n))
     assert.match(await page.locator('.white-line p').innerText(), /already/)
     await press('Space')
     await step('review')
@@ -48,7 +51,7 @@ for (const n of [5, 7]) {
     let plan
     do {
       await click('randomize')
-      plan = whiteCenter(await state(), n)
+      plan = centers(await state(), n)
     } while (!plan.moves.length)
     await click('big-learn')
     const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/`
@@ -56,13 +59,15 @@ for (const n of [5, 7]) {
     for (const [i, move] of plan.moves.entries()) {
       await press('Space')
       assert.ok(page.url().endsWith(prefix + i))
-      assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
-      assert.equal(await page.locator('.line-top .target').count(), n - 2)
+      const { goal, center, target } = plan.steps[i]
+      if (goal === 'grip') assert.match(await page.locator('main h2').innerText(), /whole cube/)
+      else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
+      assert.equal(await page.locator('.line-top .target').count(), center ? target.length : n - 2)
       assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     }
     await press('Space')
-    await step('done')
-    assert.match(await page.locator('main h2').innerText(), /white center is done/)
+    await step(end(n))
+    assert.match(await page.locator('main h2').innerText(), n === 5 ? /six centers are done/ : /white center is done/)
     assert.equal(await page.locator('.line-top .target').count(), (n - 2) ** 2)
     await press('Space')
     await step('review')
@@ -71,7 +76,7 @@ for (const n of [5, 7]) {
 
   test(`${n}x${n} lesson links, reload, Back and arrow keys`, async () => {
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-    const { hold, moves, result } = whiteCenter(start, n)
+    const { hold, moves, white, result } = centers(start, n)
     const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/`
     await page.goto(url + 'hold')
     await page.waitForSelector('.white-line')
@@ -89,20 +94,26 @@ for (const n of [5, 7]) {
     await press('ArrowLeft')
     await step('review')
     assert.equal(await state(), start)
-    await page.goto(url + (moves.length - 1))
+    await page.goto(url + (white - 1))
     await page.waitForSelector('.white-line')
     await page.reload()
     await page.waitForSelector('.white-line')
     assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /Lift the whole line/)
     await click('line-again')
-    assert.equal(page.url(), url + (moves.length - 1))
+    assert.equal(page.url(), url + (white - 1))
     await page.locator('#language').selectOption('de')
     assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Spalte/)
     await page.locator('#language').selectOption('en')
+    // Lessons used to end here on every cube.
+    await page.goto(url + 'done')
+    await page.waitForSelector('.white-line')
+    assert.match(await page.locator('.white-line').innerText(), /white center is done/)
+    await press('ArrowLeft')
+    await step(String(white - 1))
     await click('line-restart')
     await step('hold')
     for (let i = 0; i <= moves.length; i++) await press('ArrowRight')
-    await step('done')
+    await step(end(n))
     await press('ArrowRight')
     await step('review')
     assert.equal(await state(), result)
@@ -116,7 +127,7 @@ for (const n of [5, 7]) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize(n === 5 ? { width: 1440, height: 900 } : { width: 390, height: 844 })
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-    const { hold, states, moves } = whiteCenter(start, n)
+    const { hold, states, moves, steps } = centers(start, n)
     const { turnBig } = (await runnerImport('./src/big-moves.ts', { configFile: false })).module
     const { defaultPalette } = (await runnerImport('./src/palette.ts', { configFile: false })).module
     const { camera, see, faces } = await import('./cube-view.mjs')
@@ -177,12 +188,20 @@ for (const n of [5, 7]) {
     for (let i = 1; i < moves.length; i++) {
       await step(String(i))
       const state = states[i]
+      if (steps[i].goal === 'grip') {
+        // The old top or front must not count as the new one.
+        await show(state, 'F')
+        await page.waitForTimeout(400)
+        assert.ok(page.url().endsWith('/' + i), 'the cube has not been turned over yet')
+        await show(states[i + 1], 'F')
+        continue
+      }
       const { show: color } = new BigFollow({ state, hold, move: moves[i], phase: 'turn' }).prompt()
       const face = [...faces].find((_, j) => state[j * n * n + (n * n >> 1)] === color)
       assert.ok(face, `no visible side for turn ${i}`)
       await show(states[i + 1], face)
     }
-    await step('done')
+    await step(end(n))
     const movie = page.waitForEvent('download', file => /\.(webm|mp4)$/.test(file.suggestedFilename()))
     const notes = page.waitForEvent('download', file => file.suggestedFilename().endsWith('.json'))
     await click('learn-record')
@@ -221,12 +240,12 @@ for (const n of [5, 7]) {
       await step(String(i))
     }
     await press('Space')
-    await step('done')
+    await step(end(n))
     await page.goBack()
     await step(String(moves.length - 1))
     await page.waitForSelector('.live-panel')
     await page.goForward()
-    await step('done')
+    await step(end(n))
     for (let i = 0; i <= moves.length; i++) await press('ArrowLeft')
     await step('hold')
     await click('learn-rescan')

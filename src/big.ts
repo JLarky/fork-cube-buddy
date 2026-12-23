@@ -415,7 +415,7 @@ export class BigSetup {
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
       ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
-      ${problems.length || this.check ? '' : btn('big-learn', t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
+      ${problems.length || this.check ? '' : btn('big-learn', this.n === 5 ? t('Learn v2 · Centers', 'Learn v2 · Mitten') : t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${problems.length || this.check ? onward() : ''}

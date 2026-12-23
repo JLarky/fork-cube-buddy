@@ -90,13 +90,13 @@ function nextLine(state: string, n: Big) {
 }
 
 type Goal = 'first' | 'align' | 'pair' | 'gap' | 'extend' | 'finish' | 'upright' | 'position' | 'insert'
-type Step = { column: number[], focus: number[], goal: Goal, side: number }
+export type WhiteStep = { column: number[], focus: number[], goal: Goal, side: number }
 
 // Trace the chosen whites back from their destination. Mark the pieces
 // that move, plus the ones they join when they reach the line.
 function describe(n: Big, column: number[], path: Turn[]) {
   const { lines } = tables.get(n)!
-  const steps: Step[] = []
+  const steps: WhiteStep[] = []
   const middle = column.length >> 1
   const upright = (slots: number[]) => slots[0] % n === slots[1] % n
   let after = column
@@ -126,7 +126,7 @@ export function whiteCenter(start: string, n: Big) {
   const first = whiteLine(start, n)
   const moves = first.moves.slice(), states = first.states.slice()
   const column = Array.from({ length: n - 2 }, (_, i) => (i + 1) * n + (n >> 1))
-  const steps: Step[] = first.focus.map(focus => ({ column, focus, goal: 'first', side: 0 }))
+  const steps: WhiteStep[] = first.focus.map(focus => ({ column, focus, goal: 'first', side: 0 }))
   if (!tables.has(n)) tables.set(n, geometry(n))
   for (;;) {
     const next = nextLine(states.at(-1)!, n)

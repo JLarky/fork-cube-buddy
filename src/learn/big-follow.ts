@@ -4,9 +4,11 @@ import { daylight, difference, hue } from '../palette'
 import type { Big } from '../size'
 import { rotate } from '../tracker'
 import type { Screen } from './follow-camera'
-import { checkable, grids, misses, rivals, rolls } from './big-visibility'
+import { centerOf, checkable, grids, misses, rivals, rolls } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[] }
+// `before` is the same cube as it was held until this whole-cube turn.
+export type BigScreen = Screen & { before?: string }
 export type Read = {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'got' | 'done'
   show?: string // center color, not the local face
@@ -72,6 +74,14 @@ function held(state: string, views: View[]) {
   return u - x > Math.abs(w - y)
 }
 
+// One side alone can look the same before and after a whole-cube turn: a front
+// that goes up to the top. Then wait for another side.
+function turnedOver({ state, before }: BigScreen, views: View[]) {
+  if (!held(state, views)) return false
+  if (!before || ['U', 'F'].every(f => views.some(v => v.face === f))) return true
+  return !held(before, views.map(v => ({ ...v, face: [...faces].find(f => centerOf(before, f) === centerOf(state, v.face))! })))
+}
+
 // One matcher per screen. Use other legal turns only as vetoes: a hidden
 // strip, or a wide turn mistaken for a single slice, must never earn a step.
 export class BigFollow {
@@ -85,7 +95,7 @@ export class BigFollow {
   private lastSeen?: number
   private last: Read
 
-  constructor(readonly screen: Screen, private palette?: RGB[]) {
+  constructor(readonly screen: BigScreen, private palette?: RGB[]) {
     const { state, move, nextMoves } = screen
     const n = sizeOf(state) as Big
     this.centers = [...faces].map(f => side(state, f)[n * n >> 1]).join('')
@@ -125,7 +135,7 @@ export class BigFollow {
     const before = scores[0]
     let advance = 0
     if (!this.screen.move) {
-      if (before <= 1 && held(this.screen.state, views)) advance = 1
+      if (before <= 1 && turnedOver(this.screen, views)) advance = 1
     } else {
       // Prefer a single turn if the second could be out of sight. To
       // skip ahead we must also rule out doing the second turn alone.

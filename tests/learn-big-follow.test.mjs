@@ -4,10 +4,13 @@ import { test } from 'node:test'
 import { runnerImport } from 'vite'
 import { camera, faces, see } from './cube-view.mjs'
 
+globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BigFollow } = await load('learn/big-follow')
 const { lineTurns } = await load('learn/big-visibility')
 const { turnBig } = await load('big-moves')
+const { centers } = await load('learn/centers')
+const { randomTurns } = await load('shuffle')
 const { defaultPalette } = await load('palette')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
 
@@ -67,3 +70,39 @@ for (const n of [5, 7]) {
     assert.deepEqual(read(hidden, [frame(turnBig(state, 'U'))]), { status: 'show', show: 'F' })
   })
 }
+
+test('5x5 follows every turn after white, and each turn of the whole cube', () => {
+  let seed = 11
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const cam = camera({ U: 1, F: 2 }, Math.PI)
+  const solved = [...faces].map(f => f.repeat(25)).join('')
+  const got = (screen, state, sides) => {
+    const coach = new BigFollow(screen, defaultPalette)
+    let decision
+    for (let at = 0; at <= 400 && !decision?.advance; at += 100)
+      decision = coach.read({ at, full: [...sides].map(f => see(cam, state, f, paints, { outer: 1 })) })
+    return decision.advance
+  }
+  let hard = 0, grips = 0
+  for (let k = 0; k < 20; k++) {
+    const { moves, states, steps, white } = centers(turnBig(solved, ...randomTurns(5, 60, random)), 5)
+    for (let i = white; i < moves.length; i++) {
+      const before = states[i], after = states[i + 1], name = `cube ${k}, turn ${i} ${moves[i]}`
+      if (steps[i].goal === 'grip') {
+        const screen = { state: after, before, hold: 'UF', phase: 'grasp' }
+        for (const sides of ['U', 'F', 'UF']) assert.equal(got(screen, before, sides), undefined, name + ' not yet turned ' + sides)
+        assert.equal(got(screen, after, 'UF'), 1, name)
+        grips++
+        if (got(screen, after, 'F') !== 1) hard++
+        continue
+      }
+      const screen = { state: before, hold: 'UF', move: moves[i], phase: 'turn' }
+      const { show } = new BigFollow(screen).prompt()
+      const side = [...faces].find((_, f) => before[f * 25 + 12] === show)
+      assert.ok(side, name + ' needs a side to look at')
+      assert.equal(got(screen, before, side), undefined, name + ' not yet')
+      assert.equal(got(screen, after, side), 1, name)
+    }
+  }
+  assert.ok(hard < grips / 20, `${hard} of ${grips} whole-cube turns need both sides`)
+})
