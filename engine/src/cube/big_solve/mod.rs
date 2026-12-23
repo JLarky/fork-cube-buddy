@@ -40,7 +40,10 @@ mod orient;
 mod pairs;
 mod pieces;
 mod search;
+mod seven;
 mod table;
+
+pub use seven::Seven;
 
 use super::big::{problems, FACES};
 use super::{fast, SOLVED};
@@ -472,7 +475,8 @@ fn tidy(stages: &mut [Vec<u8>]) {
             stages.iter().enumerate().flat_map(|(s, turns)| turns.iter().map(move |&t| (s, t))).collect();
         let mut result: Vec<Vec<u8>> = vec![vec![]; stages.len()];
         for group in flat.chunk_by(|a, b| a.1 / 3 % 3 == b.1 / 3 % 3) {
-            let mut quarters = [0; 12];
+            // Six faces times five turn types on the seven (two on the five).
+            let mut quarters = [0; 30];
             for &(_, t) in group {
                 quarters[t as usize / 3] += t % 3 + 1;
             }

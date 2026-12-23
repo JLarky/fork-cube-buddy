@@ -1,6 +1,6 @@
 import { faces, side, startOf, type BigAssembly, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
-import { countBig, searchBig, solvable, type BigRoute } from './big-search'
+import { countBig, searchBig, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
@@ -403,18 +403,17 @@ export class BigSetup {
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
-    const solve: [string, string][] = solvable(this.n) ? [['big-solve', t('Solve it', 'Lösen')]] : []
+    const solve = t('Solve it', 'Lösen')
     const onward = () => {
       if (found >= 0)
         return `<p>${t('I know this one! We can go on from here.', 'Den kenne ich! Hier können wir weitermachen.')}</p>${next('big-go-on', this.check!.shuffling ? t('Keep shuffling', 'Weiter mischen') : t('Keep solving', 'Weitermachen'))}`
       if (this.check?.shuffling) return next('shuffle', t('Shuffle from here', 'Von hier aus mischen'), !!problems.length)
-      return solve.map(([action, label]) => next(action, label, !!problems.length)).join('')
+      return next('big-solve', solve, !!problems.length)
     }
-    const later = solve.length ? '' : t('Solving a 7×7 is still to come.', 'Lösen kann ich den 7×7 noch nicht.')
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length || this.check ? '' : mixCard(this.mix(), solve, later)}
+      ${problems.length || this.check ? '' : mixCard(this.mix(), [['big-solve', solve]])}
       ${problems.length || this.check ? '' : btn('big-learn', t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>

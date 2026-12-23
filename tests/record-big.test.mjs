@@ -36,7 +36,7 @@ async function open(n, { viewport = { width: 1440, height: 900 }, ...options } =
   await page.route('**/src/big-search.ts*', (r) =>
     r.fulfill({
       contentType: 'text/javascript',
-      body: `export const solvable = (n) => n === 5
+      body: `export const solvable = (n) => n === 5 || n === 7
         export const searchBig = () => () => {}
         export const countBig = () => () => {}`,
     }),
@@ -236,7 +236,7 @@ test('from a finished shuffle, and back to it', async () => {
   await page.keyboard.press('Space')
   await page.keyboard.press('Space')
   await page.locator('h2', { hasText: 'Shuffled!' }).waitFor()
-  assert.equal(await page.locator('.step-buttons .primary').getAttribute('data-action'), 'home')
+  assert.equal(await page.locator('.step-buttons .primary').getAttribute('data-action'), 'fast')
   if (shots) await page.screenshot({ path: `${shots}/shuffled.png` })
   await click('record-shuffled')
   await ready(page)

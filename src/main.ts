@@ -9,7 +9,7 @@ import { Cube, type CubeOptions } from './cube'
 import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
-import { lines, milestones, stages, type Cue, type Move, type Wide } from './lines'
+import { lines, milestones, stages, type Cue, type Move, type LayerMove } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved, solved2 } from './engine'
 import { bigSize, setSize, size, small, solvedCube, type Big, type Size } from './size'
@@ -113,7 +113,7 @@ let lesson:
 let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick } = {}
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
-let narration: (Cue | Wide)[] = []
+let narration: (Cue | LayerMove)[] = []
 let live: Live | Live2 | undefined
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
@@ -308,7 +308,7 @@ function restarted() {
   render()
 }
 
-function speak(cues: (Cue | Wide)[]) {
+function speak(cues: (Cue | LayerMove)[]) {
   narration = cues
   narrate(sound ? cues : [])
 }
@@ -789,8 +789,7 @@ function render() {
     main.innerHTML = startPage(view === 'lessons')
     const n = bigSize()
     show(n ? bigMix(n) : small() ? scramble2 : scramble)
-    // The line promises a solution, which a 7x7 doesn't get yet.
-    narration = n === 7 ? [] : ['home']
+    narration = ['home']
     return
   }
   const {
@@ -941,7 +940,7 @@ function render() {
       speak(['hold', colorCue('top', look[0]), colorCue('front', look[1])])
     return
   }
-  let words: (Cue | Wide)[]
+  let words: (Cue | LayerMove)[]
   let content = '',
     forward = '',
     footer = check,
@@ -1067,10 +1066,8 @@ function render() {
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
     forward =
-      size() === 7
-        ? btn('home', t('Done', 'Fertig'), 'Check', 'primary')
-        : (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
-          next('fast', t('Solve it', 'Lösen'))
+      (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
+      next('fast', t('Solve it', 'Lösen'))
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
     if (big) footer = `<div class="row">${recordButton('record-shuffled')}</div>${footer}`
     words = ['mixReady']
@@ -1202,6 +1199,7 @@ function render() {
       ? tool('back-own', t('Back', 'Zurück'), 'ArrowLeft')
       : view === 'turn' ||
           (view === 'try' && lastMix && !index) ||
+          (big && index && view === 'milestone') ||
           (guide && index && (view === 'done' || view === 'milestone' || view === 'hold'))
         ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
         : ''
@@ -1261,9 +1259,10 @@ document.addEventListener('keydown', (e) => {
   // Follow the visible controls, including the return action in a preview.
   const prev = leaving || e.key === 'ArrowLeft'
   const shuffling = !!session?.progress.route?.shuffle
-  const selector = reviewing || (shuffling && view === 'hold' && prev)
+  const bigSolve = bigSize() && session?.progress.route && !shuffling
+  const selector = reviewing || ((shuffling || bigSolve) && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
-    : shuffling && view === 'done' && !prev
+    : (shuffling || bigSolve) && view === 'done' && !prev
     ? '.step-buttons .primary'
     : main.querySelector('.example-controls')
     ? `.example-controls button:${prev ? 'first' : 'last'}-child`

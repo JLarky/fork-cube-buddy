@@ -1,4 +1,4 @@
-import { lines, phrase, type Cue, type Wide } from './lines'
+import { lines, phrase, type Cue, type LayerMove } from './lines'
 import { $, german, t } from './ui'
 import en from './voices/en.bin?url'
 import de from './voices/de.bin?url'
@@ -53,7 +53,7 @@ async function play(url: string, cues: Cue[], signal: AbortSignal) {
 
 // Only use a system voice when the recordings aren't playable. Safari may
 // populate the voice list asynchronously, and may ignore lang without voice.
-function fallback(cues: (Cue | Wide)[]) {
+function fallback(cues: (Cue | LayerMove)[]) {
   const unavailable = () => {
     $('#voice-status').textContent = t('No English voice available.', 'Keine deutsche Stimme verfügbar.')
   }
@@ -88,12 +88,12 @@ function fallback(cues: (Cue | Wide)[]) {
   request.signal.addEventListener('abort', () => clearTimeout(timer))
 }
 
-export function narrate(cues: (Cue | Wide)[]) {
+export function narrate(cues: (Cue | LayerMove)[]) {
   pending?.abort()
   window.speechSynthesis?.cancel()
   $('#voice-status').textContent = ''
   if (!cues.length) return
-  // Wide turns aren't recorded.
+  // Wide and inner turns aren't recorded.
   const recorded = cues.filter((key): key is Cue => key in lines)
   if (!window.AudioContext || recorded.length < cues.length) return fallback(cues)
   const request = (pending = new AbortController())

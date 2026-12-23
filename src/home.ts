@@ -33,7 +33,7 @@ function sizeSwitch() {
   return `<div class="pattern-modes size-modes" role="group" aria-label="${t('Which cube?', 'Welcher Würfel?')}">${choices.join('')}</div>`
 }
 
-// Big cubes, so far: solving a 5x5, and a look at a 7x7.
+// Big cubes share the same solver screens.
 export const bigMix = (n: Big) =>
   traceBig([...faces].map((f) => f.repeat(n * n)).join(''), bigScramble).at(-1)!
 const bigScramble = "R Uw2 F' Rw U Fw' D2 Lw B' Uw R2 Fw L' Dw F Rw2 U' Bw R".split(' ')
@@ -43,23 +43,7 @@ function bigHome(n: Big, resume: Resume) {
     <p class="fine">${n === 5 ? t('Over 10<sup>74</sup> combinations · one buddy', 'Über 10<sup>74</sup> Kombinationen · ein Buddy') : t('Over 10<sup>160</sup> combinations · one buddy', 'Über 10<sup>160</sup> Kombinationen · ein Buddy')}</p>
     ${sizeSwitch()}
     <div class="destinations one">
-      ${
-        n === 5
-          ? destination(
-              1,
-              'solver',
-              t('Solve my cube', 'Würfel lösen'),
-              t('Find a short solution', 'Schnell zum Ziel'),
-              bigMix(n),
-            )
-          : destination(
-              1,
-              'solver',
-              t('Scan my cube', 'Würfel scannen'),
-              t('See it in 3D', 'In 3D ansehen'),
-              bigMix(n),
-            )
-      }
+      ${destination(1, 'solver', t('Solve my cube', 'Würfel lösen'), t('Find a short solution', 'Schnell zum Ziel'), bigMix(n))}
     </div>
     ${resumeButton(resume)}
     ${footer}
@@ -150,19 +134,14 @@ export function home(engine: Engine, resume: Resume) {
 
 // What can be done with the scanned cube.
 const promise = () =>
-  size() === 7
-    ? t(
-        'Scan your cube or enter the colors. I’ll show it in 3D. Solving a 7×7 is still to come.',
-        'Scanne deinen Würfel oder gib die Farben ein. Ich zeige ihn in 3D. Lösen kann ich den 7×7 noch nicht.',
-      )
-    : t(
-        'Scan your cube or enter the colors. I’ll find a short solution.',
-        'Scanne deinen Würfel oder gib die Farben ein. Ich finde einen kurzen Lösungsweg.',
-      )
+  t(
+    'Scan your cube or enter the colors. I’ll find a short solution.',
+    'Scanne deinen Würfel oder gib die Farben ein. Ich finde einen kurzen Lösungsweg.',
+  )
 
 export const startPage = (learn: boolean) =>
   hero(
-    `${learn ? t('Learn to<br>', 'Lösen<br>') : size() === 7 ? t('Scan my<br>', 'Würfel<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : size() === 7 ? t('cube!', 'scannen!') : t('cube!', 'lösen!')}</em>`,
+    `${learn ? t('Learn to<br>', 'Lösen<br>') : t('Solve my<br>', 'Würfel<br>')}<em>${learn ? t('solve!', 'lernen!') : t('cube!', 'lösen!')}</em>`,
     learn ? t('I’ll show you what to turn and why,<br>one little step at a time.', 'Ich zeige dir, was du drehen musst und warum. Schritt für Schritt.') : promise(),
     learn
       ? `<div class="row study-links">

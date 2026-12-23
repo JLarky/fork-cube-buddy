@@ -46,7 +46,7 @@ before(async () => {
   await page.route('**/src/big-search.ts*', (r) =>
     r.fulfill({
       contentType: 'text/javascript',
-      body: `export const solvable = (n) => n === 5
+      body: `export const solvable = (n) => n === 5 || n === 7
         window.searches = []
         export function searchBig(state, n, { progress, found }) {
           const search = { state, n, progress, found, cancelled: false }
@@ -410,7 +410,7 @@ test('browser Back skips the search and leaves the saved solve alone', async () 
   await page.evaluate(() => localStorage.removeItem('progress'))
 })
 
-test('a solved cube needs no search, and a 7x7 is only scanned', async () => {
+test('a solved cube needs no search on either size', async () => {
   const before = (await searches()).length
   // Nothing is saved: the link opens the start page.
   await page.goto(url + '#5x5/solve')
@@ -426,11 +426,12 @@ test('a solved cube needs no search, and a 7x7 is only scanned', async () => {
   assert.match(page.url(), /#5x5\/solver$/)
   await page.goto(url + '#7x7')
   await click('solver')
-  assert.match(await page.locator('.hero').innerText(), /7×7 is still to come/)
+  assert.match(await page.locator('.hero').innerText(), /find a short solution/)
   await click('manual')
-  assert.equal(await page.locator('[data-action=big-solve]').count(), 0)
-  assert.match(await page.locator('.big-review').innerText(), /Solving a 7×7 is still to come/)
   assert.ok(await page.locator('.big-review #model canvas').isVisible())
+  await click('big-solve')
+  assert.match(await title(), /already solved/i)
+  assert.equal((await searches()).length, before)
 })
 
 test('the card says how mixed a cube is once its turns are counted', async () => {
@@ -448,9 +449,8 @@ test('the card says how mixed a cube is once its turns are counted', async () =>
       while ((await grade()) !== '')
     }
     await open()
-    const action = n === 5 ? 'big-solve' : 'shuffle'
     assert.match(await card.locator('strong').innerText(), /^…$/)
-    assert.equal(await main(), action)
+    assert.equal(await main(), 'big-solve')
     await card.locator('summary').click()
     assert.match(await card.locator('details').innerText(), /neighbors: \d+[^]*Turns for centers and edges: …/)
     // Another language draws the card again, but doesn't count again.
@@ -481,7 +481,7 @@ test('the card says how mixed a cube is once its turns are counted', async () =>
     // Space works while we count, and leaving stops it.
     await open()
     await page.keyboard.press('Space')
-    await page.waitForSelector(n === 5 ? '.big-solve' : '[data-action=play]')
+    await page.waitForSelector('.big-solve')
     assert.equal((await counts()).at(-1).cancelled, true)
     for (const leave of ['shuffle', 'big-rescan', 'big-edit-F', 'cancel', 'home']) {
       await open()

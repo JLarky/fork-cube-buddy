@@ -1,8 +1,7 @@
 import { faces, solved, solved2 } from './engine'
 
 // The cube we're helping with: the classic 3x3, the 2x2, or a big one. The
-// 2x2 only gets solving, patterns and Live mode, and is never taught. A 5x5
-// can be scanned and solved, a 7x7 only scanned.
+// 2x2 only gets solving, patterns and Live mode, and is never taught.
 export type Big = 5 | 7
 export type Size = 2 | 3 | Big
 export const sizes: Size[] = [3, 2, 5, 7]
