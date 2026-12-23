@@ -1,20 +1,26 @@
 //! Single threaded WASM ABI. Each worker has its own instance. JS writes up to
 //! 1 MiB to input(), then reads a JSON response before issuing another call.
 use crate::{cube, vision};
+use cube::big_solve::{Seven, Solver, Stage, ROUNDS};
 use serde::Serialize;
 use std::cell::RefCell;
 
 thread_local! {
     static INPUT: RefCell<Vec<u8>> = RefCell::new(vec![0; 1024 * 1024]);
-    static SOLVER: RefCell<Option<cube::big_solve::Solver>> = const { RefCell::new(None) };
+    static SOLVER: RefCell<Option<BigSearch>> = const { RefCell::new(None) };
     static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+enum BigSearch {
+    Five(Solver),
+    Seven(Seven),
 }
 
 #[derive(Serialize)]
 struct BigStep {
     more: bool,
     progress: f64,
-    stages: Option<Vec<cube::big_solve::Stage>>,
+    stages: Option<Vec<Stage>>,
 }
 
 #[no_mangle]
@@ -103,18 +109,23 @@ pub extern "C" fn command(len: usize) -> *const u8 {
                 let n = (state.len() / 6).isqrt();
                 respond(if (2..=9).contains(&n) { cube::big::Big::new(n).apply(state, args[2]) } else { None })
             }
-            // Start a 5x5 search, then call big_step until `more` is false.
+            // Start a 5x5 or 7x7 search, then call big_step until `more` is false.
             "big_start" => {
-                let solver = cube::big_solve::Solver::new(state, &cube::big_solve::ROUNDS);
+                let solver = match state.len() {
+                    294 => Seven::new(state).map(BigSearch::Seven),
+                    _ => Solver::new(state, &ROUNDS).map(BigSearch::Five),
+                };
                 let legal = solver.is_some();
                 SOLVER.set(solver);
                 respond(legal)
             }
             "big_step" => SOLVER.with_borrow_mut(|solver| {
                 let Some(solver) = solver else { return respond(None::<()>) };
-                let more = solver.advance();
-                let progress = if more { solver.progress() } else { 1.0 };
-                respond(BigStep { more, progress, stages: solver.route() })
+                let (more, progress, stages) = match solver {
+                    BigSearch::Five(s) => (s.advance(), s.progress(), s.route()),
+                    BigSearch::Seven(s) => (s.advance(), s.progress(), s.route()),
+                };
+                respond(BigStep { more, progress: if more { progress } else { 1.0 }, stages })
             }),
             "two" => respond(cube::two::solve(state, args[2])),
             "rotations" => respond(cube::two::rotations(state)),
