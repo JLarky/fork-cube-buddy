@@ -1,8 +1,10 @@
+import { keepAwake } from '../awake'
 import { Camera } from '../camera'
 import type { RGB } from '../engine'
 import type { Big } from '../size'
 import { colorName, mirrorTool, t, tool } from '../ui'
 import { BigFollow, type BigFrame, type Read } from './big-follow'
+import { CameraCheck } from './camera-check'
 import type { Screen } from './follow-camera'
 import { canRecord, download, Recording } from './record'
 
@@ -18,6 +20,8 @@ export class BigLive {
   private frames: Entry[] = []
   private id = 0
   private failed = false
+  private check: CameraCheck
+  private sleep = keepAwake()
 
   constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void) {
     this.panel.className = 'live-panel'
@@ -40,6 +44,7 @@ export class BigLive {
       () => this.coach, false, n,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
+    this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
     if (!document.hidden) void this.camera.start()
   }
@@ -70,6 +75,7 @@ export class BigLive {
 
   show(container: Element, screen: Screen, address: string) {
     container.append(this.panel)
+    this.check.draw()
     this.button('learn-log').textContent = t('Save log', 'Log speichern')
     const flip = this.button('learn-flip')
     flip.title = flip.ariaLabel = t('Switch camera', 'Kamera wechseln')
@@ -86,11 +92,13 @@ export class BigLive {
   private observe(frame: BigFrame) {
     const coach = this.coach
     if (!coach || document.hidden || this.failed) return
+    this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const decision = coach.read(frame)
     this.frames.push({ ...frame, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.advance) {
+      this.check.pass()
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
     } else this.message(decision)
@@ -130,6 +138,8 @@ export class BigLive {
   dispose() {
     document.removeEventListener('visibilitychange', this.visibility)
     this.recording?.stop()
+    this.sleep()
+    this.check.dispose()
     this.coach = undefined
     this.camera.dispose()
   }

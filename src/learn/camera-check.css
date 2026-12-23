@@ -1,0 +1,49 @@
+.camera-check { padding:8px 10px 10px; background:var(--panel-2); color:var(--text); text-align:center }
+.camera-check[hidden], .check-ticks[hidden], .check-extra:empty { display:none !important }
+.check-hint { font-size:15px; line-height:1.2; font-weight:900; text-wrap:balance }
+.check-extra { margin-top:5px; color:var(--muted); font-size:12px; line-height:1.2; font-weight:700 }
+.camera-check svg { width:100%; max-height:92px; fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round }
+.check-drawing { margin-bottom:4px }
+.camera-check .person { stroke:var(--muted); stroke-width:5 }
+.camera-check .person circle { fill:var(--muted); stroke:none }
+.camera-check .device { stroke:var(--text); stroke-width:5 }
+.camera-check .books { stroke:var(--muted); stroke-width:2 }
+.camera-check .lens { fill:#2784ff }
+.camera-check .sight { stroke:#2784ff; stroke-width:2; stroke-dasharray:4 4 }
+.camera-check :is(.top,.side,.shade) { stroke:#171717; stroke-width:1.5 }
+.camera-check .top { fill:#ffda32 }
+.camera-check .side { fill:#09c78a }
+.camera-check .shade { fill:#f13946 }
+.camera-check .turn { stroke:var(--accent); stroke-width:3 }
+.check-ticks { position:absolute; inset:auto 0 0; display:flex; justify-content:center; gap:2px 8px; padding:4px; background:#0f0f10c9; color:#d8d2c5; font-size:12px; font-weight:800 }
+.check-ticks span { display:flex; align-items:center; gap:3px }
+.check-ticks i { width:9px; height:9px; margin:2px; border:2px solid; border-radius:50% }
+.check-ticks .good { color:#55f9bb }
+.check-open { position:absolute; top:0; right:0; width:40px; height:40px; color:#f5efe2 }
+.check-open svg { width:28px; height:28px; padding:5px; border-radius:50%; background:#0f0f10a8 }
+.check-open[aria-expanded=true] { color:#ffda32 }
+/* One message at a time. Without a camera, or when Live needs a scan or is
+   done, its own message counts. */
+.live-panel:is([data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) :is(.camera-check,.check-ticks) { display:none }
+.live-panel.checking:not([data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) .live-status { display:none }
+@media (max-width:650px) {
+  .camera-check { padding:4px 5px 6px }
+  .check-hint { font-size:13px }
+  .check-extra { font-size:11px }
+  .check-ticks { font-size:11px; gap:5px }
+}
+@container (max-width:170px) {
+  .check-ticks { font-size:10px; gap:4px; padding:4px 0; flex-wrap:wrap }
+  .check-ticks span { gap:2px }
+  .check-ticks i { width:7px; height:7px; margin:0 1px }
+  .check-ticks svg { width:10px }
+}
+/* Where a panel is wide or the screen is low, save height. */
+@container (min-width:230px) {
+  .camera-check { display:grid; grid-template-columns:minmax(0,9fr) 10fr; gap:0 8px; align-items:center }
+  .check-drawing { grid-row:1/3; margin:0 }
+}
+@media (max-height:760px) {
+  .check-extra { display:none }
+  .camera-check svg { max-height:46px }
+}

@@ -1,3 +1,4 @@
+import { keepAwake } from './awake'
 import { Camera } from './camera'
 import { canRecord, clock, download, ending, nameTime, videoType } from './learn/record'
 import { $, back, btn, icon, mirrorTool, next, t, tool } from './ui'
@@ -121,23 +122,6 @@ class Film {
   }
 }
 
-// The browser lets go of the lock whenever the page is hidden.
-function keepAwake() {
-  let lock: WakeLockSentinel | undefined
-  let over = false
-  const ask = async () => {
-    if (over || document.hidden) return
-    lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
-    if (over) void lock?.release()
-  }
-  document.addEventListener('visibilitychange', ask)
-  void ask()
-  return () => {
-    over = true
-    document.removeEventListener('visibilitychange', ask)
-    void lock?.release()
-  }
-}
 const warn = (e: Event) => e.preventDefault()
 
 export class FilmScreen {

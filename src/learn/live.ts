@@ -2,7 +2,9 @@ import type { Quaternion } from 'three'
 import { defaultPalette, hex } from '../palette'
 import { Hands } from './hands'
 import '../live.css'
+import { keepAwake } from '../awake'
 import { Camera } from '../camera'
+import { CameraCheck } from './camera-check'
 import type { Engine, RGB } from '../engine'
 import { mirrorTool, tool } from '../ui'
 import { canRecord, download, Recording } from './record'
@@ -57,6 +59,8 @@ export class LearnLive {
   private dismiss?: number
   private progress = document.createElement('div')
   private link = document.createElement('button')
+  private check: CameraCheck
+  private sleep = keepAwake()
 
   get wrongHold() {
     return this.hands.right === false
@@ -103,6 +107,7 @@ export class LearnLive {
       () => this.coach,
     )
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.panel.querySelector('[data-action=mirror]')!)
+    this.check = new CameraCheck(this.panel, 3)
     this.hands = new Hands(this.panel.querySelector('video')!, palette, () => this.held(), (at, stickers) => {
       const coach = this.coach
       if (!coach || (!coach.screen.rescan && coach.screen.phase !== 'turn') || at < this.screenAt || performance.now() - at > 300) return
@@ -163,6 +168,7 @@ export class LearnLive {
   private observe(frame: Frame) {
     const coach = this.coach
     if (!coach || document.hidden || this.failed) return
+    if (frame.full) this.check.see(frame.at, frame.full, frame.detail)
     const place = coach.place
     const { right } = this.hands
     const decision = coach.read(frame, right === undefined ? undefined : !right)
@@ -184,6 +190,7 @@ export class LearnLive {
     const status = decision.status === 'confirm' && right !== undefined ? (right ? 'checking' : 'hold') : decision.status
     this.message(!coach.screen.find && frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
     if (!decision.moves && !decision.confirm && !decision.state) return
+    this.check.pass()
     if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
@@ -197,6 +204,7 @@ export class LearnLive {
     if (!screen || this.scanning || document.hidden || !asksHold(screen)) return
     this.confirm(screen.target ?? screen.hold)
     this.recording?.add({ held: screen.target ?? screen.hold })
+    this.check.pass()
     this.manual = false // seen, not just said: a turn may follow at once
     this.feedbackUntil = performance.now() + 650
     this.exit = 'live'
@@ -270,6 +278,7 @@ export class LearnLive {
     this.here = { address, screen }
     this.recording?.screen(this.here)
     container.append(this.panel)
+    this.check.draw()
     const hold = paused || screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
     this.hands.wide = !!(screen.wideTurn || screen.wideGrip)
     this.hands.show(container, screen.state, hold, asksHold(screen), half)
@@ -297,6 +306,8 @@ export class LearnLive {
 
   dispose() {
     this.disposed = true
+    this.sleep()
+    this.check.dispose()
     clearTimeout(this.dismiss)
     clearTimeout(this.fallback)
     this.recording?.stop()
