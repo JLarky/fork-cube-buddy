@@ -168,6 +168,9 @@ function duplicate(first: Track, second: Track) {
     return Math.min(d, 360 - d)
   }
   const centerGap = gap(a[m], b[m])
+  // A neutral center can have any hue. A noisy white must not pass
+  // for green just because the eight surrounding stickers line up.
+  if (centerGap === Infinity) return false
   // In mixed light the same green can swing from lime to turquoise.
   // Do not allow this wide a shift between reds, oranges and yellows.
   const green = (h: number) => h >= 78 && h < 165
@@ -416,15 +419,18 @@ export class Tracker {
 }
 
 // Does a side look the same upside down? Then its pictures are matched either
-// way, by chance, and so are the edges seen next to other sides. (Big cubes only.)
+// way, by chance, and so are the edges seen next to other sides.
 export const halfTurn = (samples: RGB[]) => {
-  if (samples.length === 9) return false
   const other = rotate(samples, 2)
   const off = samples.map((c, i) => difference(c, other[i]))
   return off.filter((d) => d > 15).length <= samples.length * 0.03 && off.reduce((a, b) => a + b) < 5 * samples.length
 }
 
 function orientations(labeled: Map<string, Track>, enough: number) {
+  const centers = [...labeled.values()].map(track => track.samples[centerOf(track.samples.length)])
+  // Similar center colors cannot establish sticker identity reliably.
+  const distinct = centers.length === 6 && centers.every((a, i) => centers.slice(i + 1).every(b => difference(a, b) > 15))
+  const closest = (color: RGB) => centers.map(c => difference(color, c)).reduce((best, d, j, all) => d < all[best] ? j : best, 0)
   return [...faces]
     .map((f) => {
       const t = labeled.get(f)
@@ -436,7 +442,9 @@ function orientations(labeled: Map<string, Track>, enough: number) {
         t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
       }
       // Both ways give the same cube, so either will do.
-      if (halfTurn(t.samples))
+      const classifiedSymmetry = t.samples.length !== 9 || (distinct && t.samples.every((sample, i) =>
+        closest(sample) === closest(t.samples[t.samples.length - 1 - i])))
+      if (classifiedSymmetry && halfTurn(t.samples))
         for (const k of [0, 1]) {
           votes[k] += votes[k + 2]
           votes[k + 2] = 0

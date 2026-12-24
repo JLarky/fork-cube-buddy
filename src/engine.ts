@@ -16,10 +16,14 @@ export type Detection = { colors: RGB[]; points: [number, number][]; confidence:
 // edges k and k+1. Stickers: at the vertex, along edge k, along edge k+1, far.
 // Black colors are unread (covered, glare or seen edge-on).
 export type Corner = { faces: { colors: RGB[]; points: [number, number][] }[]; vertex: [number, number]; confidence: number }
-export type Assembly = { state: string; rotations: number[]; uncertain: string; alternatives: number }
-// For a big cube: colors alone may fit several cubes. `loose` are the sides
-// that differ among them, `seam` two neighbors to see together next.
-export type BigAssembly = Assembly & { loose: string; seam: string }
+export type Assembly = {
+  state: string
+  rotations: number[]
+  uncertain: string // sides with doubtful colors
+  alternatives: number
+  loose: string // sides whose rotations differ among the cubes that fit
+  seam: string // two neighbors to see together next
+}
 export type Trick = {
   id: string
   stage: number
@@ -33,7 +37,7 @@ export type Trick = {
   loses: number[]
 }
 export type Lesson = { stage: number; goal: string; moves: string; piece: string; trick?: Trick }
-// One step of a 5x5 search: the best route so far, in stages.
+// One step of a big cube search: the best route so far, in stages.
 export type BigStep = {
   more: boolean
   progress: number
@@ -88,8 +92,8 @@ export async function createEngine() {
     apply: (state: string, moves: string): string => command('apply', state, moves),
     // 2x2: optimal U/R/F turns to the goal, held any way (null if impossible).
     two: (start: string, goal = solved2): string | null => command('two', start, goal),
-    // 5x5: start a search (false if no real cube looks like this), then step
-    // until there is no `more`. Building its tables takes up to 100 MB, so use
+    // 5x5 or 7x7: start a search (false if no real cube looks like this), then step
+    // until there is no `more`. Building its tables takes about 100 MB, so use
     // an engine of its own.
     bigStart: (state: string): boolean => command('big_start', state),
     bigStep: (): BigStep => command('big_step', ''),
@@ -100,7 +104,7 @@ export async function createEngine() {
       return read(wasm.assemble())
     },
     // Odd big cubes (5x5, 7x7): n×n samples per side, URFDLB centre order.
-    assembleBig(samples: RGB[], n: number, up: string): BigAssembly {
+    assembleBig(samples: RGB[], n: number, up: string): Assembly {
       if (samples.length !== 6 * n * n || up.length !== 6) throw Error('Expected six faces')
       write(new Uint8Array([...samples.flat(), ...encoder.encode(up)]))
       return read(wasm.assemble_big(n))

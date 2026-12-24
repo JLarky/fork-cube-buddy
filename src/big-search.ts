@@ -3,8 +3,8 @@ import { faces, side } from './engine'
 
 // Find a short solution for a scanned big cube, in the background.
 
-// Moves are face turns and two-layer turns in WCA notation (R, R', R2, Rw,
-// Rw', Rw2), so the fixed centres never move. A solution comes in stages:
+// Face turns, wide turns and single inner layers (R, Rw, 3Rw, 2R, 3R)
+// keep the fixed centres in place. A solution comes in stages:
 // the last one solves the reduced cube like a 3x3, the ones before reduce it.
 export type BigRoute = { stages: { kind: 'reduce' | 'finish'; moves: string[] }[] }
 
@@ -17,7 +17,7 @@ export type BigSearch = {
 }
 
 // Sizes the solver can handle so far.
-export const solvable = (n: number) => n === 5
+export const solvable = (n: number) => n === 5 || n === 7
 
 // Each step of the search has a bound of its own, except for the very rare 3x3
 // that resists a short ending. Long before that there is a route to settle for.

@@ -1,0 +1,35 @@
+import { inverseOf, parse } from '../big-moves'
+import type { Big } from '../size'
+import { t } from '../ui'
+import type { Slip } from './big-slips'
+
+function layers(move: string, n: Big) {
+  const { face, depths } = parse(move, n)!
+  const [en, de, from] = {
+    U: ['top', 'obere', 'oben'], D: ['bottom', 'untere', 'unten'], R: ['right', 'rechte', 'rechts'],
+    L: ['left', 'linke', 'links'], F: ['front', 'vordere', 'vorne'], B: ['back', 'hintere', 'hinten'],
+  }[face]!
+  if (depths[0]) return depths[0] === 1
+    ? t(`the second layer from the ${en}`, `die zweite Ebene von ${from}`)
+    : t(`the third layer from the ${en}`, `die dritte Ebene von ${from}`)
+  return depths.length === 1 ? t(`the ${en} layer`, `die ${de} Ebene`)
+    : depths.length === 2 ? t(`the ${en} two layers`, `die zwei ${de}n Ebenen`)
+    : t(`the ${en} three layers`, `die drei ${de}n Ebenen`)
+}
+
+export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
+  const which = layers(move, n)
+  // After a half turn, one turn back is the one asked for.
+  const twice = kind !== 'half' && move.endsWith('2')
+  const what = kind === 'half' ? t('That was a half turn.', 'Das war eine halbe Drehung.')
+    : kind === 'reverse' ? t('That was the wrong way.', 'Das war die falsche Richtung.')
+    : kind === 'more' ? t('That was one layer too many.', 'Das war eine Ebene zu viel.')
+    : t('That was one layer too few.', 'Das war eine Ebene zu wenig.')
+  if (expected) {
+    const correction = inverseOf(kind === 'half' ? expected : move)
+    return kind === 'half'
+      ? `${what} ${t(`Turn ${which} once (${correction}).`, `Dreh ${which} einmal (${correction}).`)}`
+      : `${what} ${t(`Turn ${which} back (${correction}), then do the step again.`, `Dreh ${which} zurück (${correction}) und mach den Schritt nochmal.`)}`
+  }
+  return `${what} ${twice ? t(`Turn ${which} back twice.`, `Dreh ${which} zweimal zurück.`) : t(`Turn ${which} back once.`, `Dreh ${which} einmal zurück.`)}`
+}

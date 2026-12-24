@@ -459,6 +459,37 @@ test('photo input: shuffled views, duplicates, and arbitrary quarter-turns', asy
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), scramble)
 })
 
+test('striped 3x3 asks for the deciding edge, in either language, and accepts one photo', async () => {
+  await page.goto(server.resolvedUrls.local[0])
+  await click('solver')
+  await click('scan')
+  const moves = 'L2 R2'
+  await page.evaluate(setupRotation, { scramble: moves })
+  const [state, pair] = await page.evaluate(async (moves) => {
+    const { solved } = await import('/src/engine.ts')
+    const { frame } = window.renderRotation({ pitch: 43, roll: 7, size: 210 })
+    const c = document.createElement('canvas')
+    c.width = c.height = 360
+    c.getContext('2d').putImageData(frame, 0, 0)
+    return [window.rotationEngine.apply(solved, moves), c.toDataURL()]
+  }, moves)
+  await sendPhotos(state)
+  await page.locator('.mini-view.both').waitFor()
+  assert.match(await page.locator('#prompt').innerText(), /white and green centers/)
+  assert.equal(await page.locator('.thumbnail.asked').count(), 2)
+  assert.equal(await button('review-scan').count(), 0)
+  await page.locator('#language').selectOption('de')
+  assert.match(await page.locator('#prompt').innerText(), /Weiß und Grün/)
+  await page.locator('#language').selectOption('en')
+  await page.locator('#photo').setInputFiles({
+    name: 'edge.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(pair.split(',')[1], 'base64'),
+  })
+  await click('solve')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.progress).start), state)
+})
+
 test('fast solve skips lessons, saves the verified moves and resumes the same route', async () => {
   await click('home')
   await click('lessons')

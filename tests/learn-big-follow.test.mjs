@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { runnerImport } from 'vite'
+import { camera, faces, see } from './cube-view.mjs'
+
+globalThis.localStorage = { language: 'en' }
+const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
+const { BigFollow } = await load('learn/big-follow')
+const { slips } = await load('learn/big-slips')
+const { slipWords } = await load('learn/slip-words')
+const { lineTurns } = await load('learn/big-visibility')
+const { turnBig } = await load('big-moves')
+const { centers } = await load('learn/centers')
+const { randomTurns } = await load('shuffle')
+const { defaultPalette } = await load('palette')
+const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+
+for (const n of [5, 7]) {
+  const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+  const screen = { state, hold: 'UF', move: 'Rw', nextMoves: ['Fw'], phase: 'turn' }
+  const cam = camera({ U: 1, F: 2 }, Math.PI)
+  const frame = (state, face = 'U', turns = 0) => see(cam, state, face, paints, { turns, outer: n === 7 ? 1.5 : 1 })
+  const read = (coach, full, start = 0) => {
+    let decision
+    for (let at = start; at <= start + 400; at += 100) {
+      decision = coach.read({ at, full })
+      if (decision.advance) return decision
+    }
+    return decision
+  }
+
+  test(`${n}x${n} hold uses grid orientation, including a rolled detection and a single front`, () => {
+    const coach = () => new BigFollow({ state, hold: 'UF', phase: 'grasp' })
+    for (const face of 'UF') {
+      const grid = frame(state, face, 3)
+      assert.equal(read(coach(), [grid]).advance, 1)
+      grid.points.reverse()
+      assert.equal(read(coach(), [grid]).advance, undefined)
+    }
+    assert.equal(read(coach(), [frame(state, 'B')]).advance, undefined)
+    assert.equal(read(coach(), [frame(state), frame(state, 'F')]).advance, 1)
+  })
+
+  test(`${n}x${n} refuses all other single turns and a lone false match`, () => {
+    const after = turnBig(state, screen.move)
+    const coach = new BigFollow(screen, defaultPalette)
+    assert.equal(coach.read({ at: 0, full: [frame(after)] }).advance, undefined)
+    assert.equal(read(coach, [frame(state)], 100).advance, undefined)
+    let at = 600
+    for (const move of lineTurns(n)) {
+      if (move === screen.move) continue
+      for (const f of 'UF') {
+        const result = read(coach, [frame(turnBig(state, move), f)], at)
+        assert.equal(result.advance, undefined, move + ' on ' + f)
+        at += 500
+      }
+    }
+    const good = frame(after, 'U', 2)
+    good.colors[0] = [0, 0, 0]
+    assert.equal(read(coach, [good], at).advance, 1)
+  })
+
+  test(`${n}x${n} skips ahead only when both turns are visible`, () => {
+    const after = turnBig(state, 'Rw', 'Fw')
+    assert.equal(read(new BigFollow(screen), [frame(after)]).advance, 2)
+    assert.equal(read(new BigFollow(screen), [frame(after, 'F')]).advance, 1)
+    const partial = frame(turnBig(state, 'Rw'))
+    partial.colors = partial.colors.map((rgb, i) => i % n === n - 1 ? [0, 0, 0] : rgb)
+    assert.equal(read(new BigFollow(screen), [partial]).advance, undefined, 'a hidden outer strip could be 2R')
+    const hidden = new BigFollow({ ...screen, move: 'U' })
+    const picture = frame(turnBig(state, 'U'))
+    hidden.read({ at: 0, full: [picture] })
+    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F' })
+  })
+
+  test(`${n}x${n} waits two seconds before asking for another side on a new screen`, () => {
+    const hidden = new BigFollow({ ...screen, move: 'U' })
+    const picture = frame(turnBig(state, 'U'))
+    assert.deepEqual(hidden.read({ at: 500, full: [picture] }), { status: 'watching' })
+    assert.deepEqual(hidden.read({ at: 2400, full: [picture] }), { status: 'watching' })
+    assert.deepEqual(hidden.read({ at: 2500, full: [picture] }), { status: 'show', show: 'F' })
+  })
+
+  test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
+    const after = turnBig(state, 'Rw'), good = frame(after), blind = frame(after, 'R')
+    // The grid sits a column beside the side.
+    const beside = frame(after)
+    beside.colors = beside.colors.map((_, i) => beside.colors[i % n === n - 1 ? i + 1 - n : i + 1])
+    const votes = between => {
+      const coach = new BigFollow({ ...screen, nextMoves: [] }, defaultPalette)
+      return [good, between, good, between, good].map((d, i) => coach.read({ at: i * 100, full: [d] }).advance).at(-1)
+    }
+    assert.equal(votes(blind), 1)
+    assert.equal(votes(beside), 1)
+    for (const wrong of [state, turnBig(state, 'Rw2'), turnBig(state, 'R'), turnBig(state, "Rw'")])
+      assert.equal(votes(frame(wrong)), undefined)
+    for (const only of [blind, beside]) assert.equal(read(new BigFollow(screen, defaultPalette), [only]).advance, undefined)
+  })
+
+  test(`${n}x${n} names a likely wrong turn, and follows it back`, () => {
+    const list = slips(n, 'Rw')
+    assert.deepEqual(list.map(s => s.kind + ' ' + s.move), ['half Rw2', "reverse Rw'", ...(n === 7 ? ['more 3Rw'] : []), 'fewer R'])
+    // Pictures 0.1 s apart. The top shows every one of these turns.
+    const play = (coach, from, state, count, face) => Array.from({ length: count }, (_, i) =>
+      coach.read({ at: from + i * 100, full: [frame(state, face)] })).at(-1)
+    for (const slip of list) {
+      const coach = new BigFollow(screen, defaultPalette), wrong = turnBig(state, slip.move)
+      play(coach, 0, state, 12)
+      assert.equal(play(coach, 1200, wrong, 2).status !== 'slip', true, 'two pictures are not enough')
+      assert.deepEqual(play(coach, 1400, wrong, 10), { status: 'slip', slip })
+      // The spinning side can't tell.
+      assert.equal(play(coach, 2400, wrong, 10, 'R').status, 'slip')
+      if (slip.kind !== 'half') assert.equal(play(coach, 3400, state, 12).status, 'watching')
+      assert.equal(play(coach, 4600, turnBig(state, 'Rw'), 3).advance, 1)
+    }
+    // Out of sight, it may be fixed by now.
+    const hidden = new BigFollow(screen, defaultPalette)
+    assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'U' })
+    // Any other turn stays unnamed.
+    for (const move of lineTurns(n)) {
+      if (move === 'Rw' || list.some(s => s.move === move)) continue
+      for (const face of 'UF') assert.notEqual(play(new BigFollow(screen, defaultPalette), 0, turnBig(state, move), 12, face).status, 'slip', move)
+    }
+    // Two right turns can add up to a half turn.
+    const twice = new BigFollow({ ...screen, nextMoves: ['Rw'] }, defaultPalette)
+    for (let at = 0; at < 1200; at += 100) assert.notEqual(twice.read({ at, full: [frame(turnBig(state, 'Rw2'))] }).status, 'slip')
+  })
+
+  test(`${n}x${n} keeps a message up for a second`, () => {
+    const coach = new BigFollow(screen, defaultPalette), seen = []
+    // The top can show the turn, the right side cannot.
+    for (let at = 0; at < 6000; at += 100) {
+      const { status, show } = coach.read({ at, full: [frame(state, at < 3000 && at % 200 ? 'U' : 'R')] })
+      if (status + show !== seen.at(-1)?.text) seen.push({ at, text: status + show })
+    }
+    assert.ok(seen.length <= 3, JSON.stringify(seen))
+    for (let i = 1; i < seen.length; i++) assert.ok(i === 1 || seen[i].at - seen[i - 1].at >= 1000, JSON.stringify(seen))
+    assert.equal(seen.at(-1).text, 'showU')
+  })
+}
+
+test('5x5 follows every turn after white, and each turn of the whole cube', () => {
+  let seed = 11
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const cam = camera({ U: 1, F: 2 }, Math.PI)
+  const solved = [...faces].map(f => f.repeat(25)).join('')
+  const got = (screen, state, sides) => {
+    const coach = new BigFollow(screen, defaultPalette)
+    let decision
+    for (let at = 0; at <= 400 && !decision?.advance; at += 100)
+      decision = coach.read({ at, full: [...sides].map(f => see(cam, state, f, paints, { outer: 1 })) })
+    return decision.advance
+  }
+  let hard = 0, grips = 0
+  for (let k = 0; k < 20; k++) {
+    const { moves, states, steps, white } = centers(turnBig(solved, ...randomTurns(5, 60, random)), 5)
+    for (let i = white; i < moves.length; i++) {
+      const before = states[i], after = states[i + 1], name = `cube ${k}, turn ${i} ${moves[i]}`
+      if (steps[i].goal === 'grip') {
+        const screen = { state: after, before, hold: 'UF', phase: 'grasp' }
+        for (const sides of ['U', 'F', 'UF']) assert.equal(got(screen, before, sides), undefined, name + ' not yet turned ' + sides)
+        assert.equal(got(screen, after, 'UF'), 1, name)
+        grips++
+        if (got(screen, after, 'F') !== 1) hard++
+        continue
+      }
+      const screen = { state: before, hold: 'UF', move: moves[i], phase: 'turn' }
+      const { show } = new BigFollow(screen).prompt()
+      const side = [...faces].find((_, f) => before[f * 25 + 12] === show)
+      assert.ok(side, name + ' needs a side to look at')
+      assert.equal(got(screen, before, side), undefined, name + ' not yet')
+      assert.equal(got(screen, after, side), 1, name)
+    }
+  }
+  assert.ok(hard < grips / 20, `${hard} of ${grips} whole-cube turns need both sides`)
+})
+
+test('wrong turns are said in plain words, never as far as the middle layer', () => {
+  const say = (n, move) => slips(n, move).map(s => slipWords(s, n))
+  assert.deepEqual(say(5, 'Dw'), [
+    'That was a half turn. Turn the bottom two layers back once.',
+    'That was the wrong way. Turn the bottom two layers back once.',
+    'That was one layer too few. Turn the bottom layer back once.',
+  ])
+  assert.deepEqual(say(5, 'U2'), ['That was one layer too many. Turn the top two layers back twice.'])
+  assert.deepEqual(say(7, "3Lw'").map(s => s.split('. ')[1]), [
+    'Turn the left three layers back once.', 'Turn the left three layers back once.', 'Turn the left two layers back once.',
+  ])
+  assert.deepEqual(slips(5, '2U').map(s => s.move), ['2U2', "2U'", 'Uw'])
+})

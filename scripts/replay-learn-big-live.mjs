@@ -1,0 +1,25 @@
+// node scripts/replay-learn-big-live.mjs path/to/learn-big-live.json
+// Accept both Save log and the JSON downloaded beside a recording.
+import { readFile } from 'node:fs/promises'
+import { runnerImport } from 'vite'
+
+const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
+const recording = JSON.parse(await readFile(process.argv[2], 'utf8'))
+const { palette, frames } = recording.log ?? recording
+let coach, id, last, differences = 0
+// A recording can start in the middle of a vote.
+for (const frame of [...(recording.earlier?.frames ?? []), ...frames]) {
+  if (id !== frame.id) {
+    id = frame.id
+    coach = new BigFollow(frame.screen, palette)
+    console.log('Screen', id, frame.screen.phase, frame.screen.hold, frame.screen.move ?? '')
+    last = ''
+  }
+  const result = coach.read(frame)
+  const changed = JSON.stringify(result) !== JSON.stringify(frame.decision)
+  if (changed) differences++
+  if (changed || last !== result.status || result.advance)
+    console.log(Math.round(frame.at), result, changed ? ['recorded', frame.decision] : '')
+  last = result.status
+}
+console.log({ frames: frames.length, differences })

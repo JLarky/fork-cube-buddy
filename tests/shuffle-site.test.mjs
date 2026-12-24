@@ -31,7 +31,7 @@ for (const n of sizes)
     await page.route('**/src/big-search.ts*', (r) =>
       r.fulfill({
         contentType: 'text/javascript',
-        body: `export const solvable = (n) => n === 5
+        body: `export const solvable = (n) => n === 5 || n === 7
           export const searchBig = () => () => {}
           export const countBig = (state, n, found) => { const timer = setTimeout(() => found(50), 100); return () => clearTimeout(timer) }`,
       }),
@@ -59,7 +59,7 @@ for (const n of sizes)
     await page.waitForSelector('.mix-card[data-grade=solved]')
     assert.match(await text('.mix-card'), /How mixed is it\?\s+Solved/)
     assert.equal(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
-    assert.equal(await button('fast').count() + await button('big-solve').count(), n === 7 ? 0 : 1)
+    assert.equal(await button('fast').count() + await button('big-solve').count(), 1)
     await shot('card')
 
     await page.keyboard.press('Space')
@@ -127,7 +127,7 @@ for (const n of sizes)
     await page.waitForSelector('[data-action=play]')
     await page.keyboard.press('ArrowLeft')
     await page.waitForSelector('.mix-card[data-grade=well]')
-    if (n !== 7) assert.notEqual(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
+    assert.notEqual(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
     await shot('well')
     await click('shuffle')
     await page.waitForSelector('[data-action=play]')
@@ -157,8 +157,7 @@ for (const n of sizes)
       await page.waitForSelector('.learn')
     } else {
       await page.keyboard.press('Space')
-      if (n === 7) await page.waitForSelector('.welcome')
-      else await page.waitForSelector('.big-solve')
+      await page.waitForSelector('.big-solve')
     }
     assert.deepEqual(errors, [])
     await page.close()

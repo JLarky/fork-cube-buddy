@@ -7,7 +7,7 @@ import { chromium } from 'playwright'
 import { build, preview } from 'vite'
 
 const outDir = process.argv[2] || 'dist'
-const worker = readdirSync(join(outDir, 'assets')).find((file) => /^worker-.*\.js$/.test(file))
+const worker = readdirSync(join(outDir, 'assets')).find((file) => /^scan-worker-.*\.js$/.test(file))
 assert.ok(worker)
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || 'chrome',

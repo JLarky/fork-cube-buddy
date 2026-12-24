@@ -2,6 +2,15 @@ import type { Screen } from './follow-camera'
 
 const longest = 5 * 60 * 1000
 const types = ['video/webm', 'video/mp4']
+export const videoType = () => types.find((type) => MediaRecorder.isTypeSupported(type))
+export const ending = (type: string) => (type.includes('mp4') ? '.mp4' : '.webm')
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+// The local time, fit for a file name.
+export function nameTime() {
+  const now = new Date()
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+  return local.toISOString().slice(0, 19).replaceAll(':', '-')
+}
 export const canRecord = () => !!window.MediaRecorder
 
 export function download(data: Blob, name: string) {
@@ -32,13 +41,11 @@ export class Recording {
     private tick: (time?: string) => void, // without a time it's over
     private log: (since: number) => object,
     private earlier: object,
+    prefix = 'cross',
   ) {
     this.here = from
-    const now = new Date()
-    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    this.name = 'cross-' + local.toISOString().slice(0, 19).replaceAll(':', '-')
-    const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type))
-    this.recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 })
+    this.name = prefix + '-' + nameTime()
+    this.recorder = new MediaRecorder(stream, { mimeType: videoType(), videoBitsPerSecond: 8_000_000 })
     this.recorder.ondataavailable = ({ data }) => this.chunks.push(data)
     // This also comes when the camera goes away.
     this.recorder.onstop = () => this.save()
@@ -51,7 +58,7 @@ export class Recording {
   private time = () => Math.round(performance.now() - this.began) / 1000
   private count = () => {
     const seconds = Math.floor(this.time())
-    this.tick(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`)
+    this.tick(clock(seconds))
     if (seconds * 1000 >= longest) this.stop()
   }
 
@@ -84,7 +91,7 @@ export class Recording {
       earlier: this.earlier,
       log: this.log(this.began),
     }
-    download(new Blob(this.chunks, { type }), this.name + (type.includes('mp4') ? '.mp4' : '.webm'))
+    download(new Blob(this.chunks, { type }), this.name + ending(type))
     download(new Blob([JSON.stringify(notes)], { type: 'application/json' }), this.name + '.json')
     this.tick()
   }

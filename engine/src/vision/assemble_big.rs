@@ -6,22 +6,14 @@
 //! the pieces that must be there: each inner-centre orbit holds four of
 //! every colour, and each wing orbit holds each of its 24 wings exactly
 //! once. A wing can't flip in place, so its colours have a fixed order.
-use super::assemble::{assemble, AROUND};
+use super::assemble::{assemble, letters, Assembly, AROUND};
 use super::classify::Color;
 use crate::cube::{self, big::{Big, FACES}};
-use serde::Serialize;
 
 // Squared hue-equivalent distance at which a sample no longer credibly
 // shows a colour, and the extra cost at which a forced choice is unsure.
 const CREDIBLE: f32 = 26.0 * 26.0;
 const FORCED: f32 = 12.0 * 12.0;
-
-fn letters(mask: u8) -> String {
-    (0..6)
-        .filter(|i| mask & (1 << i) != 0)
-        .map(|i| FACES[i] as char)
-        .collect()
-}
 
 // Turn a face picture clockwise, like the 3x3's CW table.
 fn roll<T: Copy>(face: &[T], n: usize) -> Vec<T> {
@@ -112,21 +104,6 @@ fn palette(colors: &[Color], labels: &[(usize, usize)]) -> [Color; 6] {
             value: group[mid].value,
         }
     })
-}
-
-/// The 3x3's `Assembly`, for which more than one cube may fit because the
-/// colours alone don't tell how the pictures are turned.
-#[derive(Debug, Serialize)]
-pub struct BigAssembly {
-    pub state: String,
-    pub rotations: [u8; 6],
-    /// Sides with doubtful colours.
-    pub uncertain: String,
-    pub alternatives: usize,
-    /// Sides that differ among the cubes that fit.
-    pub loose: String,
-    /// Two neighbours whose shared edge would rule out the most cubes.
-    pub seam: String,
 }
 
 // What a cube has where, for checking many states of it.
@@ -245,32 +222,13 @@ impl Plan {
     }
 }
 
-// Of neighbouring sides, the two whose shared edge leaves the fewest cubes
-// in the worst case. Empty if no edge tells them apart.
-fn best_seam(ways: &[[u8; 6]]) -> String {
-    let mut best = (ways.len(), String::new());
-    for a in 0..6 {
-        for b in (a + 1..6).filter(|b| b % 3 != a % 3) {
-            let mut classes = [0; 16];
-            for way in ways {
-                classes[(way[a] * 4 + way[b]) as usize] += 1;
-            }
-            let most = *classes.iter().max().unwrap();
-            if most < best.0 {
-                best = (most, letters(1 << a | 1 << b));
-            }
-        }
-    }
-    best.1
-}
-
 /// `samples`: six faces of n×n colours, row-major in URFDLB centre order.
 /// `up` names the neighbour above each picture, or '?', as for the 3x3.
 /// The rotations and alternatives mean the same as there.
-pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> BigAssembly {
+pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> Assembly {
     let big = Big::new(n.clamp(3, 9));
     if n % 2 == 0 || !(3..=9).contains(&n) || samples.len() != big.len() {
-        return BigAssembly {
+        return Assembly {
             state: big.solved(),
             rotations: [0; 6],
             uncertain: letters(63),
@@ -353,9 +311,7 @@ pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> BigAssembly {
     let mut alternatives = outline.alternatives;
     let mut uncertain = 0;
     let mut ways = vec![];
-    let doubtful = outline.alternatives > 1
-        && outline.alternatives > Plan::new(&Big::new(3)).rolls(&small, up, false).len();
-    if outline.alternatives == 0 || doubtful {
+    if outline.alternatives == 0 || !outline.uncertain.is_empty() {
         // Without a settled 3x3 outline the rest is only a draft.
         for c in outline.uncertain.bytes() {
             uncertain |= 1 << face(c);
@@ -383,15 +339,13 @@ pub fn assemble_big(n: usize, samples: &[[u8; 3]], up: &[u8]) -> BigAssembly {
         alternatives = ways.len().max(1);
     }
     let (labels, unsure, _) = settle(rotations);
-    let loose = (0..6).filter(|&f| ways.iter().any(|w| w[f] != rotations[f])).fold(0, |m, f| m | 1 << f);
-    BigAssembly {
-        state: labels.iter().map(|&l| FACES[l] as char).collect(),
+    Assembly::new(
+        labels.iter().map(|&l| FACES[l] as char).collect(),
         rotations,
-        uncertain: letters(uncertain | unsure),
+        uncertain | unsure,
         alternatives,
-        loose: letters(loose),
-        seam: if ways.len() > 1 { best_seam(&ways) } else { String::new() },
-    }
+        &ways,
+    )
 }
 
 #[cfg(test)]

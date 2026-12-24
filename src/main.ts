@@ -9,7 +9,7 @@ import { Cube, type CubeOptions } from './cube'
 import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
-import { lines, milestones, stages, type Cue, type Move, type Wide } from './lines'
+import { lines, milestones, stages, type Cue, type Move, type LayerMove } from './lines'
 import { usePalette, colorCue } from './palette'
 import { createEngine, side, solved, solved2 } from './engine'
 import { bigSize, setSize, size, small, solvedCube, type Big, type Size } from './size'
@@ -64,6 +64,7 @@ import { findPattern, patterns, picker } from './patterns'
 import { randomCube, Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
+import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf } from './big-moves'
 import { search } from './search'
@@ -72,6 +73,8 @@ import { Live2 } from './live2'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
+import { BigLearn } from './learn/big-learn'
+import { centers } from './learn/centers'
 import { Learn, learnCube } from './learn/learn'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
@@ -110,14 +113,14 @@ let lesson:
 let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick } = {}
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
-let narration: (Cue | Wide)[] = []
+let narration: (Cue | LayerMove)[] = []
 let live: Live | Live2 | undefined
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
-let section: Library | Speed | Learn | PosePage | undefined
+let section: Library | Speed | Learn | BigLearn | PosePage | undefined
 // Suspend the case picker (including its training round) while the normal
 // scanner, search and lesson screens own rendering and input.
 let pllSetup: { speed: Speed; id: string; title: string; state: string; hold: string; notation: boolean } | undefined
@@ -175,6 +178,8 @@ function openAnchor(name: string) {
   } else if (first === '2x2') {
     name = rest.join('/')
     setSize(['', 'solver', 'patterns', 'patterns/undo', 'colors'].includes(name) ? 2 : 3)
+  } else if (first === 'learn' && (rest[0] === '5x5' || rest[0] === '7x7')) {
+    setSize(rest[0] === '5x5' ? 5 : 7)
   } else if (name) setSize(3)
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
@@ -182,7 +187,10 @@ function openAnchor(name: string) {
   const [place, ...path] = name.split('/')
   if (place === 'speed') section = new Speed(render, path)
   if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
-  if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
+  if (place === 'learn' && bigSize()) {
+    section = BigLearn.open(engine, bigSize()!, path.slice(1), render, finishBigLesson)
+    if (!section) view = 'solver'
+  } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -193,6 +201,12 @@ function openAnchor(name: string) {
       cube: { start: solvedCube(), practice: false, index: 0 },
     }
   }
+  render()
+}
+
+function finishBigLesson(start: string, palette?: Progress['palette']) {
+  closeSection()
+  reviewCube({ start, palette, index: 0, practice: false })
   render()
 }
 
@@ -207,10 +221,16 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck) {
   }
   const shuffle = (start: string, palette?: Progress['palette']) =>
     startShuffle({ start, practice: false, index: 0, palette })
-  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump }, n, check, manual)
+  const learn = (state: string, palette?: Progress['palette']) => {
+    leavePage()
+    section = new BigLearn(centers(state, n), render, finishBigLesson, palette)
+    render()
+  }
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual)
 }
 
 function pageName() {
+  if (section instanceof BigLearn) return section.page
   if (setup instanceof BigSetup) return setup.page
   const name = screenName()
   if (size() === 3) return name
@@ -254,6 +274,7 @@ function rememberPage() {
     hunting: { ...hunting },
   }
   navigation.show(pageName(), () => {
+    if (section instanceof BigLearn && saved.section instanceof BigLearn && section.restoreLive(saved.section)) return
     // A browser Back from an in-guide example is still the same camera session.
     leavePage(
       !!session &&
@@ -287,7 +308,7 @@ function restarted() {
   render()
 }
 
-function speak(cues: (Cue | Wide)[]) {
+function speak(cues: (Cue | LayerMove)[]) {
   narration = cues
   narrate(sound ? cues : [])
 }
@@ -742,7 +763,7 @@ function render() {
   if (setup) return setup.render()
   usePalette(view === 'home' ? undefined : session?.progress.palette)
   if (section instanceof PosePage) return section.mount(main)
-  if (section instanceof Learn) return section.mount(show)
+  if (section instanceof Learn || section instanceof BigLearn) return section.mount(show)
   if (section) {
     main.innerHTML = section.render()
     if (section instanceof Speed)
@@ -768,8 +789,7 @@ function render() {
     main.innerHTML = startPage(view === 'lessons')
     const n = bigSize()
     show(n ? bigMix(n) : small() ? scramble2 : scramble)
-    // The line promises a solution, which a 7x7 doesn't get yet.
-    narration = n === 7 ? [] : ['home']
+    narration = ['home']
     return
   }
   const {
@@ -920,7 +940,7 @@ function render() {
       speak(['hold', colorCue('top', look[0]), colorCue('front', look[1])])
     return
   }
-  let words: (Cue | Wide)[]
+  let words: (Cue | LayerMove)[]
   let content = '',
     forward = '',
     footer = check,
@@ -1046,11 +1066,10 @@ function render() {
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
     forward =
-      size() === 7
-        ? btn('home', t('Done', 'Fertig'), 'Check', 'primary')
-        : (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
-          next('fast', t('Solve it', 'Lösen'))
+      (big ? '' : btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')) +
+      next('fast', t('Solve it', 'Lösen'))
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
+    if (big) footer = `<div class="row">${recordButton('record-shuffled')}</div>${footer}`
     words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
@@ -1180,6 +1199,7 @@ function render() {
       ? tool('back-own', t('Back', 'Zurück'), 'ArrowLeft')
       : view === 'turn' ||
           (view === 'try' && lastMix && !index) ||
+          (big && index && view === 'milestone') ||
           (guide && index && (view === 'done' || view === 'milestone' || view === 'hold'))
         ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
         : ''
@@ -1199,9 +1219,9 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  // Of the pages that set up a cube, only these have one way forward.
-  const reviewing = !(setup instanceof Setup2) && /(^|\/)(review|search)$/.test(setup?.page ?? '')
-  if (setup ? !reviewing : view === 'home' && !section) return
+  const big = !!bigSize()
+  const reviewing = setup instanceof BigSetup || (setup instanceof Setup && /^(review|search)$/.test(setup.page))
+  if (setup ? !reviewing : !big && view === 'home' && !section) return
   if (e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (section instanceof Learn && [' ', 'ArrowRight', 'Enter'].includes(e.key) &&
@@ -1210,7 +1230,8 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
-  if (e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+  const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
+  if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
   if (target.isContentEditable || target.closest('dialog, input:not([type=checkbox]), textarea, select'))
     return
@@ -1224,7 +1245,7 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) button.click()
     return
   }
-  if (section instanceof Learn) {
+  if (section instanceof Learn || section instanceof BigLearn) {
     // Every screen has one way forward. The camera or review pages don't.
     const button = main.querySelector<HTMLButtonElement>(
       e.key === 'ArrowLeft' ? '.learn > .back' : '.learn .primary',
@@ -1236,11 +1257,17 @@ document.addEventListener('keydown', (e) => {
   }
 
   // Follow the visible controls, including the return action in a preview.
-  const prev = e.key === 'ArrowLeft'
+  const prev = leaving || e.key === 'ArrowLeft'
   const shuffling = !!session?.progress.route?.shuffle
-  const selector = reviewing || (shuffling && view === 'hold' && prev)
+  const selector = big && !setup && view === 'home'
+    ? prev ? '.welcome .back' : '[data-action=solver]'
+    : big && !setup && view === 'solver'
+    ? prev ? '.hero .back' : '.hero .primary'
+    : setup instanceof BigSetup && setup.page.endsWith('/scan') && !prev
+    ? main.querySelector('[data-action=review-scan]') ? '[data-action=review-scan]' : '[data-action=take]'
+    : reviewing || ((shuffling || big) && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
-    : shuffling && view === 'done' && !prev
+    : (shuffling || big) && view === 'done' && !prev
     ? '.step-buttons .primary'
     : main.querySelector('.example-controls')
     ? `.example-controls button:${prev ? 'first' : 'last'}-child`
@@ -1274,7 +1301,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if (section instanceof Learn && e.detail) control.blur()
+  if ((section instanceof Learn || bigSize()) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1286,6 +1313,11 @@ document.addEventListener('click', (e) => {
   if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
     return setupPll(section, action)
+  if (section instanceof BigLearn && action === 'learn-rescan') {
+    closeSection()
+    view = 'solver'
+    return openSetup('scan')
+  }
   if (section) return section.action(action)
   if (pllSetup && (action === 'pll-practice' || action === 'pll-cancel'))
     return returnToSpeed(action === 'pll-practice')
@@ -1492,6 +1524,11 @@ document.addEventListener('click', (e) => {
     return render()
   }
   if (action === 'shuffle') return startShuffle(fromHere())
+  if (action === 'record-shuffled') {
+    const { timeline, progress } = session
+    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(progress.route!.moves)
+    return render()
+  }
   if (action === 'learn-mixed') {
     const { start, palette } = fromHere()
     return openAnchor(`learn/${learnCube(engine, start, palette)}`)

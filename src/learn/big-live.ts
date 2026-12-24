@@ -1,0 +1,154 @@
+import { keepAwake } from '../awake'
+import { Camera } from '../camera'
+import type { RGB } from '../engine'
+import type { Big } from '../size'
+import { colorName, mirrorTool, t, tool } from '../ui'
+import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follow'
+import { centerOf } from './big-visibility'
+import { CameraCheck } from './camera-check'
+import { canRecord, download, Recording } from './record'
+import { slipWords } from './slip-words'
+
+type Entry = BigFrame & { id: number; screen: BigScreen; decision: Read }
+
+export class BigLive {
+  private camera: Camera
+  private coach?: BigFollow
+  private panel = document.createElement('aside')
+  private status = document.createElement('div')
+  private recording?: Recording
+  private here?: { address: string; screen: BigScreen }
+  private frames: Entry[] = []
+  private id = 0
+  private failed = false
+  private check: CameraCheck
+  private sleep = keepAwake()
+
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void) {
+    this.panel.className = 'live-panel'
+    this.status.className = 'live-status'
+    this.status.role = 'status'
+    this.panel.innerHTML = `<div class="live-window"><div class="live-feed"></div></div>
+      <div class="live-tools row">
+        <button data-action="learn-log"></button>
+        ${canRecord() ? '<button class="tool record" data-action="learn-record"><i></i><span></span></button>' : ''}
+        ${tool('learn-flip', '', 'SwitchCamera')}${mirrorTool()}
+      </div>`
+    this.panel.append(this.status)
+    this.camera = new Camera(
+      (full, _, at) => this.observe({ at, full }),
+      () => {},
+      () => {
+        this.failed = true
+        this.message({ status: 'lost' })
+      },
+      () => this.coach, false, n,
+    )
+    this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
+    this.check = new CameraCheck(this.panel, n)
+    document.addEventListener('visibilitychange', this.visibility)
+    if (!document.hidden) void this.camera.start()
+  }
+
+  private button(action: string) {
+    return this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+  }
+
+  private visibility = () => {
+    if (document.hidden) {
+      this.recording?.stop()
+      this.camera.dispose()
+    } else if (!this.failed) void this.camera.start()
+  }
+
+  private message({ status, show, slip }: Read) {
+    this.panel.dataset.phase = this.failed ? 'failed' : status
+    this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip')
+    this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
+      status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
+      slip ? slipWords(slip, this.n, this.here?.screen.move) :
+      status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
+      status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
+      status === 'checking' ? t('Checking…', 'Prüfe…') :
+      status === 'hold' ? this.here?.screen.before ? this.turnOver(this.here.screen.state) : t('Show the white top and the front.', 'Zeig die weiße Oberseite und die Vorderseite.') :
+      show ? t(`Show the side with the ${colorName(show).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(show)} in der Mitte.`) :
+      t('Watching your turn.', 'Ich beobachte deine Drehung.')
+  }
+
+  private turnOver(state: string) {
+    const [top, front] = [...'UF'].map(f => colorName(centerOf(state, f)))
+    return t(`Turn the whole cube. Then show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`,
+      `Dreh den ganzen Würfel. Zeig dann ${top} oben und ${front} vorne.`)
+  }
+
+  show(container: Element, screen: BigScreen, address: string) {
+    container.append(this.panel)
+    this.check.draw()
+    this.button('learn-log').textContent = t('Save log', 'Log speichern')
+    const flip = this.button('learn-flip')
+    flip.title = flip.ariaLabel = t('Switch camera', 'Kamera wechseln')
+    const mirror = this.button('mirror')
+    mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
+    if (canRecord()) this.recordLabel()
+    this.here = { screen, address }
+    this.recording?.screen(this.here)
+    this.id++
+    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette)
+    this.message(this.coach?.initial() ?? { status: 'done' })
+  }
+
+  private observe(frame: BigFrame) {
+    const coach = this.coach
+    if (!coach || document.hidden || this.failed) return
+    this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
+    const decision = coach.read(frame)
+    this.frames.push({ ...frame, screen: coach.screen, id: this.id, decision })
+    const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
+    while (this.frames[0].at < oldest) this.frames.shift()
+    if (decision.advance) {
+      this.check.pass()
+      this.recording?.add({ advance: decision.advance })
+      this.advance(decision.advance)
+    } else this.message(decision)
+  }
+
+  save() {
+    const data = JSON.stringify({ n: this.n, palette: this.palette, frames: this.frames })
+    download(new Blob([data], { type: 'application/json' }), 'learn-big-live.json')
+  }
+
+  private recordLabel(time?: string) {
+    const button = this.button('learn-record')
+    if (time !== undefined) button.querySelector('span')!.textContent = time
+    button.title = button.ariaLabel = button.classList.contains('on')
+      ? t('Stop and save', 'Stoppen und speichern') : t('Record', 'Aufnehmen')
+  }
+
+  record() {
+    if (this.recording) return this.recording.stop()
+    const stream = this.camera.stream
+    if (!stream?.active || !this.here) return
+    this.recording = new Recording(stream, this.here, time => {
+      if (time === undefined) this.recording = undefined
+      this.button('learn-record').classList.toggle('on', time !== undefined)
+      this.recordLabel(time ?? '')
+    }, since => ({
+      n: this.n, palette: this.palette, began: since, frames: this.frames.filter(f => f.at >= since),
+    }), { frames: this.frames.slice() }, 'white-line')
+  }
+
+  flip() {
+    this.recording?.stop()
+    this.failed = false
+    void this.camera.flip()
+  }
+
+  dispose() {
+    document.removeEventListener('visibilitychange', this.visibility)
+    this.recording?.stop()
+    this.sleep()
+    this.check.dispose()
+    this.coach = undefined
+    this.camera.dispose()
+  }
+}
