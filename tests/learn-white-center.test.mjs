@@ -5,6 +5,7 @@ import { runnerImport } from 'vite'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { whiteCenter } = await load('learn/white-center')
+const { purpose } = await load('learn/white-purpose')
 const { checkable, rivals } = await load('learn/big-visibility')
 const { randomTurns } = await load('shuffle')
 const { turnBig } = await load('big-moves')
@@ -46,6 +47,13 @@ for (const n of [5, 7]) {
     for (let k = 0; k < 1000; k++) {
       const start = turnBig(solved, ...randomTurns(n, n === 5 ? 60 : 100, random))
       const { states, moves, steps, result, first } = whiteCenter(start, n)
+      for (let i = 0; i < first.moves.length; i++) {
+        const top = marks => marks.filter(s => s < n * n).length
+        const delta = top(first.marks[i + 1]) - top(first.marks[i])
+        const words = purpose(first, i)
+        if (delta < 0) assert.match(words, /away from the top/)
+        if (delta > 0) assert.doesNotMatch(words, /away from the top/)
+      }
       lengths.push(moves.length)
       assert.equal(steps.length, moves.length)
       assert.ok(columns.flat().every(white(result)))
@@ -85,3 +93,13 @@ for (const n of [5, 7]) {
     t.diagnostic(`Turns (one step each): mean ${lengths.reduce((a, b) => a + b) / lengths.length}, p95 ${lengths[949]}, max ${lengths.at(-1)}`)
   })
 }
+
+
+test('first line explains pieces leaving the top', () => {
+  const n = 7
+  const solved = [...'URFDLB'].map(f => f.repeat(n * n)).join('')
+  const state = turnBig(solved, ..."B F2 Uw' Lw Fw U' L2 3Rw Fw' L Fw' Uw' 3Rw2".split(' '))
+  const { first } = whiteCenter(state, n)
+  assert.equal(first.moves[0], "3Fw'")
+  assert.match(purpose(first, 0), /away from the top/)
+})
