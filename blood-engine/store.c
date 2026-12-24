@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdint.h>
 
 enum { INPUT_CAP = 1024 * 1024, OUTPUT_CAP = 4 * 1024 * 1024 };
@@ -21,7 +22,7 @@ void engine_set_scan(uint32_t size, uint32_t n, uint32_t live) {
     scan_live = live;
 }
 
-typedef uint32_t (*visit_fn)(const uint8_t *, uint32_t, uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t);
+typedef uint32_t (*visit_fn)(const uint8_t *, size_t, uint8_t *, size_t, uint32_t, uint32_t, uint32_t);
 
 uint32_t engine_with_bufs(uint32_t n, visit_fn visit) {
     if (n > INPUT_CAP) n = INPUT_CAP;
@@ -111,21 +112,22 @@ uint32_t engine_slot_len(uint32_t slot) {
     return slot_len[slot];
 }
 
+// Blood passes a slice as a pointer and a size_t.
 typedef uint64_t (*visit_run)(
-    uint8_t *, uint32_t,
-    uint16_t *, uint32_t,
-    uint32_t *, uint32_t,
-    const uint8_t *, uint32_t,
-    uint8_t *, uint32_t
+    uint8_t *, size_t,
+    uint16_t *, size_t,
+    uint32_t *, size_t,
+    const uint8_t *, size_t,
+    uint8_t *, size_t
 );
 
 uint64_t engine_slot_run(
     uint32_t slot,
     visit_run visit,
     const uint8_t *query,
-    uint32_t query_len,
+    size_t query_len,
     uint8_t *answer,
-    uint32_t answer_len
+    size_t answer_len
 ) {
     if (slot >= SLOT_COUNT || !slot_ptr[slot] || !visit) return 0;
     uint8_t *base = slot_ptr[slot];
