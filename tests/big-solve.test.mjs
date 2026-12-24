@@ -291,7 +291,7 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
       await click('play')
       assert.equal(await position(), 'Turn 1 of 4')
     }
-    assert.equal(await page.locator('.goal code').innerText(), move)
+    assert.equal(await page.locator('.turn-letters').innerText(), move.replace("'", '′'))
     const text = await title()
     assert.equal(/two (rows|layers)/.test(text), move.includes('w'), `${move}: ${text}`)
     assert.equal(/twice/.test(text), move.endsWith('2'), `${move}: ${text}`)
