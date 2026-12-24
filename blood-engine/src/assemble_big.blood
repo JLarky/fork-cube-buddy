@@ -307,7 +307,7 @@ fn Plan.rolls(plan: Plan, pictures: Vec<u64>, up: [u8], whole: bool) -> Vec<[u8;
     found
 }
 
-fn best_seam(ways: Vec<[u8; 6]>) -> Vec<u8> {
+pub fn best_seam(ways: Vec<[u8; 6]>) -> Vec<u8> {
     let best_n = ways.len()
     let best_s: Vec<u8> = []
     for a: u64 in 0..6 {
@@ -474,10 +474,7 @@ fn draft_big(big: big.Big) -> BigAssembly {
     let alternatives = outline.alternatives
     let uncertain: u8 = 0
     let ways: Vec<[u8; 6]> = []
-    let small3 = big.Big.new(3)
-    let plan3 = Plan.new(small3)
-    let doubtful = outline.alternatives > 1 && outline.alternatives > plan3.rolls(small, up, false).len()
-    if outline.alternatives == 0 || doubtful {
+    if outline.alternatives == 0 || outline.uncertain.len() > 0 {
         for i: u64 in 0..outline.uncertain.len() {
             uncertain = uncertain | (1u8 << face_of(outline.uncertain[i]).to_u8())
         }
