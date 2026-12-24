@@ -36,6 +36,7 @@ export type CubeOptions = {
   yellowEdges?: boolean
   yellowCross?: boolean
   tilted?: HTMLCanvasElement
+  after?: { state: string; canvas: HTMLCanvasElement } // big cubes: point out the turning layers, and draw the cube after the turn here
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -218,7 +219,7 @@ function cubieGeometry(style: CubeStyle, n: number) {
 
 function body(style: CubeStyle, { n, pieces }: Size, material = plastic(style)) {
   const geometry = cubieGeometry(style, n)
-  for (const name of ['border', 'tone'])
+  for (const name of ['border', 'tone', 'fade'])
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
   for (const name of ['home', 'paintX', 'paintY', 'paintZ']) {
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length * 3), 3))
@@ -238,13 +239,14 @@ function plastic(style: CubeStyle) {
         varying float tile, depth;
       #endif
       attribute vec3 side, home, paintX, paintY, paintZ;
-      attribute float border, tone;
+      attribute float border, tone, fade;
       uniform float extra;
       varying vec3 paint, N, eye, sticker;
       varying vec2 wider;
-      varying float ao, ink;
+      varying float ao, ink, faded;
       void main() {
         ink = tone;
+        faded = fade;
         paint = abs(side.x) * paintX + abs(side.y) * paintY + abs(side.z) * paintZ;
         float exposure = dot(home, normal);
         vec3 p = position;
@@ -291,7 +293,7 @@ function plastic(style: CubeStyle) {
       #endif
       varying vec3 paint, N, eye, sticker;
       varying vec2 wider;
-      varying float ao, ink;
+      varying float ao, ink, faded;
       uniform float shine;
       void main() {
         vec3 n = normalize(N), v = normalize(eye);
@@ -334,6 +336,12 @@ function plastic(style: CubeStyle) {
           #endif
         #endif
         color *= mix(.21, 1., ao);
+        // Layers that stay put step back, but keep their hue. Marks are drawn
+        // after this, at full strength.
+        if (faded > 0.) {
+          vec3 seen = pow(clamp(color, 0., 1.), vec3(1. / 2.2));
+          color = pow(mix(seen, vec3(.11), .55 * faded), vec3(2.2));
+        }
         // Each sticker has its own UV square. Trace a rounded rectangle in
         // that space so the ink stays on the plastic throughout a turn.
         float width = sticker.z;
@@ -421,6 +429,23 @@ function arrow(whole = false) {
     mesh.renderOrder = outline ? 1 : 2
     group.add(mesh)
   }
+  return group
+}
+
+// A yellow line around the block of layers that turns: one bar with a dark
+// keyline for each edge of the block. Which of them show depends on the view.
+function blockOutline() {
+  const group = new T.Group()
+  for (const dark of [true, false]) {
+    const radius = dark ? 0.052 : 0.031
+    const material = new T.MeshBasicMaterial({ color: dark ? '#0b0c10' : '#ffe02e', depthWrite: false })
+    for (let i = 0; i < 12; i++) {
+      const bar = new T.Mesh(new T.CapsuleGeometry(radius, 1, 6, 12), material)
+      bar.renderOrder = dark ? 0.3 : 0.6
+      group.add(bar)
+    }
+  }
+  group.visible = false
   return group
 }
 
@@ -610,6 +635,9 @@ export class Cube {
   private progress?: CrossProgress
   private tilted?: HTMLCanvasElement
   private behind?: HTMLCanvasElement
+  private outline = blockOutline()
+  private block?: { min: T.Vector3; max: T.Vector3; open: Set<string> } // open: faces that show on the cube
+  private after?: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }
   private place = placeMarker()
   private placeHome?: T.Vector3
   private placeRides = false // the spot travels with its layer instead of waiting for a piece
@@ -645,7 +673,7 @@ export class Cube {
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.place)
+    this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.outline, this.place)
     this.air.add(this.whole)
     this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
@@ -683,6 +711,7 @@ export class Cube {
       only,
       tilted,
       behind,
+      after,
       progress,
       progressPieces,
       yellowCross, yellowEdges, yellowCorners, twisting,
@@ -772,6 +801,10 @@ export class Cube {
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
     this.turn = undefined
+    this.block = undefined
+    const fades = this.blocks.geometry.attributes.fade
+    pieces.forEach((_, i) => fades.setX(i, 0))
+    fades.needsUpdate = true
     const big = move && n > 3 ? parse(move, n) : undefined
     if (big) {
       const { face, depths, quarters } = big
@@ -784,6 +817,20 @@ export class Cube {
       if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * scale - 1)
       const layers = depths.length < n ? depths : undefined
       this.turn = { axis: normal[face], layers, duration, angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2) }
+      if (after && layers) {
+        pieces.forEach(({ at }, i) => fades.setX(i, layers.includes(depthOf(at, normal[face], n)) ? 0 : 1))
+        const top = seam(depths[0]) * scale, bottom = seam(depths.at(-1)! + 1) * scale
+        const min = new T.Vector3(-1.5, -1.5, -1.5), max = new T.Vector3(1.5, 1.5, 1.5)
+        const axis = normal[face].x ? 'x' : normal[face].y ? 'y' : 'z'
+        const flip = normal[face][axis] < 0
+        max[axis] = flip ? -bottom : top
+        min[axis] = flip ? -top : bottom
+        const open = new Set([...faces].filter((f) => {
+          const k = normal[f].x ? 'x' : normal[f].y ? 'y' : 'z'
+          return Math.abs((normal[f][k] > 0 ? max : min)[k]) > 1.49
+        }))
+        this.block = { min, max, open }
+      }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
       // its face along, and x/y/z rotate all layers like R/U/F.
@@ -797,8 +844,91 @@ export class Cube {
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.aim(axis, sign)
     }
+    this.showAfter(after)
     this.start = performance.now()
     this.resize()
+  }
+
+  // The cube once the turn is done: a second set of pieces that shares the
+  // material and is only visible while its small picture is drawn.
+  private showAfter(after: CubeOptions['after']) {
+    const old = this.after
+    if (old) {
+      this.pivot.remove(old.blocks)
+      old.blocks.geometry.dispose()
+      old.blocks.dispose()
+      this.after = undefined
+    }
+    if (!after) return
+    const blocks = body(this.style, this.size, this.blocks.material)
+    const { paintX, paintY, paintZ, home: homes } = blocks.geometry.attributes
+    const paints = [paintX, paintY, paintZ]
+    this.size.pieces.forEach(({ home, center, stickers }, i) => {
+      homes.setXYZ(i, home.x, home.y, home.z)
+      blocks.setMatrixAt(i, new T.Matrix4().makeTranslation(center))
+      for (const { axis, index } of stickers) {
+        const color = new T.Color(COLORS[after.state[index]])
+        paints[axis].setXYZ(i, color.r, color.g, color.b)
+      }
+    })
+    blocks.scale.setScalar(this.size.scale)
+    blocks.frustumCulled = false
+    blocks.visible = false
+    this.pivot.add(blocks)
+    this.after = { canvas: after.canvas, blocks, key: '' }
+  }
+
+  private drawAfter(grip: T.Quaternion) {
+    const { canvas, blocks, key } = this.after!
+    const now = [canvas.clientWidth, this.canvas.width, this.pitch, this.yaw, ...grip.toArray()].join()
+    if (now === key) return
+    this.after!.key = now
+    this.blocks.visible = this.outline.visible = false
+    blocks.visible = true
+    this.drawSmall(canvas, grip, [this.look[0] + this.pitch, this.look[1] + this.yaw])
+    blocks.visible = false
+    this.blocks.visible = true
+  }
+
+  // Lay the bars along the edges of the block that outline it from here. An
+  // edge between two sides we both see is inside the outline: leave it out.
+  private trace(rotation: T.Matrix4) {
+    this.outline.visible = !!this.block
+    if (!this.block) return
+    const { min, max, open } = this.block
+    this.outline.setRotationFromMatrix(rotation)
+    this.pivot.updateMatrixWorld()
+    const eye = this.outline.worldToLocal(this.camera.position.clone())
+    const sees = (f: string) => {
+      const out = normal[f]
+      return eye.dot(out) > (out.x + out.y + out.z > 0 ? max : min).dot(out)
+    }
+    const axes = ['x', 'y', 'z'] as const
+    const sides = ['LR', 'DU', 'BF']
+    let i = 0
+    for (const [a, along] of axes.entries()) {
+      const b = (a + 1) % 3, c = (a + 2) % 3
+      for (const p of [0, 1]) for (const q of [0, 1]) {
+        const one = sides[b][p], two = sides[c][q]
+        const shown = sees(one) || sees(two)
+        const inside = sees(one) && sees(two) && open.has(one) && open.has(two)
+        for (const bar of [this.outline.children[i], this.outline.children[i + 12]]) {
+          bar.visible = shown && !inside
+          bar.position[along] = (min[along] + max[along]) / 2
+          bar.position[axes[b]] = (p ? max : min)[axes[b]]
+          bar.position[axes[c]] = (q ? max : min)[axes[c]]
+          bar.quaternion.setFromUnitVectors(normal.U, normal['RUF'[a]])
+        }
+        const length = max[along] - min[along]
+        for (const bar of [this.outline.children[i], this.outline.children[i + 12]] as T.Mesh[]) {
+          if (bar.userData.length === length) continue
+          bar.geometry.dispose()
+          bar.geometry = new T.CapsuleGeometry(i + 12 === this.outline.children.indexOf(bar) ? 0.031 : 0.052, length, 6, 12)
+          bar.userData.length = length
+        }
+        i++
+      }
+    }
   }
 
   // The arrow for turning the whole cube. It stays put while the cube turns.
@@ -859,6 +989,7 @@ export class Cube {
     const { clientWidth: w, clientHeight: h } = this.canvas
     if (!w || !h) return
     const ratio = Math.min(window.devicePixelRatio, 2.5)
+    if (this.after) this.after.key = ''
     if (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio)) {
       this.renderer.setDrawingBufferSize(w, h, ratio)
     }
@@ -943,8 +1074,11 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
+    if (this.after) this.drawAfter(grip)
+    this.trace(rotation) // the view from behind turns it to its own angle
     if (this.behind) this.drawSmall(this.behind, grip, opposite)
     if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
+    this.trace(rotation)
     this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
@@ -972,6 +1106,7 @@ export class Cube {
     shine.value = glare(pitch)
     this.guide.visible = this.whole.visible = false
     this.zoom(1, 5.34, 0)
+    if (this.outline.visible) this.trace(new T.Matrix4().makeRotationFromEuler(this.outline.rotation))
     this.renderer.setViewport(0, 0, size / ratio, size / ratio)
     this.renderer.render(this.scene, this.camera)
     const pen = canvas.getContext('2d')!
@@ -1004,6 +1139,14 @@ export class Cube {
       if (attribute instanceof T.InstancedBufferAttribute) next.setAttribute(name, attribute)
     }
     this.blocks.geometry = next
+    if (this.after) {
+      const own = cubieGeometry(style, this.size.n), old = this.after.blocks.geometry
+      for (const [name, attribute] of Object.entries(old.attributes))
+        if (attribute instanceof T.InstancedBufferAttribute) own.setAttribute(name, attribute)
+      this.after.blocks.geometry = own
+      this.after.key = ''
+      old.dispose()
+    }
     this.blocks.boundingSphere = null
     geometry.dispose()
     material.defines = { [style.toUpperCase()]: 1 }

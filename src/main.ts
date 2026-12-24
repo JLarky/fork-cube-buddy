@@ -66,7 +66,8 @@ import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
-import { sizeOf } from './big-moves'
+import { sizeOf, turnBig } from './big-moves'
+import { afterView, layerCount } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -80,6 +81,7 @@ import { centers } from './learn/centers'
 import { Learn, learnCube } from './learn/learn'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
+import './turn-view.css'
 
 const main = $('main')
 const holder = document.createElement('div')
@@ -1217,6 +1219,7 @@ function render() {
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
         ${activeTrick(turn)}<h2>${title}</h2>
+        ${big && move ? layerCount(move, sizeOf(state)) : ''}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
@@ -1254,9 +1257,11 @@ function render() {
           (guide && index && (view === 'done' || view === 'milestone' || view === 'hold'))
         ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
         : ''
+  // On a big cube, say which layers turn and show where the turn leads.
+  const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
   solve(
-    `<div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>
+    `${ahead ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
+      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${ahead ? afterView() + '</div>' : ''}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
         <div class="step-buttons">${previous}${forward}</div>
@@ -1265,7 +1270,10 @@ function render() {
     guide && view === 'hold' ? 'entry' : '',
     action,
   )
-  show(display, { move, piece, orientation: hold, glide: guide && view === 'hold' })
+  show(display, {
+    move, piece, orientation: hold, glide: guide && view === 'hold',
+    after: ahead ? { state: ahead, canvas: $<HTMLCanvasElement>('.after-turn canvas') } : undefined,
+  })
   if (!document.hidden) speak(words)
 }
 

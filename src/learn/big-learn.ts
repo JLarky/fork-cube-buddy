@@ -4,6 +4,7 @@ import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
 import { usePalette } from '../palette'
 import type { Big } from '../size'
+import { afterView, layerCount } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
 import { centerOf } from './big-visibility'
@@ -206,12 +207,13 @@ export class BigLearn {
         ${move ? `<span aria-current="step">${center?.partner ? t('Round', 'Runde') : t('Line', 'Linie')} ${number}/${center?.parts ?? n - 2}</span>` : ''}
       </div>
       ${move ? `<p class="plan">${turns}</p>` : ''}
-      <h2>${words.title}</h2><p>${words.text}</p>
+      ${move ? `<div class="turn-title"><h2>${words.title}</h2>${layerCount(move, n)}</div>` : `<h2>${words.title}</h2>`}<p>${words.text}</p>
       ${holding ? '' : `<small>${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}</small>`}
       ${this.live && !done ? `<small class="match">${t('Show the requested side, then return to this grip.', 'Zeig die gewünschte Seite und halte den Würfel dann wieder wie hier.')}</small>` : ''}
       <div class="cubes">
         <div class="stage"><div id="model"></div></div>
-        <div class="small-views">
+        <div class="small-views${move ? ' with-after' : ''}">
+          ${move ? afterView() : ''}
           <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure>
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
@@ -234,6 +236,7 @@ export class BigLearn {
     show(state, {
       steady: true, move, carry: holding && !reduced ? from ?? 'BU' : undefined,
       markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : step.focus,
+      after: move ? { state: states[index + 1], canvas: $<HTMLCanvasElement>('.after-turn canvas') } : undefined,
       behind: $<HTMLCanvasElement>('.behind canvas'),
       once: true, still: reduced,
     })
