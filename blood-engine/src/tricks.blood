@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/tricks.rs.
+/// Beginner tricks and how to write them down.
 namespace tricks
 
 pub struct Trick {

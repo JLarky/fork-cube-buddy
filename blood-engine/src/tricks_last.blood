@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/tricks/last.rs.
+/// Tricks for the last layer.
 namespace tricks_last
 
 const UP: [[u8; 2]; 4] = [[68u8, 70u8], [68u8, 82u8], [68u8, 66u8], [68u8, 76u8]]

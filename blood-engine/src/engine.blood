@@ -1,4 +1,4 @@
-/// WASM ABI matching engine/src/bridge.rs. JS writes the 1 MiB input, then reads JSON.
+/// The WebAssembly interface. JavaScript writes to the input buffer, then reads JSON.
 namespace engine
 
 extern service Store {

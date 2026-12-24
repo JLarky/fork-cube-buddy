@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/tricks/first.rs.
+/// Tricks for the first layers.
 namespace tricks_first
 
 const WHITE_UP: [[u8; 2]; 4] = [[85u8, 70u8], [85u8, 82u8], [85u8, 66u8], [85u8, 76u8]]

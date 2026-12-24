@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/lessons.rs.
+/// The seven beginner lesson stages.
 namespace lessons
 
 pub struct Lesson {

@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/optimal.rs. Pattern tables are built per call until state.blood exists.
+/// Shortest 3x3 solutions.
 namespace optimal
 
 const MOVES: [[u8; 2]; 18] = [
@@ -164,7 +164,7 @@ struct Tables {
     distance: Vec<Vec<u8>>
 }
 
-/// Per-call tables: Blood has no mutable globals, and src/state.blood is not on this branch yet.
+/// Pattern tables. state.blood keeps them between calls.
 fn tables() -> Tables {
     let corners: Vec<Vec<u16>> = []
     let edges: Vec<Vec<u16>> = []

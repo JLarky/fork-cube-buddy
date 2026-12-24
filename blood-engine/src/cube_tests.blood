@@ -1,4 +1,4 @@
-/// Small tests ported from engine/src/cube/tests.rs.
+/// Tests of cube moves and state checks.
 namespace cube_tests
 
 fn text(bytes: Vec<u8>) -> str {

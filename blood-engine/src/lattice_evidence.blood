@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/lattice/evidence.rs.
+/// Pixel samples and scores that support or reject a grid.
 namespace lattice_evidence
 
 @overflow(wrap)

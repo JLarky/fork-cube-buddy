@@ -142,7 +142,7 @@ priv fn parse_string(src: [u8], start: u64) -> (Vec<u8>, u64) {
 }
 
 /// JSON array of strings, as `JSON.stringify(args)` writes it. Traps on bad input, like the
-/// Rust `unwrap` in bridge.rs.
+/// Stop on a request that JavaScript should never send.
 pub fn parse_strings(src: [u8]) -> Vec<Vec<u8>> {
     let args: Vec<Vec<u8>> = []
     let i = skip_ws(src, 0)

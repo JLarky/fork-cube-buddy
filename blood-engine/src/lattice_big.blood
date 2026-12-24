@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/lattice/big.rs.
+/// The detector for sides of 4x4 and bigger cubes.
 namespace lattice_big
 
 pub struct BigDetection {

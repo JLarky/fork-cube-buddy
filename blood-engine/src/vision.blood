@@ -1,4 +1,4 @@
-/// Port of engine/src/vision.rs scan entry points.
+/// Scan entry points.
 namespace vision
 
 priv fn ready(rgba: [u8], size: u64) -> bool {

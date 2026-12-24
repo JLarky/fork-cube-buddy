@@ -1,4 +1,4 @@
-/// Port of engine/src/cube/two.rs. Distance table is built per call until state.blood exists.
+/// The 2x2 solver and cube rotations.
 namespace two
 
 pub const HOME: [u8] = b"UUUURRRRFFFFDDDDLLLLBBBB"

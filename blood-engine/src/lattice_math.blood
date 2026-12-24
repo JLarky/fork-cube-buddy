@@ -1,5 +1,6 @@
-/// wasm32 Rust math from compiler_builtins libm (musl/FreeBSD). Blood's own
-/// sin/cos/atan2/hypot differ by 1 ulp, which moves sticker samples.
+/// The maths functions Rust uses on WebAssembly. Blood's own ones differ in the
+/// last digit, which moves sticker samples.
+/// Based on FreeBSD's msun and Rust's libm, see THIRD-PARTY-NOTICES.md.
 namespace lattice_math
 
 priv fn f64_bits(bits: u64) -> f64 { std.f64.from_bits(bits) }

@@ -1,4 +1,4 @@
-/// Shared lattice geometry from engine/src/vision/lattice.rs.
+/// The 3x3 side detector and the geometry the other detectors share.
 namespace lattice
 
 @derive(Copy)

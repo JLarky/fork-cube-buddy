@@ -206,7 +206,7 @@ async function main() {
   const temp = await mkdtemp(join(tmpdir(), 'cube-buddy-output-'))
   try {
     const target = join(temp, 'engine.wasm')
-    const args = command === 'build' ? [...flags, '-o', target] : ['test']
+    const args = command === 'build' ? [...flags, '-o', target] : ['test', '--release']
     const result = run(executable, ['--db', db, ...args], { cwd: engine, env, maxBuffer: 32 * 1024 * 1024 })
     if (result.error) throw result.error
     if (result.status !== 0) {

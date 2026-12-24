@@ -15,7 +15,8 @@ after each call. A view becomes invalid if WebAssembly memory grows.
 
 Blood has no global variables. `store.c` owns the input and output buffers and
 the slots for tables and the paused 5x5 or 7x7 search. Those values must survive
-between calls.
+between calls. A paused search stays a Blood value behind a handle from `std.hot`;
+`store.c` only remembers the handle.
 
 Indices are `u64`. A checked 64-bit multiply is slow on wasm32. Hot functions
 can use `@overflow(wrap)` when the range is proven; add a comment that states
@@ -29,11 +30,20 @@ the bound.
 | `src/assemble_big.blood` | Assembles scans of an odd big cube. |
 | `src/assemble_tests.blood` | Tests 3x3 assembly and its uncertain colors. |
 | `src/big.blood` | Validates big cube states and dispatches big cube commands. |
+| `src/big_beam.blood` | Searches with a limited number of best states. |
+| `src/big_beam_tests.blood` | Tests that search against recorded results. |
 | `src/big_centers.blood` | Searches center pieces and their orientations. |
 | `src/big_hold.blood` | Saves and resumes big cube searches between calls. |
+| `src/big_layers.blood` | Joins and shortens turns of neighbouring layers. |
 | `src/big_model.blood` | Models big cube stickers, moves, pieces, and tables. |
+| `src/big_obliques.blood` | Pairs the off-center pieces of a 7x7. |
+| `src/big_obliques_tests.blood` | Tests the pairing and joined turns. |
 | `src/big_pairs.blood` | Searches edge pairing phases. |
-| `src/big_solve.blood` | Searches and steps 5x5 and 7x7 reductions. |
+| `src/big_select.blood` | Picks the best states in a fixed order. |
+| `src/big_select_tests.blood` | Tests that order. |
+| `src/big_seven.blood` | Runs the stages of the 7x7 solver. |
+| `src/big_seven_tests.blood` | Solves whole 7x7 cubes. |
+| `src/big_solve.blood` | Searches and steps 5x5 reductions. |
 | `src/big_tests.blood` | Tests big cube moves, checks, and search phases. |
 | `src/classify.blood` | Scores sticker colors and finds suspect centers. |
 | `src/classify_tests.blood` | Tests color scoring and center checks. |

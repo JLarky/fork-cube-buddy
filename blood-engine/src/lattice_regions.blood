@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/lattice/regions.rs.
+/// Image regions that could be stickers.
 namespace lattice_regions
 
 pub struct Image {

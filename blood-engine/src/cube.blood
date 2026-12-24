@@ -1,4 +1,4 @@
-/// Port of engine/src/cube.rs and cube_command dispatch from bridge.rs.
+/// The 3x3 model: checking, turning and the commands around it.
 namespace cube
 
 pub const SOLVED: [u8] = b"UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"

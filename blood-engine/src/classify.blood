@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/classify.rs. Assemble reads Color and suspect_centers.
+/// Sticker colour scoring for scan assembly.
 namespace classify
 
 const NEUTRAL: f32 = 0.21f32

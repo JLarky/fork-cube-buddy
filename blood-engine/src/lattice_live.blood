@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/lattice/live.rs.
+/// Partial cube views for live coaching.
 namespace lattice_live
 
 pub fn find(rgba: [u8], size: u64) -> Vec<lattice.Detection> {

@@ -1,4 +1,4 @@
-/// Port of engine/src/vision/lattice/two.rs.
+/// The 2x2 corner detector.
 namespace lattice_two
 
 @derive(Copy)

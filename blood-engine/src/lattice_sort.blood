@@ -1,5 +1,6 @@
-/// Rust 1.100 `slice::sort_unstable` (ipnsort). Tie order has to match the
-/// wasm reference: equal patch qualities and supports change later fits.
+/// Sorting that keeps ties in the order of Rust's slice::sort_unstable: equal
+/// patch qualities and supports change later fits.
+/// Based on the Rust standard library, see THIRD-PARTY-NOTICES.md.
 namespace lattice_sort
 
 pub fn sort<T: std.Clone>(mut xs: Vec<T>, elem_size: u64, less: (T, T) -> bool from { less }) {
