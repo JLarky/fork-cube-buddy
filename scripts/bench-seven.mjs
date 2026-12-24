@@ -1,16 +1,12 @@
-// cargo build --release --manifest-path engine/Cargo.toml --example seven
-// npm run wasm
-// node scripts/bench-seven.mjs native|wasm [first seed] [count]
-import { spawn } from 'node:child_process'
+// node scripts/bench-seven.mjs [first seed] [count]
 import { readFile } from 'node:fs/promises'
-import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 import { runnerImport } from 'vite'
 
 // Replay independently with the player's row and column permutations.
 const { module: { turnBig } } = await runnerImport('./src/big-moves.ts', { configFile: false })
 const solved = [...'URFDLB'].map(f => f.repeat(49)).join('')
-const [, , mode, start = '1', count = '10'] = process.argv
+const [, , start = '1', count = '10'] = process.argv
 function mix(seed) {
   let s = seed
   const pick = (list) => {
@@ -32,15 +28,7 @@ function replay(seconds, moves) {
   times.push(seconds)
   lengths.push(moves.length)
 }
-if (mode === 'native') {
-  const solver = spawn('engine/target/release/examples/seven', [], { stdio: ['pipe', 'pipe', 'inherit'] })
-  solver.stdin.end(states.join('\n') + '\n')
-  for await (const line of createInterface({ input: solver.stdout })) {
-    const [elapsed, ...moves] = line.split(' ')
-    replay(+elapsed, moves)
-  }
-} else {
-  assert.equal(mode, 'wasm')
+{
   const wasm = await WebAssembly.compile(await readFile('src/engine.wasm'))
   const encoder = new TextEncoder(), decoder = new TextDecoder()
   let peak = 0
