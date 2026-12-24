@@ -1,8 +1,7 @@
-import { parse } from '../big-moves'
 import type { CubeOptions } from '../cube'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
-import type { Move, Wide } from '../lines'
+import type { Move, LayerMove } from '../lines'
 import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
@@ -11,22 +10,6 @@ import { whiteCenter, type WhiteCenter } from './white-center'
 import type { WhiteLine } from './white-line'
 
 type Review = (state: string, palette?: RGB[]) => void
-
-// The usual spoken instructions cover faces and wide turns. For a
-// single slice, count in from the named side and leave it still.
-function direction(move: string, n: Big) {
-  if (!/^\d[URFDLB](?!w)/.test(move)) return instruction(move as Move | Wide)
-  const { face, depths, quarters } = parse(move, n)!
-  const where: Record<string, string> = {
-    U: t('top', 'oben'), D: t('bottom', 'unten'), R: t('right', 'rechts'),
-    L: t('left', 'links'), F: t('front', 'vorne'), B: t('back', 'hinten'),
-  }
-  const layer = depths[0] === 1 ? t('second', 'zweite') : t('third', 'dritte')
-  const way = quarters === 2 ? t('halfway around', 'um 180°') :
-    quarters === 1 ? t('clockwise', 'im Uhrzeigersinn') : t('counterclockwise', 'gegen den Uhrzeigersinn')
-  return t(`Turn only the ${layer} layer from the ${where[face]} ${way}.`,
-    `Dreh nur die ${layer} Ebene von ${where[face]} ${way}.`)
-}
 
 function purpose({ marks, moves, n, states, focus }: WhiteLine, index: number) {
   const top = (i: number) => marks[i].filter(s => s < n * n).length
@@ -161,7 +144,7 @@ export class BigLearn {
     const size = `${n}×${n}`
     const title = holding ? t('Turn your whole cube so white is on top', 'Dreh den ganzen Würfel, bis Weiß oben ist')
       : done ? t('The white center is done!', 'Die weiße Mitte ist fertig!')
-      : direction(move, n)
+      : instruction(move as Move | LayerMove)
     const text = holding ? t(
       `The middle of each side is fixed. Find the white middle and bring it to the top with ${front.toLowerCase()} facing you. Don’t turn any layers.`,
       `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`,

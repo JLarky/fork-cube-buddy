@@ -234,3 +234,17 @@ for (const n of [5, 7]) {
     await click('cancel')
   })
 }
+
+test('single inner slices use the same directions as the solver in both languages', async () => {
+  const { turnBig } = (await runnerImport('./src/big-moves.ts', { configFile: false })).module
+  const solved = [...'URFDLB'].map(f => f.repeat(49)).join('')
+  const start = turnBig(solved, "3R'")
+  const { hold, moves } = whiteCenter(start, 7)
+  assert.deepEqual(moves, ['3R'])
+  await page.goto(server.resolvedUrls.local[0] + `#learn/7x7/${hold}/${start}/0`)
+  await page.waitForSelector('.white-line')
+  const title = page.locator('.white-line h2')
+  assert.equal(await title.innerText(), 'Turn the third layer from the right up.')
+  await page.locator('#language').selectOption('de')
+  assert.equal(await title.innerText(), 'Dreh die dritte Ebene von rechts nach oben.')
+})

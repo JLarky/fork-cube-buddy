@@ -1219,9 +1219,9 @@ function render() {
 }
 
 document.addEventListener('keydown', (e) => {
-  // Of the pages that set up a cube, only these have one way forward.
-  const reviewing = !(setup instanceof Setup2) && /(^|\/)(review|search|record)$/.test(setup?.page ?? '')
-  if (setup ? !reviewing : view === 'home' && !section) return
+  const big = !!bigSize()
+  const reviewing = setup instanceof BigSetup || (setup instanceof Setup && /^(review|search)$/.test(setup.page))
+  if (setup ? !reviewing : !big && view === 'home' && !section) return
   if (e.defaultPrevented || e.isComposing) return
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (section instanceof Learn && [' ', 'ArrowRight', 'Enter'].includes(e.key) &&
@@ -1259,10 +1259,15 @@ document.addEventListener('keydown', (e) => {
   // Follow the visible controls, including the return action in a preview.
   const prev = leaving || e.key === 'ArrowLeft'
   const shuffling = !!session?.progress.route?.shuffle
-  const bigSolve = bigSize() && session?.progress.route && !shuffling
-  const selector = reviewing || ((shuffling || bigSolve) && view === 'hold' && prev)
+  const selector = big && !setup && view === 'home'
+    ? prev ? '.welcome .back' : '[data-action=solver]'
+    : big && !setup && view === 'solver'
+    ? prev ? '.hero .back' : '.hero .primary'
+    : setup instanceof BigSetup && setup.page.endsWith('/scan') && !prev
+    ? main.querySelector('[data-action=review-scan]') ? '[data-action=review-scan]' : '[data-action=take]'
+    : reviewing || ((shuffling || big) && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
-    : (shuffling || bigSolve) && view === 'done' && !prev
+    : (shuffling || big) && view === 'done' && !prev
     ? '.step-buttons .primary'
     : main.querySelector('.example-controls')
     ? `.example-controls button:${prev ? 'first' : 'last'}-child`
@@ -1296,7 +1301,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if ((section instanceof Learn || section instanceof BigLearn || setup?.page.endsWith('/record')) && e.detail) control.blur()
+  if ((section instanceof Learn || bigSize()) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)

@@ -195,3 +195,24 @@ test('big cubes start on the same two pages as the 2x2', async () => {
   await click('size-3')
   assert.equal(await page.locator('.destination').count(), 5)
 })
+
+test('big cube home, solver, scan and color editor follow the keyboard', async () => {
+  await page.goto(server.resolvedUrls.local[0] + '#7x7')
+  await page.waitForSelector('.welcome .destinations.one')
+  await page.keyboard.press('Space')
+  await button('scan').waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.waitForSelector('.big-scan')
+  await page.keyboard.press('ArrowLeft')
+  await button('manual').waitFor()
+  await click('manual')
+  for (const key of ['Space', 'ArrowRight', 'ArrowLeft']) {
+    await click('big-edit-F')
+    await page.keyboard.press(key)
+    await page.waitForSelector('.big-review')
+  }
+  await page.keyboard.press('ArrowLeft')
+  await button('manual').waitFor()
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForSelector('.welcome')
+})
