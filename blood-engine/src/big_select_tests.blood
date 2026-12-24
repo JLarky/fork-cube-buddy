@@ -1,0 +1,31 @@
+namespace big_select
+
+// The generator wraps at 32 bits, independently of input size.
+@overflow(wrap) fn selection_case(seed: u32, n: u64, shape: u64, index: u64) {
+    let v: Vec<Ranked> = []
+    let x = seed
+    for i: u64 in 0..n {
+        x = x * 1664525u32 + 1013904223u32
+        let score = if shape == 0 { x % 7u32 } else if shape == 1 { x } else if shape == 2 { i.to_u32() } else if shape == 3 { (n - i).to_u32() } else if shape == 4 { 0u32 } else { (if i < n / 2 { i } else { n - i }).to_u32() }
+        v.push(Ranked { score, id: i.to_u32() })
+    }
+    nth(mut v, index)
+    let seen: Vec<u8> = []
+    for i: u64 in 0..n { seen.push(0u8) }
+    let key = v[index].score
+    for i: u64 in 0..n {
+        if i < index { assert v[i].score <= key }
+        if i > index { assert v[i].score >= key }
+        let id = v[i].id.to_u64()
+        assert id < n
+        assert seen[id] == 0
+        seen[id] = 1
+    }
+}
+
+test "selection preserves partition and elements" {
+    for i: u64 in 0..30 {
+        let n = if i == 29 { 20000 } else { 2 + i * i * 7 }
+        selection_case(i.to_u32() + 1u32, n, i % 6, (i * 37) % n)
+    }
+}
