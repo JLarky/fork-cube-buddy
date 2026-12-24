@@ -93,7 +93,7 @@ export class BigLive {
   show(container: Element, screen: BigScreen | undefined, address: string) {
     container.append(this.panel)
     this.check.draw()
-    this.button('learn-log').textContent = t('Save log', 'Log speichern')
+    this.button('learn-log').textContent = t('Save log', 'Log spei\u00adchern')
     const flip = this.button('learn-flip')
     flip.title = flip.ariaLabel = t('Switch camera', 'Kamera wechseln')
     const mirror = this.button('mirror')

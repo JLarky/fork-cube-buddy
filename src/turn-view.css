@@ -87,8 +87,9 @@ main:has(.turn-views) { justify-content:start }
   .work.learn.white-line .words.words { min-height:3lh; font-size:16px; line-height:1.25; display:grid; align-content:center; margin:0 }
   .white-line > small { min-height:23px; font-size:14px }
   .work.learn.white-line.white-line { gap:8px }
-  .white-line > .row { width:100%; max-width:480px; display:grid; grid-template-columns:1fr 1fr }
+  .white-line > .row { width:100%; max-width:480px; display:grid; grid-template-columns:minmax(0,8fr) minmax(0,9fr) }
   .white-line > .row .btn { padding:0 6px }
+  .white-line > .row .primary { padding:0 2px; gap:6px }
 }
 @media (max-width:540px) {
   .solve:has(.turn-views) .lesson-copy { min-height:clamp(250px,64vw,300px) }
