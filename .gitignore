@@ -1,6 +1,6 @@
 node_modules/
 dist/
-engine/target/
+src/engine.wasm.stamp
 src/engine.wasm
 .DS_Store
 
