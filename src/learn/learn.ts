@@ -472,7 +472,7 @@ export class Learn {
         const half = screen.target ? halfway(hold, screen.target) : undefined
         this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
       }
-      return show(state, { orientation: hold, ...lesson.options(!!this.live) })
+      return show(state, { orientation: hold, heads: true, ...lesson.options(!!this.live) })
     }
     const { cube, draft } = load(this.engine)
     usePalette()

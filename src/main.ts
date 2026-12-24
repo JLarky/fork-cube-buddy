@@ -67,7 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
-import { afterView, layerCount } from './turn-view'
+import { afterView, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -1152,7 +1152,7 @@ function render() {
     const stageTurns = turns.filter((t) => t.stage === turn.stage && !t.trick)
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
-    const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.local}</code>` : ''}</div>`
+    const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation && !big ? `<code>${turn.local}</code>` : ''}</div>`
     const beat = explanation !== 'none' ? turn.beat : undefined
     const goalLink = btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link')
     const after = detail === 'result',
@@ -1218,8 +1218,7 @@ function render() {
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${activeTrick(turn)}<h2>${title}</h2>
-        ${big && move ? layerCount(move, sizeOf(state)) : ''}
+        ${big ? turnLetters(turn.move) : activeTrick(turn)}<h2>${title}</h2>
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
@@ -1272,6 +1271,7 @@ function render() {
   )
   show(display, {
     move, piece, orientation: hold, glide: guide && view === 'hold',
+    heads: big || (shuffling && state.length === 54),
     after: ahead ? { state: ahead, canvas: $<HTMLCanvasElement>('.after-turn canvas') } : undefined,
   })
   if (!document.hidden) speak(words)

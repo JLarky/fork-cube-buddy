@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { outerRow, parse, sizeOf } from './big-moves'
 import { COLORS } from './palette'
+import { arrowFrame, arrowKind, turnArrow, type ArrowKind } from './turn-arrows'
 
 // A teacher points at more than one thing at a time. Pieces are named by
 // their colors and keep their outline through a turn; the spot is a place
@@ -36,6 +37,7 @@ export type CubeOptions = {
   yellowEdges?: boolean
   yellowCross?: boolean
   tilted?: HTMLCanvasElement
+  heads?: boolean // the arrow ends in one head for a quarter turn, in two for a half turn
   after?: { state: string; canvas: HTMLCanvasElement } // big cubes: point out the turning layers, and draw the cube after the turn here
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
@@ -340,7 +342,7 @@ function plastic(style: CubeStyle) {
         // after this, at full strength.
         if (faded > 0.) {
           vec3 seen = pow(clamp(color, 0., 1.), vec3(1. / 2.2));
-          color = pow(mix(seen, vec3(.11), .55 * faded), vec3(2.2));
+          color = pow(mix(seen, vec3(.11), .33 * faded), vec3(2.2));
         }
         // Each sticker has its own UV square. Trace a rounded rectangle in
         // that space so the ink stays on the plastic throughout a turn.
@@ -395,26 +397,32 @@ function core() {
 
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
-function arrow(whole = false) {
+function arrow(whole = false, double = false) {
   const group = new T.Group()
   // Around one layer, or a longer and wider band around the entire cube.
   const { radius, height, from, length, band, head, tip } = whole
     ? { radius: 2.26, height: 0, from: -1.15, length: 1.85, band: 0.15, head: 0.34, tip: 0.36 }
     : { radius: 2.19, height: 1, from: -0.5, length: 0.79, band: 0.074, head: 0.22, tip: 0.22 }
+  // Two heads need a shorter shaft: the last one stays at the tip.
+  const shaft = double ? length - tip - 0.11 : length
   for (const outline of [true, false]) {
     const geometry = new T.BufferGeometry()
     const vertices: number[] = [],
       indices: number[] = []
-    function strip(t: number, width: number) {
+    function strip(t: number, width: number, joined = true) {
       const x = Math.sin(t) * radius,
         z = Math.cos(t) * radius
       const i = vertices.length / 3
       vertices.push(x, height - width, z, x, height + width, z)
-      if (i) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
+      if (i && joined) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
     }
     const pad = outline ? 0.04 : 0
-    for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * length) / 24, band + pad)
-    strip(from + length - pad / 2, head + 1.5 * pad)
+    for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * shaft) / 24, band + pad)
+    if (double) {
+      strip(from + shaft - pad / 2, head + 1.5 * pad)
+      strip(from + shaft + tip + pad, 0)
+    }
+    strip(from + length - pad / 2, head + 1.5 * pad, !double)
     strip(from + length + tip + pad, 0)
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geometry.setIndex(indices)
@@ -437,8 +445,8 @@ function arrow(whole = false) {
 function blockOutline() {
   const group = new T.Group()
   for (const dark of [true, false]) {
-    const radius = dark ? 0.052 : 0.031
-    const material = new T.MeshBasicMaterial({ color: dark ? '#0b0c10' : '#ffe02e', depthWrite: false })
+    const radius = dark ? 0.031 : 0.017
+    const material = new T.MeshBasicMaterial({ color: dark ? '#0b0c10' : '#ffe270', depthWrite: false })
     for (let i = 0; i < 12; i++) {
       const bar = new T.Mesh(new T.CapsuleGeometry(radius, 1, 6, 12), material)
       bar.renderOrder = dark ? 0.3 : 0.6
@@ -627,7 +635,9 @@ export class Cube {
   private blocks: ReturnType<typeof body>
   private hub = mechanism()
   private core = core()
-  private guide = arrow()
+  private single = arrow()
+  private double = arrow(false, true)
+  private guide = this.single
   private whole = arrow(true)
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: T.Quaternion // where a turn of the whole cube starts
@@ -637,6 +647,7 @@ export class Cube {
   private behind?: HTMLCanvasElement
   private outline = blockOutline()
   private block?: { min: T.Vector3; max: T.Vector3; open: Set<string> } // open: faces that show on the cube
+  private arrow?: { kind: Exclude<ArrowKind, 'd'>; group: T.Group }
   private after?: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }
   private place = placeMarker()
   private placeHome?: T.Vector3
@@ -673,7 +684,7 @@ export class Cube {
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.outline, this.place)
+    this.pivot.add(this.blocks, this.hub, this.core, this.single, this.double, this.outline, this.place)
     this.air.add(this.whole)
     this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
@@ -711,6 +722,7 @@ export class Cube {
       only,
       tilted,
       behind,
+      heads = false,
       after,
       progress,
       progressPieces,
@@ -800,8 +812,12 @@ export class Cube {
       tile.position.copy(home).addScaledVector(out, 0.525)
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
+    this.guide = this.single
+    this.single.visible = this.double.visible = false
+    if (heads && move && /2'?$/.test(move)) this.guide = this.double
     this.turn = undefined
     this.block = undefined
+    this.dropArrow()
     const fades = this.blocks.geometry.attributes.fade
     pieces.forEach((_, i) => fades.setX(i, 0))
     fades.needsUpdate = true
@@ -830,6 +846,13 @@ export class Cube {
           return Math.abs((normal[f][k] > 0 ? max : min)[k]) > 1.49
         }))
         this.block = { min, max, open }
+        const kind = arrowKind()
+        this.orient(0, 0)
+        const eye = normal.F.clone().applyQuaternion(this.pivot.quaternion.clone().invert())
+        if (kind !== 'd') {
+          this.arrow = { kind, group: turnArrow(kind, { axis: normal[face], sign, half: quarters === 2, low: bottom, high: top, eye }) }
+          this.pivot.add(this.arrow.group)
+        }
       }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
@@ -847,6 +870,16 @@ export class Cube {
     this.showAfter(after)
     this.start = performance.now()
     this.resize()
+  }
+
+  private dropArrow() {
+    if (!this.arrow) return
+    this.pivot.remove(this.arrow.group)
+    this.arrow.group.traverse((o) => {
+      if (o instanceof T.Mesh) (o.geometry.dispose(), o.material.dispose())
+      if (o instanceof T.Sprite) (o.material.map?.dispose(), o.material.dispose())
+    })
+    this.arrow = undefined
   }
 
   // The cube once the turn is done: a second set of pieces that shares the
@@ -923,7 +956,7 @@ export class Cube {
         for (const bar of [this.outline.children[i], this.outline.children[i + 12]] as T.Mesh[]) {
           if (bar.userData.length === length) continue
           bar.geometry.dispose()
-          bar.geometry = new T.CapsuleGeometry(i + 12 === this.outline.children.indexOf(bar) ? 0.031 : 0.052, length, 6, 12)
+          bar.geometry = new T.CapsuleGeometry(i + 12 === this.outline.children.indexOf(bar) ? 0.017 : 0.031, length, 6, 12)
           bar.userData.length = length
         }
         i++
@@ -1037,7 +1070,7 @@ export class Cube {
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
     this.whole.visible = !!this.carried && away < 0.3
-    this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
+    this.guide.visible = !!this.turn && !this.arrow && !this.turn.duration && away < 0.3
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
     let progress = 0
@@ -1074,12 +1107,20 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
+    if (this.arrow) {
+      this.arrow.group.visible = false // not in the small views
+      if (this.arrow.kind === 'b') this.arrow.group.setRotationFromMatrix(rotation)
+    }
     if (this.after) this.drawAfter(grip)
     this.trace(rotation) // the view from behind turns it to its own angle
     if (this.behind) this.drawSmall(this.behind, grip, opposite)
     if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
     this.trace(rotation)
-    this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
+    if (this.arrow) {
+      this.arrow.group.visible = this.arrow.kind !== 'c' || away < 0.3
+      const [width, lift] = arrowFrame[this.arrow.kind]
+      this.zoom(this.camera.aspect, width, lift)
+    } else this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
 
