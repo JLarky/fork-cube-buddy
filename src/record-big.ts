@@ -39,11 +39,11 @@ class Film {
     private stream: MediaStream,
     private n: number,
     private notes: object,
-    private done: () => void,
+    private done: (saved: boolean) => void,
   ) {
     this.name = `solve-${n}x${n}-${nameTime()}`
-    kept = this.files
     this.open()
+    kept = this.files
   }
   get time() {
     return Math.round(performance.now() - this.began) / 1000
@@ -57,7 +57,7 @@ class Film {
     const live = this.stream.getTracks().filter((track) => track.readyState === 'live')
     const recorder = new MediaRecorder(new MediaStream(live), { mimeType: videoType(), videoBitsPerSecond: 4_000_000 })
     const piece: Piece = { part: parts[this.part], recorder, start: this.time }
-    const number = this.pieces.push(piece)
+    const number = this.pieces.length + 1
     const chunks: Blob[] = []
     recorder.ondataavailable = ({ data }) => chunks.push(data)
     // This comes late, after the first pictures. The video begins with start().
@@ -79,6 +79,7 @@ class Film {
     }
     piece.start = this.time
     recorder.start(1000)
+    this.pieces.push(piece)
   }
   private close(piece: Piece) {
     if (piece.recorder.state === 'inactive') return
@@ -89,9 +90,18 @@ class Film {
     this.files.push(file)
     download(file.data, file.name)
   }
+  private split() {
+    try {
+      this.open()
+    } catch {
+      // Some browsers cannot run overlapping recorders. Save the
+      // current part instead of waiting for a file that never started.
+      this.stop()
+    }
+  }
   // Split a long part, so that no file gets too long.
   tick() {
-    if (!this.stopped && this.time - this.current!.start >= longest) this.open()
+    if (!this.stopped && this.time - this.current!.start >= longest) this.split()
   }
   next() {
     // Pressed twice. The camera may need longer, so don't ask the file.
@@ -99,7 +109,7 @@ class Film {
     this.pressed = this.time
     if (this.part === parts.length - 1) return this.stop()
     this.part++
-    this.open()
+    this.split()
   }
   stop() {
     if (this.stopped) return
@@ -118,7 +128,7 @@ class Film {
       app: new URL(import.meta.url).pathname.split('/').at(-1),
     }
     this.save({ name: `${this.name}.json`, data: new Blob([JSON.stringify(notes, null, 1)], { type: 'application/json' }) })
-    this.done()
+    this.done(notes.parts.length > 0)
   }
 }
 
@@ -127,7 +137,7 @@ const warn = (e: Event) => e.preventDefault()
 export class FilmScreen {
   private camera: Camera
   private film?: Film
-  private state: 'starting' | 'ready' | 'failed' | 'recording' | 'saved' = 'starting'
+  private state: 'starting' | 'unavailable' | 'ready' | 'failed' | 'recording' | 'saved' = 'starting'
   private asking = false
   private lost = false // the camera went away while recording
   private closed = false
@@ -184,7 +194,7 @@ export class FilmScreen {
     const { video } = this
     // Show all that is filmed, in the shape the camera has.
     const shape = () => {
-      if (video.videoWidth) $('.film .feed').style.setProperty('--shape', String(video.videoWidth / video.videoHeight))
+      if (!this.closed && video.videoWidth) $('.film .feed').style.setProperty('--shape', String(video.videoWidth / video.videoHeight))
     }
     video.onresize = shape
     shape()
@@ -237,6 +247,9 @@ export class FilmScreen {
         }</b></p>${silent}
         ${next('film-next', this.film!.part === parts.length - 1 ? t('Finish', 'Fertig') : t(`Next: ${partName(parts[this.film!.part + 1])}`, `Weiter: ${partName(parts[this.film!.part + 1])}`))}
         ${btn('film-stop', t('Stop', 'Beenden'), 'Square')}`
+    } else if (state === 'unavailable') {
+      text = `<h2 role="status">${t('Recording failed.', 'Aufnahme fehlgeschlagen.')}</h2>
+        ${next('film-back', t('Back', 'Zurück'))}`
     } else if (state === 'failed') {
       text = `<h2 role="status">${t('I can’t open the camera.', 'Ich kann die Kamera nicht öffnen.')}</h2>
         <p>${t('Allow the camera for this page, then try again.', 'Erlaub dieser Seite die Kamera und versuch es noch mal.')}</p>
@@ -262,11 +275,17 @@ export class FilmScreen {
     if (this.state !== 'ready' || !stream) return
     const { videoWidth: width, videoHeight: height } = this.video
     const notes = { state: this.cube, ...this.origin, video: { width, height }, sound: this.sound }
-    this.film = new Film(stream, this.n, notes, () => {
+    try {
+      this.film = new Film(stream, this.n, notes, saved => {
+        this.rest()
+        this.state = saved ? 'saved' : 'unavailable'
+        this.update()
+      })
+    } catch {
       this.rest()
-      this.state = 'saved'
-      this.update()
-    })
+      this.state = 'unavailable'
+      return this.update()
+    }
     this.state = 'recording'
     addEventListener('beforeunload', warn)
     this.timer = window.setInterval(() => {

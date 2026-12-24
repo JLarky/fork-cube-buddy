@@ -615,3 +615,19 @@ body {
   .film .feed { width:min(100%,42svh*var(--shape)) }
   .film .stage { width:110px }
 }
+@media (max-width:550px) {
+  .film, .film-camera, .film-text { gap:8px }
+  .film .feed { width:min(100%,32svh*var(--shape)) }
+  .film-text h2 { font-size:23px }
+  .film-text p { font-size:16px; line-height:1.2 }
+  .film-text .primary { min-height:46px }
+}
+@media (max-width:550px) and (max-height:760px) {
+  body:has(.film,.big-edit,.big-review) header { padding:8px 0 4px }
+  .big-edit,.big-review,.big-model { gap:6px }
+  .big-edit h2,.big-review h2 { font-size:23px }
+  .big-edit .board { width:min(42svh,92vw) }
+  .big-model .stage { width:min(76vw,27svh) }
+  .film .feed { width:min(100%,24svh*var(--shape)) }
+  .film-parts li { padding:4px 6px }
+}

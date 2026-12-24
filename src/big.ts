@@ -116,15 +116,16 @@ export class BigSetup {
 
   // Copy the result, never the camera. A scanner gets a fresh tracker.
   snapshot() {
+    // Forward after leaving a recording must not open the mic again.
+    if (this.shuffled) return
     return Object.assign(new BigSetup(this.engine, this.cb, this.n, this.check), {
-      mode: this.mode === 'scan' ? 'scan' : this.mode,
+      mode: this.mode === 'record' ? 'review' : this.mode,
       state: this.state,
       centers: this.centers,
       flagged: this.flagged,
       face: this.face,
       paint: this.paint,
       manual: this.manual,
-      shuffled: this.shuffled,
       solution: this.solution && { ...this.solution },
       counted: this.counted, // shared: the number may come later
     })

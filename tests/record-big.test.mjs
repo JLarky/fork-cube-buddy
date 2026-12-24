@@ -258,3 +258,71 @@ test('from a finished shuffle, and back to it', async () => {
   assert.deepEqual(errors, [])
   await page.close()
 })
+
+test('Forward after leaving a recording does not reopen the camera or microphone', async () => {
+  const { page, click, state } = await open(5)
+  await click('big-record')
+  await ready(page)
+  await page.goBack()
+  await page.waitForSelector('.big-review')
+  await page.goForward()
+  await page.waitForFunction(() => location.hash.endsWith('/review'))
+  assert.equal(await page.locator('.big-state').innerText(), state)
+  assert.deepEqual(await page.evaluate(() => window.asked), [true])
+  await page.close()
+})
+
+test('a recorder that refuses to start releases the camera and lets the user leave', async () => {
+  const { page, click, titled, errors } = await open(5)
+  await click('big-record')
+  await ready(page)
+  await page.evaluate(() => {
+    MediaRecorder.prototype.start = () => { throw new DOMException('Encoder unavailable', 'NotSupportedError') }
+  })
+  await page.keyboard.press('Space')
+  await titled('Recording failed.')
+  assert.ok(await page.evaluate(() => window.stream.getTracks().every(t => t.readyState === 'ended')))
+  await page.keyboard.press('ArrowRight')
+  await page.waitForSelector('.big-review')
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test('if the next recorder fails, the first file can still be saved', async () => {
+  const { page, click, titled, saved, errors } = await open(7)
+  await click('big-record')
+  await ready(page)
+  await click('film-start')
+  await titled('Centers')
+  await page.evaluate(() => {
+    MediaRecorder.prototype.start = () => { throw new DOMException('Busy', 'NotSupportedError') }
+  })
+  await page.waitForTimeout(1200)
+  await page.keyboard.press('ArrowRight')
+  assert.deepEqual((await saved()).parts.map(p => p.part), ['centers'])
+  assert.ok(await page.evaluate(() => window.stream.getTracks().every(t => t.readyState === 'ended')))
+  assert.deepEqual(errors, [])
+  await page.close()
+})
+
+test('the recording controls fit a short phone even with the microphone warning', async () => {
+  const { page, click } = await open(7, { viewport: { width: 360, height: 640 }, locale: 'de-DE', hasTouch: true, isMobile: true })
+  await page.evaluate(() => { window.refuse = wanted => wanted.audio })
+  const visible = (selector = '.film .primary') => page.locator(selector).evaluate(async button => {
+    await document.fonts.ready
+    const { top, bottom, left, right } = button.getBoundingClientRect()
+    return top >= 0 && bottom <= innerHeight && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+  })
+  assert.ok(await visible('[data-action=big-record]'))
+  await click('big-edit-F')
+  assert.ok(await visible('.big-edit .primary'))
+  await page.keyboard.press('ArrowRight')
+  await click('big-record')
+  await ready(page)
+  assert.ok(await visible())
+  await page.keyboard.press('Space')
+  await page.waitForSelector('[data-action=film-next]')
+  assert.ok(await visible())
+  await click('film-stop')
+  await page.close()
+})

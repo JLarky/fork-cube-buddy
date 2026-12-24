@@ -53,8 +53,7 @@ export class Navigation {
       return
     }
     // Don't revisit a running search or reopen the camera after a scan or a
-    // recording. Learn
-    // reopens its pages from what is saved, which may lead to another one.
+    // recording. Learn can reopen on a different page based on saved progress.
     const replace =
       !current ||
       /^(\dx\d\/|learn\/)?(search|scan|record)$/.test(current.name) ||
