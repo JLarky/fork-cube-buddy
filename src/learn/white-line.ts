@@ -36,6 +36,7 @@ function orbit(n: Big, distance: number, permutations: string[]) {
 
 function search(n: Big) {
   const turns = lineTurns(n).filter(m => !/^\d[URFDLB](?!w)/.test(m)) // no inner layer alone
+    .filter(m => !m.includes('B'))
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(move => turnBig(labels, move))
   const inner = orbit(n, 1, permutations)

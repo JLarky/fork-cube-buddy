@@ -29,7 +29,7 @@ for (const n of [5, 7]) {
       total += moves.length
       max = Math.max(max, moves.length)
       assert.equal(hold, 'U' + states[0][2 * n * n + middle])
-      assert.ok(moves.every(m => parse(m, n).depths.every(d => d < (n >> 1)) && parse(m, n).depths[0] === 0))
+      assert.ok(moves.every(m => parse(m, n).depths.every(d => d < (n >> 1)) && parse(m, n).depths[0] === 0 && !m.includes('B')))
       for (const [i, at] of states.entries()) {
         assert.ok(marks[i].every(s => at[s] === 'U'))
         assert.equal(at[middle], 'U')

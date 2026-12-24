@@ -30,15 +30,15 @@ type Round = { moves: string[], to: number[], effort: number, undo: number }
 const back = (moves: string[]) => moves.slice().reverse().map(inverseOf)
 
 // Prefer sides and layers a hand reaches easily, and rounds that turn the top.
-const reach: Record<string, number> = { U: 0, R: 0, L: 0, F: 2, D: 12, B: 30 }
-const cost = (move: string) => 100 + reach[move[0]] + (/[FB]w/.test(move) ? 12 : 0) + (move.endsWith('2') ? 1 : 0)
+const reach: Record<string, number> = { U: 0, R: 0, L: 0, F: 2, D: 12 }
+const cost = (move: string) => 100 + reach[move[0]] + (/Fw/.test(move) ? 12 : 0) + (move.endsWith('2') ? 1 : 0)
 function listRounds(): Round[] {
   const tails = ['', "'", '2'], axes = ['UD', 'RL', 'FB']
-  const lists = [...'URFLDB'].flatMap(f => tails.flatMap(tail => [[f + tail], [f + 'w' + tail]]))
+  const lists = [...'URFLD'].flatMap(f => tails.flatMap(tail => [[f + tail], [f + 'w' + tail]]))
   const add = (over: string[], face: string) => {
     for (const tail of tails) lists.push([...over, face + tail, ...back(over)])
   }
-  for (const f of 'RLFBUD') for (const tail of tails) for (const face of 'UFR')
+  for (const f of 'RLFUD') for (const tail of tails) for (const face of 'UFR')
     if (!axes.some(a => a.includes(f) && a.includes(face))) add([f + 'w' + tail], face)
   // Lift both sides, turn, put both back.
   add(["Lw'", 'Rw'], 'U')

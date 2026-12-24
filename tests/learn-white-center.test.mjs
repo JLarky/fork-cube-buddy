@@ -54,6 +54,7 @@ for (const n of [5, 7]) {
       let done = 1
       for (const [i, { column, target, focus, goal, side }] of steps.entries()) {
         assert.doesNotMatch(moves[i], /^\d[URFDLB](?!w)/, `cube ${k}, an inner layer alone`)
+        assert.doesNotMatch(moves[i], /B/, `cube ${k}, a turn at the back`)
         const before = states[i], after = states[i + 1]
         assert.equal(after, turnBig(before, moves[i]))
         assert.ok(focus.length && focus.every(white(before)))
@@ -77,7 +78,8 @@ for (const n of [5, 7]) {
       }
     }
     const seen = joins.filter(Boolean).length / joins.length
-    assert.ok(n === 5 ? seen === 1 : seen > .995)
+    // Two whites may still meet out of sight while another one is on its way.
+    assert.ok(seen > .995)
     t.diagnostic(`${joins.length} joins, ${(seen * 100).toFixed(2)}% in front or on the right. ${hidden} of ${inserts} lines go up from a hidden side`)
     lengths.sort((a, b) => a - b)
     t.diagnostic(`Turns (one step each): mean ${lengths.reduce((a, b) => a + b) / lengths.length}, p95 ${lengths[949]}, max ${lengths.at(-1)}`)

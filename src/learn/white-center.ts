@@ -25,14 +25,14 @@ function geometry(n: Big) {
     }
   }
   // Outer and wide turns only: an inner layer alone is awkward on a real
-  // cube. Prefer the sides a learner sees.
-  const bases = ['F', 'R', 'Rw', 'Lw', 'Uw', 'Dw', 'U', 'Fw', 'L', 'D', 'B', 'Bw']
-  if (n === 7) bases.splice(6, 0, '3Rw', '3Lw', '3Uw', '3Dw', '3Fw', '3Bw')
+  // cube, and so is reaching around the back. Prefer the sides a learner sees.
+  const bases = ['F', 'R', 'Rw', 'Lw', 'Uw', 'Dw', 'U', 'Fw', 'L', 'D']
+  if (n === 7) bases.splice(6, 0, '3Rw', '3Lw', '3Uw', '3Dw', '3Fw')
   const turns = bases.flatMap(base => ['', "'", '2'].map(tail => {
     const move = base + tail
     const to = permutation(inverseOf(move))
     return { move, to, from: permutation(move), spins: to[0] < count && to[0] > 0,
-      effort: 20 + (/B/.test(move) ? 8 : /[LD](?!w)/.test(move) ? 2 : 0) + (tail === '2' ? 1 : 0) }
+      effort: 20 + (/[LD](?!w)/.test(move) ? 2 : 0) + (tail === '2' ? 1 : 0) }
   }))
   return { lines, centers, turns }
 }
@@ -76,7 +76,7 @@ function join(lines: number[][], turns: Turn[], count: number, anchor: number, w
       const over = full ? next < count && !lines[next].some(s => spins[spin].includes(s))
         : visible && wanted.some(i => lines[next][i] === incoming)
       // The top is for full lines. Nothing joins out of sight.
-      if (!over && (next < count || (!full && !visible && lines[next].includes(incoming)))) continue
+      if (!over && ((next < count && at >= count) || (!full && !visible && lines[next].includes(incoming)))) continue
       if (!over && seen.has((next * 6 * count + incoming) * 4 + spin)) continue
       ;(queue[cost + turn.effort] ??= []).push({ at: next, piece: incoming, spin, path: [...path, turn], over })
     }

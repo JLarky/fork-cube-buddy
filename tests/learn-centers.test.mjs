@@ -40,6 +40,7 @@ function check(start, name) {
       done = whole(after)
       continue
     }
+    assert.doesNotMatch(moves[i], /B/, at)
     assert.ok(parse(moves[i], 5).depths.every(d => d < 2), at)
     assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
     assert.equal(before[12], step.center)
