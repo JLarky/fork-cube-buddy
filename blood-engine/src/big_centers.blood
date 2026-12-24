@@ -310,22 +310,25 @@ pub struct Third {
     goals.sort()
     goals.dedup()
     let center_far: Vec<u8> = Vec.filled(1225 * 2048, 255u8)
-    let queue: Vec<u32> = []
-    for c in goals {
-        for i: u64 in 0..2 {
-            let at = (c << 11) | (i * 2047)
-            center_far[at] = 0u8
-            queue.push(at.to_u32())
+    // Each center state enters once; release the queue before building edges.
+    {
+        let queue: Vec<u32> = Vec.with_capacity<u32>(center_far.len())
+        for c in goals {
+            for i: u64 in 0..2 {
+                let at = (c << 11) | (i * 2047)
+                center_far[at] = 0u8
+                queue.push(at.to_u32())
+            }
         }
-    }
-    let i: u64 = 0
-    while i < queue.len() {
-        let state = queue[i].to_u64()
-        i += 1
-        let depth = center_far[state] + 1u8
-        for k: u64 in 0..24 {
-            let next = (center_turn[(state >> 11) * 24 + k].to_u64() << 11) | middle_turn[(state & 2047) * 24 + k].to_u64()
-            if center_far[next] == 255u8 { center_far[next] = depth; queue.push(next.to_u32()) }
+        let i: u64 = 0
+        while i < queue.len() {
+            let state = queue[i].to_u64()
+            i += 1
+            let depth = center_far[state] + 1u8
+            for k: u64 in 0..24 {
+                let next = (center_turn[(state >> 11) * 24 + k].to_u64() << 11) | middle_turn[(state & 2047) * 24 + k].to_u64()
+                if center_far[next] == 255u8 { center_far[next] = depth; queue.push(next.to_u32()) }
+            }
         }
     }
     let p = Third {
