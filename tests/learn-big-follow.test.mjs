@@ -69,7 +69,17 @@ for (const n of [5, 7]) {
     partial.colors = partial.colors.map((rgb, i) => i % n === n - 1 ? [0, 0, 0] : rgb)
     assert.equal(read(new BigFollow(screen), [partial]).advance, undefined, 'a hidden outer strip could be 2R')
     const hidden = new BigFollow({ ...screen, move: 'U' })
-    assert.deepEqual(read(hidden, [frame(turnBig(state, 'U'))]), { status: 'show', show: 'F' })
+    const picture = frame(turnBig(state, 'U'))
+    hidden.read({ at: 0, full: [picture] })
+    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F' })
+  })
+
+  test(`${n}x${n} waits two seconds before asking for another side on a new screen`, () => {
+    const hidden = new BigFollow({ ...screen, move: 'U' })
+    const picture = frame(turnBig(state, 'U'))
+    assert.deepEqual(hidden.read({ at: 500, full: [picture] }), { status: 'watching' })
+    assert.deepEqual(hidden.read({ at: 2400, full: [picture] }), { status: 'watching' })
+    assert.deepEqual(hidden.read({ at: 2500, full: [picture] }), { status: 'show', show: 'F' })
   })
 
   test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
