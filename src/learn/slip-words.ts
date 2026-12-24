@@ -1,4 +1,4 @@
-import { parse } from '../big-moves'
+import { inverseOf, parse } from '../big-moves'
 import type { Big } from '../size'
 import { t } from '../ui'
 import type { Slip } from './big-slips'
@@ -17,7 +17,7 @@ function layers(move: string, n: Big) {
     : t(`the ${en} three layers`, `die drei ${de}n Ebenen`)
 }
 
-export function slipWords({ kind, move }: Slip, n: Big) {
+export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
   const which = layers(move, n)
   // After a half turn, one turn back is the one asked for.
   const twice = kind !== 'half' && move.endsWith('2')
@@ -25,5 +25,11 @@ export function slipWords({ kind, move }: Slip, n: Big) {
     : kind === 'reverse' ? t('That was the wrong way.', 'Das war die falsche Richtung.')
     : kind === 'more' ? t('That was one layer too many.', 'Das war eine Ebene zu viel.')
     : t('That was one layer too few.', 'Das war eine Ebene zu wenig.')
+  if (expected) {
+    const correction = inverseOf(kind === 'half' ? expected : move)
+    return kind === 'half'
+      ? `${what} ${t(`Turn ${which} once (${correction}).`, `Dreh ${which} einmal (${correction}).`)}`
+      : `${what} ${t(`Turn ${which} back (${correction}), then do the step again.`, `Dreh ${which} zurück (${correction}) und mach den Schritt nochmal.`)}`
+  }
   return `${what} ${twice ? t(`Turn ${which} back twice.`, `Dreh ${which} zweimal zurück.`) : t(`Turn ${which} back once.`, `Dreh ${which} einmal zurück.`)}`
 }

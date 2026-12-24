@@ -66,7 +66,7 @@ export class BigLive {
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
-      slip ? slipWords(slip, this.n) :
+      slip ? slipWords(slip, this.n, this.here?.screen.move) :
       status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :
