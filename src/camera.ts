@@ -179,7 +179,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   }
   private capture(id: number, fail: () => void) {
     const video = this.video
-    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('./scan-worker.ts', import.meta.url), { type: 'module' })
     this.worker = worker
     const live = !!this.liveTurn
     let turn: object | undefined
