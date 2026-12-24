@@ -1,30 +1,66 @@
 //! A seven contains two fives. First use three-layer turns for the five
 //! with the inner wings, then two-layer turns for the other. These only
 //! turn the faces of the first five, keeping its edges and centres together.
-//! The 48 oblique centres belong to neither five.
-use super::{fast, name, number, problems, tidy, Effort, Solver, Stage, FACES, SOLVED};
+//! In between, see to the 48 oblique centres that belong to neither five:
+//! `obliques` puts turns into the first route that the second five profits from.
+use super::layers::{axis, extend, notation, TURNS};
+use super::obliques::Obliques;
+use super::pieces::Pieces;
+use super::search::{beam, Guide, Root};
+use super::{centers, fast, fifth, lingers, number, orient, pairs, problems, undo};
+use super::{Candidate, Effort, Solver, Stage, FACES, SOLVED};
 use crate::cube::big::Big;
-use std::collections::HashSet;
 
 const INNER: [usize; 5] = [0, 2, 3, 4, 6];
 const OUTER: [usize; 5] = [0, 1, 3, 5, 6];
-// One pass per five. Carry a few endings of the second reduction on to
-// the obliques, which can be much cheaper to solve after one than another.
-const QUICK: Effort = Effort { keep: [80, 1000, 2000, 500, 5], nodes: [1, 4, 5, 5, 5], deep: [8, 7, 8, 9] };
+const EFFORT: Effort = Effort { keep: [100, 500, 5000, 2000, 500], nodes: [2, 4, 5, 5, 5], deep: [8, 6, 8, 9] };
+/// How far the table of phase 3 reaches.
+const THIRD: u8 = 6;
+/// The most starting points for phase 4. Hardly mixed cubes have far more.
+const ROOTS: usize = 20_000;
+/// The beams of phases 4 and 5, and how much longer than the shortest result
+/// others may be.
+const WIDTHS: [usize; 2] = [20_000, 40_000];
+const EXTRA: usize = 3;
+/// How many endings to solve like a 3x3. Fewer than 19 turns can take ages.
+const ENDINGS: usize = 50;
+const SOON: usize = 19;
+
+/// The five's phases 1 to 5, the obliques, phases 1 to 5 of the other five.
+/// Then come the endings.
+const PAIR: usize = 6;
+const FINISH: usize = 12;
+/// The share of the time that has passed before each step.
+const PACE: [f64; FINISH + 1] = [0.0, 0.01, 0.08, 0.09, 0.15, 0.39, 0.51, 0.68, 0.75, 0.76, 0.82, 0.91, 0.99];
 
 fn five(state: &str, layers: [usize; 5]) -> Solver {
     let cut: String =
         (0..150).map(|i| state.as_bytes()[49 * (i / 25) + 7 * layers[i / 5 % 5] + layers[i % 5]] as char).collect();
-    Solver::new(&cut, &[QUICK]).unwrap()
+    Solver::new(&cut, &[EFFORT]).unwrap()
 }
 
-// Keep the five's first 36 codes. Then three layers, second alone, third alone.
-fn notation(t: u8) -> String {
-    match t / 18 {
-        0 | 1 => name(t),
-        2 => format!("3{}", name(t - 18)),
-        3 => format!("2{}", name(t % 18)),
-        _ => format!("3{}", name(t % 18)),
+/// The turns that reduce a five, if it takes no more than a few.
+fn short(mut five: Solver) -> Option<Vec<u8>> {
+    five.advance();
+    match five.best {
+        Some(stages) => Some(stages[0].clone()),
+        None => (five.step > 1).then(Vec::new),
+    }
+}
+
+/// Make Rw 3Rw, and likewise on every face.
+fn widen(route: &mut [u8]) {
+    route.iter_mut().filter(|t| (18..36).contains(*t)).for_each(|t| *t += 18);
+}
+
+/// What a turn of the seven looks like on one of the fives.
+fn seen(outer: bool, t: u8) -> Vec<u8> {
+    let (side, wide) = (t % 18, t % 18 + 18);
+    match (t / 18, outer) {
+        (0, _) | (1, false) => vec![side],
+        (1, true) | (2, _) => vec![wide],
+        (3, true) | (4, false) => vec![wide, undo(side)],
+        _ => vec![],
     }
 }
 
@@ -32,14 +68,26 @@ fn apply(big: &Big, state: &str, path: &[u8]) -> String {
     big.apply(state, &path.iter().map(|&t| notation(t)).collect::<Vec<_>>().join(" ")).unwrap()
 }
 
+/// Tables of phases 3 to 5, which both fives need.
+#[derive(Default)]
+struct Tables {
+    third: Option<orient::Third>,
+    fourth: Option<pairs::Fourth>,
+    fifth: Option<pairs::Fifth>,
+}
+
 pub struct Seven {
     big: Big,
     state: String,
-    five: Solver,
-    first: Option<Vec<u8>>,
-    obliques: Option<Obliques>,
-    tried: usize,
-    best: Option<Vec<Vec<u8>>>,
+    solver: Solver,
+    /// The inner and the outer five to begin with.
+    start: [Pieces; 2],
+    tables: Tables,
+    /// Routes in turns of the seven. The pieces are those of one five.
+    now: Vec<Candidate>,
+    step: usize,
+    /// The reduction and the 3x3.
+    best: Option<[Vec<u8>; 2]>,
 }
 
 impl Seven {
@@ -47,281 +95,202 @@ impl Seven {
         if state.len() != 294 || !state.bytes().all(|c| FACES.contains(&c)) || !problems(state).is_empty() {
             return None;
         }
-        Some(Self {
-            big: Big::new(7),
-            state: state.into(),
-            five: five(state, INNER),
-            first: None,
-            obliques: None,
-            tried: 0,
-            best: None,
-        })
+        let solver = five(state, INNER);
+        let start = [&solver, &five(state, OUTER)].map(|five| five.geometry.parse(&five.state));
+        let (tables, now, step, best) = (Tables::default(), vec![], 0, None);
+        Some(Self { big: Big::new(7), state: state.into(), solver, start, tables, now, step, best })
     }
 
     pub fn progress(&self) -> f64 {
-        let half = self.first.is_some() as usize;
-        0.45 * (half as f64 + self.five.step.min(6) as f64 / 6.0) + 0.1 * self.tried as f64 / QUICK.keep[4] as f64
+        PACE[self.step.min(FINISH)]
     }
 
     pub fn route(&self) -> Option<Vec<Stage>> {
-        let parts = self.best.as_ref()?;
-        Some(
-            parts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, part)| {
-                    let end = i + 1 == parts.len();
-                    (end || !part.is_empty()).then(|| Stage {
-                        kind: if end { "finish" } else { "reduce" },
-                        moves: part.iter().map(|&t| notation(t)).collect(),
-                    })
-                })
-                .collect(),
-        )
+        let [reduce, finish] = self.best.as_ref()?;
+        let stage = |kind, turns: &[u8]| Stage { kind, moves: turns.iter().map(|&t| notation(t)).collect() };
+        let mut stages = vec![stage("reduce", reduce), stage("finish", finish)];
+        stages.retain(|s| s.kind == "finish" || !s.moves.is_empty());
+        Some(stages)
     }
 
-    /// One phase of a five or one complete ending. False when done.
+    fn shortest(&self) -> usize {
+        self.best.as_ref().map_or(usize::MAX, |parts| parts.concat().len())
+    }
+
+    /// One phase of a five, the obliques or one ending. False when done.
     pub fn advance(&mut self) -> bool {
-        if self.first.is_none() && self.five.step == 0 {
-            let solved = self.big.solved();
-            if self.state == solved {
-                self.best = Some(vec![vec![]]);
-                return false;
-            }
-            if let Some(t) = (0..90).find(|&t| apply(&self.big, &self.state, &[t]) == solved) {
-                self.best = Some(if t < 18 { vec![vec![t]] } else { vec![vec![t], vec![]] });
-                return false;
+        let step = self.step;
+        self.step += 1;
+        let outer = step > PAIR;
+        match step {
+            0 => return self.begin(),
+            PAIR => self.pair(false),
+            1 | 7 => self.phase(outer, |s, _| s.first(&centers::First::new(&s.geometry))),
+            2 | 8 => self.phase(outer, |s, _| s.second(&centers::Second::new(&s.geometry))),
+            3 | 9 => self.phase(outer, |s, tables| {
+                s.third(tables.third.get_or_insert_with(|| orient::Third::new(&s.geometry, THIRD)))
+            }),
+            4 | 10 => self.phase(outer, |s, tables| {
+                let [a, b, c, _] = EFFORT.deep;
+                let table = tables.fourth.get_or_insert_with(|| pairs::Fourth::new(&s.geometry, [a, b, c]));
+                let roots = s.now.iter().enumerate().flat_map(|(i, c)| table.roots(&c.pieces).into_iter().map(move |r| (i, r)));
+                let roots = roots.take(ROOTS).collect();
+                spread(s, table, 3, roots, fifth);
+            }),
+            5 | 11 => self.phase(outer, |s, tables| {
+                let table = tables.fifth.get_or_insert_with(|| pairs::Fifth::new(&s.geometry, EFFORT.deep[3]));
+                let roots = s.now.iter().enumerate().map(|(i, c)| (i, table.root(&c.pieces))).collect();
+                spread(s, table, 4, roots, |t| t < 18);
+            }),
+            _ => {
+                self.finish(step - FINISH);
+                return self.step - FINISH < self.now.len().min(ENDINGS);
             }
         }
-        // Stop before the five's 3x3 search. On a short scramble its shortcut
-        // may already have found a solution, including an outer-turn suffix.
-        if self.five.step < 6 {
-            let more = self.five.advance();
-            if more && self.five.step < 6 {
-                return true;
-            }
+        true
+    }
+
+    /// See if there is little to do.
+    fn begin(&mut self) -> bool {
+        let solved = self.big.solved();
+        if self.state == solved {
+            self.best = Some([vec![], vec![]]);
+            return false;
         }
-        let route =
-            if let Some(short) = &self.five.best { short[0].clone() } else { self.five.now[self.tried].route.clone() };
-        if self.first.is_none() {
-            // Widen Rw to 3Rw, and likewise on every face.
-            let first: Vec<_> = route.iter().map(|&t| if t >= 18 { t + 18 } else { t }).collect();
-            let state = apply(&self.big, &self.state, &first);
-            self.first = Some(first);
-            self.five = five(&state, OUTER);
-            self.state = state;
+        if let Some(t) = (0..TURNS).find(|&t| apply(&self.big, &self.state, &[t]) == solved) {
+            self.best = Some(if t < 18 { [vec![], vec![t]] } else { [vec![t], vec![]] });
+            return false;
+        }
+        let Some(mut route) = short(five(&self.state, INNER)) else {
+            self.start_from(vec![vec![]]);
             return true;
-        }
-        let state = apply(&self.big, &self.state, &route);
-        let obliques = self.obliques.get_or_insert_with(|| Obliques::new(&self.big));
-        let centers = obliques.solve(&state);
-        // Centre commutators leave the outline unchanged.
-        let outline: String = self.big.skeleton().iter().map(|&i| state.as_bytes()[i] as char).collect();
-        if let Some(end) = fast(&outline, SOLVED, 22) {
-            let finish = end.split_whitespace().map(|m| number(m).unwrap()).collect();
-            let mut parts = vec![self.first.clone().unwrap(), route, centers, finish];
-            tidy(&mut parts);
-            let length = |v: &Vec<Vec<u8>>| v.iter().map(Vec::len).sum::<usize>();
-            if self.best.as_ref().is_none_or(|best| length(&parts) < length(best)) {
-                self.best = Some(parts);
-            }
-        }
-        self.tried += 1;
-        self.tried < self.five.now.len()
-    }
-}
-
-fn undo(t: u8) -> u8 {
-    t / 3 * 3 + 2 - t % 3
-}
-
-// Each cycle sends a -> b -> c -> a. A repeated index is a no-op.
-type Cycles = [[usize; 3]; 2];
-
-struct Obliques {
-    slots: [usize; 48],
-    moves: Vec<(Cycles, Vec<u8>)>,
-}
-
-impl Obliques {
-    fn new(big: &Big) -> Self {
-        let slots: [usize; 48] = (0..294)
-            .filter(|&i| {
-                let (_, r, c) = big.place(i);
-                matches!((r.abs_diff(3), c.abs_diff(3)), (1, 2) | (2, 1))
-            })
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap();
-        let turns: Vec<_> = (0usize..90)
-            .map(|t| {
-                slots.map(|mut i| {
-                    for _ in 0..=t % 3 {
-                        i = big.image(t % 18 / 3, (t / 18).saturating_sub(2), i);
-                    }
-                    slots.iter().position(|&j| j == i).unwrap()
-                })
-            })
-            .collect();
-        let mut moves = vec![];
-        let mut seen = HashSet::new();
-        // A cycle has three equivalent spellings. Start with the lowest
-        // numbered sticker so the breadth-first traversal keeps only one.
-        let mut fresh = |mut cycles: Cycles| {
-            for c in &mut cycles {
-                let start = c.iter().enumerate().min_by_key(|&(_, i)| i).unwrap().0;
-                c.rotate_left(start);
-            }
-            cycles.sort();
-            seen.insert(cycles).then_some(cycles)
         };
-        // Perpendicular inner slices meet at two opposite centres. Their
-        // commutator cycles three stickers at each intersection. Turning one
-        // face between parallel slices instead leaves just one intersection.
-        for a in 54..72 {
-            for b in 72..90 {
-                let mut cycle = |path: Vec<u8>| {
-                    let to = |i| path.iter().fold(i, |j, &t| turns[t as usize][j]);
-                    let mut cycles = [[0; 3]; 2];
-                    let mut count = 0;
-                    for i in 0..48 {
-                        let j = to(i);
-                        if i < j && i < to(j) {
-                            cycles[count] = [i, j, to(j)];
-                            count += 1;
-                        }
-                    }
-                    if let Some(cycles) = fresh(cycles) {
-                        moves.push((cycles, path));
-                    }
-                };
-                if a / 3 % 3 != b / 3 % 3 {
-                    cycle(vec![a, b, undo(a), undo(b)]);
-                    cycle(vec![b, a, undo(b), undo(a)]);
-                } else {
-                    for f in (0..18).filter(|&f| f / 3 % 3 != a / 3 % 3 && f % 3 != 1) {
-                        cycle(vec![a, f, b, undo(f), undo(a), f, undo(b), undo(f)]);
-                    }
-                }
-            }
-        }
-        // Conjugate by setup turns. One setup suffices for a useful choice
-        // of doubles. For singles continue until all 2 * 24*23*22/3 cycles
-        // are covered, including cycles with two slots on the same face.
-        let mut i = 0;
-        while i < moves.len() {
-            let (cycles, path) = moves[i].clone();
-            i += 1;
-            if cycles[0] != [0; 3] && path.len() > 4 {
-                continue;
-            }
-            for t in (0..18).chain(54..90) {
-                let moved = cycles.map(|c| if c == [0; 3] { c } else { c.map(|j| turns[t as usize][j]) });
-                if let Some(moved) = fresh(moved) {
-                    moves.push((moved, [&[undo(t)][..], &path, &[t]].concat()));
-                }
-            }
-        }
-        Self { slots, moves }
+        widen(&mut route);
+        // Is the other five easy, too? Then only obliques are left.
+        let rest = short(five(&apply(&self.big, &self.state, &route), OUTER));
+        let done = rest.is_some();
+        route.extend(rest.unwrap_or_default());
+        self.start_from(vec![route]);
+        self.pair(done);
+        self.step = if done { FINISH } else { PAIR + 1 };
+        true
     }
 
-    fn solve(&self, state: &str) -> Vec<u8> {
-        let tiles = self.slots.map(|i| state.as_bytes()[i]);
-        let goal = self.slots.map(|i| FACES[i / 49]);
-        let wrong = tiles.iter().zip(goal).filter(|(a, b)| **a != *b).count();
-        let mut beam = vec![(0, wrong, tiles, Vec::new())];
-        // A strictly improving single always exists. Send a misplaced tile
-        // home, displacing another wrong tile to a third wrong slot. For a
-        // final swap use an identical tile as the third, absorbing parity.
-        // Keep a few alternatives, charging three turns per remaining error.
-        const KEEP: usize = 8;
-        loop {
-            let mut next = Vec::new();
-            let mut limit = usize::MAX;
-            for (_, wrong, tiles, path) in beam {
-                if wrong == 0 {
-                    return path;
-                }
-                for (cycles, turns) in &self.moves {
-                    let mut gain = 0;
-                    for &[a, b, c] in cycles {
-                        let delta = |i: usize, j: usize| (tiles[i] == goal[j]) as i32 - (tiles[j] == goal[j]) as i32;
-                        gain += delta(a, b) + delta(b, c) + delta(c, a);
-                    }
-                    if gain <= 0 {
-                        continue;
-                    }
-                    let left = wrong - gain as usize;
-                    let cost = path.len() + turns.len() + left * 3;
-                    if cost >= limit {
-                        continue;
-                    }
-                    let mut after = tiles;
-                    for &[a, b, c] in cycles {
-                        (after[a], after[b], after[c]) = (tiles[c], tiles[a], tiles[b]);
-                    }
-                    if next.iter().any(|&(_, _, t, _)| t == after) {
-                        continue;
-                    }
-                    let mut route = path.clone();
-                    route.extend(turns);
-                    next.push((cost, left, after, route));
-                    next.sort_by_key(|x| x.0);
-                    next.truncate(KEEP);
-                    if next.len() == KEEP {
-                        limit = next[KEEP - 1].0;
-                    }
-                }
-            }
-            beam = next;
+    fn start_from(&mut self, routes: Vec<Vec<u8>>) {
+        let candidate = |route: Vec<u8>| Candidate { pieces: self.start[0], view: 0, ends: [0; 5], route };
+        self.now = routes.into_iter().map(candidate).collect();
+    }
+
+    /// Get all obliques beside their colours on the outer five.
+    fn pair(&mut self, done: bool) {
+        let routes = self.now.iter().map(|c| c.route.clone()).collect();
+        self.start_from(Obliques::new(&self.big, &self.state).pair(routes, done));
+    }
+
+    /// Continue the routes with a phase of the solver for one of the fives.
+    fn phase(&mut self, outer: bool, run: impl FnOnce(&mut Solver, &mut Tables)) {
+        let g = &self.solver.geometry;
+        for c in &mut self.now {
+            let turns = c.route.iter().flat_map(|&t| seen(outer, t));
+            let pieces = turns.fold(self.start[outer as usize], |p, t| g.turn(&p, t));
+            c.pieces = g.view(&pieces, c.view as usize);
+        }
+        self.solver.now = std::mem::take(&mut self.now);
+        run(&mut self.solver, &mut self.tables);
+        self.now = std::mem::take(&mut self.solver.now);
+        if !outer {
+            self.now.iter_mut().for_each(|c| widen(&mut c.route));
         }
     }
+
+    /// Solve an ending like a 3x3.
+    fn finish(&mut self, i: usize) {
+        let mut reduce = self.now[i].route.clone();
+        let state = apply(&self.big, &self.state, &reduce);
+        let outline: String = self.big.skeleton().iter().map(|&i| state.as_bytes()[i] as char).collect();
+        // Any 3x3 is done in 22 turns within moments. Later ones have to be
+        // better than that.
+        let limit = if self.best.is_none() { 22 } else { (self.shortest() - 1).saturating_sub(reduce.len()).min(20) };
+        if limit < SOON {
+            return;
+        }
+        let Some(end) = fast(&outline, SOLVED, limit as u8) else { return };
+        let mut finish: Vec<u8> = end.split_whitespace().map(|m| number(m).unwrap()).collect();
+        // Turns that join the last ones of the reduction are free there.
+        while let Some(k) = (0..finish.len()).take_while(|&k| axis(finish[k]) == axis(finish[0])).find(|&k| {
+            let mut joined = reduce.clone();
+            extend(&mut joined, &finish[k..=k]);
+            joined.len() <= reduce.len()
+        }) {
+            extend(&mut reduce, &[finish.remove(k)]);
+        }
+        if reduce.len() + finish.len() < self.shortest() {
+            self.best = Some([reduce, finish]);
+        }
+    }
+}
+
+/// Phase 4 or 5 with a beam. Take the long way in case it finds nothing.
+fn spread<P: Guide>(s: &mut Solver, phase: &P, index: usize, roots: Vec<(usize, Root<P::Node>)>, keeps: impl Fn(u8) -> bool) {
+    let starts: Vec<_> = roots.iter().map(|(i, r)| (s.now[*i].route.len(), r.node)).collect();
+    let mut found: Vec<Candidate> = beam(phase, &starts, WIDTHS[index - 3], EXTRA)
+        .into_iter()
+        .filter(|(_, path)| !lingers(path, &keeps))
+        .map(|(r, path)| s.now[roots[r].0].then(&s.geometry, &path))
+        .collect();
+    if found.is_empty() {
+        return s.phase(phase, index, roots, |g, from, path, out| {
+            if !lingers(path, &keeps) {
+                out.push(from.then(g, path));
+            }
+        });
+    }
+    found.sort_by_key(|c| c.route.len());
+    s.now = found;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn commutators_move_only_the_claimed_obliques() {
-        let big = Big::new(7);
-        let table = Obliques::new(&big);
-        let mut singles = HashSet::new();
-        for &(cycles, ref path) in &table.moves {
-            if cycles[0] == [0; 3] {
-                singles.insert(cycles[1]);
-            }
-            // Track distinct labels, including stickers outside the two orbits.
-            let mut expected: [usize; 294] = std::array::from_fn(|i| i);
-            for [a, b, c] in cycles.map(|cycle| cycle.map(|i| table.slots[i])) {
-                expected[a] = b;
-                expected[b] = c;
-                expected[c] = a;
-            }
-            for (i, to) in expected.into_iter().enumerate() {
-                let mut j = i;
-                for &t in path {
-                    let depth = (t as usize / 18).saturating_sub(2);
-                    for _ in 0..=t % 3 {
-                        j = big.image(t as usize % 18 / 3, depth, j);
-                    }
-                }
-                assert_eq!(j, to, "{path:?} at {i}");
-            }
+    /// Solve it and check the route with the general cube.
+    fn length(state: &str) -> usize {
+        let mut search = Seven::new(state).unwrap();
+        let mut progress = 0.0;
+        while search.advance() {
+            assert!((progress..=1.0).contains(&search.progress()));
+            progress = search.progress();
         }
-        assert_eq!(singles.len(), 2 * 24 * 23 * 22 / 3);
+        let route = search.route().unwrap();
+        assert!(route.last().unwrap().moves.iter().all(|m| "URFDLB".contains(&m[..1]) && !m.contains('w')));
+        let moves: Vec<String> = route.into_iter().flat_map(|s| s.moves).collect();
+        let big = Big::new(7);
+        assert_eq!(big.apply(state, &moves.join(" ")).unwrap(), big.solved());
+        moves.len()
     }
 
     #[test]
     fn every_one_turn() {
         let big = Big::new(7);
-        for t in 0..90 {
-            let state = apply(&big, &big.solved(), &[t]);
-            let mut search = Seven::new(&state).unwrap();
-            assert!(!search.advance());
-            let route = search.route().unwrap();
-            let moves: Vec<_> = route.iter().flat_map(|s| &s.moves).collect();
-            assert_eq!(moves, [&notation(undo(t))]);
+        for t in 0..TURNS {
+            assert_eq!(length(&apply(&big, &big.solved(), &[t])), 1, "{}", notation(t));
+        }
+    }
+
+    #[test]
+    fn mixed_cubes() {
+        let big = Big::new(7);
+        let mut s = 7u32;
+        // From a few turns, which are easier for one or both fives, to many.
+        for (count, most) in [(0, 0), (2, 25), (5, 45), (12, 160), (200, 160)] {
+            let turns: Vec<u8> = (0..count)
+                .map(|_| {
+                    s = s.wrapping_mul(48271) % 0x7fff_ffff;
+                    (s >> 8) as u8 % TURNS
+                })
+                .collect();
+            let length = length(&apply(&big, &big.solved(), &turns));
+            assert!(length <= most, "{length} turns after {count}");
         }
     }
 }

@@ -74,7 +74,7 @@ import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
 import { BigLearn } from './learn/big-learn'
-import { whiteCenter } from './learn/white-center'
+import { centers } from './learn/centers'
 import { Learn, learnCube } from './learn/learn'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
@@ -223,7 +223,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck) {
     startShuffle({ start, practice: false, index: 0, palette })
   const learn = (state: string, palette?: Progress['palette']) => {
     leavePage()
-    section = new BigLearn(whiteCenter(state, n), render, finishBigLesson, palette)
+    section = new BigLearn(centers(state, n), render, finishBigLesson, palette)
     render()
   }
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual)

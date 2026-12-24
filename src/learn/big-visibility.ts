@@ -8,6 +8,9 @@ export const lineTurns = (n: Big) => [...'FRULDB'].flatMap(f =>
     .flatMap(base => ['', "'", '2'].map(tail => base + tail)),
 )
 
+// The color of a side: its fixed middle.
+export const centerOf = (state: string, face: string) => side(state, face)[state.length / 12 | 0]
+
 export const rolls = [0, 1, 2, 3]
 export const grids = (cells: string[]) => rolls.map(k => rotate(cells, k))
 
