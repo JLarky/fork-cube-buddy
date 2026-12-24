@@ -290,14 +290,11 @@ priv fn width_vote(xy: lattice.V, edge: f32) -> Option<f32> {
     } else { .None }
 }
 
-priv fn widen(n: u64, inner: lattice.Grid, patches: Vec<lattice_regions.Patch>, image: f32) -> Option<Proposal> {
-    let edge = n.to_f32() * 0.5f32 - 1.0f32
-    let votes: Vec<f32> = []
-    for p in patches {
-        if width_vote(inner.inverse(p.c), edge) is .Some(v) { votes.push(v) }
-    }
+@inline(always)
+priv fn first_vote(mut votes: Vec<f32>) -> Option<f32> {
     if votes.len() == 0 { return .None }
-    // max_by_key keeps the last maximum, in the unsorted vote order.
+    lattice_sort.sort(mut votes, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+    // max_by_key keeps the last maximum in the sorted vote order.
     let first = votes[0]
     let best_count: u64 = 0
     for a in votes {
@@ -305,7 +302,16 @@ priv fn widen(n: u64, inner: lattice.Grid, patches: Vec<lattice_regions.Patch>, 
         for v in votes { if v >= a && v < a + 0.3f32 { c = c + 1 } }
         if c >= best_count { best_count = c; first = a }
     }
-    lattice_sort.sort(mut votes, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+    Option.Some(first)
+}
+
+priv fn widen(n: u64, inner: lattice.Grid, patches: Vec<lattice_regions.Patch>, image: f32) -> Option<Proposal> {
+    let edge = n.to_f32() * 0.5f32 - 1.0f32
+    let votes: Vec<f32> = []
+    for p in patches {
+        if width_vote(inner.inverse(p.c), edge) is .Some(v) { votes.push(v) }
+    }
+    let .Some(first) = first_vote(mut votes) else { return .None }
     let outer = 0.0f32
     let near_n: u64 = 0
     for v in votes {
@@ -692,4 +698,15 @@ pub fn write(faces: Vec<BigDetection>, mut out: Vec<u8>) {
         out.push_byte(125u8)
     }
     out.push_byte(93u8)
+}
+
+
+test "wide row votes use sorted order to break ties" {
+    let votes: Vec<f32> = [1.4f32, 1.5f32, 1.1f32, 1.0f32]
+    let .Some(first) = first_vote(mut votes) else { assert false; return }
+    assert first == 1.4f32
+    assert votes[0] == 1.0f32
+    assert votes[1] == 1.1f32
+    assert votes[2] == 1.4f32
+    assert votes[3] == 1.5f32
 }
