@@ -1,4 +1,7 @@
-//! The depth-first search all phases share.
+//! The two searches the phases share: depth-first, which finds the shortest
+//! ways, and a beam, which finds good ones in a fixed time.
+use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 pub trait Phase {
     type Node: Copy;
@@ -73,4 +76,95 @@ impl Search<'_> {
         }
         self.any && self.nodes > self.limit
     }
+}
+
+/// What a beam needs to know about a state.
+pub trait Guide: Phase {
+    /// Its least possible distance; only the goal has 0.
+    fn far(&self, node: &Self::Node) -> u8;
+    /// How far it seems, in any unit.
+    fn score(&self, node: &Self::Node) -> u32;
+    fn key(&self, node: &Self::Node) -> u64;
+}
+
+/// The keys are numbers with gaps. Multiplying mixes them enough.
+#[derive(Default)]
+struct Mix(u64);
+impl Hasher for Mix {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!()
+    }
+    fn write_u64(&mut self, key: u64) {
+        let mixed = (key ^ key >> 31).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = mixed ^ mixed >> 32;
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+struct Spot<N> {
+    node: N,
+    /// Its place in the list before, or the number of its root.
+    from: u32,
+    turn: Option<u8>,
+}
+
+/// Find ways to the goal that keep only the best `width` states of each
+/// length. A root is a length to start with and a state. Results are numbers
+/// of roots and the turns from there: those with the least total length, and
+/// up to `extra` more. None if the beam strays.
+pub fn beam<P: Guide>(phase: &P, roots: &[(usize, P::Node)], width: usize, extra: usize) -> Vec<(usize, Vec<u8>)> {
+    const STRAY: usize = 30;
+    let mut results = vec![];
+    let Some(start) = roots.iter().map(|r| r.0).min() else { return results };
+    let mut last = roots.iter().map(|r| r.0).max().unwrap() + STRAY;
+    let mut past: Vec<Vec<(u32, Option<u8>)>> = vec![];
+    let mut now: Vec<Spot<P::Node>> = vec![];
+    let mut length = start;
+    while length <= last {
+        let new = roots.iter().enumerate().filter(|(_, r)| r.0 == length);
+        now.extend(new.map(|(i, r)| Spot { node: r.1, from: i as u32, turn: None }));
+        past.push(now.iter().map(|s| (s.from, s.turn)).collect());
+        let mut next: Vec<(u32, Spot<P::Node>)> = vec![];
+        let mut seen: HashSet<u64, BuildHasherDefault<Mix>> = HashSet::default();
+        let mut limit = u32::MAX;
+        for (i, spot) in now.iter().enumerate() {
+            if phase.far(&spot.node) == 0 {
+                last = last.min(length + extra);
+                let mut path = vec![];
+                let mut at = (spot.from, spot.turn);
+                while let (from, Some(turn)) = at {
+                    path.push(turn);
+                    at = past[length - start - path.len()][from as usize];
+                }
+                path.reverse();
+                results.push((at.0 as usize, path));
+                continue;
+            }
+            for (k, &turn) in phase.turns().iter().enumerate() {
+                if !follows(spot.turn, turn) {
+                    continue;
+                }
+                let Ok(node) = phase.step(&spot.node, k, u8::MAX) else { continue };
+                let score = phase.score(&node);
+                // Different ways to the goal all count.
+                if score < limit && (seen.insert(phase.key(&node)) || phase.far(&node) == 0) {
+                    next.push((score, Spot { node, from: i as u32, turn: Some(turn) }));
+                    if next.len() == 4 * width {
+                        next.select_nth_unstable_by_key(width, |n| n.0);
+                        next.truncate(width);
+                        limit = next.iter().map(|n| n.0).max().unwrap();
+                    }
+                }
+            }
+        }
+        if next.len() > width {
+            next.select_nth_unstable_by_key(width, |n| n.0);
+            next.truncate(width);
+        }
+        now = next.into_iter().map(|n| n.1).collect();
+        length += 1;
+    }
+    results
 }

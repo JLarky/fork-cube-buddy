@@ -1,8 +1,8 @@
 //! Phases 4 and 5 join edges. Only eight edge places are in play in each:
 //! those that touch the two sides whose quarter turns are still allowed.
-use super::closure;
+use super::{closure, fifth, fourth};
 use super::pieces::{Geometry, Map, Pieces};
-use super::search::{Phase, Root};
+use super::search::{Guide, Phase, Root};
 use super::table::{perm, rank_perm, Classes, Table};
 
 /// The eight places as slots on a side `face` and its opposite.
@@ -190,7 +190,8 @@ fn place(fours: &Fours, mut pairs: [(u8, u8); 4]) -> usize {
 }
 
 impl Fourth {
-    pub fn new(g: &Geometry, turns: &[u8], later: &[u8], deep: [u8; 3]) -> Self {
+    pub fn new(g: &Geometry, deep: [u8; 3]) -> Self {
+        let turns = &super::turns(fourth)[..];
         let near = near(0);
         let fours = Fours::new();
         let maps: Vec<Seats> = turns.iter().map(|&t| Seats::new(g, &near, &g.turns[t as usize])).collect();
@@ -227,7 +228,7 @@ impl Fourth {
             .fold(0u8, |m, p| m | 1 << p);
         let mut spots = (0..8).filter(|i| mask >> i & 1 == 1);
         let goal = place(&fours, std::array::from_fn(|_| spots.next().map(|p| (p, p)).unwrap()));
-        let centers = patterns(g, later);
+        let centers = patterns(g, &super::turns(fifth));
         let number = |s: &Sides, [x, t]: [u8; 2]| s.number[x as usize * 256 + t as usize] as usize;
         let n = turns.len();
 
@@ -296,7 +297,7 @@ impl Fourth {
         p
     }
 
-    #[inline]
+    #[inline(always)]
     fn at_sides(&self, s: &Sides, a: usize, side: usize) -> usize {
         let class = self.a.of[a] as usize;
         (class >> 5) * s.states.len() + s.view[side * 5 + (class & 31)] as usize
@@ -312,7 +313,7 @@ impl Fourth {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn at_edges(&self, a: usize, b: usize) -> usize {
         let class = self.a.of[a] as usize;
         (class >> 5) * WAYS + self.b_view[(a / WAYS * WAYS + b) * 4 + (class & 31)] as usize
@@ -376,7 +377,7 @@ impl Fourth {
         roots
     }
 
-    #[inline]
+    #[inline(always)]
     fn places(&self, n: &Four) -> [usize; 5] {
         let (a, c, ud, rl) = (n.a as usize, n.c as usize, n.ud as usize, n.rl as usize);
         [
@@ -396,7 +397,7 @@ impl Phase for Fourth {
         &self.turns
     }
 
-    #[inline]
+    #[inline(always)]
     fn step(&self, node: &Four, k: usize, left: u8) -> Result<Four, u8> {
         let n = self.turns.len();
         let (ud, rl) = (self.ud.turn[node.ud as usize * n + k], self.rl.turn[node.rl as usize * n + k]);
@@ -421,6 +422,23 @@ impl Phase for Fourth {
             }
         }
         Ok(next)
+    }
+}
+
+impl Guide for Fourth {
+    fn far(&self, n: &Four) -> u8 {
+        let sides = self.sides[n.ud as usize * self.rl.states.len() + n.rl as usize];
+        n.far.into_iter().fold(sides, u8::max)
+    }
+
+    fn score(&self, n: &Four) -> u32 {
+        let sides = self.sides[n.ud as usize * self.rl.states.len() + n.rl as usize];
+        n.far.into_iter().chain([sides]).map(u32::from).sum()
+    }
+
+    fn key(&self, n: &Four) -> u64 {
+        // All wings follow from where the middle edges and their wings are.
+        [n.b as u64, n.c as u64, n.ud as u64, n.rl as u64].iter().zip([11, 17, 13, 6]).fold(n.a as u64, |key, (x, bits)| key << bits | x)
     }
 }
 
@@ -462,7 +480,8 @@ fn relabel(order: usize, middle: &[u8; 8], wing: &[u8; 8]) -> usize {
 }
 
 impl Fifth {
-    pub fn new(g: &Geometry, turns: &[u8], deep: u8) -> Self {
+    pub fn new(g: &Geometry, deep: u8) -> Self {
+        let turns = &super::turns(fifth)[..];
         let near = near(2);
         let maps: Vec<Seats> = turns.iter().map(|&t| Seats::new(g, &near, &g.turns[t as usize])).collect();
         let (views, inverse) = rotations(g, |f| f[2] % 3 == 2);
@@ -518,7 +537,7 @@ impl Fifth {
         p
     }
 
-    #[inline]
+    #[inline(always)]
     fn at(&self, a: usize, fb: usize) -> usize {
         let class = self.a.of[a] as usize;
         (class >> 5) * ALL + self.fb.view[fb * 9 + (class & 31)] as usize
@@ -560,7 +579,7 @@ impl Phase for Fifth {
         &self.turns
     }
 
-    #[inline]
+    #[inline(always)]
     fn step(&self, node: &Eight, k: usize, left: u8) -> Result<Eight, u8> {
         let n = self.turns.len();
         let bars = self.bars_turn[node.bars as usize * n + k];
@@ -580,5 +599,20 @@ impl Phase for Fifth {
             return Err(second - left);
         }
         Ok(Eight { a, c, fb, bars, far: [first, second] })
+    }
+}
+
+impl Guide for Fifth {
+    fn far(&self, n: &Eight) -> u8 {
+        n.far[0].max(n.far[1]).max(self.sides[n.bars as usize * ALL + n.fb as usize])
+    }
+
+    fn score(&self, n: &Eight) -> u32 {
+        let sides = self.sides[n.bars as usize * ALL + n.fb as usize];
+        [n.far[0], n.far[1], sides].map(u32::from).iter().sum()
+    }
+
+    fn key(&self, n: &Eight) -> u64 {
+        (n.a as u64) << 48 | (n.c as u64) << 32 | (n.fb as u64) << 16 | n.bars as u64
     }
 }

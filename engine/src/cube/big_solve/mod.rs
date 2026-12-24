@@ -36,6 +36,8 @@
 //! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
 mod centers;
+mod layers;
+mod obliques;
 mod orient;
 mod pairs;
 mod pieces;
@@ -72,6 +74,10 @@ fn name(turn: u8) -> String {
 
 fn number(name: &str) -> Option<u8> {
     (0..36).find(|&t| self::name(t) == name)
+}
+
+fn undo(t: u8) -> u8 {
+    t / 3 * 3 + 2 - t % 3
 }
 
 /// A state on the way, as seen from some side, and how it got there.
@@ -136,6 +142,11 @@ pub struct Stage {
     pub moves: Vec<String>,
 }
 
+/// Turns of the five that pass a test.
+fn turns(keeps: impl Fn(u8) -> bool) -> Vec<u8> {
+    (0..36).filter(|&t| keeps(t)).collect()
+}
+
 // Turns that the later phases keep, as a test on the turn.
 fn half(t: u8) -> bool {
     t < 18 || t % 3 == 1
@@ -188,9 +199,9 @@ impl Solver {
                     (self.step, self.round) = (6, self.rounds.len() - 1);
                 }
             }
-            1 => self.first(),
-            2 => self.second(),
-            3 => self.third(),
+            1 => self.first(&centers::First::new(&self.geometry)),
+            2 => self.second(&centers::Second::new(&self.geometry)),
+            3 => self.third(&orient::Third::new(&self.geometry, 8)),
             4 => self.fourth(),
             5 => self.fifth(),
             // Any 3x3 is done in 22 turns within moments. 20 takes a little
@@ -316,13 +327,11 @@ impl Solver {
         self.now = results;
     }
 
-    fn first(&mut self) {
-        let table = centers::First::new(&self.geometry);
+    fn first(&mut self, table: &centers::First) {
         // Any pair of colours can go first.
-        let start = self.now.remove(0);
-        self.now = self.turned(&start);
+        self.now = self.now.iter().flat_map(|c| self.turned(c)).collect();
         let roots = self.now.iter().enumerate().map(|(i, c)| (i, table.root(&c.pieces))).collect();
-        self.phase(&table, 0, roots, |g, from, path, out| {
+        self.phase(table, 0, roots, |g, from, path, out| {
             if !lingers(path, |t| t < 18 || t % 3 == 1 || t / 3 % 3 == 1) {
                 out.push(from.then(g, path));
             }
@@ -342,22 +351,19 @@ impl Solver {
             .collect()
     }
 
-    fn second(&mut self) {
-        let table = centers::Second::new(&self.geometry);
+    fn second(&mut self, table: &centers::Second) {
         let roots = self.now.iter().enumerate().map(|(i, c)| (i, table.root(&c.pieces))).collect();
-        self.phase(&table, 1, roots, |g, from, path, out| {
+        self.phase(table, 1, roots, |g, from, path, out| {
             if !lingers(path, half) {
                 out.push(from.then(g, path));
             }
         });
     }
 
-    fn third(&mut self) {
-        let later: Vec<u8> = (0..36).filter(|&t| fourth(t)).collect();
-        let table = orient::Third::new(&self.geometry, &later);
+    fn third(&mut self, table: &orient::Third) {
         self.now = self.now.iter().flat_map(|c| self.turned(c)).collect();
         let mut roots = vec![];
-        for most in 8.. {
+        for most in table.known().. {
             for (i, c) in self.now.iter().enumerate() {
                 roots.extend(table.roots(&c.pieces, most).into_iter().map(|r| (i, r)));
                 if roots.len() > STARTS {
@@ -370,7 +376,7 @@ impl Solver {
         }
         let g = &self.geometry;
         let tip = (0..pieces::SYMS).step_by(2).find(|&s| g.syms[s].faces[..2] == [2, 1]).unwrap();
-        self.phase(&table, 2, roots, |g, from, path, out| {
+        self.phase(table, 2, roots, |g, from, path, out| {
             let c = from.then(g, path);
             // Phase 4 turns the top and bottom freely, or after tipping the
             // cube over what was the front and back.
@@ -383,10 +389,8 @@ impl Solver {
     }
 
     fn fourth(&mut self) {
-        let turns: Vec<u8> = (0..36).filter(|&t| fourth(t)).collect();
-        let later: Vec<u8> = (0..36).filter(|&t| fifth(t)).collect();
         let [a, b, c, _] = self.effort.deep;
-        let table = pairs::Fourth::new(&self.geometry, &turns, &later, [a, b, c]);
+        let table = pairs::Fourth::new(&self.geometry, [a, b, c]);
         let all = self.now.iter().enumerate().flat_map(|(i, c)| table.roots(&c.pieces).into_iter().map(move |r| (i, r)));
         let roots = all.take(STARTS).collect();
         self.phase(&table, 3, roots, |g, from, path, out| {
@@ -397,8 +401,7 @@ impl Solver {
     }
 
     fn fifth(&mut self) {
-        let turns: Vec<u8> = (0..36).filter(|&t| fifth(t)).collect();
-        let table = pairs::Fifth::new(&self.geometry, &turns, self.effort.deep[3]);
+        let table = pairs::Fifth::new(&self.geometry, self.effort.deep[3]);
         let roots = self.now.iter().enumerate().map(|(i, c)| (i, table.root(&c.pieces))).collect();
         self.phase(&table, 4, roots, |g, from, path, out| {
             if !lingers(path, |t| t < 18) {
