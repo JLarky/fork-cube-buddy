@@ -7,7 +7,7 @@ const { module: big } = await runnerImport('./src/big-search.ts', { configFile: 
 const { module: cube } = await runnerImport('./src/engine.ts', { configFile: false })
 const wasm = await readFile(new URL('../src/engine.wasm', import.meta.url))
 
-// 5x5 stickers the way the Rust code numbers them: turn rows and columns of
+// 5x5 stickers in engine order: turn rows and columns of
 // plain points in space, so this checks the routes independently.
 const normals = { U: [0, 1, 0], R: [1, 0, 0], F: [0, 0, 1], D: [0, -1, 0], L: [-1, 0, 0], B: [0, 0, -1] }
 const spots = [...cube.faces].flatMap((face) =>

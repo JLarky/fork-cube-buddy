@@ -6,7 +6,7 @@ import { createServer } from 'vite'
 
 // Big cubes end to end: the 5x5 and 7x7 buttons, the camera scan of all six
 // sides, the review, fixing a tile, and the state as text. The pictures are
-// rendered scrambles (engine/src/vision/lattice/big/tests.rs, write_fixtures):
+// rendered scrambles:
 // a stickered 5x5 and a stickerless 7x7, each side alone at an angle and an
 // arbitrary roll, as a camera would see them one after another.
 let server, browser, page
