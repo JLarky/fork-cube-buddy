@@ -34,6 +34,8 @@ pub struct Assembly {
     pub rotations: [u8; 6]
     pub uncertain: Vec<u8>
     pub alternatives: u64
+    pub loose: Vec<u8>
+    pub seam: Vec<u8>
 }
 
 pub fn letters(mask: u8) -> Vec<u8> {
@@ -286,7 +288,7 @@ fn cmp_keys(a: [u8; 54], b: [u8; 54]) -> Ordering {
 fn solved_draft() -> Assembly {
     let state: Vec<u8> = []
     for i: u64 in 0..54 { state.push(cube.SOLVED[i]) }
-    Assembly { state, rotations: [0u8; 6], uncertain: letters(63u8), alternatives: 0 }
+    Assembly { state, rotations: [0u8; 6], uncertain: letters(63u8), alternatives: 0, loose: [], seam: [] }
 }
 
 fn face_of_scan(scan: [Sticker; 54], f: u64) -> [Sticker; 9] {
@@ -383,6 +385,7 @@ fn roll_stickers(face: [Sticker; 9]) -> [Sticker; 9] {
     let rotations = draft_rolls
     let uncertain = if bad != 0u8 { bad } else { weak | draft_conflicts }
     let alternatives: u64 = 0
+    let ways: Vec<[u8; 6]> = []
     if search.keys.len() > 0 {
         let best_i: u64 = 0
         for i: u64 in 1..search.keys.len() {
@@ -400,19 +403,36 @@ fn roll_stickers(face: [Sticker; 9]) -> [Sticker; 9] {
             for i: u64 in 0..search.keys.len() {
                 if search.vals[i].0 <= score + MARGIN {
                     alternatives = alternatives + 1
-                    for k: u64 in 0..54 {
-                        if search.keys[i][k] != state[k] {
-                            uncertain = uncertain | (1u8 << (k / 9).to_u8())
+                    let same = true
+                    for k: u64 in 0..54 { if search.keys[i][k] != state[k] { same = false } }
+                    if same { continue }
+                    let turns = search.vals[i].1
+                    for f: u64 in 0..6 {
+                        let face: [u8; 9] = [0u8; 9]
+                        for k: u64 in 0..9 { face[k] = state[f * 9 + k] }
+                        let count = (turns[f] + 4u8 - rotations[f]) % 4u8
+                        for r: u64 in 0..count.to_u64() {
+                            let next = face
+                            for k: u64 in 0..9 { face[k] = next[CW[k]] }
+                        }
+                        for k: u64 in 0..9 {
+                            if face[k] != search.keys[i][f * 9 + k] { uncertain = uncertain | (1u8 << f.to_u8()) }
                         }
                     }
+                    ways.push(turns)
                 }
             }
+            if uncertain != 0u8 { ways = [] } else if alternatives > 1 { ways.push(rotations) }
         }
     }
     if alternatives == 0 && uncertain == 0u8 { uncertain = 63u8 }
     let state_v: Vec<u8> = Vec.with_capacity<u8>(54)
     for i: u64 in 0..54 { state_v.push(state[i]) }
-    Assembly { state: move state_v, rotations, uncertain: letters(uncertain), alternatives }
+    let loose: u8 = 0
+    for f: u64 in 0..6 {
+        for w: u64 in 0..ways.len() { if ways[w][f] != rotations[f] { loose = loose | (1u8 << f.to_u8()) } }
+    }
+    Assembly { state: move state_v, rotations, uncertain: letters(uncertain), alternatives, loose: letters(loose), seam: if ways.len() > 1 { assemble_big.best_seam(ways) } else { [] } }
 }
 
 fn push_assembly(mut out: Vec<u8>, a: Assembly) {
@@ -429,6 +449,10 @@ fn push_assembly(mut out: Vec<u8>, a: Assembly) {
     json.push_str(mut out, a.uncertain.view_of())
     out.push_bytes(b",\"alternatives\":")
     json.push_u64(mut out, a.alternatives)
+    out.push_bytes(b",\"loose\":")
+    json.push_str(mut out, a.loose.view_of())
+    out.push_bytes(b",\"seam\":")
+    json.push_str(mut out, a.seam.view_of())
     out.push_byte(125u8)
 }
 

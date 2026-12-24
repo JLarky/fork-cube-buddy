@@ -127,3 +127,18 @@ test "solved 3x3 photos assemble uniquely" {
     assert a.alternatives == 1
     assert json.same(a.state.view_of(), cube.SOLVED)
 }
+
+test "color ties are uncertain rather than loose" {
+    let scan = samples_of(cube.SOLVED)
+    let spots: [u64; 4] = [10, 37, 16, 43]
+    for k: u64 in 0..4 {
+        let i = spots[k]
+        scan[i * 3] = 232u8
+        scan[i * 3 + 1] = 58u8
+        scan[i * 3 + 2] = 13u8
+    }
+    let a = assemble(scan.view_of(), b"BUUFUU")
+    assert a.alternatives == 2
+    assert text(a.uncertain) == "RL"
+    assert a.seam.len() == 0 && a.loose.len() == 0
+}
