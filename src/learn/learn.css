@@ -188,3 +188,14 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .white-line .cubes:has(.live-panel) .small-views figure { max-width:9svh; justify-self:center; width:100% }
   .white-line .live-tools .tool { flex-shrink:1 }
 }
+@media (max-width:550px) and (max-height:760px) {
+  body:has(.white-line) header { padding:8px 0 4px }
+  .work.learn.white-line { gap:4px }
+  .work.white-line h2 { font-size:19px }
+  .work.white-line p:not(.plan) { font-size:15px; line-height:1.2 }
+  .white-line small { font-size:13px }
+  .white-line .row .btn { min-height:44px }
+  .work.white-line .plan { font-size:14px; word-spacing:.2em }
+  .white-line .line-steps span { padding-block:4px }
+  .white-line .live-window { width:min(100%,19svh); margin:auto }
+}

@@ -192,3 +192,52 @@ test('without a camera there is no check, and the lesson goes on by hand', async
   await page.waitForFunction(() => !location.hash.endsWith('/0'))
   await page.close()
 })
+
+test('a late wake lock request cannot outlive a second Live session', async () => {
+  const page = await open()
+  await page.locator('.camera-check').waitFor()
+  await page.evaluate(async () => {
+    const change = (hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const request = navigator.wakeLock.request
+    change(true)
+    let resolve
+    navigator.wakeLock.request = () => new Promise(done => { resolve = done })
+    change(false)
+    change(true)
+    navigator.wakeLock.request = request
+    change(false)
+    resolve(await request())
+  })
+  await page.locator('[data-action=learn-live]').click()
+  assert.ok(await page.evaluate(() => window.locks.every(lock => lock.released)))
+  await page.close()
+})
+
+test('camera tips respect front and rear camera labels without facingMode', async () => {
+  const page = await open()
+  const result = await page.evaluate(async () => {
+    const { isRear } = await import('/src/camera.ts')
+    return ['Rückkamera', 'Front Camera'].map(label => isRear({ label, getSettings: () => ({}) }))
+  })
+  assert.deepEqual(result, [true, false])
+  await page.close()
+})
+
+test('the camera check leaves room for the main action on a short phone', async () => {
+  const page = await open({ locale: 'de-DE' })
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.locator('.camera-check').waitFor()
+  for (const stepName of ['hold', '0', '1']) {
+    await step(page, stepName)
+    assert.ok(await page.locator('.white-line .primary').evaluate(async button => {
+      await document.fonts.ready
+      const { bottom, top, left, right } = button.getBoundingClientRect()
+      return bottom <= innerHeight && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+    }), stepName)
+    await page.keyboard.press('Space')
+  }
+  await page.close()
+})

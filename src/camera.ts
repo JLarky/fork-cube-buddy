@@ -56,11 +56,8 @@ function cameraFacing(label: string, fallback: string) {
 
 // Is this camera on the back of a phone? Laptops often don't say.
 export function isRear(track?: MediaStreamTrack) {
-  const mode = track?.getSettings().facingMode
-  return mode
-    ? mode === 'environment'
-    : /rear|back|environment/i.test(track?.label ?? '') ||
-      (/Android|iPhone|iPad/.test(navigator.userAgent) && localStorage.facing === 'environment')
+  const fallback = /Android|iPhone|iPad/.test(navigator.userAgent) ? localStorage.facing : 'user'
+  return (track?.getSettings().facingMode || cameraFacing(track?.label ?? '', fallback)) === 'environment'
 }
 
 // A 2x2 is read one corner at a time (Corner) instead of whole sides.
