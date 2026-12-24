@@ -67,7 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
-import { afterView, turnLetters } from './turn-view'
+import { restCanvases, restViews, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -1260,7 +1260,7 @@ function render() {
   const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
   solve(
     `${ahead ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${ahead ? afterView() + '</div>' : ''}
+      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${ahead ? `<div class="rest-views">${restViews()}</div></div>` : ''}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
         <div class="step-buttons">${previous}${forward}</div>
@@ -1272,7 +1272,7 @@ function render() {
   show(display, {
     move, piece, orientation: hold, glide: guide && view === 'hold',
     heads: big || (shuffling && state.length === 54),
-    after: ahead ? { state: ahead, canvas: $<HTMLCanvasElement>('.after-turn canvas') } : undefined,
+    after: ahead ? { state: ahead, ...restCanvases() } : undefined,
   })
   if (!document.hidden) speak(words)
 }

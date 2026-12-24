@@ -2,7 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { outerRow, parse, sizeOf } from './big-moves'
 import { COLORS } from './palette'
-import { arrowFrame, arrowKind, turnArrow, type ArrowKind } from './turn-arrows'
+import { arrowKind, dial } from './turn-arrows'
 
 // A teacher points at more than one thing at a time. Pieces are named by
 // their colors and keep their outline through a turn; the spot is a place
@@ -38,7 +38,7 @@ export type CubeOptions = {
   yellowCross?: boolean
   tilted?: HTMLCanvasElement
   heads?: boolean // the arrow ends in one head for a quarter turn, in two for a half turn
-  after?: { state: string; canvas: HTMLCanvasElement } // big cubes: point out the turning layers, and draw the cube after the turn here
+  after?: { state: string; canvas: HTMLCanvasElement; before: HTMLCanvasElement } // big cubes: point out the turning layers, and draw the cube after and before the turn here
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -647,8 +647,8 @@ export class Cube {
   private behind?: HTMLCanvasElement
   private outline = blockOutline()
   private block?: { min: T.Vector3; max: T.Vector3; open: Set<string> } // open: faces that show on the cube
-  private arrow?: { kind: Exclude<ArrowKind, 'd'>; group: T.Group }
-  private after?: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }
+  private arrow?: T.Group
+  private rests: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }[] = []
   private place = placeMarker()
   private placeHome?: T.Vector3
   private placeRides = false // the spot travels with its layer instead of waiting for a piece
@@ -846,12 +846,11 @@ export class Cube {
           return Math.abs((normal[f][k] > 0 ? max : min)[k]) > 1.49
         }))
         this.block = { min, max, open }
-        const kind = arrowKind()
         this.orient(0, 0)
         const eye = normal.F.clone().applyQuaternion(this.pivot.quaternion.clone().invert())
-        if (kind !== 'd') {
-          this.arrow = { kind, group: turnArrow(kind, { axis: normal[face], sign, half: quarters === 2, low: bottom, high: top, eye }) }
-          this.pivot.add(this.arrow.group)
+        if (arrowKind() === 'a') {
+          this.arrow = dial({ axis: normal[face], sign, half: quarters === 2, low: bottom, high: top, eye })
+          this.pivot.add(this.arrow)
         }
       }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
@@ -867,32 +866,32 @@ export class Cube {
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.aim(axis, sign)
     }
-    this.showAfter(after)
+    this.showRests(state, after)
     this.start = performance.now()
     this.resize()
   }
 
   private dropArrow() {
     if (!this.arrow) return
-    this.pivot.remove(this.arrow.group)
-    this.arrow.group.traverse((o) => {
+    this.pivot.remove(this.arrow)
+    this.arrow.traverse((o) => {
       if (o instanceof T.Mesh) (o.geometry.dispose(), o.material.dispose())
-      if (o instanceof T.Sprite) (o.material.map?.dispose(), o.material.dispose())
     })
     this.arrow = undefined
   }
 
-  // The cube once the turn is done: a second set of pieces that shares the
-  // material and is only visible while its small picture is drawn.
-  private showAfter(after: CubeOptions['after']) {
-    const old = this.after
-    if (old) {
-      this.pivot.remove(old.blocks)
-      old.blocks.geometry.dispose()
-      old.blocks.dispose()
-      this.after = undefined
+  // The cube at rest, before and after the turn: more sets of pieces that share
+  // the material and are only visible while their small picture is drawn.
+  private showRests(state: string, after: CubeOptions['after']) {
+    for (const { blocks } of this.rests) {
+      this.pivot.remove(blocks)
+      blocks.geometry.dispose()
+      blocks.dispose()
     }
-    if (!after) return
+    this.rests = after ? [this.rest(after.canvas, after.state), this.rest(after.before, state)] : []
+  }
+
+  private rest(canvas: HTMLCanvasElement, state: string) {
     const blocks = body(this.style, this.size, this.blocks.material)
     const { paintX, paintY, paintZ, home: homes } = blocks.geometry.attributes
     const paints = [paintX, paintY, paintZ]
@@ -900,7 +899,7 @@ export class Cube {
       homes.setXYZ(i, home.x, home.y, home.z)
       blocks.setMatrixAt(i, new T.Matrix4().makeTranslation(center))
       for (const { axis, index } of stickers) {
-        const color = new T.Color(COLORS[after.state[index]])
+        const color = new T.Color(COLORS[state[index]])
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
@@ -908,14 +907,14 @@ export class Cube {
     blocks.frustumCulled = false
     blocks.visible = false
     this.pivot.add(blocks)
-    this.after = { canvas: after.canvas, blocks, key: '' }
+    return { canvas, blocks, key: '' }
   }
 
-  private drawAfter(grip: T.Quaternion) {
-    const { canvas, blocks, key } = this.after!
+  private drawRest(rest: Cube['rests'][number], grip: T.Quaternion) {
+    const { canvas, blocks, key } = rest
     const now = [canvas.clientWidth, this.canvas.width, this.pitch, this.yaw, ...grip.toArray()].join()
     if (now === key) return
-    this.after!.key = now
+    rest.key = now
     this.blocks.visible = this.outline.visible = false
     blocks.visible = true
     this.drawSmall(canvas, grip, [this.look[0] + this.pitch, this.look[1] + this.yaw])
@@ -1022,7 +1021,7 @@ export class Cube {
     const { clientWidth: w, clientHeight: h } = this.canvas
     if (!w || !h) return
     const ratio = Math.min(window.devicePixelRatio, 2.5)
-    if (this.after) this.after.key = ''
+    for (const rest of this.rests) rest.key = ''
     if (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio)) {
       this.renderer.setDrawingBufferSize(w, h, ratio)
     }
@@ -1107,19 +1106,15 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
-    if (this.arrow) {
-      this.arrow.group.visible = false // not in the small views
-      if (this.arrow.kind === 'b') this.arrow.group.setRotationFromMatrix(rotation)
-    }
-    if (this.after) this.drawAfter(grip)
+    if (this.arrow) this.arrow.visible = false // not in the small views
+    for (const rest of this.rests) this.drawRest(rest, grip)
     this.trace(rotation) // the view from behind turns it to its own angle
     if (this.behind) this.drawSmall(this.behind, grip, opposite)
     if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
     this.trace(rotation)
     if (this.arrow) {
-      this.arrow.group.visible = this.arrow.kind !== 'c' || away < 0.3
-      const [width, lift] = arrowFrame[this.arrow.kind]
-      this.zoom(this.camera.aspect, width, lift)
+      this.arrow.visible = true
+      this.zoom(this.camera.aspect, 5.75, 0)
     } else this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
@@ -1180,12 +1175,12 @@ export class Cube {
       if (attribute instanceof T.InstancedBufferAttribute) next.setAttribute(name, attribute)
     }
     this.blocks.geometry = next
-    if (this.after) {
-      const own = cubieGeometry(style, this.size.n), old = this.after.blocks.geometry
+    for (const rest of this.rests) {
+      const own = cubieGeometry(style, this.size.n), old = rest.blocks.geometry
       for (const [name, attribute] of Object.entries(old.attributes))
         if (attribute instanceof T.InstancedBufferAttribute) own.setAttribute(name, attribute)
-      this.after.blocks.geometry = own
-      this.after.key = ''
+      rest.blocks.geometry = own
+      rest.key = ''
       old.dispose()
     }
     this.blocks.boundingSphere = null
