@@ -30,3 +30,62 @@ test "joined seven turns preserve the cube" {
     assert fewest(0, [1, 2, 2]).len() == 2
     assert fewest(0, [1, 2, 3]).len() == 3
 }
+
+@overflow(wrap) fn mix_obliques(seed: u32, mut list: Vec<u8>) {
+    let s = seed
+    let i = list.len()
+    while i > 1 {
+        i -= 1
+        s = s * 48271 % 0x7fffffff
+        list.swap(i, s.to_u64() % (i + 1))
+    }
+}
+
+fn pairs_any_obliques(seed: u32, done: bool) {
+    let cube = big.Big.new(7)
+    let solved = cube.solved()
+    let orbits = cube.orbits()
+        let state = solved.clone()
+        for orbit in orbits {
+            let (_, r, c) = cube.place(orbit[0])
+            let dr = if r > 3 { r - 3 } else { 3 - r }
+            let dc = if c > 3 { c - 3 } else { 3 - c }
+            if !(dr == 1 && dc == 2 || dr == 2 && dc == 1) { continue }
+            let colours: Vec<u8> = []
+            for i in orbit { colours.push(state[i]) }
+            if seed == 1 { colours.swap(0, 23) } else { mix_obliques(seed, mut colours) }
+            for i: u64 in 0..orbit.len() { state[orbit[i]] = colours[i] }
+        }
+        let obliques = big_obliques.Obliques.new(cube, state.view_of())
+            let routes = obliques.pair([[]], done)
+            assert routes.len() > 0
+            for route in routes {
+                let end = cube.apply(state, route)
+                for i: u64 in 0..294 {
+                    let (f, r, c) = cube.place(i)
+                    let dr = if r > 3 { r - 3 } else { 3 - r }
+                    let dc = if c > 3 { c - 3 } else { 3 - c }
+                    if dr == 1 && dc == 2 { assert end[i] == end[cube.at(f, 3, c)] }
+                    if dr == 2 && dc == 1 { assert end[i] == end[cube.at(f, r, 3)] }
+                    if done { assert end[i] == solved[i] }
+                }
+                for f: u64 in 0..6 {
+                    for k in [2u64, 4] {
+                        for p in [[2u64, k], [4, k], [3, k], [k, 3]] { assert end[cube.at(f, p[0], p[1])] == end[cube.at(f, 3, 3)] }
+                        for e in [0u64, 6] {
+                            assert end[cube.at(f, e, k)] == end[cube.at(f, e, 3)]
+                            assert end[cube.at(f, k, e)] == end[cube.at(f, 3, e)]
+                        }
+                    }
+                }
+            }
+            let most: u64 = if seed == 1 { 20 } else if done { 75 } else { 50 }
+            assert routes[0].len() < most
+}
+
+test "pairs obliques seed 1" { pairs_any_obliques(1, false) }
+test "pairs obliques seed 1 done" { pairs_any_obliques(1, true) }
+test "pairs obliques seed 2" { pairs_any_obliques(2, false) }
+test "pairs obliques seed 2 done" { pairs_any_obliques(2, true) }
+test "pairs obliques seed 3" { pairs_any_obliques(3, false) }
+test "pairs obliques seed 3 done" { pairs_any_obliques(3, true) }
