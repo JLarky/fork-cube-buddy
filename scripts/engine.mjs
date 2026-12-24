@@ -1,3 +1,4 @@
+// Builds and tests the Blood engine, keeping downloads and build databases in the user cache.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, rmSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -10,6 +11,8 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const VERSION = '0.0.20';
+// Blood 0.0.20 emits getelementptr nuw, which LLVM versions before 20 cannot read.
+const MIN_CLANG_VERSION = 20;
 const checksums = {
   'linux-arm64': '0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c',
   'linux-x86_64': '84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7',
@@ -22,7 +25,15 @@ const cache = join(cacheRoot, `blood-${VERSION}`);
 const flags = ['build', 'engine', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '--opt', '3'];
 const exists = async p => access(p).then(() => true, () => false);
 const run = (cmd, args, options = {}) => spawnSync(cmd, args, { encoding: 'utf8', ...options });
-const version = cmd => { const r = run(cmd, ['--version']); return r.status === 0 ? r.stdout.trim() : ''; };
+const version = cmd => {
+  const result = run(cmd, ['--version']);
+  return result.status === 0 ? `${result.stdout}\n${result.stderr}`.trim() : '';
+};
+const clangMajor = output => {
+  if (/Apple clang version/.test(output)) return null;
+  return Number(output.match(/clang version (\d+)/)?.[1]) || null;
+};
+const lldMajor = output => Number(output.match(/LLD (\d+)/)?.[1]) || null;
 const find = name => {
   if (name.includes('/')) return version(name) ? name : '';
   for (const dir of (process.env.PATH || '').split(':')) {
@@ -61,16 +72,45 @@ async function blood() {
   } finally { process.removeListener('SIGTERM', interrupted); process.removeListener('SIGINT', interrupted); await rm(temp, { recursive: true, force: true }); }
 }
 function tools() {
-  let cc = process.env.BLOOD_CC, ld = process.env.BLOOD_WASM_LD;
-  for (let n = 22; n >= 16 && (!cc || !ld); n--) {
-    for (const dir of ['', `/usr/lib/llvm-${n}/bin/`]) {
-      const a = find(`${dir}clang${dir ? '' : `-${n}`}`), b = find(`${dir}wasm-ld${dir ? '' : `-${n}`}`);
-      if (a && b) { cc ||= a; ld ||= b; break; }
+  const configuredCc = process.env.BLOOD_CC;
+  const configuredLd = process.env.BLOOD_WASM_LD;
+  let cc = configuredCc;
+  let ld = configuredLd;
+
+  if (cc && clangMajor(version(cc)) < MIN_CLANG_VERSION) {
+    throw Error(`BLOOD_CC found Clang ${clangMajor(version(cc)) ?? 'unknown'}; Clang ${MIN_CLANG_VERSION} or newer is required.`);
+  }
+  if (ld && lldMajor(version(ld)) < MIN_CLANG_VERSION) {
+    throw Error(`BLOOD_WASM_LD found LLD ${lldMajor(version(ld)) ?? 'unknown'}; LLD ${MIN_CLANG_VERSION} or newer is required.`);
+  }
+
+  for (let number = 23; number >= MIN_CLANG_VERSION && (!cc || !ld); number--) {
+    const pairs = [
+      [`clang-${number}`, `wasm-ld-${number}`],
+      [`/usr/lib/llvm-${number}/bin/clang`, `/usr/lib/llvm-${number}/bin/wasm-ld`],
+    ];
+    for (const [clangName, linkerName] of pairs) {
+      const candidateCc = find(clangName);
+      const candidateLd = find(linkerName);
+      if (candidateCc && candidateLd && clangMajor(version(candidateCc)) >= MIN_CLANG_VERSION && lldMajor(version(candidateLd)) >= MIN_CLANG_VERSION) {
+        cc ||= candidateCc;
+        ld ||= candidateLd;
+        break;
+      }
     }
   }
-  cc ||= find('/opt/homebrew/opt/llvm/bin/clang') || find('clang');
-  ld ||= find('/opt/homebrew/opt/lld/bin/wasm-ld') || find('/opt/homebrew/opt/llvm/bin/wasm-ld') || find('wasm-ld');
-  if (!cc || !ld || !version(cc) || !version(ld)) throw Error('Clang and wasm-ld are required. Ubuntu: sudo apt install clang lld; macOS: brew install llvm lld');
+
+  cc ||= find('/opt/homebrew/opt/llvm/bin/clang');
+  ld ||= find('/opt/homebrew/opt/lld/bin/wasm-ld') || find('/opt/homebrew/opt/llvm/bin/wasm-ld');
+  cc ||= find('clang');
+  ld ||= find('wasm-ld');
+
+  const clang = clangMajor(version(cc || ''));
+  const linker = lldMajor(version(ld || ''));
+  if (!cc || !ld || clang < MIN_CLANG_VERSION || linker < MIN_CLANG_VERSION) {
+    const found = `found Clang ${clang ?? 'none'} and LLD ${linker ?? 'none'}`;
+    throw Error(`${found}; Clang and wasm-ld ${MIN_CLANG_VERSION} or newer are required. Ubuntu: sudo apt install clang-20 lld-20; macOS: brew install llvm lld.`);
+  }
   return { cc, ld };
 }
 async function sourceHash(cc, ld) {
