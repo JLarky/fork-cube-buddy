@@ -29,6 +29,7 @@ fn is_big(name: [u8]) -> bool {
 }
 
 fn read_input(len: u32) -> Vec<u8> needs { Store, std.Unsafe } {
+    assert len <= Store.input_cap()
     let p = Store.input_ptr()
     let n = len.to_u64()
     let out = Vec.with_capacity<u8>(n)

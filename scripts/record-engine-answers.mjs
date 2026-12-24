@@ -4,7 +4,7 @@ import { readFile, writeFile, readdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import { runnerImport } from 'vite'
-const { module: { turnBig } } = await runnerImport('./src/big-moves.ts', { configFile: false })
+export const { module: { turnBig } } = await runnerImport('./src/big-moves.ts', { configFile: false })
 
 const enc = new TextEncoder(), dec = new TextDecoder()
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 16)
@@ -118,7 +118,7 @@ export async function run(engine, visit) {
     const moves = n === 7 ? generator(1).turns(200, 7) : 'R U F'
     const s = turnBig(solved(n), ...moves.split(' '))
     await cmd('big_start' + n, 1, 'big_start', s)
-    for (let i = 0; i < 5000; i++) { const answer = engine.command('big_step', ''); await visit({ label: 'big_step' + n, seed: 1, state: s, answer, full: true }); if (!JSON.parse(answer)?.more) break }
+    for (let i = 0; ; i++) { if (i === 5000) throw Error(`the ${n}x${n} search did not end`); const answer = engine.command('big_step', ''); await visit({ label: 'big_step' + n, seed: 1, state: s, answer, full: true }); if (!JSON.parse(answer)?.more) break }
   }
   for (const {name, bytes} of await photos(256, true)) {
     await visit({ label: 'pixels ' + name, seed: 0, answer: hash(bytes), full: true })

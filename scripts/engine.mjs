@@ -27,7 +27,8 @@ const cacheRoot = resolve(
       : process.env.XDG_CACHE_HOME || join(homedir(), '.cache')),
   'cube-buddy',
 )
-const cache = join(cacheRoot, `blood-${VERSION}`)
+const platform = `${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch === 'x64' ? 'x86_64' : process.arch}`
+const cache = join(cacheRoot, `blood-${VERSION}-${platform}`)
 const flags = ['build', 'engine', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '--opt', '3']
 const exists = async (p) =>
   access(p).then(
@@ -53,12 +54,12 @@ const find = (name) => {
   }
   return ''
 }
+const rightBlood = (path) => new RegExp(`\\b${VERSION.replaceAll('.', '\\.')}(?:\\b|$)`).test(version(path))
 async function blood() {
   if (process.env.BLOOD) return process.env.BLOOD
   const onPath = find('blood')
-  if (onPath && new RegExp(`\\b${VERSION.replaceAll('.', '\\.')}(?:\\b|$)`).test(version(onPath))) return onPath
-  if (await exists(join(cache, 'blood'))) return join(cache, 'blood')
-  const platform = `${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch === 'x64' ? 'x86_64' : process.arch}`
+  if (onPath && rightBlood(onPath)) return onPath
+  if (rightBlood(join(cache, 'blood'))) return join(cache, 'blood')
   if (!checksums[platform])
     throw Error(`Blood ${VERSION} is not available for ${platform}; set BLOOD to a compatible executable.`)
   await mkdir(cacheRoot, { recursive: true })
@@ -83,11 +84,15 @@ async function blood() {
     await mkdir(unpack)
     const tar = run('tar', ['-xzf', archive, '-C', unpack], { stdio: 'inherit' })
     if (tar.status !== 0) throw Error('Could not unpack Blood archive')
-    if (!(await exists(join(unpack, 'blood')))) throw Error('Blood archive has an unexpected layout')
-    try {
-      await rename(unpack, cache)
-    } catch (e) {
-      if (!(await exists(join(cache, 'blood')))) throw e
+    if (!rightBlood(join(unpack, 'blood'))) throw Error('The downloaded Blood does not run')
+    // Another run may have finished first. Move a broken copy out of the way.
+    if (!rightBlood(join(cache, 'blood'))) {
+      await rename(cache, join(temp, 'broken')).catch(() => {})
+      try {
+        await rename(unpack, cache)
+      } catch (e) {
+        if (!rightBlood(join(cache, 'blood'))) throw e
+      }
     }
     return join(cache, 'blood')
   } finally {
@@ -149,9 +154,10 @@ function tools() {
   }
   return { cc, ld }
 }
-async function sourceHash(cc, ld) {
+async function sourceHash(executable, cc, ld) {
   const hash = createHash('sha256')
-  hash.update(JSON.stringify([VERSION, version(cc), version(ld), cc, ld, flags]))
+  const { size, mtimeMs } = await stat(executable)
+  hash.update(JSON.stringify([executable, size, mtimeMs, version(executable), version(cc), version(ld), cc, ld, flags]))
   async function add(path) {
     const info = await stat(path)
     if (info.isDirectory()) for (const entry of (await readdir(path)).sort()) await add(join(path, entry))
@@ -163,15 +169,15 @@ async function sourceHash(cc, ld) {
   for (const p of ['src', 'store.c', 'package.blood']) await add(join(engine, p))
   return hash.digest('hex')
 }
-async function database(keep) {
-  if (!keep) return mkdtemp(join(tmpdir(), 'cube-buddy-blood-'))
+// Keeps one database per checkout and drops those of deleted checkouts.
+async function database() {
   const dir = join(cacheRoot, 'databases')
   await mkdir(dir, { recursive: true })
   for (const entry of await readdir(dir)) {
     const path = join(dir, entry)
     try {
       const owner = await readFile(join(path, 'checkout'), 'utf8')
-      if (!(await exists(owner))) await rm(path, { recursive: true, force: true })
+      if (owner && !(await exists(owner))) await rm(path, { recursive: true, force: true })
     } catch {
       /* A concurrent run may still be creating it. */
     }
@@ -179,7 +185,9 @@ async function database(keep) {
   const owner = await realpath(root)
   const path = join(dir, createHash('sha256').update(owner).digest('hex'))
   await mkdir(path, { recursive: true })
-  await writeFile(join(path, 'checkout'), owner)
+  const marker = join(path, `checkout.${process.pid}`)
+  await writeFile(marker, owner)
+  await rename(marker, join(path, 'checkout'))
   return join(path, 'db')
 }
 async function main() {
@@ -192,7 +200,7 @@ async function main() {
   const env = { ...process.env, BLOOD_CC: cc, BLOOD_WASM_LD: ld }
   const output = join(root, 'src/engine.wasm'),
     stamp = `${output}.stamp`
-  const hash = command === 'build' ? await sourceHash(cc, ld) : ''
+  const hash = command === 'build' ? await sourceHash(executable, cc, ld) : ''
   const existing = command === 'build' ? await readFile(output).catch(() => null) : null
   const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
   if (existing && (await readFile(stamp, 'utf8').catch(() => '')) === `${hash} ${digest(existing)}`) {
@@ -202,9 +210,9 @@ async function main() {
     )
     return
   }
-  const db = await database(keep)
   const temp = await mkdtemp(join(tmpdir(), 'cube-buddy-output-'))
   try {
+    const db = keep ? await database() : join(temp, 'db')
     const target = join(temp, 'engine.wasm')
     const args = command === 'build' ? [...flags, '-o', target] : ['test', '--release']
     const result = run(executable, ['--db', db, ...args], { cwd: engine, env, maxBuffer: 32 * 1024 * 1024 })
@@ -222,7 +230,7 @@ async function main() {
       try {
         await writeFile(sibling, bytes)
         await rename(sibling, output)
-        if ((await sourceHash(cc, ld)) === hash) await writeFile(stamp, `${hash} ${digest(bytes)}`)
+        if ((await sourceHash(executable, cc, ld)) === hash) await writeFile(stamp, `${hash} ${digest(bytes)}`)
         else await rm(stamp, { force: true })
       } finally {
         await rm(sibling, { force: true })
@@ -232,7 +240,6 @@ async function main() {
       )
     } else console.log(`Blood tests: ${((performance.now() - start) / 1000).toFixed(2)}s`)
   } finally {
-    if (!keep) await rm(db, { recursive: true, force: true })
     await rm(temp, { recursive: true, force: true })
   }
 }
