@@ -133,12 +133,24 @@ impl Classes {
 /// of the table and nearly all the work of building it.
 pub struct Table {
     cells: Vec<u8>,
+    /// Where each page of cells starts, in a table with so few distances that
+    /// most pages are empty. Those all share the first one.
+    pages: Vec<u32>,
     pub known: u8,
 }
 
+const PAGE: usize = 64;
+/// A table that reaches this far at most has few distances.
+const FEW: u8 = 6;
+
 impl Table {
     pub fn new(size: usize, known: u8, goals: &[usize], next: impl Fn(usize, &mut dyn FnMut(usize))) -> Self {
-        let mut t = Table { cells: vec![255; size.div_ceil(4)], known };
+        let sparse = known <= FEW;
+        let mut t = Table {
+            cells: vec![255; if sparse { PAGE } else { size.div_ceil(4) }],
+            pages: if sparse { vec![0; size.div_ceil(4 * PAGE)] } else { vec![] },
+            known,
+        };
         let mut now: Vec<u32> = vec![];
         for &i in goals {
             t.claim(i, 0);
@@ -160,24 +172,33 @@ impl Table {
 
     #[inline]
     fn claim(&mut self, i: usize, depth: u8) -> bool {
-        let shift = (i & 3) * 2;
-        let cell = &mut self.cells[i >> 2];
-        let free = *cell >> shift & 3 == 3;
+        let free = self.remainder(i) == 3;
         if free {
-            *cell ^= (3 - depth % 3) << shift;
+            if self.pages.get(i / 4 / PAGE) == Some(&0) {
+                self.pages[i / 4 / PAGE] = self.cells.len() as u32;
+                self.cells.resize(self.cells.len() + PAGE, 255);
+            }
+            let cell = self.cell(i);
+            self.cells[cell] ^= (3 - depth % 3) << ((i & 3) * 2);
         }
         free
     }
 
+    #[inline(always)]
+    fn cell(&self, i: usize) -> usize {
+        let cell = i >> 2;
+        if self.pages.is_empty() { cell } else { self.pages[cell / PAGE] as usize + cell % PAGE }
+    }
+
     /// Distance modulo 3, or 3 if unknown.
-    #[inline]
+    #[inline(always)]
     pub fn remainder(&self, i: usize) -> u8 {
-        self.cells[i >> 2] >> ((i & 3) * 2) & 3
+        self.cells[self.cell(i)] >> ((i & 3) * 2) & 3
     }
 
     /// Distance of state `i`, a neighbour of one at distance `near`.
     /// `known` + 1 stands for anything farther than `known`.
-    #[inline]
+    #[inline(always)]
     pub fn step(&self, i: usize, near: u8) -> u8 {
         match self.remainder(i) {
             3 => self.known + 1,
