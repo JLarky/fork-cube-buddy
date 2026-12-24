@@ -15,6 +15,8 @@ pub extern service Slots {
     fn replace_slot(slot: u32, len: u32) = "engine_slot_replace"
     fn ptr_of(slot: u32) -> u32 = "engine_slot_ptr"
     fn len_of(slot: u32) -> u32 = "engine_slot_len"
+    fn handle_get(index: u32) -> u64 = "engine_handle_get"
+    fn handle_set(index: u32, handle: u64) = "engine_handle_set"
     fn lend(
         slot: u32,
         visit: fn(mut [u8], mut [u16], mut [u32], [u8], mut [u8]) -> u64,

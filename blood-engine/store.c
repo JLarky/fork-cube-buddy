@@ -139,3 +139,8 @@ uint64_t engine_slot_run(
         answer, answer_len
     );
 }
+
+// Opaque Blood-owned search state. Zero means there is no active search.
+static uint64_t engine_search_handle[2];
+uint64_t engine_handle_get(uint32_t index) { return index < 2 ? engine_search_handle[index] : 0; }
+void engine_handle_set(uint32_t index, uint64_t handle) { if (index < 2) engine_search_handle[index] = handle; }

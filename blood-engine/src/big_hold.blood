@@ -1,319 +1,47 @@
-/// Persist the live 5x5 or 7x7 search in the BIG C slot between WASM calls.
+/// Keep a paused search in a Blood-owned box between WASM calls.
 namespace big;
 
-fn put_u64(mut out: Vec<u8>, v: u64) {
-    for i: u64 in 0..8 { out.push(((v >> (8 * i)) & 255).to_u8()) }
-}
-fn get_u64(src: [u8], at: u64) -> u64 {
-    let v: u64 = 0
-    for i: u64 in 0..8 { v = v | src[at + i].to_u64() << (8 * i) }
-    v
-}
-fn put_bytes(mut out: Vec<u8>, b: Vec<u8>) {
-    put_u64(mut out, b.len())
-    out.append_copy(b)
-}
-fn get_bytes(src: [u8], at: u64) -> (Vec<u8>, u64) {
-    let n = get_u64(src, at)
-    (src[at + 8..at + 8 + n].to_vec(), at + 8 + n)
-}
-
-fn put_effort(mut out: Vec<u8>, e: Effort) {
-    for i: u64 in 0..5 { put_u64(mut out, e.keep[i]); put_u64(mut out, e.nodes[i]) }
-    for i: u64 in 0..4 { put_u64(mut out, e.deep[i]) }
-}
-fn get_effort(src: [u8], at: u64) -> (Effort, u64) {
-    let e = Effort { keep: [0u64; 5], nodes: [0u64; 5], deep: [0u64; 4] }
-    let i = at
-    for k: u64 in 0..5 { e.keep[k] = get_u64(src, i); i += 8; e.nodes[k] = get_u64(src, i); i += 8 }
-    for k: u64 in 0..4 { e.deep[k] = get_u64(src, i); i += 8 }
-    (e, i)
-}
-
-fn put_map(mut out: Vec<u8>, p: Map) {
-    for i: u64 in 0..24 { out.push(p.x[i]); out.push(p.t[i]); out.push(p.w[i]); out.push(p.m[i]) }
-}
-fn get_map(src: [u8], at: u64) -> (Map, u64) {
-    let p = Map { x: [0u8; 24], t: [0u8; 24], w: [0u8; 24], m: [0u8; 24] }
-    let i = at
-    for k: u64 in 0..24 {
-        p.x[k] = src[i]; p.t[k] = src[i + 1]; p.w[k] = src[i + 2]; p.m[k] = src[i + 3]
-        i += 4
-    }
-    (p, i)
-}
-
-fn put_big(mut out: Vec<u8>, b: Big) {
-    put_u64(mut out, b.n)
-    put_u64(mut out, b.len)
-    put_u64(mut out, b.spots.len())
-    for s in b.spots { for i: u64 in 0..6 { put_u64(mut out, s[i].to_u64()) } }
-    put_u64(mut out, b.turns.len())
-    for t in b.turns { out.push(t.to_u8()); out.push((t >> 8).to_u8()) }
-}
-fn get_big(src: [u8], at: u64) -> (Big, u64) {
-    let n = get_u64(src, at)
-    let len = get_u64(src, at + 8)
-    let ns = get_u64(src, at + 16)
-    let spots: Vec<[i64; 6]> = []
-    let i = at + 24
-    for _: u64 in 0..ns {
-        let s: [i64; 6] = [0i64; 6]
-        for k: u64 in 0..6 { s[k] = get_u64(src, i).to_i64(); i += 8 }
-        spots.push(s)
-    }
-    let nt = get_u64(src, i)
-    i += 8
-    let turns: Vec<u16> = []
-    for _: u64 in 0..nt {
-        turns.push(src[i].to_u16() | src[i + 1].to_u16() << 8)
-        i += 2
-    }
-    (Big { n, len, spots: move spots, turns: move turns }, i)
-}
-
-fn put_sym(mut out: Vec<u8>, s: Sym) {
-    put_map(mut out, s.slots)
-    for i: u64 in 0..6 { out.push(s.faces[i]) }
-    for i: u64 in 0..36 { out.push(s.turns[i]) }
-    out.push(s.inverse)
-}
-fn get_sym(src: [u8], at: u64) -> (Sym, u64) {
-    let (slots, a) = get_map(src, at)
-    let faces: [u8; 6] = [0u8; 6]
-    for i: u64 in 0..6 { faces[i] = src[a + i] }
-    let turns: [u8; 36] = [0u8; 36]
-    for i: u64 in 0..36 { turns[i] = src[a + 6 + i] }
-    (Sym { slots, faces, turns, inverse: src[a + 42] }, a + 43)
-}
-
-fn put_geom(mut out: Vec<u8>, g: Geometry) {
-    put_big(mut out, g.big)
-    put_u64(mut out, g.turns.len())
-    for m in g.turns { put_map(mut out, m) }
-    put_u64(mut out, g.syms.len())
-    for s in g.syms { put_sym(mut out, s) }
-    for i: u64 in 0..24 { out.push(g.partner[i]) }
-    for i: u64 in 0..24 { put_u64(mut out, g.x[i]); put_u64(mut out, g.t[i]) }
-    for i: u64 in 0..24 {
-        put_u64(mut out, g.w[i][0]); put_u64(mut out, g.w[i][1])
-        put_u64(mut out, g.m[i][0]); put_u64(mut out, g.m[i][1])
-    }
-}
-fn get_geom(src: [u8], at: u64) -> (Geometry, u64) {
-    let (big, a) = get_big(src, at)
-    let nt = get_u64(src, a)
-    let turns: Vec<Map> = []
-    let i = a + 8
-    for _: u64 in 0..nt { let (m, next) = get_map(src, i); turns.push(m); i = next }
-    let ns = get_u64(src, i)
-    let syms: Vec<Sym> = []
-    i += 8
-    for _: u64 in 0..ns { let (s, next) = get_sym(src, i); syms.push(s); i = next }
-    let partner: [u8; 24] = [0u8; 24]
-    for k: u64 in 0..24 { partner[k] = src[i]; i += 1 }
-    let x: [u64; 24] = [0u64; 24]
-    let t: [u64; 24] = [0u64; 24]
-    let w: [[u64; 2]; 24] = [[0u64; 2]; 24]
-    let m: [[u64; 2]; 24] = [[0u64; 2]; 24]
-    for k: u64 in 0..24 {
-        x[k] = get_u64(src, i); t[k] = get_u64(src, i + 8); i += 16
-    }
-    for k: u64 in 0..24 {
-        w[k] = [get_u64(src, i), get_u64(src, i + 8)]
-        m[k] = [get_u64(src, i + 16), get_u64(src, i + 24)]
-        i += 32
-    }
-    (Geometry { big, turns: move turns, syms: move syms, partner, x, t, w, m }, i)
-}
-
-fn put_cand(mut out: Vec<u8>, c: Candidate) {
-    put_map(mut out, c.pieces)
-    put_u64(mut out, c.seen)
-    put_bytes(mut out, c.route)
-    for i: u64 in 0..5 { out.push(c.ends[i]) }
-}
-fn get_cand(src: [u8], at: u64) -> (Candidate, u64) {
-    let (pieces, a) = get_map(src, at)
-    let seen = get_u64(src, a)
-    let (route, b) = get_bytes(src, a + 8)
-    let ends: [u8; 5] = [0u8; 5]
-    for i: u64 in 0..5 { ends[i] = src[b + i] }
-    (Candidate { pieces, seen, route, ends }, b + 5)
-}
-
-fn put_solver(mut out: Vec<u8>, s: Solver) {
-    put_bytes(mut out, s.state)
-    put_geom(mut out, s.geometry)
-    put_u64(mut out, s.rounds.len())
-    for e in s.rounds { put_effort(mut out, e) }
-    put_effort(mut out, s.effort)
-    put_u64(mut out, s.now.len())
-    for c in s.now { put_cand(mut out, c) }
-    put_u64(mut out, s.round)
-    put_u64(mut out, s.step)
-    if s.best is .Some(b) {
-        put_u64(mut out, 1)
-        put_u64(mut out, b.len())
-        for part in b { put_bytes(mut out, part) }
-    } else { put_u64(mut out, 0) }
-    put_u64(mut out, s.tried.len())
-    for k in s.tried.keys_view() {
-        put_bytes(mut out, k.clone())
-        put_u64(mut out, s.tried.get_cloned(k.clone()).unwrap_or(0))
-    }
-}
-
-fn get_solver_at(src: [u8], start: u64) -> (Solver, u64) {
-    let (state, a) = get_bytes(src, start)
-    let (geometry, b) = get_geom(src, a)
-    let n = get_u64(src, b)
-    let rounds: Vec<Effort> = []
-    let at = b + 8
-    for _: u64 in 0..n {
-        let (e, next) = get_effort(src, at)
-        rounds.push(e)
-        at = next
-    }
-    let (effort, c) = get_effort(src, at)
-    let m = get_u64(src, c)
-    let now: Vec<Candidate> = []
-    at = c + 8
-    for _: u64 in 0..m {
-        let (cand, next) = get_cand(src, at)
-        now.push(cand)
-        at = next
-    }
-    let round = get_u64(src, at)
-    let step = get_u64(src, at + 8)
-    at = at + 16
-    let best: Option<Vec<Vec<u8>>> = .None
-    if get_u64(src, at) == 1 {
-        let k = get_u64(src, at + 8)
-        let parts: Vec<Vec<u8>> = []
-        at = at + 16
-        for _: u64 in 0..k {
-            let (part, next) = get_bytes(src, at)
-            parts.push(part)
-            at = next
-        }
-        best = .Some(parts)
-    } else { at += 8 }
-    let t = get_u64(src, at)
-    let tried: std.Map<Vec<u8>, u64> = std.Map.new<Vec<u8>, u64>()
-    at += 8
-    for _: u64 in 0..t {
-        let (k, next) = get_bytes(src, at)
-        tried.insert(k, get_u64(src, next))
-        at = next + 8
-    }
-    (Solver { state, geometry, rounds, effort, now, round, step, best, tried }, at)
-}
-
-fn put_seven(mut out: Vec<u8>, s: Seven) {
-    put_big(mut out, s.big)
-    put_bytes(mut out, s.state)
-    put_solver(mut out, s.solver)
-    put_map(mut out, s.start[0])
-    put_map(mut out, s.start[1])
-    put_u64(mut out, s.step)
-    if s.best is .Some(b) {
-        put_u64(mut out, 1)
-        put_u64(mut out, b.len())
-        for part in b { put_bytes(mut out, part) }
-    } else { put_u64(mut out, 0) }
-}
-
-fn get_seven(src: [u8]) -> Seven {
-    let (big, a) = get_big(src, 1)
-    let (state, b) = get_bytes(src, a)
-    let (solver, c) = get_solver_at(src, b)
-    let (inner, d) = get_map(src, c)
-    let (outer, e) = get_map(src, d)
-    let step = get_u64(src, e)
-    let at = e + 8
-    let best: Option<Vec<Vec<u8>>> = .None
-    if get_u64(src, at) == 1 {
-        let count = get_u64(src, at + 8)
-        let parts: Vec<Vec<u8>> = []
-        at += 16
-        for _: u64 in 0..count {
-            let (part, next) = get_bytes(src, at)
-            parts.push(part)
-            at = next
-        }
-        best = .Some(parts)
-    }
-    Seven { big, state, solver, start: [inner, outer], step, best }
-}
-
-fn load_blob() -> Vec<u8> needs { state.Slots, std.Unsafe } {
-    let n = state.len(state.BIG)
-    let out: Vec<u8> = []
-    if n == 0 { return out }
-    provide { std.Unsafe } {
-        let p = std.ffi.Ptr.from_raw<u8>(state.ptr(state.BIG).to_u64())
-        for i in 0..n { out.push(p.read_at(i)) }
-    }
-    out
-}
-
-fn save_blob(blob: Vec<u8>) needs { state.Slots, std.Unsafe } {
-    state.replace(state.BIG, blob.len())
-    if blob.len() == 0 { return }
-    provide { std.Unsafe } {
-        let p = std.ffi.MutPtr.from_raw<u8>(state.ptr(state.BIG).to_u64())
-        for i in 0..blob.len() { p.write_at(i, blob[i]) }
-    }
-}
-
 pub fn hold_start(move cube: Vec<u8>) -> bool needs { state.Slots, std.Unsafe } {
-    state.replace(state.BIG, 0)
+    let old = state.Slots.handle_get(0)
+    let kind = state.Slots.handle_get(1)
+    if old != 0 {
+        if kind == 1 { assert std.hot.try_box_drop<Solver>(old) }
+        else { assert std.hot.try_box_drop<Seven>(old) }
+    }
+    state.Slots.handle_set(0, 0)
+    state.Slots.handle_set(1, 0)
     if cube.len() == 294 {
-        let s = Seven.new(cube)
-        if s is .None { return false }
-        if s is .Some(seven) {
-            let blob: Vec<u8> = [2u8]
-            put_seven(mut blob, seven)
-            save_blob(blob)
+        let seven = Seven.new(cube)
+        if move seven is .Some(value) {
+            state.Slots.handle_set(0, std.hot.box_new<Seven>(move value))
+            state.Slots.handle_set(1, 2)
+            return true
         }
-        return true
+    } else {
+        let five = Solver.new(move cube, rounds())
+        if move five is .Some(value) {
+            state.Slots.handle_set(0, std.hot.box_new<Solver>(move value))
+            state.Slots.handle_set(1, 1)
+            return true
+        }
     }
-    let s = Solver.new(move cube, rounds())
-    if s is .None { return false }
-    if s is .Some(solver) {
-        let blob: Vec<u8> = [1u8]
-        put_solver(mut blob, solver)
-        save_blob(blob)
-    }
-    true
+    false
 }
 
 pub fn hold_step(mut out: Vec<u8>) needs { state.Slots, std.Unsafe } {
-    let blob = load_blob()
-    if blob.len() == 0 { json.push_null(mut out); return }
-    let more = false
-    let progress: f64 = 0.0
-    let stages: Option<Vec<Stage>> = .None
-    if blob[0] == 1u8 {
-        let (solver, _) = get_solver_at(blob.view_of(), 1)
-        more = solver.advance()
-        progress = solver.progress()
-        stages = solver.route()
-        let next: Vec<u8> = [1u8]
-        put_solver(mut next, solver)
-        save_blob(next)
-    } else if blob[0] == 2u8 {
-        let seven = get_seven(blob.view_of())
-        more = seven.advance()
-        progress = seven.progress()
-        stages = seven.route()
-        let next: Vec<u8> = [2u8]
-        put_seven(mut next, seven)
-        save_blob(next)
+    let handle = state.Slots.handle_get(0)
+    if handle == 0 { json.push_null(mut out); return }
+    let kind = state.Slots.handle_get(1)
+    let (more, progress, stages) = if kind == 1 {
+        std.hot.with_box_mut<Solver, (bool, f64, Option<Vec<Stage>>)>(handle) { mut solver =>
+            let more = solver.advance()
+            (more, solver.progress(), solver.route())
+        }
     } else {
-        json.push_null(mut out)
-        return
+        std.hot.with_box_mut<Seven, (bool, f64, Option<Vec<Stage>>)>(handle) { mut seven =>
+            let more = seven.advance()
+            (more, seven.progress(), seven.route())
+        }
     }
     out.push_bytes(b"{\"more\":")
     json.push_bool(mut out, more)

@@ -76,11 +76,7 @@ fn seen(outer: bool, t: u8) -> Vec<u8> {
     s.now = move sorted
 }
 
-fn seven_fourth(mut s: Solver) {
-    let turns: Vec<u64> = []
-    let later: Vec<u64> = []
-    for t: u64 in 0..36 { if fourth(t) { turns.push(t) }; if fifth(t) { later.push(t) } }
-    let p = Fourth.new(s.geometry, turns, later, [SEVEN_DEEP[0], SEVEN_DEEP[1], SEVEN_DEEP[2]])
+fn seven_fourth(mut s: Solver, p: Fourth) {
     let roots: Vec<Root<Four>> = []
     for i: u64 in 0..s.now.len() {
         if roots.len() >= SEVEN_ROOTS { break }
@@ -90,10 +86,7 @@ fn seven_fourth(mut s: Solver) {
     spread(mut s, p, 3, roots)
 }
 
-fn seven_fifth(mut s: Solver) {
-    let turns: Vec<u64> = []
-    for t: u64 in 0..36 { if fifth(t) { turns.push(t) } }
-    let p = Fifth.new(s.geometry, turns, SEVEN_DEEP[3])
+fn seven_fifth(mut s: Solver, p: Fifth) {
     let roots: Vec<Root<Eight>> = []
     for i: u64 in 0..s.now.len() { roots.push(p.root(i, s.now[i].pieces)) }
     spread(mut s, p, 4, roots)
@@ -104,6 +97,9 @@ pub struct Seven {
     state: Vec<u8>
     solver: Solver
     start: [Map; 2]
+    third: Option<Third>
+    fourth: Option<Fourth>
+    fifth: Option<Fifth>
     step: u64
     best: Option<Vec<Vec<u8>>>
 }
@@ -113,7 +109,7 @@ pub fn Seven.new(state: Vec<u8>) -> Option<Seven> {
     let solver = five(state, INNER)
     let inner = solver.geometry.parse(solver.state)
     let outer = solver.geometry.parse(cut(state, OUTER))
-    .Some(Seven { big: Big.new(7), state: state.clone(), solver: move solver, start: [inner, outer], step: 0, best: .None })
+    .Some(Seven { big: Big.new(7), state: state.clone(), solver: move solver, start: [inner, outer], third: .None, fourth: .None, fifth: .None, step: 0, best: .None })
 }
 
 pub fn Seven.progress(s: Seven) -> f64 {
@@ -194,10 +190,32 @@ fn Seven.phase(mut s: Seven, outer: bool, index: u64) {
         let next: Vec<Candidate> = []
         for c in s.solver.now { next.append_move(s.solver.turned_one(c)) }
         s.solver.now = move next
-        s.solver.now = third_phase(g, s.solver.now, s.solver.effort.keep[2], s.solver.effort.nodes[2], s.solver.shortest(), THIRD_DEPTH)
+        if s.third.is_none() {
+            let later: Vec<u64> = []
+            for t: u64 in 0..36 { if fourth(t) { later.push(t) } }
+            s.third = .Some(Third.new(g, later, THIRD_DEPTH))
+        }
+        if s.third is .Some(p) {
+            s.solver.now = third_with(p, g, s.solver.now, s.solver.effort.keep[2], s.solver.effort.nodes[2], s.solver.shortest())
+        }
     }
-    else if index == 4 { seven_fourth(mut s.solver) }
-    else { seven_fifth(mut s.solver) }
+    else if index == 4 {
+        if s.fourth.is_none() {
+            let turns: Vec<u64> = []
+            let later: Vec<u64> = []
+            for t: u64 in 0..36 { if fourth(t) { turns.push(t) }; if fifth(t) { later.push(t) } }
+            s.fourth = .Some(Fourth.new(g, turns, later, [SEVEN_DEEP[0], SEVEN_DEEP[1], SEVEN_DEEP[2]]))
+        }
+        if s.fourth is .Some(p) { seven_fourth(mut s.solver, p) }
+    }
+    else {
+        if s.fifth.is_none() {
+            let turns: Vec<u64> = []
+            for t: u64 in 0..36 { if fifth(t) { turns.push(t) } }
+            s.fifth = .Some(Fifth.new(g, turns, SEVEN_DEEP[3]))
+        }
+        if s.fifth is .Some(p) { seven_fifth(mut s.solver, p) }
+    }
     if !outer { for c in mut s.solver.now { widen(mut c.route) } }
 }
 

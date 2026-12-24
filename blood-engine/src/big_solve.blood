@@ -122,8 +122,11 @@ pub const STARTS: u64 = 200000
     let later: Vec<u64> = []
     for t: u64 in 0..36 { if fourth(t) { later.push(t) } }
     let p = Third.new(g, later, known)
+    third_with(p, g, now, keep, nodes, shortest)
+}
+@overflow(wrap) fn third_with(p: Third, g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
     let roots: Vec<Root<Orient>> = []
-    let most = known
+    let most = p.edges.known
     while roots.len() == 0 {
         for i: u64 in 0..now.len() {
             p.roots(i, now[i].pieces, most, mut roots)
