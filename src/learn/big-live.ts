@@ -18,14 +18,15 @@ export class BigLive {
   private status = document.createElement('div')
   private recording?: Recording
   private here?: { address: string; screen: BigScreen }
+  private shown?: BigScreen
   private frames: Entry[] = []
   private id = 0
   private failed = false
   private check: CameraCheck
   private sleep = keepAwake()
 
-  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void) {
-    this.panel.className = 'live-panel'
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line') {
+    this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
     this.panel.innerHTML = `<div class="live-window"><div class="live-feed"></div></div>
@@ -61,27 +62,31 @@ export class BigLive {
     } else if (!this.failed) void this.camera.start()
   }
 
-  private message({ status, show, slip }: Read) {
-    this.panel.dataset.phase = this.failed ? 'failed' : status
-    this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip')
+  private message({ status, show, slip }: Partial<Read> = {}) {
+    this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
+    this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
+      !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
       status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :
-      status === 'hold' ? this.here?.screen.before ? this.turnOver(this.here.screen.state) : t('Show the white top and the front.', 'Zeig die weiße Oberseite und die Vorderseite.') :
+      status === 'hold' ? this.holdWords(this.here!.screen) :
+      status === 'back' ? t('This turn is already done. Turn it back, or go on with Space.', 'Diesen Zug hast du schon gemacht. Dreh ihn zurück oder mach mit der Leertaste weiter.') :
       show ? t(`Show the side with the ${colorName(show).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(show)} in der Mitte.`) :
       t('Watching your turn.', 'Ich beobachte deine Drehung.')
   }
 
-  private turnOver(state: string) {
+  private holdWords({ state, before }: BigScreen) {
     const [top, front] = [...'UF'].map(f => colorName(centerOf(state, f)))
+    if (!before) return t(`Show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`, `Zeig ${top} oben und ${front} vorne.`)
     return t(`Turn the whole cube. Then show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`,
       `Dreh den ganzen Würfel. Zeig dann ${top} oben und ${front} vorne.`)
   }
 
-  show(container: Element, screen: BigScreen, address: string) {
+  // Without a screen the camera stays on, but nothing counts.
+  show(container: Element, screen: BigScreen | undefined, address: string) {
     container.append(this.panel)
     this.check.draw()
     this.button('learn-log').textContent = t('Save log', 'Log speichern')
@@ -90,11 +95,17 @@ export class BigLive {
     const mirror = this.button('mirror')
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
     if (canRecord()) this.recordLabel()
+    if (screen && screen === this.shown) return this.message(this.coach!.current)
+    this.shown = screen
+    if (!screen) {
+      this.coach = undefined
+      return this.message()
+    }
     this.here = { screen, address }
     this.recording?.screen(this.here)
     this.id++
     this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette)
-    this.message(this.coach?.initial() ?? { status: 'done' })
+    this.message(this.coach?.current ?? { status: 'done' })
   }
 
   private observe(frame: BigFrame) {
@@ -134,7 +145,7 @@ export class BigLive {
       this.recordLabel(time ?? '')
     }, since => ({
       n: this.n, palette: this.palette, began: since, frames: this.frames.filter(f => f.at >= since),
-    }), { frames: this.frames.slice() }, 'white-line')
+    }), { frames: this.frames.slice() }, this.name)
   }
 
   flip() {

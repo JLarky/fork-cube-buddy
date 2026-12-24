@@ -1,0 +1,206 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { createServer, runnerImport } from 'vite'
+import { camera, faces, see } from './cube-view.mjs'
+import { setupRotation } from './rotation.mjs'
+
+// A short shuffle followed by the camera alone. Real pixels go through the
+// camera's worker: the top above the front, as the learner holds the cube.
+globalThis.localStorage = { language: 'en' }
+const load = async (file) => (await runnerImport(`./src/${file}.ts`, { configFile: false })).module
+const { traceBig, turnBig } = await load('big-moves')
+const { defaultPalette } = await load('palette')
+const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+const shots = process.env.SHOTS
+const sizes = process.env.SIZES?.split(',').map(Number) ?? [3, 5, 7]
+const shuffles = { 3: "U R' B2 D", 5: "U Bw' D2 Lw B Rw2", 7: "U 3Bw' D2 3Lw B Rw2" }
+let server, browser, url
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
+  await server.listen()
+  url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
+  })
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+})
+
+for (const n of sizes)
+  test(`Live follows a ${n}x${n} shuffle from the hold to the end`, async () => {
+    const page = await browser.newPage({ viewport: n === 7 ? { width: 390, height: 844 } : { width: 1280, height: 900 }, locale: 'en-US' })
+    page.setDefaultTimeout(9000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e))
+    const outer = n === 7 ? 1.5 : 1
+    const show = async (state, sides = 'UF') => {
+      if (n === 3) return page.evaluate(([state, sides]) => {
+        window.setRotationState(state)
+        // Upside down, from below or from above.
+        const pose = sides === 'FU' ? { pitch: 28, roll: 185 } : { pitch: sides === 'F' ? 0 : 28, roll: 5 }
+        const { frame } = window.renderRotation({ x: 0, yaw: sides === 'F' ? 0 : -39, size: 144, ...pose })
+        window.picture ??= Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+        const small = Object.assign(document.createElement('canvas'), { width: frame.width, height: frame.height })
+        small.getContext('2d').putImageData(frame, 0, 0)
+        window.picture.getContext('2d').drawImage(small, 0, 0, 480, 480)
+      }, [state, sides])
+      const grids = [...sides].map((f) => see(camera({ [f]: 1 }, 0), state, f, paints, { outer }).colors)
+      await page.evaluate(({ grids, n, outer }) => {
+        const pen = (window.picture ??= Object.assign(document.createElement('canvas'), { width: 480, height: 480 })).getContext('2d')
+        pen.fillStyle = '#888'
+        pen.fillRect(0, 0, 480, 480)
+        const unit = 220 / (n - 2 + 2 * outer)
+        const edge = (i) => (i === 0 ? 0 : i === n ? 220 : (i - 1 + outer) * unit)
+        grids.forEach((colors, k) => {
+          const [left, top] = [130, 18 + 222 * k]
+          pen.fillStyle = '#171717'
+          pen.fillRect(left - 2, top - 2, 224, 224)
+          colors.forEach((rgb, i) => {
+            const [x, y] = [i % n, Math.floor(i / n)]
+            pen.fillStyle = `rgb(${rgb.join(',')})`
+            pen.beginPath()
+            pen.roundRect(left + edge(x) + 1.5, top + edge(y) + 1.5, edge(x + 1) - edge(x) - 3, edge(y + 1) - edge(y) - 3, 4)
+            pen.fill()
+          })
+        })
+      }, { grids, n, outer })
+    }
+    const text = (selector) => page.locator(selector).first().innerText()
+    const position = async (i) => page.waitForFunction((words) => document.querySelector('.progress + small')?.textContent.trim() === words, `Turn ${i} of ${moves.length}`)
+    const held = () => page.locator('.instructions [data-action=play]').waitFor()
+    const shot = async (name) => shots && page.screenshot({ path: `${shots}/live-${n}-${name}.png` })
+    const live = () => page.evaluate(() => window.tracks.at(-1).readyState)
+
+    const start = [...faces].map((f) => f.repeat(n * n)).join('')
+    const moves = shuffles[n].split(' ')
+    const states = traceBig(start, moves)
+    await page.addInitScript(({ progress, n }) => {
+      localStorage.size = String(n)
+      localStorage.progress ??= JSON.stringify(progress)
+      localStorage['cameraCheck:user'] = '1'
+      window.tracks = []
+      const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      const pen = canvas.getContext('2d')
+      setInterval(() => window.picture && pen.drawImage(window.picture, 0, 0), 45)
+      navigator.mediaDevices.getUserMedia = async () => {
+        const stream = canvas.captureStream(20)
+        window.tracks.push(stream.getVideoTracks()[0])
+        return stream
+      }
+      navigator.mediaDevices.enumerateDevices = async () => []
+    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true } } })
+    await page.goto(url + (n === 3 ? '' : `#${n}x${n}`))
+    await page.locator('[data-action=resume]').click()
+    await held()
+    if (n === 3) await page.evaluate(setupRotation)
+
+    // On the hold screen, only the right hold counts.
+    await show(start, 'FU')
+    await page.locator('.lesson-options [data-action=live]').click()
+    await page.waitForFunction(() => document.querySelector('.live-feed video')?.currentTime > 1.2)
+    await held()
+    assert.match(await text('.live-status'), /white top and the green front/)
+    await shot('hold')
+    await show(start)
+    await position(1)
+
+    // From a solved cube, U looks like D' on any one side. Two sides tell.
+    await show(states[1], 'F')
+    await page.waitForTimeout(900)
+    await position(1)
+    await show(states[1])
+    await position(2)
+    if (n !== 3) {
+      const wrong = turnBig(states[1], moves[1].replace("'", ''))
+      await show(wrong)
+      await page.waitForSelector('.live-panel[data-phase=slip]')
+      assert.match(await text('.live-status'), /wrong way/)
+      await shot('slip')
+    }
+    await show(states[2])
+    await position(3)
+
+    // Back stays back, although the cube still shows that turn.
+    await page.keyboard.press('ArrowLeft')
+    await position(2)
+    if (n !== 3) await page.waitForSelector('.live-panel[data-phase=back]')
+    await page.waitForTimeout(1200)
+    await position(2)
+    await page.keyboard.press('Space')
+    await position(3)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
+    await position(1)
+    await show(start)
+    await page.keyboard.press('ArrowLeft')
+    await held()
+    await page.waitForTimeout(1200)
+    await held()
+    assert.equal(await live(), 'live')
+    await page.keyboard.press('Space')
+    await position(1)
+    // It must see the cube before the turn first.
+    if (n === 3) await page.waitForSelector('.live-panel[data-phase=ready]')
+    else await page.waitForTimeout(800)
+
+    for (let i = 1; i < moves.length; i++) {
+      await show(states[i])
+      await position(i + 1)
+    }
+    await show(states.at(-1))
+    await page.waitForFunction(() => /Shuffled!|Well mixed!/.test(document.querySelector('.lesson-copy h2')?.textContent))
+    assert.equal(await live(), 'ended')
+    assert.equal(await page.locator('.live-panel').count(), 0)
+
+    // The solver shares this screen, for big cubes from the hold on, too.
+    if (n === 5) {
+      const back = ["Rw2", "B'", "Lw'", "D2", "Bw", "U'"], path = traceBig(states.at(-1), back)
+      await page.evaluate((p) => (localStorage.progress = JSON.stringify(p)), { start: path[0], practice: false, index: 0, route: { moves: back.join(' '), target: start, split: 4 } })
+      await page.goto(url + `#${n}x${n}`)
+      await page.reload()
+      await page.locator('[data-action=resume]').click()
+      await held()
+      await page.locator('.lesson-options [data-action=live]').click()
+      for (const [i, state] of path.entries()) {
+        await show(state)
+        await page.waitForFunction((i) => !localStorage.progress || (JSON.parse(localStorage.progress).index === i && !document.querySelector('.instructions [data-action=play]')) || i === 4, i)
+        if (i !== 4) continue
+        await held() // between the two stages
+        assert.equal(await live(), 'live')
+        await page.keyboard.press('Space')
+      }
+      await page.waitForFunction(() => /did it/i.test(document.querySelector('.lesson-copy h2')?.textContent))
+    }
+
+    // Space alone, with the camera on and nothing to see. Then hide the page.
+    await page.evaluate((p) => (localStorage.progress = JSON.stringify(p)), { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true } })
+    await page.evaluate(() => (localStorage.language = 'de'))
+    await page.goto(url + (n === 3 ? '' : `#${n}x${n}`))
+    await page.reload()
+    await page.locator('[data-action=resume]').click()
+    await held()
+    await page.locator('.lesson-options [data-action=live]').click()
+    assert.match(await text('.live-status'), /Weiß oben und Grün vorne/)
+    for (let i = 0; i <= moves.length; i++) {
+      await page.locator('.live-panel').waitFor()
+      if (i === 1) await shot('german')
+      await page.keyboard.press(i % 2 ? 'ArrowRight' : 'Space')
+    }
+    await page.waitForFunction(() => /gemischt/i.test(document.querySelector('.lesson-copy h2')?.textContent))
+    await page.keyboard.press('ArrowLeft')
+    await page.locator('.lesson-options [data-action=live]').click()
+    await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live')
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    assert.equal(await live(), 'ended')
+    assert.equal(await page.locator('.live-panel').count(), 0)
+    assert.deepEqual(errors, [])
+    await page.close()
+  })

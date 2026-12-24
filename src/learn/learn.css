@@ -48,15 +48,15 @@ main:has(.learn) { justify-content:start }
 .learn .live-window { aspect-ratio:4/3; background:#171a20 }
 .learn .live-tools { gap:4px; padding:4px 8px; flex-wrap:nowrap }
 .learn .live-tools .tool { width:34px; height:34px; min-height:34px; border-radius:6px }
-.learn .record { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:0 }
+.live-tools .record { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:0 }
 .record i { width:16px; height:16px; border-radius:50%; background:currentColor; box-shadow:0 0 0 2px var(--panel),0 0 0 4px currentColor }
 .record.on { color:#ff5a52 }
 .record.on i { width:11px; height:11px; border-radius:2px; box-shadow:none }
 .record span { font-size:11px; line-height:1; font-weight:700; font-variant-numeric:tabular-nums }
 .record span:empty { display:none }
-.learn [data-action=learn-log] { margin-right:auto; font-size:14px; color:var(--text); font-weight:700; min-height:34px }
+.live-tools [data-action=learn-log] { margin-right:auto; font-size:14px; color:var(--text); font-weight:700; min-height:34px }
 .learn .live-status { min-height:54px; font-size:15px }
-.learn .live-panel:is([data-phase=lost],[data-phase=slip]) .live-status { color:#eac091; background:#2c2307 }
+.live-panel:is([data-phase=lost],[data-phase=slip],[data-phase=back]) .live-status { color:#eac091; background:#2c2307 }
 @media (max-width:1000px) {
   .learn .cubes:has(.live-panel) { justify-content:center }
   .learn .live-panel { position:static; width:min(40%,240px); flex:none; order:-1 }
@@ -179,7 +179,7 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .white-line .line-steps span { padding:8px }
 }
 .white-line .live-window { aspect-ratio:1 }
-.white-line .live-feed video { object-fit:cover }
+:is(.white-line,.solve) .live-panel.big .live-feed video { object-fit:cover }
 @media (max-width:650px) {
   .white-line .cubes:has(.live-panel) { display:grid; grid-template-columns:45% 1fr; gap:4px }
   .white-line .cubes:has(.live-panel) .live-panel { width:100%; grid-row:1/3 }

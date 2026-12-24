@@ -224,6 +224,31 @@ test('Live follows each turn with the cube held another way', async () => {
   await page.waitForFunction(() => /did it/i.test(document.querySelector('main h2')?.textContent ?? ''))
 })
 
+test('Live starts a shuffle once the cube is held like the picture, and a solution only by hand', async () => {
+  const start = await engine('apply', 'UUUURRRRFFFFDDDDLLLLBBBB', "R U2 F' R U'")
+  const moves = "F U' R2 U"
+  const target = await engine('apply', start, moves)
+  const show = async (state) => page.evaluate((url) => window.showPicture(url), 'data:image/png;base64,' + (await picture(state)).toString('base64'))
+  for (const shuffle of [true, undefined]) {
+    await page.evaluate((progress) => (localStorage.progress = JSON.stringify(progress)), { start, practice: false, index: 0, route: { moves, target, shuffle } })
+    await page.goto(server.resolvedUrls.local[0] + '#2x2')
+    await page.reload()
+    await show(await engine('apply', start, 'x y'))
+    await click('resume')
+    await button('play').waitFor()
+    assert.equal(await button('live').count(), shuffle ? 1 : 0)
+    if (!shuffle) continue
+    await click('live')
+    await page.waitForTimeout(1500)
+    await button('play').waitFor()
+    await show(start)
+    await button('advance').waitFor()
+    await page.locator('.live-panel .live-arrow').waitFor()
+    await show(await engine('apply', start, 'F'))
+    await page.waitForFunction(() => JSON.parse(localStorage.progress).index === 1)
+  }
+})
+
 test('the corner detector finds the photographed cubes and nothing in clutter', async () => {
   const dir = new URL('./fixtures/two/', import.meta.url)
   const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg'))

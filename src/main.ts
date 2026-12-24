@@ -70,6 +70,7 @@ import { sizeOf } from './big-moves'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
+import { LiveBig } from './live-big'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
@@ -114,7 +115,8 @@ let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick 
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: (Cue | LayerMove)[] = []
-let live: Live | Live2 | undefined
+let live: Live | Live2 | LiveBig | undefined
+let returned = false // back on the hold screen: Live must not leave it again
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
 let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean } | undefined
@@ -577,6 +579,13 @@ function advance() {
   if (explanation === 'teacher' && !progress.route && canPick(turns, now)) return go('tricks')
   go(turns[now] && turns[now].stage !== turns[now - 1].stage ? 'milestone' : 'turn')
 }
+// Shuffles and big cubes keep Live on from the hold screen to the last turn.
+const liveThroughout = () => !!session && (!!session.progress.route?.shuffle || isBig(session.progress.start))
+function liveAdvance(count = 1) {
+  if (view === 'hold') return go('turn')
+  session!.progress.index += count - 1
+  advance()
+}
 function setupCallbacks(mode: string): SetupCallbacks {
   const interactive =
     mode === 'check' && (pickerState || (session && session.turns[session.progress.index]?.trick))
@@ -661,6 +670,7 @@ function go(to: typeof view) {
   detail = 'play'
   pickerState = undefined
   view = to
+  if (view !== 'hold') returned = false
   if (view !== 'turn' && view !== 'teach') lesson = undefined
   if (view === 'home' || view === 'practice' || view === 'solver' || view === 'lessons') {
     session = undefined
@@ -736,9 +746,12 @@ function render() {
   const taught = active ? syncLesson() : undefined
   const guide = !!active && !active.progress.route
   const canLive =
-    guide || (active && view === 'turn' && active.progress.practice !== 'demo' && !isBig(active.progress.start))
+    guide ||
+    (active && active.progress.practice !== 'demo' &&
+      (view === 'turn' || (liveThroughout() && (view === 'hold' || view === 'milestone'))))
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
+  else if (view === 'hold' && liveThroughout() && !returned) live?.hold(active)
   else live?.watch()
   speak([])
   header(sound)
@@ -1377,12 +1390,15 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'live' || action === 'live-retry') {
     if (live && action === 'live') stopLive()
-    else live = small() ? new Live2(render, advance) : new Live(engine, render, advance)
+    else if (bigSize()) live = new LiveBig(liveAdvance)
+    else live = small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
+    returned = false
     return render()
   }
   if (action === 'mirror') return // Camera handles this on the button, not as a lesson action.
   if (action === 'live-replay') return render()
   if (action === 'live-flip') return live?.flip()
+  if (live instanceof LiveBig && live.action(action)) return
   if (action === 'explain' || action === 'teaching') {
     const mode = action === 'explain' ? 'teacher' : 'coach'
     setExplanation(explanation === mode ? 'none' : mode)
@@ -1539,7 +1555,13 @@ document.addEventListener('click', (e) => {
   if (action === 'learn') return start(fromHere())
   if (action === 'advance') return advance()
   if (action === 'prev') {
-    if (session.progress.index === 0) return go(lastMix && !session.preparing ? 'try' : 'hold')
+    if (session.progress.index === 0) {
+      if (liveThroughout()) {
+        live?.reset()
+        returned = true
+      }
+      return go(lastMix && !session.preparing ? 'try' : 'hold')
+    }
     session.progress.index--
     go('turn')
   }

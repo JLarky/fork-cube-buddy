@@ -56,6 +56,7 @@ export class Live2 {
   private token?: object
   private failed = false
   private feedback = ''
+  private holding?: string // the cube on the “Match the picture” screen
 
   constructor(
     private render: () => void,
@@ -79,6 +80,7 @@ export class Live2 {
     // Going back must not count a result that is still in view.
     if (this.index >= 0 && index !== this.index) this.rewound = index < this.index
     this.index = index
+    this.holding = undefined
     this.token = {}
     this.expected = turns[index].move
     this.start = timeline[index]
@@ -88,7 +90,40 @@ export class Live2 {
     this.frames = 0
     this.overlay.replaceChildren()
   }
+  // Wait for the cube, held as in the picture.
+  hold({ progress: { index, palette }, timeline }: ReturnType<typeof plan>) {
+    if (this.failed || this.holding === timeline[index]) return
+    this.watch()
+    this.holding = timeline[index]
+    this.palette = palette
+    this.since = 0
+    this.token = {}
+  }
+  private grip(corners: Corner[], at: number) {
+    const corner = [...corners].sort((a, b) => b.confidence - a.confidence)[0]
+    const view = corner && label(corner, this.palette)
+    const found = view && fit(view, this.holding!)
+    const [top, front] = [0, 2].map((face) => {
+      const k = found ? [0, 1, 2].find((k) => Math.floor(placements[found.placement][4 * k] / 4) === face) : undefined
+      const points = k === undefined ? [] : corner!.faces[k].points
+      return points.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0])
+    })
+    const right = found && found.read >= 10 && found.unique && found.agree >= found.read - 1 &&
+      front[1] - top[1] > Math.abs(front[0] - top[0]) && top[1] > 0
+    if (!right) {
+      if (at - this.lastSeen > 400) this.since = 0
+    } else {
+      this.lastSeen = at
+      this.since ||= at
+      if (at - this.since >= 600) {
+        this.watch()
+        return this.advance()
+      }
+    }
+    this.message(this.since ? t('Checking…', 'Ich prüfe…') : undefined)
+  }
   watch() {
+    this.holding = undefined
     this.phase = undefined
     this.token = undefined
     this.overlay.replaceChildren()
@@ -152,6 +187,7 @@ export class Live2 {
   private prompt() {
     if (this.failed)
       return t('No camera. You can still play by hand.', 'Keine Kamera. Du kannst trotzdem weitermachen.')
+    if (this.holding) return t('Hold your cube like the picture.', 'Halte deinen Würfel wie im Bild.')
     if (!this.phase) return t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.')
     return t('Show me a corner of your cube.', 'Zeig mir eine Ecke deines Würfels.')
   }
@@ -162,6 +198,7 @@ export class Live2 {
   }
 
   private observe(corners: Corner[], at: number) {
+    if (this.holding && !document.hidden) return this.grip(corners, at)
     if (!this.phase || this.phase === 'advance' || document.hidden) return
     const corner = [...corners].sort((a, b) => b.confidence - a.confidence)[0]
     const view = corner && label(corner, this.palette)

@@ -68,3 +68,9 @@
   .live-tools { padding:5px 2px; gap:3px }
   .solve .live-tools .tool { width:min(30cqw,40px) }
 }
+/* Four tools for big cubes: they need all the width of a phone's panel. */
+@container (max-width:215px) {
+  .solve .big .live-tools { padding:4px; gap:3px; flex-wrap:nowrap }
+  .solve .big .live-tools .tool { width:30px; height:34px; min-height:34px; flex:none }
+  .solve .big .live-tools [data-action=learn-log] { font-size:11px; line-height:1.1; white-space:normal; padding:0; width:min-content }
+}

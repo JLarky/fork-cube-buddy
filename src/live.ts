@@ -7,7 +7,7 @@ import { LiveGate } from './live-gate'
 import { guideInk } from './live-ink'
 import { LiveMatcher } from './live-match'
 import { COLORS } from './palette'
-import { icon, mirrorTool, t, tool } from './ui'
+import { colorName, icon, mirrorTool, t, tool } from './ui'
 
 // Own the stream outside the lesson DOM: changing instructions must not
 // reopen the camera or combine evidence from two different turns.
@@ -27,6 +27,9 @@ export class Live {
   private celebrate = false
   private feedback = ''
   private failed = false
+  private holding?: string // the cube on the “Hold it like this” screen
+  private since = 0
+  private seen = 0
 
   constructor(
     private engine: Engine,
@@ -63,6 +66,7 @@ export class Live {
     this.goal = timeline[index + 1]
     this.overlay.replaceChildren()
     this.index = index
+    this.holding = undefined
     this.matcher = new LiveMatcher(this.engine, timeline[index], palette)
     this.lastFeedback = performance.now()
     this.gate = new LiveGate(
@@ -74,9 +78,36 @@ export class Live {
     )
   }
 
+  // Wait for the cube, held as in the picture.
+  hold({ progress: { index, palette }, timeline }: ReturnType<typeof plan>) {
+    if (this.failed || this.holding === timeline[index]) return
+    this.watch()
+    this.holding = timeline[index]
+    this.since = 0
+    this.matcher = new LiveMatcher(this.engine, this.holding, palette)
+  }
+
+  private grip(detections: Detection[], at: number) {
+    const { move } = this.matcher!.read(detections)
+    const [top, front] = [...'UF'].map((f) => this.matcher!.views.find((v) => v.face === f)?.points[4])
+    const right = move === '' && top && front && front[1] - top[1] > Math.abs(front[0] - top[0])
+    if (!right) {
+      if (at - this.seen > 400) this.since = 0
+    } else {
+      this.seen = at
+      this.since ||= at
+      if (at - this.since >= 600) {
+        this.watch()
+        return this.advance()
+      }
+    }
+    this.message(this.since ? t('Checking…', 'Ich prüfe…') : undefined)
+  }
+
   // Keep the preview and navigation history, but no evidence from the turn.
   watch() {
     this.gate = undefined
+    this.holding = undefined
     this.matcher = undefined
     this.overlay.replaceChildren()
     this.celebrate = false
@@ -101,7 +132,7 @@ export class Live {
           this.failed = true
           this.render()
         },
-        () => this.gate,
+        () => this.gate ?? this.matcher,
       )
     }
     this.panel.innerHTML = `<div class="live-window">
@@ -145,6 +176,10 @@ export class Live {
   private prompt() {
     if (this.failed)
       return t('No camera. You can still play by hand.', 'Keine Kamera. Du kannst trotzdem weitermachen.')
+    if (this.holding) {
+      const [top, front] = [colorName('U'), colorName('F')]
+      return t(`Show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`, `Zeig ${top} oben und ${front} vorne.`)
+    }
     if (!this.gate) return t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.')
     if (this.phase === 'undo') return t('Turn it back, then pause.', 'Dreh zurück und warte kurz.')
     if (this.phase === 'half') return t('One more quarter turn.', 'Noch eine Vierteldrehung.')
@@ -158,6 +193,7 @@ export class Live {
   }
 
   private observe(detections: Detection[], at: number, detail?: Detection[]) {
+    if (this.holding && !document.hidden) return this.grip(detections, at)
     if (!this.gate || !this.matcher || this.gate.phase === 'advance' || document.hidden) return
     const match = this.matcher.track(detections, this.expected, at, detail)
     const previous = this.observed
