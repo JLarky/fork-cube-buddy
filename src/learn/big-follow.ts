@@ -4,13 +4,15 @@ import { daylight, difference, hue } from '../palette'
 import type { Big } from '../size'
 import { rotate } from '../tracker'
 import type { Screen } from './follow-camera'
+import { slips, type Slip } from './big-slips'
 import { centerOf, checkable, grids, misses, rivals, rolls } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[] }
 // `before` is the same cube as it was held until this whole-cube turn.
 export type BigScreen = Screen & { before?: string }
 export type Read = {
-  status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'got' | 'done'
+  status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'got' | 'done'
+  slip?: Slip
   show?: string // center color, not the local face
   advance?: number
 }
@@ -82,6 +84,24 @@ function turnedOver({ state, before }: BigScreen, views: View[]) {
   return !held(before, views.map(v => ({ ...v, face: [...faces].find(f => centerOf(before, f) === centerOf(state, v.face))! })))
 }
 
+// Three pictures within a second, and none against them in between.
+class Votes {
+  candidate = 0
+  private times: number[] = []
+
+  // `agrees`: the picture can't tell, but fits the candidate.
+  enough(at: number, candidate: number, agrees: boolean) {
+    if (candidate ? candidate !== this.candidate : !agrees) this.times = []
+    this.times = this.times.filter(t => at - t < 1000)
+    if (!candidate) return false
+    this.candidate = candidate
+    this.times.push(at)
+    return this.times.length >= 3 && at - this.times[0] >= 160
+  }
+
+  get any() { return this.times.length > 0 }
+}
+
 // One matcher per screen. Use other legal turns only as vetoes: a hidden
 // strip, or a wide turn mistaken for a single slice, must never earn a step.
 export class BigFollow {
@@ -89,8 +109,11 @@ export class BigFollow {
   private states: string[]
   private rivals: string[][]
   private useful: string[] = []
-  private votes: number[] = []
-  private candidate = 0
+  private slips: { slip: Slip; state: string; others: string[] }[] = []
+  private votes = new Votes()
+  private wrong = new Votes()
+  private slip?: { slip: Slip; state: string } // the wrong turn we named
+  private slipAt = 0 // when a picture last showed it
   private mismatch?: number
   private lastSeen?: number
   private last: Read
@@ -110,6 +133,11 @@ export class BigFollow {
         this.rivals.push(rivals(n, before, expected))
         this.states.push(turnBig(before, expected))
       }
+      // Rw twice can also be this step and the next: then never call it wrong.
+      this.slips = slips(n, move).map(slip => {
+        const after = turnBig(state, slip.move)
+        return { slip, state: after, others: [...this.states, ...this.rivals.flat().filter(s => s !== after)] }
+      })
       this.useful = [...'UFRLBD'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))
     }
     this.last = this.prompt()
@@ -128,10 +156,23 @@ export class BigFollow {
   // show at once that the turn was seen.
   private say(at: number, next: Read): Read {
     this.since ??= at
-    if (next.status === this.last.status && next.show === this.last.show) return this.last
+    if (next.status === this.last.status && next.show === this.last.show && next.slip === this.last.slip) return this.last
     if (next.status !== 'checking' && at - this.since < 1000) return this.last
     this.since = at
     return this.last = next
+  }
+
+  // Name a likely wrong turn only if nothing else comes close. Keep it until
+  // the cube shows something else.
+  private wrongTurn(at: number, views: View[], scores: number[]) {
+    const wrong = this.slips.map(s => score(s.state, views))
+    const k = wrong.findIndex((errors, i) => errors <= 1 && this.slips[i].others.every(s => score(s, views) >= errors + 2))
+    if (this.wrong.enough(at, k + 1, wrong[this.wrong.candidate - 1] <= 1)) this.slip = this.slips[k]
+    if (!this.slip) return false
+    if (this.slip === this.slips[k]) this.slipAt = at
+    const fits = score(this.slip.state, views) <= 1
+    if (!fits && scores.some(s => s <= 1)) this.slip = undefined
+    return fits
   }
 
   read({ at, full }: BigFrame): Read {
@@ -140,8 +181,11 @@ export class BigFollow {
     const views = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
       .filter(v => this.states.some(s => score(s, [v]) <= full[0].colors.length / 2))
     this.lastSeen ??= at
+    // It may be fixed by now, out of sight. Then ask for a side again.
+    if (at - this.slipAt > 5000) this.slip = undefined
     if (!views.length) {
-      return at - this.lastSeen > 3000 ? this.say(at, { status: 'lost' }) : this.last
+      // Hands hide the cube while they turn it back.
+      return at - this.lastSeen > 3000 && !this.slip ? this.say(at, { status: 'lost' }) : this.last
     }
     this.lastSeen = at
     const scores = this.states.map(s => score(s, views))
@@ -161,21 +205,18 @@ export class BigFollow {
       }
     }
     // A side that can't tell says nothing against the turn. Any other does.
-    const agrees = this.screen.move && scores[this.candidate] <= 1
-    if (advance ? advance !== this.candidate : !agrees) this.votes = []
-    if (advance) this.candidate = advance
-    this.votes = this.votes.filter(t => at - t < 1000)
-    if (advance) {
-      this.mismatch = undefined
-      this.votes.push(at)
-      if (this.votes.length >= 3 && at - this.votes[0] >= 160) return { status: 'got', advance }
-    }
-    if (this.votes.length) return this.say(at, { status: 'checking' })
+    if (this.votes.enough(at, advance, !!this.screen.move && scores[this.votes.candidate] <= 1)) return { status: 'got', advance }
+    if (advance) this.mismatch = undefined
+    const named = this.wrongTurn(at, views, scores)
+    if (this.votes.any) return this.say(at, { status: 'checking' })
     let next = this.prompt(views)
     const useful = next.status === 'watching'
-    if (scores.every(s => s > 1)) {
+    if (!named && scores.every(s => s > 1)) {
       this.mismatch ??= at
-      if (at - this.mismatch >= 1600) next = { status: 'lost' }
+      if (at - this.mismatch >= 1600) {
+        this.slip = undefined
+        next = { status: 'lost' }
+      }
     } else {
       this.mismatch = undefined
       // A thumb can hide the very strip that would settle the turn.
@@ -184,6 +225,6 @@ export class BigFollow {
     // Ask for a side only once it has been away for a while.
     if (useful) this.usefulAt = at
     else if (next.status === 'show' && at - (this.usefulAt ?? -Infinity) < 1000) next = { status: 'watching' }
-    return this.say(at, next)
+    return this.say(at, this.slip ? { status: 'slip', slip: this.slip.slip } : next)
   }
 }

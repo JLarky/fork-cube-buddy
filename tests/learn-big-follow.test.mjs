@@ -7,6 +7,8 @@ import { camera, faces, see } from './cube-view.mjs'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BigFollow } = await load('learn/big-follow')
+const { slips } = await load('learn/big-slips')
+const { slipWords } = await load('learn/slip-words')
 const { lineTurns } = await load('learn/big-visibility')
 const { turnBig } = await load('big-moves')
 const { centers } = await load('learn/centers')
@@ -86,6 +88,36 @@ for (const n of [5, 7]) {
     for (const only of [blind, beside]) assert.equal(read(new BigFollow(screen, defaultPalette), [only]).advance, undefined)
   })
 
+  test(`${n}x${n} names a likely wrong turn, and follows it back`, () => {
+    const list = slips(n, 'Rw')
+    assert.deepEqual(list.map(s => s.kind + ' ' + s.move), ['half Rw2', "reverse Rw'", ...(n === 7 ? ['more 3Rw'] : []), 'fewer R'])
+    // Pictures 0.1 s apart. The top shows every one of these turns.
+    const play = (coach, from, state, count, face) => Array.from({ length: count }, (_, i) =>
+      coach.read({ at: from + i * 100, full: [frame(state, face)] })).at(-1)
+    for (const slip of list) {
+      const coach = new BigFollow(screen, defaultPalette), wrong = turnBig(state, slip.move)
+      play(coach, 0, state, 12)
+      assert.equal(play(coach, 1200, wrong, 2).status !== 'slip', true, 'two pictures are not enough')
+      assert.deepEqual(play(coach, 1400, wrong, 10), { status: 'slip', slip })
+      // The spinning side can't tell.
+      assert.equal(play(coach, 2400, wrong, 10, 'R').status, 'slip')
+      if (slip.kind !== 'half') assert.equal(play(coach, 3400, state, 12).status, 'watching')
+      assert.equal(play(coach, 4600, turnBig(state, 'Rw'), 3).advance, 1)
+    }
+    // Out of sight, it may be fixed by now.
+    const hidden = new BigFollow(screen, defaultPalette)
+    assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'U' })
+    // Any other turn stays unnamed.
+    for (const move of lineTurns(n)) {
+      if (move === 'Rw' || list.some(s => s.move === move)) continue
+      for (const face of 'UF') assert.notEqual(play(new BigFollow(screen, defaultPalette), 0, turnBig(state, move), 12, face).status, 'slip', move)
+    }
+    // Two right turns can add up to a half turn.
+    const twice = new BigFollow({ ...screen, nextMoves: ['Rw'] }, defaultPalette)
+    for (let at = 0; at < 1200; at += 100) assert.notEqual(twice.read({ at, full: [frame(turnBig(state, 'Rw2'))] }).status, 'slip')
+  })
+
   test(`${n}x${n} keeps a message up for a second`, () => {
     const coach = new BigFollow(screen, defaultPalette), seen = []
     // The top can show the turn, the right side cannot.
@@ -133,4 +165,18 @@ test('5x5 follows every turn after white, and each turn of the whole cube', () =
     }
   }
   assert.ok(hard < grips / 20, `${hard} of ${grips} whole-cube turns need both sides`)
+})
+
+test('wrong turns are said in plain words, never as far as the middle layer', () => {
+  const say = (n, move) => slips(n, move).map(s => slipWords(s, n))
+  assert.deepEqual(say(5, 'Dw'), [
+    'That was a half turn. Turn the bottom two layers back once.',
+    'That was the wrong way. Turn the bottom two layers back once.',
+    'That was one layer too few. Turn the bottom layer back once.',
+  ])
+  assert.deepEqual(say(5, 'U2'), ['That was one layer too many. Turn the top two layers back twice.'])
+  assert.deepEqual(say(7, "3Lw'").map(s => s.split('. ')[1]), [
+    'Turn the left three layers back once.', 'Turn the left three layers back once.', 'Turn the left two layers back once.',
+  ])
+  assert.deepEqual(slips(5, '2U').map(s => s.move), ['2U2', "2U'", 'Uw'])
 })

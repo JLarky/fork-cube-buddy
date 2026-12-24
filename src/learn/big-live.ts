@@ -7,6 +7,7 @@ import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follo
 import { centerOf } from './big-visibility'
 import { CameraCheck } from './camera-check'
 import { canRecord, download, Recording } from './record'
+import { slipWords } from './slip-words'
 
 type Entry = BigFrame & { id: number; screen: BigScreen; decision: Read }
 
@@ -60,11 +61,12 @@ export class BigLive {
     } else if (!this.failed) void this.camera.start()
   }
 
-  private message({ status, show }: Read) {
+  private message({ status, show, slip }: Read) {
     this.panel.dataset.phase = this.failed ? 'failed' : status
-    this.panel.classList.toggle('manual', this.failed || status === 'lost')
+    this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
+      slip ? slipWords(slip, this.n) :
       status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :

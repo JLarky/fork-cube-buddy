@@ -58,7 +58,8 @@ for (const n of [5, 7]) {
     assert.ok(page.url().endsWith(prefix + 'hold'))
     for (const [i, move] of plan.moves.entries()) {
       await press('Space')
-      assert.ok(page.url().endsWith(prefix + i))
+      // page.url() can lag behind the page.
+      assert.equal(await page.evaluate(() => location.hash), prefix + i)
       const { goal, center, target } = plan.steps[i]
       if (goal === 'grip') assert.match(await page.locator('main h2').innerText(), /whole cube/)
       else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
@@ -184,6 +185,11 @@ for (const n of [5, 7]) {
     await show(turnBig(states[0], 'R'))
     await page.waitForSelector('.live-panel[data-phase=lost]')
     assert.ok(page.url().endsWith('/0'), 'wrong turn')
+    await show(turnBig(states[0], moves[0].replace("'", '') + '2'))
+    await page.waitForSelector('.live-panel[data-phase=slip]')
+    assert.match(await page.locator('.live-status').innerText(), /^That was a half turn\. Turn the .+ two layers back once\.$/)
+    assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
+    assert.ok(page.url().endsWith('/0'), 'a guess never moves the lesson')
     await show(states[1], 'U', 1)
     for (let i = 1; i < moves.length; i++) {
       await step(String(i))
