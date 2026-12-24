@@ -1,0 +1,55 @@
+namespace big;
+
+// Replay the reduction and finishing turns against the general cube model.
+fn seven_length(state: Vec<u8>) -> u64 needs { state.Slots } {
+    let search = Seven.new(state)
+    assert search is .Some(_)
+    if search is .Some(solver) {
+        let progress: f64 = 0.0
+        while solver.advance() {
+            let next = solver.progress()
+            assert next >= progress && next <= 1.0
+            progress = next
+        }
+        assert solver.best is .Some(_)
+        if solver.best is .Some(parts) {
+            assert parts.len() == 2
+            for turn in parts[1] { assert turn < 18 }
+            let moves = parts[0].clone()
+            moves.append_copy(parts[1])
+            let big = Big.new(7)
+            assert bytes_eq(big.apply(state.clone(), moves.clone()), big.solved())
+            return moves.len()
+        }
+    }
+    assert false
+    0
+}
+
+test "seven every one turn" {
+    provide { state.Slots } {
+        let big = Big.new(7)
+        let solved = big.solved()
+        for t: u64 in 0..90 { assert seven_length(big.apply(solved.clone(), [t.to_u8()])) == 1 }
+    }
+}
+
+@overflow(wrap) fn mixed_seven() needs { state.Slots } {
+    let big = Big.new(7)
+    let seed: u32 = 7
+    let counts: [u64; 5] = [0, 2, 5, 12, 200]
+    let maxima: [u64; 5] = [0, 25, 45, 160, 160]
+    for i: u64 in 0..5 {
+        let turns: Vec<u8> = []
+        for _: u64 in 0..counts[i] {
+            seed = seed * 48271u32 % 0x7fffffffu32
+            turns.push((seed >> 8).to_u8() % 90u8)
+        }
+        let state = big.apply(big.solved(), turns)
+        assert seven_length(state) <= maxima[i]
+    }
+}
+
+test "seven mixed cubes" {
+    provide { state.Slots } { mixed_seven() }
+}
