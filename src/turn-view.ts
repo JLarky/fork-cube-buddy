@@ -1,4 +1,5 @@
-import { t } from './ui'
+import type { Fix } from './learn/big-live'
+import { next, t } from './ui'
 
 // The turn's letters, always shown on a big cube.
 export const turnLetters = (move: string) => `<code class="turn-letters">${move.replace("'", '′')}</code>`
@@ -11,3 +12,14 @@ export const restCanvases = () => ({
   canvas: document.querySelector<HTMLCanvasElement>('.after-turn canvas')!,
   before: document.querySelector<HTMLCanvasElement>('.before-turn canvas')!,
 })
+
+// When Live saw another turn, the screen shows the way back. Only after that
+// does the turn itself count, unless the way back leads to it.
+export const fixWords = (kind: Fix['kind']) =>
+  kind === 'half' ? t('That was a half turn. Go back once.', 'Das war eine halbe Drehung. Dreh einmal zurück.')
+  : kind === 'back' ? t('You already did this turn. Turn it back first.', 'Diesen Zug hast du schon gemacht. Dreh ihn erst zurück.')
+  : t('Turn it back first, then try again.', 'Dreh das erst zurück, dann nochmal.')
+export const fixButton = (kind: Fix['kind']) =>
+  kind === 'half' ? undefined
+  : kind === 'back' ? t('Go on', 'Weiter')
+  : next('learn-undone', t('Turned back', 'Zurückgedreht'))

@@ -15,7 +15,11 @@ export class LiveBig {
   private index = -1
   private rewound = false
 
-  constructor(private advance: (count: number) => void) {}
+  constructor(private render: () => void, private advance: (count: number) => void) {}
+
+  get fix() {
+    return this.screen && this.live?.shown === this.screen ? this.live.fix : undefined
+  }
 
   hold({ progress: { index, palette }, timeline }: Session) {
     const state = timeline[index]
@@ -50,13 +54,14 @@ export class LiveBig {
   }
 
   show(container: HTMLElement) {
-    this.live ??= new BigLive(bigSize() as Big, this.palette, this.advance, 'turns')
+    this.live ??= new BigLive(bigSize() as Big, this.palette, this.advance, 'turns', this.render)
     this.live.show(container, this.screen, `turn ${this.index + 1}`)
   }
 
   action(name: string) {
     if (name === 'learn-log') this.live?.save()
     else if (name === 'learn-record') this.live?.record()
+    else if (name === 'learn-undone') this.live?.undone()
     else if (name === 'learn-flip') this.live?.flip()
     else return false
     return true

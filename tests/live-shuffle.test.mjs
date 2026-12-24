@@ -109,6 +109,11 @@ for (const n of sizes)
     await show(start)
     await position(1)
 
+    const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap((s) => {
+      const { x, y } = document.querySelector(s).getBoundingClientRect()
+      return [x, y].map(Math.round)
+    }))
+    const before = await places()
     // From a solved cube, U looks like D' on any one side. Two sides tell.
     await show(states[1], 'F')
     await page.waitForTimeout(900)
@@ -120,7 +125,15 @@ for (const n of sizes)
       await show(wrong)
       await page.waitForSelector('.live-panel[data-phase=slip]')
       assert.match(await text('.live-status'), /wrong way/)
+      // The big cube shows the way back. Space says it's done, and the turn is back.
+      assert.equal(await text('.turn-letters'), moves[1].replace("'", '′'))
+      assert.match(await text('.fix'), /back first/)
+      assert.deepEqual(await places(), before)
       await shot('slip')
+    }
+    if (n !== 3) {
+      await page.keyboard.press('Space')
+      await position(2)
     }
     await show(states[2])
     await position(3)

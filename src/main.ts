@@ -67,7 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
-import { restCanvases, restViews, turnLetters } from './turn-view'
+import { fixButton, fixWords, restCanvases, restViews, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -903,7 +903,8 @@ function render() {
       <div class="split">${body}</div></section>`
     const split = $('.solve .split')
     if (notation && canShowTranscript) transcript.show(split, turns, index, previousScroll)
-    live?.show(split)
+    // A big cube's screens keep a place for the camera, so that nothing moves.
+    live?.show(main.querySelector<HTMLElement>('.rest-views') ?? split)
   }
   if (detail === 'example' && shown) {
     const start = pickerState ? state : timeline[index - turns[index].step + 1]
@@ -1145,7 +1146,8 @@ function render() {
   } else {
     const turn = turns[index]
     const stage = pllLabel ?? stageName(turn.stage, turn.goal)
-    const title = turnWords(instruction(turn.local))
+    const fix = live instanceof LiveBig && detail === 'play' ? live.fix : undefined
+    const title = turnWords(instruction((fix?.move ?? turn.local) as Move | LayerMove))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
@@ -1202,6 +1204,12 @@ function render() {
     } else {
       move = after ? undefined : turn.move
       if (after) display = timeline[index + 1]
+      if (fix) {
+        display = fix.state
+        move = fix.move as Move
+        const button = fixButton(fix.kind)
+        if (button) forward = button.startsWith('<') ? button : next('advance', button)
+      }
       piece = thinking || (beat && !after) ? turn.piece : undefined
       const cue = beat && !thinking && !after ? coachCue(beat, turn.step, newStage) : undefined
       const note = after
@@ -1218,14 +1226,15 @@ function render() {
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${big ? turnLetters(turn.move) : activeTrick(turn)}<h2>${title}</h2>
+        ${big ? turnLetters(fix?.move ?? turn.move) : activeTrick(turn)}<h2>${title}</h2>
+        ${fix ? `<p class="fix">${fixWords(fix.kind)}</p>` : ''}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
           ${beat ? goalLink : ''}
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
-      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
+      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [(fix?.move as LayerMove | undefined) ?? turn.move]
       if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
@@ -1258,9 +1267,10 @@ function render() {
         : ''
   // On a big cube, say which layers turn and show where the turn leads.
   const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
+  const roomy = big && view !== 'done'
   solve(
-    `${ahead ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${ahead ? `<div class="rest-views">${restViews()}</div></div>` : ''}
+    `${roomy ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
+      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${roomy ? `<div class="rest-views">${ahead ? restViews() : ''}</div></div>` : ''}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
         <div class="step-buttons">${previous}${forward}</div>
@@ -1336,7 +1346,9 @@ document.addEventListener('keydown', (e) => {
         : prev
           ? '.step-buttons .tool, .picker-tools .tool'
           : '.step-buttons .primary, .step-buttons .secondary, .picker-tools .primary, [data-action=outcome].primary'
-      : `[data-action="${prev ? 'prev' : view === 'turn' ? 'advance' : 'play'}"]`
+      : big && view === 'turn' && !prev
+        ? '.step-buttons .primary'
+        : `[data-action="${prev ? 'prev' : view === 'turn' ? 'advance' : 'play'}"]`
   const button = main.querySelector<HTMLButtonElement>(selector)
   if (!button) return
   e.preventDefault()
@@ -1438,7 +1450,7 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'live' || action === 'live-retry') {
     if (live && action === 'live') stopLive()
-    else if (bigSize()) live = new LiveBig(liveAdvance)
+    else if (bigSize()) live = new LiveBig(render, liveAdvance)
     else live = small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
     returned = false
     return render()

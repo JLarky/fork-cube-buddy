@@ -43,7 +43,7 @@ for (const n of [5, 7]) {
     await click('big-learn')
     await press('Space')
     await step(end(n))
-    assert.match(await page.locator('.white-line p').innerText(), /already/)
+    assert.match(await page.locator('.white-line .words').innerText(), /already/)
     await click('line-review')
     await step('review')
 
@@ -186,6 +186,11 @@ for (const n of [5, 7]) {
     await page.waitForTimeout(650)
     assert.ok(page.url().endsWith('/0'), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
+    const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap(s => {
+      const { x, y } = document.querySelector(s).getBoundingClientRect()
+      return [x, y].map(Math.round)
+    }))
+    const before = await places()
     await show(turnBig(states[0], 'R'))
     await page.waitForSelector('.live-panel[data-phase=lost]')
     assert.ok(page.url().endsWith('/0'), 'wrong turn')
@@ -194,6 +199,9 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-panel[data-phase=slip]')
     const [, fix] = (await page.locator('.live-status').innerText()).match(/^That was a half turn\. Turn the .+ two layers once \((.+)\)\.$/)
     assert.equal(turnBig(half, fix), states[1], 'the hint leads to the turn we asked for')
+    // The cube shows the way back, and nothing has moved.
+    assert.match(await page.locator('.words').innerText(), /half turn/)
+    assert.deepEqual(await places(), before)
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     assert.ok(page.url().endsWith('/0'), 'a guess never moves the lesson')
     await show(states[1], 'U', 1)

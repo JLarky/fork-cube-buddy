@@ -7,9 +7,13 @@ import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follo
 import { centerOf } from './big-visibility'
 import { CameraCheck } from './camera-check'
 import { canRecord, download, Recording } from './record'
+import { inverseOf, turnBig } from '../big-moves'
 import { slipWords } from './slip-words'
 
 type Entry = BigFrame & { id: number; screen: BigScreen; decision: Read }
+
+// `made` is what the learner turned, `move` what to turn now, from `state`.
+export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'back'; made: string; move: string; state: string }
 
 export class BigLive {
   private camera: Camera
@@ -18,14 +22,14 @@ export class BigLive {
   private status = document.createElement('div')
   private recording?: Recording
   private here?: { address: string; screen: BigScreen }
-  private shown?: BigScreen
+  shown?: BigScreen
   private frames: Entry[] = []
   private id = 0
   private failed = false
   private check: CameraCheck
   private sleep = keepAwake()
 
-  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line') {
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}) {
     this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
@@ -108,8 +112,29 @@ export class BigLive {
     this.message(this.coach?.current ?? { status: 'done' })
   }
 
+  // The cube as Live sees it after another turn than the one asked for, and the
+  // turn that helps: after a half turn, one turn back is the one asked for.
+  get fix(): Fix | undefined {
+    const { screen, current } = this.coach ?? {}
+    if (!screen?.move || !current) return
+    const { state, move } = screen, { status, slip } = current
+    if (status === 'back') return { kind: 'back', made: move, move: inverseOf(move), state: turnBig(state, move) }
+    if (status !== 'slip' || !slip) return
+    return { kind: slip.kind, made: slip.move, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, slip.move) }
+  }
+
+  // The learner says it is turned back: look for the turn afresh.
+  undone() {
+    if (!this.coach) return
+    this.id++
+    this.coach = new BigFollow(this.coach.screen, this.palette)
+    this.message(this.coach.current)
+    this.changed()
+  }
+
   private observe(frame: BigFrame) {
     const coach = this.coach
+    const kind = this.fix?.kind
     if (!coach || document.hidden || this.failed) return
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const decision = coach.read(frame)
@@ -120,7 +145,10 @@ export class BigLive {
       this.check.pass()
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
-    } else this.message(decision)
+    } else {
+      this.message(decision)
+      if (this.fix?.kind !== kind) this.changed()
+    }
   }
 
   save() {
