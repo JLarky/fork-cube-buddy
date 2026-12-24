@@ -427,6 +427,10 @@ export const halfTurn = (samples: RGB[]) => {
 }
 
 function orientations(labeled: Map<string, Track>, enough: number) {
+  const centers = [...labeled.values()].map(track => track.samples[centerOf(track.samples.length)])
+  // Similar center colors cannot establish sticker identity reliably.
+  const distinct = centers.length === 6 && centers.every((a, i) => centers.slice(i + 1).every(b => difference(a, b) > 15))
+  const closest = (color: RGB) => centers.map(c => difference(color, c)).reduce((best, d, j, all) => d < all[best] ? j : best, 0)
   return [...faces]
     .map((f) => {
       const t = labeled.get(f)
@@ -438,7 +442,9 @@ function orientations(labeled: Map<string, Track>, enough: number) {
         t.links.get(other)?.forEach((count, k) => (votes[(index + 4 - k) % 4] += count))
       }
       // Both ways give the same cube, so either will do.
-      if (halfTurn(t.samples))
+      const classifiedSymmetry = t.samples.length !== 9 || (distinct && t.samples.every((sample, i) =>
+        closest(sample) === closest(t.samples[t.samples.length - 1 - i])))
+      if (classifiedSymmetry && halfTurn(t.samples))
         for (const k of [0, 1]) {
           votes[k] += votes[k + 2]
           votes[k + 2] = 0

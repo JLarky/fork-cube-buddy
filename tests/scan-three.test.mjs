@@ -198,3 +198,28 @@ test('a reload keeps asking for the same two sides', () => {
   setup.assemble(true)
   assert.equal(prompt.both, run.prompt.both)
 })
+
+test('similar colors cannot make a wrong half-turn look symmetric, including on retake', () => {
+  const state = 'UUUUUUUUURRRFRRRBRFFFDFDFFFDRDLDRDLDLLLBLLLFLBBBDBDBBB'
+  const colors = { ...paints, R: [220, 20, 20], L: [220, 54, 20] }
+  const setup = new Setup(engine, {}, 'scan')
+  setup.render = () => {}
+  let prompt
+  setup.scanner = { update(p) { prompt = p } }
+  const show = (sides, rotated = '') => {
+    const cam = camera(Object.fromEntries([...sides].map(f => [f, 1])), 0)
+    setup.observe([...sides].map(f => see(cam, state, f, colors, { outer: 1, turns: rotated.includes(f) ? 2 : 0 })), true)
+  }
+  for (const f of 'URBL') show(f)
+  show('DF', 'D')
+  assert.ok(setup.mode !== 'review' || setup.state === state || setup.lowConfidence)
+  while (setup.mode === 'scan') {
+    assert.ok(prompt.both)
+    show(prompt.both)
+  }
+  assert.equal(setup.state, state)
+  setup.action('retake')
+  for (const f of 'URBL') show(f)
+  show('DF', 'D')
+  assert.ok(setup.mode !== 'review' || setup.state === state || setup.lowConfidence)
+})
