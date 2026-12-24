@@ -67,6 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf } from './big-moves'
+import { layerBadge } from './big-turn'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -1162,16 +1163,21 @@ function render() {
         <span>${Array.from({ length: beat.length }, (_, i) => `<i class="${i + 1 === beat.number ? 'now' : i < beat.number ? 'past' : ''}"></i>`).join('')}</span>
       </div>`
           : ''
+      const layers = big && !after ? layerBadge(turn.move, sizeOf(state)) : ''
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${activeTrick(turn)}<h2>${title}</h2>
+        ${activeTrick(turn)}${layers ? `<div class="turn-title"><h2>${title}</h2>${layers}</div>` : `<h2>${title}</h2>`}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
-        <div class="row explain">
+        ${
+          big && !after
+            ? ''
+            : `<div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
           ${beat ? goalLink : ''}
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
+        }`
       words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
       if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
@@ -1203,18 +1209,32 @@ function render() {
           (guide && index && (view === 'done' || view === 'milestone' || view === 'hold'))
         ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
         : ''
+  const bigTurn = big && view === 'turn' && !live?.observed && detail === 'play' && !!move
+  const stage = bigTurn
+    ? `<div class="big-cubes">
+        <div class="stage"><div id="model"></div></div>
+        <figure class="after-view"><canvas></canvas><figcaption>${t('After this turn', 'Nach diesem Zug')}</figcaption></figure>
+      </div>`
+    : `<div class="stage"><div id="model"></div>
+        ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>`
   solve(
-    `<div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>
+    `${stage}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
         <div class="step-buttons">${previous}${forward}</div>
         <div class="lesson-footer">${footer}</div>
       </div>`,
-    guide && view === 'hold' ? 'entry' : '',
+    bigTurn ? 'big-turn' : guide && view === 'hold' ? 'entry' : '',
     action,
   )
-  show(display, { move, piece, orientation: hold, glide: guide && view === 'hold' })
+  show(display, {
+    move,
+    piece,
+    orientation: hold,
+    glide: guide && view === 'hold',
+    highlightMove: bigTurn,
+    after: bigTurn ? $<HTMLCanvasElement>('.after-view canvas') : undefined,
+  })
   if (!document.hidden) speak(words)
 }
 

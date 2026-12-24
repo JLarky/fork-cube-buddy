@@ -1,4 +1,5 @@
 import type { CubeOptions } from '../cube'
+import { layerBadge } from '../big-turn'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
@@ -158,6 +159,7 @@ export class BigLearn {
     const turns = moves.map((m, i) => together(steps[i])
       ? `${i > begin && 'first' in steps[i] && steps[i].first ? '· ' : ''}<span ${i === index ? 'aria-current="step"' : i < index ? 'class="past"' : ''}>${m.replace("'", '′')}</span>` : '').filter(Boolean).join(' ')
     const replay = btn('line-again', t('Show me again', 'Nochmal zeigen'), 'RotateCcw')
+    const layers = move ? layerBadge(move, n) : ''
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
@@ -171,12 +173,13 @@ export class BigLearn {
         ${move ? `<span aria-current="step">${center?.partner ? t('Round', 'Runde') : t('Line', 'Linie')} ${number}/${center?.parts ?? n - 2}</span>` : ''}
       </div>
       ${move ? `<p class="plan">${turns}</p>` : ''}
-      <h2>${words.title}</h2><p>${words.text}</p>
+      ${layers ? `<div class="turn-title"><h2>${words.title}</h2>${layers}</div>` : `<h2>${words.title}</h2>`}<p>${words.text}</p>
       ${holding ? '' : `<small>${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}</small>`}
       ${this.live && !done ? `<small class="match">${t('Show the requested side, then return to this grip.', 'Zeig die gewünschte Seite und halte den Würfel dann wieder wie hier.')}</small>` : ''}
       <div class="cubes">
         <div class="stage"><div id="model"></div></div>
-        <div class="small-views">
+        <div class="small-views${move ? ' with-after' : ''}">
+          ${move ? `<figure class="after-view"><canvas></canvas><figcaption>${t('After this turn', 'Nach diesem Zug')}</figcaption></figure>` : ''}
           <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure>
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
@@ -199,6 +202,8 @@ export class BigLearn {
     show(state, {
       steady: true, move, carry: holding && !reduced ? from ?? 'BU' : undefined,
       markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : step.focus,
+      highlightMove: !!move,
+      after: move ? $<HTMLCanvasElement>('.after-view canvas') : undefined,
       behind: $<HTMLCanvasElement>('.behind canvas'),
       once: true, still: reduced,
     })
