@@ -37,10 +37,14 @@ progress on your device.
 
 ## Development
 
-You need Node.js 24 or newer, Clang and wasm-ld 16 or newer. Install Clang and lld with
-`sudo apt install clang lld` on Ubuntu, or `brew install llvm lld` on macOS.
+You need Node.js 24 or newer, Clang and wasm-ld 20 or newer. Install Clang and lld with
+`sudo apt install clang-20 lld-20` on Ubuntu, or `brew install llvm lld` on macOS.
 The engine uses the young [Blood language](https://github.com/anomalyco/blood),
 with its version pinned to 0.0.20.
+
+The first engine build downloads Blood (about 124 MB, about 220 MB unpacked) to
+`~/.cache/cube-buddy`, shared by all checkouts. `npm run dev` keeps a build cache
+there too, so you can delete the folder at any time.
 
 Run `npm ci` to install JavaScript dependencies, `npm run dev` to start the
 app, `npm test` to run the tests, or `npm run build` to build the app. The
