@@ -232,7 +232,7 @@ pub struct Third {
 }
 @overflow(wrap) fn center_move(m: Map, s: [u8; 2]) -> [u8; 2] { [lr_go(m.x, s[0]), lr_go(m.t, s[1])] }
 
-@overflow(wrap) pub fn Third.new(g: Geometry, later: Vec<u64>) -> Third {
+@overflow(wrap) pub fn Third.new(g: Geometry, later: Vec<u64>, depth: u64) -> Third {
     let turns: Vec<u64> = []
     for t: u64 in 0..36 { if t < 18 || t % 3 == 1 { turns.push(t) } }
     let kind32: u32 = 1
@@ -334,7 +334,7 @@ pub struct Third {
         center_far: move center_far, edges: Table.none(), kind, seats, edge_of
     }
     let starts: Vec<u64> = [p.index(kind.to_u32(), 2047), p.index((kind ^ 0xffffff).to_u32(), 0)]
-    let edges = Table.build(p, 0, p.wings.chosen.len() << 11, KNOWN, starts)
+    let edges = Table.build(p, 0, p.wings.chosen.len() << 11, depth, starts)
     p.edges = move edges
     p
 }
@@ -366,7 +366,7 @@ impl Around for Third {
     let wings = node.wings
     let middles = node.middles.to_u64()
     let code = p.edges.remainder(p.index(wings, middles))
-    if code == 3 { return KNOWN + 1 }
+    if code == 3 { return p.edges.known + 1 }
     let steps: u64 = 0
     loop {
         let want = (code + 2) % 3

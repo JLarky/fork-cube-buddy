@@ -118,12 +118,12 @@ pub const STARTS: u64 = 200000
     for i: u64 in 0..now.len() { roots.push(p.root(i, now[i].pieces)) }
     phase(p, g, now, roots, 1, keep, nodes, shortest)
 }
-@overflow(wrap) fn third_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
+@overflow(wrap) fn third_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64, known: u64) -> Vec<Candidate> {
     let later: Vec<u64> = []
     for t: u64 in 0..36 { if fourth(t) { later.push(t) } }
-    let p = Third.new(g, later)
+    let p = Third.new(g, later, known)
     let roots: Vec<Root<Orient>> = []
-    let most: u64 = 8
+    let most = known
     while roots.len() == 0 {
         for i: u64 in 0..now.len() {
             p.roots(i, now[i].pieces, most, mut roots)
@@ -571,9 +571,9 @@ fn Solver.turned_one(s: Solver, c: Candidate) -> Vec<Candidate> {
 }
 
 fn Solver.first(mut s: Solver) {
-    let start = s.now[0].clone()
-    s.now.drop_front(1)
-    s.now = s.turned_one(start)
+    let next: Vec<Candidate> = []
+    for c in s.now { next.append_move(s.turned_one(c)) }
+    s.now = move next
     s.now = first_phase(s.geometry, s.now, s.effort.keep[0], s.effort.nodes[0], s.shortest())
 }
 fn Solver.second(mut s: Solver) {
@@ -583,7 +583,7 @@ fn Solver.third(mut s: Solver) {
     let next: Vec<Candidate> = []
     for c in s.now { next.append_move(s.turned_one(c)) }
     s.now = move next
-    s.now = third_phase(s.geometry, s.now, s.effort.keep[2], s.effort.nodes[2], s.shortest())
+    s.now = third_phase(s.geometry, s.now, s.effort.keep[2], s.effort.nodes[2], s.shortest(), KNOWN)
 }
 fn Solver.fourth(mut s: Solver) {
     s.now = fourth_phase(s.geometry, s.now, s.effort.keep[3], s.effort.nodes[3], s.shortest(), [s.effort.deep[0], s.effort.deep[1], s.effort.deep[2]])
