@@ -1,0 +1,563 @@
+/// Six scanned sides of an odd N×N cube to one legal state.
+namespace assemble_big
+
+const CREDIBLE: f32 = 26.0f32 * 26.0f32
+const FORCED: f32 = 12.0f32 * 12.0f32
+
+pub struct BigAssembly {
+    pub state: Vec<u8>
+    pub rotations: [u8; 6]
+    pub uncertain: Vec<u8>
+    pub alternatives: u64
+    pub loose: Vec<u8>
+    pub seam: Vec<u8>
+}
+
+struct Plan {
+    n: u64
+    skeleton: [u64; 54]
+    joints: [Vec<Vec<u64>>; 6]
+    centres: Vec<Vec<Vec<u64>>>
+    wings: Vec<(Vec<Vec<u64>>, Vec<Vec<u64>>)>
+}
+
+fn roll_u8(face: [u8], n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(n * n)
+    for i: u64 in 0..(n * n) {
+        out.push(face[(n - 1 - i % n) * n + i / n])
+    }
+    out
+}
+
+fn roll_u64(face: Vec<u64>, n: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity<u64>(n * n)
+    for i: u64 in 0..(n * n) {
+        out.push(face[(n - 1 - i % n) * n + i / n])
+    }
+    out
+}
+
+fn vec_eq(a: Vec<u64>, b: Vec<u64>) -> bool {
+    if a.len() != b.len() { return false }
+    for i: u64 in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+fn cmp_u64s(a: Vec<u64>, b: Vec<u64>) -> Ordering {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i: u64 in 0..n {
+        if a[i] < b[i] { return .Less }
+        if a[i] > b[i] { return .Greater }
+    }
+    if a.len() < b.len() { .Less } else if a.len() > b.len() { .Greater } else { .Equal }
+}
+
+fn contains_u64(xs: [u64], v: u64) -> bool {
+    for i: u64 in 0..xs.len() {
+        if xs[i] == v { return true }
+    }
+    false
+}
+
+fn face_of(letter: u8) -> u64 {
+    cube.face_index(letter) ?? 0
+}
+
+/// Minimum-cost perfect matching. Hungarian method with potentials. Costs stay f32 until widened.
+@overflow(wrap) pub fn hungarian(cost: Vec<Vec<f32>>) -> Vec<u64> {
+    let n = cost.len()
+    let u: [f64; 25] = [0.0f64; 25]
+    let v: [f64; 25] = [0.0f64; 25]
+    let owner: [u64; 25] = [0u64; 25]
+    let way: [u64; 25] = [0u64; 25]
+    for row: u64 in 1..=n {
+        owner[0] = row
+        let col: u64 = 0
+        let least: [f64; 25] = [0.0f64; 25]
+        let used: [bool; 25] = [false; 25]
+        for j: u64 in 0..=n { least[j] = std.f64.INFINITY }
+        loop {
+            used[col] = true
+            let i = owner[col]
+            let delta = std.f64.INFINITY
+            let next: u64 = 0
+            for j: u64 in 1..=n {
+                if used[j] { continue }
+                let reduced = cost[i - 1][j - 1].to_f64() - u[i] - v[j]
+                if reduced < least[j] {
+                    least[j] = reduced
+                    way[j] = col
+                }
+                if least[j] < delta {
+                    delta = least[j]
+                    next = j
+                }
+            }
+            for j: u64 in 0..=n {
+                if used[j] {
+                    u[owner[j]] = u[owner[j]] + delta
+                    v[j] = v[j] - delta
+                } else {
+                    least[j] = least[j] - delta
+                }
+            }
+            col = next
+            if owner[col] == 0 { break }
+        }
+        loop {
+            let previous = way[col]
+            owner[col] = owner[previous]
+            col = previous
+            if col == 0 { break }
+        }
+    }
+    let result: Vec<u64> = Vec.filled(n, 0)
+    for j: u64 in 1..=n {
+        if owner[j] > 0 { result[owner[j] - 1] = j - 1 }
+    }
+    result
+}
+
+fn hue_delta(c: classify.Color, centre: classify.Color) -> f32 {
+    std.f32.rem_euclid(c.hue - centre.hue + 180.0f32, 360.0f32) - 180.0f32
+}
+
+fn palette(colors: Vec<classify.Color>, labels: Vec<(u64, u64)>) -> [classify.Color; 6] {
+    let out: [classify.Color; 6] = [classify.Color { hue: 0.0f32, saturation: 0.0f32, value: 0.0f32 }; 6]
+    for c: u64 in 0..6 {
+        let centre_i: u64 = 0
+        for k: u64 in 0..labels.len() {
+            if labels[k].1 == c { centre_i = labels[k].0; break }
+        }
+        let centre = colors[centre_i]
+        let group: Vec<classify.Color> = []
+        for k: u64 in 0..labels.len() {
+            if labels[k].1 == c { group.push(colors[labels[k].0]) }
+        }
+        let mid = group.len() / 2
+        group.sort_by { a, b => classify.total_cmp(hue_delta(a, centre), hue_delta(b, centre)) }
+        let hue = std.f32.rem_euclid(centre.hue + hue_delta(group[mid], centre), 360.0f32)
+        group.sort_by { a, b => classify.total_cmp(a.saturation, b.saturation) }
+        let saturation = group[mid].saturation
+        group.sort_by { a, b => classify.total_cmp(a.value, b.value) }
+        out[c] = classify.Color { hue, saturation, value: group[mid].value }
+    }
+    out
+}
+
+fn Plan.new(big: big.Big) -> Plan {
+    let nn = big.n() * big.n()
+    let skeleton = big.skeleton()
+    let pieces = big.pieces()
+    let orbits = big.orbits()
+    let orbit_of: Vec<u64> = Vec.filled(big.len(), 0)
+    for k: u64 in 0..orbits.len() {
+        for t: u64 in 0..orbits[k].len() {
+            orbit_of[orbits[k][t]] = k
+        }
+    }
+    let joints: [Vec<Vec<u64>>; 6] = [[], [], [], [], [], []]
+    for p: u64 in 0..pieces.len() {
+        if pieces[p].len() > 1 {
+            let last: u64 = 0
+            for t: u64 in 0..pieces[p].len() {
+                let f = pieces[p][t] / nn
+                if f > last { last = f }
+            }
+            joints[last].push(pieces[p].clone())
+        }
+    }
+    let centres: Vec<Vec<Vec<u64>>> = []
+    for o: u64 in 0..orbits.len() {
+        if orbits[o].len() != 24 { continue }
+        if contains_u64(skeleton, orbits[o][0]) { continue }
+        let single = false
+        for p: u64 in 0..pieces.len() {
+            if pieces[p].len() == 1 && pieces[p][0] == orbits[o][0] { single = true }
+        }
+        if !single { continue }
+        let slots: Vec<Vec<u64>> = []
+        for t: u64 in 0..orbits[o].len() { slots.push([orbits[o][t]]) }
+        centres.push(move slots)
+    }
+    let groups: Vec<(u64, Vec<Vec<u64>>)> = []
+    for p: u64 in 0..pieces.len() {
+        if pieces[p].len() != 2 { continue }
+        if contains_u64(skeleton, pieces[p][0]) { continue }
+        let slot: Vec<u64> = if orbit_of[pieces[p][0]] < orbit_of[pieces[p][1]] {
+            [pieces[p][0], pieces[p][1]]
+        } else {
+            [pieces[p][1], pieces[p][0]]
+        }
+        let key = orbit_of[slot[0]]
+        let found: Option<u64> = .None
+        for g: u64 in 0..groups.len() {
+            if groups[g].0 == key { found = .Some(g) }
+        }
+        if found is .Some(g) {
+            groups[g].1.push(move slot)
+        } else {
+            groups.push((key, [move slot]))
+        }
+    }
+    let wings: Vec<(Vec<Vec<u64>>, Vec<Vec<u64>>)> = []
+    for g: u64 in 0..groups.len() {
+        let slots = groups[g].1.clone()
+        let home: Vec<Vec<u64>> = []
+        for s: u64 in 0..slots.len() {
+            let faces: Vec<u64> = []
+            for t: u64 in 0..slots[s].len() { faces.push(slots[s][t] / nn) }
+            home.push(move faces)
+        }
+        wings.push((move slots, move home))
+    }
+    Plan { n: big.n(), skeleton, joints, centres: move centres, wings: move wings }
+}
+
+fn Plan.legal(plan: Plan, state: Vec<u64>, whole: bool) -> bool {
+    let outline: Vec<u8> = Vec.with_capacity<u8>(54)
+    for i: u64 in 0..54 { outline.push(cube.FACES[state[plan.skeleton[i]]]) }
+    if !cube.valid(outline.view_of()) { return false }
+    if !whole { return true }
+    for w: u64 in 0..plan.wings.len() {
+        let slots = plan.wings[w].0
+        let wings = plan.wings[w].1
+        let have: Vec<Vec<u64>> = []
+        for s: u64 in 0..slots.len() {
+            have.push([state[slots[s][0]], state[slots[s][1]]])
+        }
+        let want = wings.clone()
+        have.sort_unstable_by { a, b => cmp_u64s(a, b) }
+        want.sort_unstable_by { a, b => cmp_u64s(a, b) }
+        if have.len() != want.len() { return false }
+        for i: u64 in 0..have.len() {
+            if !vec_eq(have[i], want[i]) { return false }
+        }
+    }
+    for c: u64 in 0..plan.centres.len() {
+        let count: [u64; 6] = [0u64; 6]
+        let slots = plan.centres[c]
+        for s: u64 in 0..slots.len() {
+            count[state[slots[s][0]]] = count[state[slots[s][0]]] + 1
+        }
+        for f: u64 in 0..6 {
+            if count[f] != 4 { return false }
+        }
+    }
+    true
+}
+
+@overflow(wrap) fn Plan.visit(plan: Plan, f: u64, options: Vec<Vec<(u8, Vec<u64>)>>, mut state: Vec<u64>, mut rolls: [u8; 6], whole: bool, mut found: Vec<[u8; 6]>) {
+    if f == 6 {
+        if plan.legal(state, whole) { found.push(rolls) }
+        return
+    }
+    let nn = plan.n * plan.n
+    for o: u64 in 0..options[f].len() {
+        let r = options[f][o].0
+        let face = options[f][o].1
+        for k: u64 in 0..nn { state[f * nn + k] = face[k] }
+        rolls[f] = r
+        let possible = true
+        for p: u64 in 0..plan.joints[f].len() {
+            let piece = plan.joints[f][p]
+            if !whole && !contains_u64(plan.skeleton, piece[0]) { continue }
+            for i: u64 in 0..piece.len() {
+                for j: u64 in 0..i {
+                    if state[piece[i]] % 3 == state[piece[j]] % 3 { possible = false }
+                }
+            }
+        }
+        if possible {
+            plan.visit(f + 1, options, mut state, mut rolls, whole, mut found)
+        }
+    }
+}
+
+fn Plan.rolls(plan: Plan, pictures: Vec<u64>, up: [u8], whole: bool) -> Vec<[u8; 6]> {
+    let nn = plan.n * plan.n
+    let options: Vec<Vec<(u8, Vec<u64>)>> = []
+    for f: u64 in 0..6 {
+        let hint: Option<u64> = .None
+        if f < up.len() {
+            for n: u64 in 0..4 {
+                if assemble.AROUND[f][n] == up[f] { hint = .Some(n) }
+            }
+        }
+        let face: Vec<u64> = []
+        for k: u64 in 0..nn { face.push(pictures[f * nn + k]) }
+        let result: Vec<(u8, Vec<u64>)> = []
+        for r: u64 in 0..4 {
+            let allowed = hint is .None || (hint is .Some(h) && h == r)
+            let dup = false
+            for t: u64 in 0..result.len() {
+                if vec_eq(result[t].1, face) { dup = true }
+            }
+            if allowed && !dup { result.push((r.to_u8(), face.clone())) }
+            face = roll_u64(face, plan.n)
+        }
+        options.push(move result)
+    }
+    let found: Vec<[u8; 6]> = []
+    let state: Vec<u64> = Vec.filled(6 * nn, 0)
+    let rolls: [u8; 6] = [0u8; 6]
+    plan.visit(0, options, mut state, mut rolls, whole, mut found)
+    found
+}
+
+fn best_seam(ways: Vec<[u8; 6]>) -> Vec<u8> {
+    let best_n = ways.len()
+    let best_s: Vec<u8> = []
+    for a: u64 in 0..6 {
+        for b: u64 in (a + 1)..6 {
+            if b % 3 == a % 3 { continue }
+            let classes: [u64; 16] = [0u64; 16]
+            for w: u64 in 0..ways.len() {
+                classes[(ways[w][a] * 4 + ways[w][b]).to_u64()] = classes[(ways[w][a] * 4 + ways[w][b]).to_u64()] + 1
+            }
+            let most = classes[0]
+            for i: u64 in 1..16 {
+                if classes[i] > most { most = classes[i] }
+            }
+            if most < best_n {
+                best_n = most
+                best_s = assemble.letters((1u8 << a.to_u8()) | (1u8 << b.to_u8()))
+            }
+        }
+    }
+    best_s
+}
+
+fn nearest_cost(costs: Vec<[f32; 6]>, i: u64) -> u64 {
+    let best: u64 = 0
+    for a: u64 in 1..6 {
+        if classify.total_cmp(costs[i][a], costs[i][best]) is .Less { best = a }
+    }
+    best
+}
+
+fn fit(costs: Vec<[f32; 6]>, from: Vec<u64>, slot: Vec<u64>, piece: Vec<u64>) -> f32 {
+    let sum: f32 = 0.0f32
+    for k: u64 in 0..slot.len() {
+        sum = sum + costs[from[slot[k]]][piece[k]]
+    }
+    sum
+}
+
+@overflow(wrap) fn settle(plan: Plan, pictures: Vec<u64>, costs: Vec<[f32; 6]>, rolls: [u8; 6]) -> (Vec<u64>, u8, f32) {
+    let nn = plan.n * plan.n
+    let len = 6 * nn
+    let from: Vec<u64> = Vec.with_capacity<u64>(len)
+    for i: u64 in 0..len { from.push(i) }
+    for f: u64 in 0..6 {
+        let side: Vec<u64> = Vec.with_capacity<u64>(nn)
+        for k: u64 in 0..nn { side.push(from[f * nn + k]) }
+        for _: u64 in 0..rolls[f].to_u64() {
+            side = roll_u64(side, plan.n)
+        }
+        for k: u64 in 0..nn { from[f * nn + k] = side[k] }
+    }
+    let labels: Vec<u64> = Vec.with_capacity<u64>(len)
+    for i: u64 in 0..len { labels.push(pictures[from[i]]) }
+    let unsure: u8 = 0
+    let excess: f32 = 0.0f32
+    let fours: Vec<Vec<u64>> = Vec.with_capacity<Vec<u64>>(24)
+    for j: u64 in 0..24 { fours.push([j / 4]) }
+    let orbit_n = plan.centres.len() + plan.wings.len()
+    for oi: u64 in 0..orbit_n {
+        let slots = if oi < plan.centres.len() { plan.centres[oi] } else { plan.wings[oi - plan.centres.len()].0 }
+        let pieces = if oi < plan.centres.len() { fours } else { plan.wings[oi - plan.centres.len()].1 }
+        let matrix: Vec<Vec<f32>> = Vec.with_capacity<Vec<f32>>(slots.len())
+        for s: u64 in 0..slots.len() {
+            let row: Vec<f32> = Vec.with_capacity<f32>(pieces.len())
+            for p: u64 in 0..pieces.len() { row.push(fit(costs, from, slots[s], pieces[p])) }
+            matrix.push(move row)
+        }
+        let chosen = hungarian(matrix)
+        let wishes: Vec<Vec<u64>> = Vec.with_capacity<Vec<u64>>(slots.len())
+        for s: u64 in 0..slots.len() {
+            let wish: Vec<u64> = []
+            for t: u64 in 0..slots[s].len() { wish.push(nearest_cost(costs, from[slots[s][t]])) }
+            wishes.push(move wish)
+        }
+        for k: u64 in 0..slots.len() {
+            let piece = pieces[chosen[k]]
+            for t: u64 in 0..slots[k].len() {
+                let i = slots[k][t]
+                let c = piece[t]
+                labels[i] = c
+                if costs[from[i]][c] > CREDIBLE {
+                    unsure = unsure | (1u8 << (i / nn).to_u8())
+                }
+            }
+            let extra = fit(costs, from, slots[k], piece) - fit(costs, from, slots[k], wishes[k])
+            excess = excess + extra
+            if extra > FORCED {
+                for j: u64 in 0..slots.len() {
+                    if j == k || vec_eq(pieces[chosen[j]], wishes[k]) {
+                        for t: u64 in 0..slots[j].len() {
+                            unsure = unsure | (1u8 << (slots[j][t] / nn).to_u8())
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (move labels, unsure, excess)
+}
+
+fn ways_contain(ways: Vec<[u8; 6]>, rolls: [u8; 6]) -> bool {
+    for i: u64 in 0..ways.len() {
+        let same = true
+        for f: u64 in 0..6 {
+            if ways[i][f] != rolls[f] { same = false }
+        }
+        if same { return true }
+    }
+    false
+}
+
+fn draft_big(big: big.Big) -> BigAssembly {
+    BigAssembly {
+        state: big.solved(),
+        rotations: [0u8; 6],
+        uncertain: assemble.letters(63u8),
+        alternatives: 0,
+        loose: [],
+        seam: []
+    }
+}
+
+@overflow(wrap) @inline(never) pub fn assemble_big(n: u64, samples: [u8], up: [u8]) -> BigAssembly {
+    let clamped = if n < 3 { 3 } else if n > 9 { 9 } else { n }
+    let cube_n = big.Big.new(clamped)
+    if n % 2 == 0 || n < 3 || n > 9 || samples.len() != cube_n.len() * 3 {
+        return draft_big(cube_n)
+    }
+    let plan = Plan.new(cube_n)
+    let small_rgb: Vec<u8> = Vec.with_capacity<u8>(162)
+    for i: u64 in 0..54 {
+        let at = plan.skeleton[i]
+        small_rgb.push(samples[at * 3])
+        small_rgb.push(samples[at * 3 + 1])
+        small_rgb.push(samples[at * 3 + 2])
+    }
+    let outline = assemble.assemble(small_rgb.view_of(), up)
+    let colors: Vec<classify.Color> = Vec.with_capacity<classify.Color>(cube_n.len())
+    for i: u64 in 0..cube_n.len() {
+        colors.push(classify.Color.new([samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]]))
+    }
+    let small: Vec<u64> = Vec.with_capacity<u64>(54)
+    for f: u64 in 0..6 {
+        let side: Vec<u8> = []
+        for k: u64 in 0..9 { side.push(outline.state[f * 9 + k]) }
+        let turns = (4 - outline.rotations[f].to_u64()) % 4
+        for _: u64 in 0..turns { side = roll_u8(side.view_of(), 3) }
+        for k: u64 in 0..9 { small.push(face_of(side[k])) }
+    }
+    let known: Vec<(u64, u64)> = []
+    for i: u64 in 0..54 { known.push((plan.skeleton[i], small[i])) }
+    let references = palette(colors, known)
+    let costs: Vec<[f32; 6]> = Vec.with_capacity<[f32; 6]>(cube_n.len())
+    for i: u64 in 0..cube_n.len() {
+        let row: [f32; 6] = [0.0f32; 6]
+        for c: u64 in 0..6 { row[c] = colors[i].cost(references[c]) }
+        costs.push(row)
+    }
+    let pictures: Vec<u64> = Vec.with_capacity<u64>(cube_n.len())
+    for i: u64 in 0..cube_n.len() { pictures.push(nearest_cost(costs, i)) }
+    for k: u64 in 0..known.len() { pictures[known[k].0] = known[k].1 }
+
+    let rotations = outline.rotations
+    let alternatives = outline.alternatives
+    let uncertain: u8 = 0
+    let ways: Vec<[u8; 6]> = []
+    let small3 = big.Big.new(3)
+    let plan3 = Plan.new(small3)
+    let doubtful = outline.alternatives > 1 && outline.alternatives > plan3.rolls(small, up, false).len()
+    if outline.alternatives == 0 || doubtful {
+        for i: u64 in 0..outline.uncertain.len() {
+            uncertain = uncertain | (1u8 << face_of(outline.uncertain[i]).to_u8())
+        }
+    } else {
+        ways = plan.rolls(pictures, up, true)
+        if ways.len() == 0 {
+            ways = plan.rolls(pictures, up, false)
+            if ways.len() <= 64 {
+                let excess: Vec<f32> = []
+                for w: u64 in 0..ways.len() {
+                    excess.push(settle(plan, pictures, costs, ways[w]).2)
+                }
+                let least = std.f32.INFINITY
+                for w: u64 in 0..excess.len() {
+                    if excess[w] < least { least = excess[w] }
+                }
+                let kept: Vec<[u8; 6]> = []
+                for w: u64 in 0..ways.len() {
+                    if excess[w] <= least + FORCED { kept.push(ways[w]) }
+                }
+                ways = move kept
+            }
+        }
+        if !ways_contain(ways, rotations) {
+            if ways.len() > 0 { rotations = ways[0] }
+        }
+        alternatives = if ways.len() > 1 { ways.len() } else { 1 }
+    }
+    let (labels, unsure, _) = settle(plan, pictures, costs, rotations)
+    let loose: u8 = 0
+    for f: u64 in 0..6 {
+        let differs = false
+        for w: u64 in 0..ways.len() {
+            if ways[w][f] != rotations[f] { differs = true }
+        }
+        if differs { loose = loose | (1u8 << f.to_u8()) }
+    }
+    let state: Vec<u8> = Vec.with_capacity<u8>(labels.len())
+    for i: u64 in 0..labels.len() { state.push(cube.FACES[labels[i]]) }
+    BigAssembly {
+        state: move state,
+        rotations,
+        uncertain: assemble.letters(uncertain | unsure),
+        alternatives,
+        loose: assemble.letters(loose),
+        seam: if ways.len() > 1 { best_seam(ways) } else { [] }
+    }
+}
+
+fn push_big(mut out: Vec<u8>, a: BigAssembly) {
+    out.push_byte(123u8)
+    json.push_str(mut out, b"state")
+    out.push_byte(58u8)
+    json.push_str(mut out, a.state.view_of())
+    out.push_bytes(b",\"rotations\":[")
+    for i: u64 in 0..6 {
+        if i > 0 { out.push_byte(44u8) }
+        json.push_u64(mut out, a.rotations[i].to_u64())
+    }
+    out.push_bytes(b"],\"uncertain\":")
+    json.push_str(mut out, a.uncertain.view_of())
+    out.push_bytes(b",\"alternatives\":")
+    json.push_u64(mut out, a.alternatives)
+    out.push_bytes(b",\"loose\":")
+    json.push_str(mut out, a.loose.view_of())
+    out.push_bytes(b",\"seam\":")
+    json.push_str(mut out, a.seam.view_of())
+    out.push_byte(125u8)
+}
+
+/// Six sides of n×n samples, then six up bytes. n > 9 or a short buffer writes null.
+pub fn assemble_n(input: [u8], n: u64, mut out: Vec<u8>) {
+    if n > 9 {
+        json.push_null(mut out)
+        return
+    }
+    let count = 6 * n * n * 3
+    if count + 6 > input.len() {
+        json.push_null(mut out)
+        return
+    }
+    push_big(mut out, assemble_big(n, input[0..count], input[count..count + 6]))
+}

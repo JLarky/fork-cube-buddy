@@ -1,0 +1,438 @@
+/// Jointly infer the missing camera rolls and any borderline sticker colors.
+namespace assemble
+
+pub const AROUND: [[u8; 4]; 6] = [
+    [66u8, 82u8, 70u8, 76u8],
+    [85u8, 66u8, 68u8, 70u8],
+    [85u8, 82u8, 68u8, 76u8],
+    [70u8, 82u8, 66u8, 76u8],
+    [85u8, 70u8, 68u8, 66u8],
+    [85u8, 76u8, 68u8, 82u8]
+]
+const CW: [u64; 9] = [6, 3, 0, 7, 4, 1, 8, 5, 2]
+const MARGIN: u16 = 36
+const MAX_COST: u16 = 480
+
+@derive(Copy)
+pub struct Sticker { nearest: u8, penalty: [u16; 6] }
+
+@derive(Copy)
+struct Piece { id: u64, colors: [u64; 3], n: u64, cost: u16 }
+
+struct Slot { n: u64, indices: [u64; 3], choices: Vec<Piece> }
+
+struct Search {
+    remaining: u64
+    best: u16
+    keys: Vec<[u8; 54]>
+    vals: Vec<(u16, [u8; 6])>
+    buckets: Vec<u64>
+}
+
+pub struct Assembly {
+    pub state: Vec<u8>
+    pub rotations: [u8; 6]
+    pub uncertain: Vec<u8>
+    pub alternatives: u64
+}
+
+pub fn letters(mask: u8) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..6 {
+        if (mask & (1u8 << i.to_u8())) != 0u8 { out.push(cube.FACES[i]) }
+    }
+    out
+}
+
+@inline(never) fn costs(color: classify.Color, centers: [classify.Color; 6]) -> [f32; 6] {
+    let out: [f32; 6] = [0.0f32; 6]
+    for i: u64 in 0..6 { out[i] = color.cost(centers[i]) }
+    out
+}
+
+fn nearest(cost: [f32; 6]) -> u64 {
+    let best: u64 = 0
+    for i: u64 in 1..6 {
+        if classify.total_cmp(cost[i], cost[best]) is .Less { best = i }
+    }
+    best
+}
+
+fn sticker_eq(a: Sticker, b: Sticker) -> bool {
+    if a.nearest != b.nearest { return false }
+    for i: u64 in 0..6 {
+        if a.penalty[i] != b.penalty[i] { return false }
+    }
+    true
+}
+
+fn face_eq(a: [Sticker; 9], b: [Sticker; 9]) -> bool {
+    for i: u64 in 0..9 {
+        if !sticker_eq(a[i], b[i]) { return false }
+    }
+    true
+}
+
+fn hue_delta(c: classify.Color, center: classify.Color) -> f32 {
+    std.f32.rem_euclid(c.hue - center.hue + 180.0f32, 360.0f32) - 180.0f32
+}
+
+@inline(never) fn calibrate(colors: [classify.Color; 54], centers: [classify.Color; 6]) -> [classify.Color; 6] {
+    let labels: [u64; 54] = [0u64; 54]
+    for i: u64 in 0..54 { labels[i] = nearest(costs(colors[i], centers)) }
+    let adjusted: [classify.Color; 6] = centers
+    for i: u64 in 0..6 {
+        let center = centers[i]
+        let group: Vec<classify.Color> = Vec.with_capacity<classify.Color>(54)
+        for k: u64 in 0..54 {
+            if labels[k] == i { group.push(colors[k]) }
+        }
+        if group.len() >= 5 {
+            let mid = group.len() / 2
+            group.sort_unstable_by { a, b => classify.total_cmp(hue_delta(a, center), hue_delta(b, center)) }
+            center.hue = std.f32.rem_euclid(center.hue + 0.6f32 * hue_delta(group[mid], center), 360.0f32)
+            group.sort_unstable_by { a, b => classify.total_cmp(a.saturation, b.saturation) }
+            center.saturation = center.saturation + 0.6f32 * (group[mid].saturation - center.saturation)
+        }
+        adjusted[i] = center
+    }
+    if classify.suspect_centers(adjusted) == 0u8 { adjusted } else { centers }
+}
+
+@overflow(wrap) @inline(never) fn stickers(colors: [classify.Color; 54], mut bad: u8, mut weak: u8) -> [Sticker; 54] {
+    let raw: [classify.Color; 6] = [
+        colors[4], colors[13], colors[22], colors[31], colors[40], colors[49]
+    ]
+    bad = bad | classify.suspect_centers(raw)
+    let centers = calibrate(colors, raw)
+    let baseline: f32 = 0.0f32
+    let result: [Sticker; 54] = [Sticker { nearest: 0u8, penalty: [0u16; 6] }; 54]
+    for i: u64 in 0..54 {
+        let cost = costs(colors[i], centers)
+        let label = if i % 9 == 4 { i / 9 } else { nearest(cost) }
+        let low = cost[label]
+        baseline = baseline + low
+        if colors[i].value < 40.0f32 || low > 26.0f32 * 26.0f32 {
+            bad = bad | (1u8 << (i / 9).to_u8())
+        }
+        let penalty: [u16; 6] = [65535u16; 6]
+        penalty[label] = 0u16
+        if i % 9 != 4 {
+            for j: u64 in 0..6 {
+                let margin = cost[j] - low
+                let gap = centers[j].cost(centers[label])
+                if j != label && cost[j] <= 26.0f32 * 26.0f32 && margin < std.f32.min(0.6f32 * gap, 256.0f32) {
+                    penalty[j] = std.f32.round(margin).to_u16()
+                    weak = weak | (1u8 << (i / 9).to_u8())
+                }
+            }
+        }
+        if low > 13.0f32 * 13.0f32 {
+            weak = weak | (1u8 << (i / 9).to_u8())
+        }
+        result[i] = Sticker { nearest: cube.FACES[label], penalty }
+    }
+    if baseline > 48.0f32 * 13.0f32 * 13.0f32 {
+        bad = bad | weak
+    }
+    result
+}
+
+fn cubie_len(id: u64) -> u64 { if id < 8 { 3 } else { 2 } }
+
+fn cubie_at(id: u64, k: u64) -> u64 {
+    if id < 8 { cube.CORNERS[id][k] } else { cube.EDGES[id - 8][k] }
+}
+
+fn pieces() -> ([Piece; 24], [Piece; 24]) {
+    let edges: [Piece; 24] = [Piece { id: 0, colors: [0u64; 3], n: 2, cost: 0u16 }; 24]
+    let corners: [Piece; 24] = [Piece { id: 0, colors: [0u64; 3], n: 3, cost: 0u16 }; 24]
+    let ei: u64 = 0
+    let ci: u64 = 0
+    for id: u64 in 0..20 {
+        let n = cubie_len(id)
+        for turn: u64 in 0..n {
+            let colors: [u64; 3] = [0u64; 3]
+            for k: u64 in 0..n {
+                colors[k] = cubie_at(id, (k + turn) % n) / 9
+            }
+            let piece = Piece { id, colors, n, cost: 0u16 }
+            if n == 2 { edges[ei] = piece; ei = ei + 1 } else { corners[ci] = piece; ci = ci + 1 }
+        }
+    }
+    (edges, corners)
+}
+
+@overflow(wrap) @inline(never) fn match_pieces(oriented: [Sticker; 54], mut slots: Vec<Slot>, edges: [Piece; 24], corners: [Piece; 24]) -> (u64, u8) {
+    let matched: [u8; 20] = [0u8; 20]
+    let conflicts: u8 = 0
+    for s: u64 in 0..slots.len() {
+        slots[s].choices.clear()
+        let mask: u8 = 0
+        for t: u64 in 0..slots[s].n {
+            mask = mask | (1u8 << (slots[s].indices[t] / 9).to_u8())
+        }
+        let found = false
+        let catalog = if slots[s].n == 2 { edges } else { corners }
+        for p: u64 in 0..24 {
+            let piece = catalog[p]
+            let exact = true
+            let ok = true
+            for k: u64 in 0..slots[s].n {
+                let i = slots[s].indices[k]
+                let j = piece.colors[k]
+                let pen = oriented[i].penalty[j]
+                if pen == 65535u16 { ok = false; break }
+                piece.cost = piece.cost + pen
+                exact = exact && oriented[i].nearest == cube.FACES[j]
+            }
+            if !ok { continue }
+            if exact {
+                found = true
+                let previous = matched[piece.id]
+                if previous != 0u8 { conflicts = conflicts | previous | mask }
+                matched[piece.id] = mask
+            }
+            slots[s].choices.push(piece)
+        }
+        if !found { conflicts = conflicts | mask }
+    }
+    let count: u64 = 0
+    for i: u64 in 0..20 {
+        if matched[i] != 0u8 { count = count + 1 }
+    }
+    (count, conflicts)
+}
+
+@overflow(wrap) fn hash_state(state: [u8; 54]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i: u64 in 0..54 {
+        h = (h ^ state[i].to_u64()) * 1099511628211
+    }
+    h
+}
+
+fn same_state(a: [u8; 54], b: [u8; 54]) -> bool {
+    for i: u64 in 0..54 {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+@overflow(wrap) fn put_state(mut search: Search, state: [u8; 54], pair: (u16, [u8; 6])) {
+    let mask = search.buckets.len() - 1
+    let i = hash_state(state) & mask
+    loop {
+        let slot = search.buckets[i]
+        if slot == 0 {
+            search.keys.push(state)
+            search.vals.push(pair)
+            search.buckets[i] = search.keys.len()
+            return
+        }
+        if same_state(search.keys[slot - 1], state) {
+            if pair_less(pair, search.vals[slot - 1]) { search.vals[slot - 1] = pair }
+            return
+        }
+        i = (i + 1) & mask
+    }
+}
+
+fn cmp_rolls(a: [u8; 6], b: [u8; 6]) -> Ordering {
+    for i: u64 in 0..6 {
+        if a[i] < b[i] { return .Less }
+        if a[i] > b[i] { return .Greater }
+    }
+    .Equal
+}
+
+fn pair_less(a: (u16, [u8; 6]), b: (u16, [u8; 6])) -> bool {
+    if a.0 < b.0 { return true }
+    if a.0 > b.0 { return false }
+    cmp_rolls(a.1, b.1) is .Less
+}
+
+fn cmp_keys(a: [u8; 54], b: [u8; 54]) -> Ordering {
+    for i: u64 in 0..54 {
+        if a[i] < b[i] { return .Less }
+        if a[i] > b[i] { return .Greater }
+    }
+    .Equal
+}
+
+@overflow(wrap) @inline(never) fn visit(mut search: Search, slots: Vec<Slot>, at: u64, used: u32, cost: u16, mut state: [u8; 54], rolls: [u8; 6]) {
+    if search.remaining == 0 || cost > search.best + MARGIN { return }
+    search.remaining = search.remaining - 1
+    if at == slots.len() {
+        if cube.valid(state) {
+            if cost < search.best { search.best = cost }
+            put_state(mut search, state, (cost, rolls))
+            if search.keys.len() > 4096 { search.remaining = 0 }
+        }
+        return
+    }
+    for p: u64 in 0..slots[at].choices.len() {
+        let piece = slots[at].choices[p]
+        let bit = 1u32 << piece.id.to_u32()
+        if (used & bit) == 0u32 {
+            for k: u64 in 0..slots[at].n {
+                state[slots[at].indices[k]] = cube.FACES[piece.colors[k]]
+            }
+            visit(mut search, slots, at + 1, used | bit, cost + piece.cost, mut state, rolls)
+        }
+    }
+}
+
+fn solved_draft() -> Assembly {
+    let state: Vec<u8> = []
+    for i: u64 in 0..54 { state.push(cube.SOLVED[i]) }
+    Assembly { state, rotations: [0u8; 6], uncertain: letters(63u8), alternatives: 0 }
+}
+
+fn face_of_scan(scan: [Sticker; 54], f: u64) -> [Sticker; 9] {
+    [scan[f * 9], scan[f * 9 + 1], scan[f * 9 + 2], scan[f * 9 + 3], scan[f * 9 + 4], scan[f * 9 + 5], scan[f * 9 + 6], scan[f * 9 + 7], scan[f * 9 + 8]]
+}
+
+fn roll_stickers(face: [Sticker; 9]) -> [Sticker; 9] {
+    let next: [Sticker; 9] = face
+    for k: u64 in 0..9 { next[k] = face[CW[k]] }
+    next
+}
+
+@overflow(wrap) @inline(never) pub fn assemble(samples: [u8], up: [u8]) -> Assembly {
+    if samples.len() != 162 { return solved_draft() }
+    let colors: [classify.Color; 54] = [classify.Color { hue: 0.0f32, saturation: 0.0f32, value: 0.0f32 }; 54]
+    for i: u64 in 0..54 {
+        colors[i] = classify.Color.new([samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]])
+    }
+    let bad: u8 = if up.len() == 0 || up.len() == 6 { 0u8 } else { 63u8 }
+    let weak: u8 = 0
+    let scan = stickers(colors, mut bad, mut weak)
+    let face_n: [u64; 6] = [0u64; 6]
+    let face_roll: [[u8; 4]; 6] = [[0u8; 4]; 6]
+    let face_opt: [[[Sticker; 9]; 4]; 6] = [[[Sticker { nearest: 0u8, penalty: [0u16; 6] }; 9]; 4]; 6]
+    for f: u64 in 0..6 {
+        let face = face_of_scan(scan, f)
+        let top = if f < up.len() { up[f] } else { 63u8 }
+        let hint: Option<u64> = .None
+        for n: u64 in 0..4 {
+            if AROUND[f][n] == top { hint = .Some(n) }
+        }
+        if top != 63u8 && hint is .None { bad = bad | (1u8 << f.to_u8()) }
+        for r: u64 in 0..4 {
+            let allowed = hint is .None || (hint is .Some(h) && h == r)
+            let dup = false
+            for o: u64 in 0..face_n[f] {
+                if face_eq(face_opt[f][o], face) { dup = true }
+            }
+            if allowed && !dup {
+                face_roll[f][face_n[f]] = r.to_u8()
+                face_opt[f][face_n[f]] = face
+                face_n[f] = face_n[f] + 1
+            }
+            face = roll_stickers(face)
+        }
+    }
+
+    let (edges, corners) = pieces()
+    let slots: Vec<Slot> = Vec.with_capacity<Slot>(20)
+    for id: u64 in 0..20 {
+        let n = cubie_len(id)
+        let indices: [u64; 3] = [0u64; 3]
+        for k: u64 in 0..n { indices[k] = cubie_at(id, k) }
+        slots.push(Slot { n, indices, choices: Vec.with_capacity<Piece>(24) })
+    }
+    let search = Search { remaining: 250000, best: MAX_COST, keys: [], vals: [], buckets: Vec.filled(8192, 0u64) }
+    let draft_count: u64 = 0
+    let draft_state: [u8; 54] = [0u8; 54]
+    for i: u64 in 0..54 { draft_state[i] = scan[i].nearest }
+    let draft_rolls: [u8; 6] = [0u8; 6]
+    let draft_conflicts: u8 = 0
+    let total: u64 = 1
+    for f: u64 in 0..6 { total = total * face_n[f] }
+    for index: u64 in 0..total {
+        let id = index
+        let oriented = scan
+        let rolls: [u8; 6] = [0u8; 6]
+        for f: u64 in 0..6 {
+            let pick = id % face_n[f]
+            id = id / face_n[f]
+            rolls[f] = face_roll[f][pick]
+            for k: u64 in 0..9 { oriented[f * 9 + k] = face_opt[f][pick][k] }
+        }
+        let state: [u8; 54] = [0u8; 54]
+        for i: u64 in 0..54 { state[i] = oriented[i].nearest }
+        let (count, conflicts) = match_pieces(oriented, mut slots, edges, corners)
+        if index == 0 || count > draft_count {
+            draft_count = count
+            draft_state = state
+            draft_rolls = rolls
+            draft_conflicts = conflicts
+        }
+        let ready = true
+        for s: u64 in 0..slots.len() {
+            if slots[s].choices.len() == 0 { ready = false }
+        }
+        if ready {
+            slots.sort_unstable_by { a, b => a.choices.len().cmp(b.choices.len()) }
+            visit(mut search, slots, 0, 0u32, 0u16, mut state, rolls)
+        }
+        if search.remaining == 0 { break }
+    }
+    let state = draft_state
+    let rotations = draft_rolls
+    let uncertain = if bad != 0u8 { bad } else { weak | draft_conflicts }
+    let alternatives: u64 = 0
+    if search.keys.len() > 0 {
+        let best_i: u64 = 0
+        for i: u64 in 1..search.keys.len() {
+            if pair_less(search.vals[i], search.vals[best_i]) {
+                best_i = i
+            } else if !pair_less(search.vals[best_i], search.vals[i]) {
+                if cmp_keys(search.keys[i], search.keys[best_i]) is .Less { best_i = i }
+            }
+        }
+        state = search.keys[best_i]
+        rotations = search.vals[best_i].1
+        let score = search.vals[best_i].0
+        if bad == 0u8 && score <= MAX_COST && search.remaining > 0 {
+            uncertain = 0
+            for i: u64 in 0..search.keys.len() {
+                if search.vals[i].0 <= score + MARGIN {
+                    alternatives = alternatives + 1
+                    for k: u64 in 0..54 {
+                        if search.keys[i][k] != state[k] {
+                            uncertain = uncertain | (1u8 << (k / 9).to_u8())
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if alternatives == 0 && uncertain == 0u8 { uncertain = 63u8 }
+    let state_v: Vec<u8> = Vec.with_capacity<u8>(54)
+    for i: u64 in 0..54 { state_v.push(state[i]) }
+    Assembly { state: move state_v, rotations, uncertain: letters(uncertain), alternatives }
+}
+
+fn push_assembly(mut out: Vec<u8>, a: Assembly) {
+    out.push_byte(123u8)
+    json.push_str(mut out, b"state")
+    out.push_byte(58u8)
+    json.push_str(mut out, a.state.view_of())
+    out.push_bytes(b",\"rotations\":[")
+    for i: u64 in 0..6 {
+        if i > 0 { out.push_byte(44u8) }
+        json.push_u64(mut out, a.rotations[i].to_u64())
+    }
+    out.push_bytes(b"],\"uncertain\":")
+    json.push_str(mut out, a.uncertain.view_of())
+    out.push_bytes(b",\"alternatives\":")
+    json.push_u64(mut out, a.alternatives)
+    out.push_byte(125u8)
+}
+
+/// Six sides of 3×3 samples (3 bytes each), then six bytes naming the neighbour above each picture.
+pub fn assemble_three(input: [u8], mut out: Vec<u8>) {
+    push_assembly(mut out, assemble(input[0..162], input[162..168]))
+}

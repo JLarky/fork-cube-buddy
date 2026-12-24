@@ -1,0 +1,216 @@
+/// Port of engine/src/vision/lattice/live.rs.
+namespace lattice_live
+
+pub fn find(rgba: [u8], size: u64) -> Vec<lattice.Detection> {
+    let image = lattice_regions.Image.new(rgba, size)
+    let patches = image.patches()
+    let proposals = lattice.propose(patches, image.n.to_f32())
+    let faces = lattice.select(image, patches, proposals)
+    if faces.len() < 2 {
+        let panels0: Vec<(lattice.Grid, lattice.Detection)> = []
+        for p in patches {
+            if whole(image, p) is .Some(panel) {
+                let keep = true
+                for h in faces {
+                    if !(lattice.adjacent(panel.0, h.0) && !lattice.overlap(panel.0.corners(), h.0.corners())) {
+                        keep = false
+                    }
+                }
+                if keep { panels0.push(panel) }
+            }
+        }
+        let panels = lattice.compatible(move panels0)
+        if faces.len() + panels.len() >= 2 {
+            let take = 3 - faces.len()
+            for i in 0..panels.len() {
+                if i >= take { break }
+                faces.push(panels[i])
+            }
+        }
+    }
+    if faces.len() == 0 {
+        let best_score = -1.0f32
+        let best: Option<(lattice.Grid, lattice.Detection)> = .None
+        for p in proposals {
+            if lattice_evidence.seams(image, p.grid, false) is .Some(inner) {
+                if lattice_evidence.seams(image, p.grid, true) is .Some(outer) {
+                    let score = 0.4f32 * inner + 0.2f32 * outer + 0.4f32 * p.support / 9.0f32
+                    if score >= 0.63f32 {
+                        if partial(image, p.grid, score, 6) is .Some(detection) {
+                            if detection.confidence >= best_score {
+                                best_score = detection.confidence
+                                best = Option.Some((p.grid, detection))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if best is .Some(face) { faces.push(face) }
+    }
+    if faces.len() > 0 && faces.len() < 3 {
+        if neighbor(image, patches, faces[0].0, faces) is .Some(next) {
+            faces.push(next)
+        }
+    }
+    let out: Vec<lattice.Detection> = []
+    for face in faces { out.push(face.1) }
+    out
+}
+
+priv fn plausible(g: lattice.Grid, third: lattice.V) -> bool {
+    let xx = 0.0f32
+    let yy = 0.0f32
+    let xy = 0.0f32
+    let axes: [lattice.V; 3] = [g.a, g.b, third]
+    for v in axes {
+        xx = xx + v.x * v.x
+        yy = yy + v.y * v.y
+        xy = xy + v.x * v.y
+    }
+    lattice_math.powi2(xx - yy) + 4.0f32 * xy * xy < 0.18f32 * lattice_math.powi2(xx + yy)
+}
+
+priv fn neighbor(image: lattice_regions.Image, patches: Vec<lattice_regions.Patch>, g: lattice.Grid, faces: Vec<(lattice.Grid, lattice.Detection)>) -> Option<(lattice.Grid, lattice.Detection)> {
+    let best = 0.0f32
+    let result: Option<(lattice.Grid, lattice.Detection)> = .None
+    let depth = g.depth()
+    let dirs: [lattice.V; 4] = [
+        lattice.V { x: 1.0f32, y: 0.0f32 },
+        lattice.V { x: 0.0f32, y: 1.0f32 },
+        lattice.V { x: -1.0f32, y: 0.0f32 },
+        lattice.V { x: 0.0f32, y: -1.0f32 },
+    ]
+    for edge in 0..4 {
+        if depth[edge] < -0.035f32 { continue }
+        let t = dirs[edge]
+        let origin = lattice.mul(lattice.V { x: t.y, y: -t.x }, 1.5f32)
+        let mid = g.at(origin)
+        let p = (t.x * g.p + t.y * g.q) / (1.0f32 - 1.5f32 * depth[edge])
+        let a = lattice.mul(lattice.sub(g.at(lattice.add(origin, t)), mid), 1.0f32 + p)
+        for patch in patches {
+            let d = lattice.sub(patch.c, mid)
+            if lattice.cross(a, d) >= 0.0f32 { continue }
+            for i in 0..6 {
+                let cell = lattice.cell(i)
+                let u = cell.x
+                let y = cell.y
+                let v = 1.5f32 - y
+                let q = 0.045f32
+                let b = lattice.mul(lattice.sub(lattice.mul(d, 1.0f32 + p * u + q * v), lattice.mul(a, u)), 1.0f32 / v)
+                if !plausible(g, b) { continue }
+                let scale = 1.0f32 / (1.0f32 + q * 1.5f32)
+                let offset = lattice.mul(b, 1.5f32 * scale)
+                let h = lattice.Grid {
+                    c: lattice.add(mid, offset)
+                    a: lattice.mul(lattice.sub(a, lattice.mul(offset, p)), scale)
+                    b: lattice.mul(lattice.sub(lattice.mul(offset, q), b), scale)
+                    p: p * scale
+                    q: -q * scale
+                }
+                if !h.valid(image.n.to_f32()) || !patch.fits(h, lattice.cell(i)) { continue }
+                let hits = lattice.assign(h, patches, 0.24f32)
+                let support = 0.0f32
+                for j in 0..9 {
+                    if hits[j] is .Some(hit) {
+                        support = support + (1.0f32 - 12.0f32 * lattice.sq(lattice.sub(h.inverse(hit.c), lattice.cell(j))))
+                    }
+                }
+                if support < 3.2f32 || support <= best { continue }
+                let clash = false
+                for other in faces {
+                    if lattice.overlap(other.0.corners(), h.corners()) { clash = true }
+                }
+                if clash { continue }
+                let .Some(inner) = lattice_evidence.seams(image, h, false) else { continue }
+                let score = support * inner
+                if score <= best { continue }
+                let confidence = std.f32.min(0.54f32 + 0.22f32 * inner + 0.025f32 * support, 0.9f32)
+                if partial(image, h, confidence, 4) is .Some(det) {
+                    best = score
+                    result = Option.Some((h, det))
+                }
+            }
+        }
+    }
+    result
+}
+
+@overflow(wrap)
+pub fn partial(image: lattice_regions.Image, g: lattice.Grid, confidence: f32, minimum: u64) -> Option<lattice.Detection> {
+    let colors: [[u8; 3]; 9] = [[0; 3]; 9]
+    let points: [[f32; 2]; 9] = [[0.0f32; 2]; 9]
+    for j in 0..9 {
+        let xy = g.at(lattice.cell(j))
+        let mapped = lattice.add(image.offset, lattice.mul(xy, image.scale))
+        points[j] = [mapped.x, mapped.y]
+        if std.f32.min(xy.x, xy.y) < 2.0f32 || std.f32.max(xy.x, xy.y) > image.n.to_f32() - 3.0f32 { continue }
+        if lattice_evidence.sample(image, g, j) is .Some(sampled) {
+            if sampled.1 >= 0.76f32 || j == 4 { colors[j] = sampled.0 }
+        }
+    }
+    let known: u64 = 0
+    for c in colors { if c[0] != 0 || c[1] != 0 || c[2] != 0 { known = known + 1 } }
+    if (colors[4][0] == 0 && colors[4][1] == 0 && colors[4][2] == 0) || known < minimum { return .None }
+    Option.Some(lattice.Detection { colors, points, confidence })
+}
+
+priv fn brightness(rgb: [u8; 3]) -> i32 {
+    rgb[0].to_i32() + rgb[1].to_i32() + rgb[2].to_i32()
+}
+
+@overflow(wrap)
+priv fn whole(image: lattice_regions.Image, patch: lattice_regions.Patch) -> Option<(lattice.Grid, lattice.Detection)> {
+    let (a, b) = patch.axes()
+    let span = std.f32.sqrt(lattice.sq(a) + lattice.sq(b))
+    if (span + 5.0f32) / 3.0f32 < 0.044f32 * image.n.to_f32() { return .None }
+    let pitch = (1.0f32 + 5.0f32 / span) / 3.0f32
+    let best = 0.68f32
+    let result: Option<lattice.Grid> = .None
+    for i in 0..24 {
+        let angle = (i.to_i64() - 12).to_f32() * f32_pi() / 48.0f32
+        let (s, c) = lattice_math.sincosf(angle)
+        let g = lattice.Grid {
+            c: patch.c
+            a: lattice.mul(lattice.add(lattice.mul(a, c), lattice.mul(b, s)), pitch)
+            b: lattice.mul(lattice.sub(lattice.mul(b, c), lattice.mul(a, s)), pitch)
+            p: 0.0f32
+            q: 0.0f32
+        }
+        if !g.valid(image.n.to_f32()) { continue }
+        if lattice_evidence.seams(image, g, true) is .Some(score) {
+            if score > best {
+                best = score
+                result = Option.Some(g)
+            }
+        }
+    }
+    let .Some(g0) = result else { return .None }
+    let g = g0.upright()
+    let .Some(d) = partial(image, g, 0.6f32 + 0.25f32 * best, 9) else { return .None }
+    let reference = d.colors[0]
+    for rgb in d.colors {
+        if lattice.difference(rgb, reference) > 40 { return .None }
+    }
+    let gaps: u64 = 0
+    let corners: [u64; 4] = [0, 2, 6, 8]
+    for corner in corners {
+        let uv = lattice.mul(lattice.cell(corner), 0.5f32)
+        let threshold = brightness(d.colors[corner]) - 3 * 14
+        let found = false
+        for i in 0..11 {
+            for j in 0..11 {
+                let rgb = image.at(g.at(lattice.add(uv, lattice.mul(lattice.V { x: (i.to_i64() - 5).to_f32(), y: (j.to_i64() - 5).to_f32() }, 0.04f32))))
+                if brightness(rgb) <= threshold {
+                    gaps = gaps + 1
+                    found = true
+                    break
+                }
+            }
+            if found { break }
+        }
+    }
+    if gaps >= 3 { Option.Some((g, d)) } else { .None }
+}
+
+priv fn f32_pi() -> f32 { std.f32.from_bits(0x40490fdbu32) }

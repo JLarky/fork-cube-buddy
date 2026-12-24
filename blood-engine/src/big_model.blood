@@ -1,0 +1,706 @@
+/// Port of cube-buddy's 7x7 reduction (big.rs, pieces.rs, table.rs, search.rs).
+namespace big;
+
+pub const FACES: [u8] = b"URFDLB"
+
+@overflow(wrap) pub fn bit(mask: u64, i: u64) -> bool { mask >> i & 1 == 1 }
+
+// ── any NxNxN cube as stickers ─────────────────────────────────────────────
+
+pub struct Big { n: u64, len: u64, spots: Vec<[i64; 6]>, turns: Vec<u16> }
+
+@overflow(wrap) pub fn Big.new(n: u64) -> Big {
+    assert n >= 2 && n <= 9
+    let normals: [[i64; 3]; 6] = [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0], [-1, 0, 0], [0, 0, -1]]
+    let m = n.to_i64() - 1
+    let spots: Vec<[i64; 6]> = []
+    for f: u64 in 0..6 {
+        for row: u64 in 0..n {
+            for col: u64 in 0..n {
+                let r = row.to_i64()
+                let c = col.to_i64()
+                let p: [i64; 3] = [m - c, m - r, 0]
+                if f == 0 { p = [c, m, r] }
+                if f == 1 { p = [m, m - r, m - c] }
+                if f == 2 { p = [c, m - r, m] }
+                if f == 3 { p = [c, 0, m - r] }
+                if f == 4 { p = [0, m - r, c] }
+                spots.push([2 * p[0] - m, 2 * p[1] - m, 2 * p[2] - m, normals[f][0], normals[f][1], normals[f][2]])
+            }
+        }
+    }
+    let len = 6 * n * n
+    let turns: Vec<u16> = Vec.with_capacity<u16>(len * 6 * n)
+    for f: u64 in 0..6 {
+        let k: u64 = 0
+        while normals[f][k] == 0 { k += 1 }
+        let sign = normals[f][k]
+        let i = (k + 1) % 3
+        let j = (k + 2) % 3
+        for d: u64 in 0..n {
+            let layer = sign * (m - 2 * d.to_i64())
+            for s: u64 in 0..len {
+                let from = spots[s]
+                let to = from
+                if from[k] == layer {
+                    for part: u64 in 0..2 {
+                        to[part * 3 + i] = sign * from[part * 3 + j]
+                        to[part * 3 + j] = -(sign * from[part * 3 + i])
+                    }
+                }
+                let at: u64 = 0
+                while !same6(spots[at], to) { at += 1 }
+                turns.push(at.to_u16())
+            }
+        }
+    }
+    Big { n, len, spots: move spots, turns: move turns }
+}
+
+@overflow(wrap) fn same6(a: [i64; 6], b: [i64; 6]) -> bool {
+    for i: u64 in 0..6 { if a[i] != b[i] { return false } }
+    true
+}
+
+@overflow(wrap) pub fn Big.image(b: Big, face: u64, depth: u64, i: u64) -> u64 {
+    b.turns[(face * b.n + depth) * b.len + i].to_u64()
+}
+@overflow(wrap) pub fn Big.at(b: Big, face: u64, row: u64, col: u64) -> u64 { (face * b.n + row) * b.n + col }
+pub fn Big.n(b: Big) -> u64 { b.n }
+pub fn Big.len(b: Big) -> u64 { b.len }
+
+/// Codes: face * 3 + quarters - 1, plus 18 per kind: outer, two layers, three
+/// layers, the second layer alone, the third layer alone.
+@overflow(wrap) pub fn Big.apply(b: Big, state: Vec<u8>, path: Vec<u8>) -> Vec<u8> {
+    let now = state.clone()
+    for code in path {
+        let t = code.to_u64()
+        let kind = t / 18
+        let lo: u64 = if kind < 3 { 0 } else { kind - 2 }
+        let hi: u64 = if kind < 3 { kind } else { kind - 2 }
+        for d: u64 in lo..=hi {
+            for _: u64 in 0..=(t % 3) {
+                let before = now.clone()
+                for i: u64 in 0..b.len { now[b.image(t % 18 / 3, d, i)] = before[i] }
+            }
+        }
+    }
+    now
+}
+
+pub fn Big.solved(b: Big) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(b.len)
+    for f: u64 in 0..6 {
+        for _: u64 in 0..(b.n * b.n) { out.push(FACES[f]) }
+    }
+    out
+}
+
+pub fn Big.place(b: Big, i: u64) -> (u64, u64, u64) {
+    let nn = b.n * b.n
+    (i / nn, i % nn / b.n, i % b.n)
+}
+
+/// Facelets where every piece of an odd cube also exists on a 3x3.
+pub fn Big.skeleton(b: Big) -> [u64; 54] {
+    let ends: [u64; 3] = [0, b.n / 2, b.n - 1]
+    let out: [u64; 54] = [0u64; 54]
+    for i: u64 in 0..54 { out[i] = b.at(i / 9, ends[i % 9 / 3], ends[i % 3]) }
+    out
+}
+
+@overflow(wrap) fn Big.turn_layers(b: Big, mut state: Vec<u8>, face: u64, layers: Vec<u64>, count: u64) {
+    for _: u64 in 0..(count % 4) {
+        for d in layers {
+            let before = state.clone()
+            for i: u64 in 0..b.len { state[b.image(face, d, i)] = before[i] }
+        }
+    }
+}
+
+fn is_digit(c: u8) -> bool { c >= 48 && c <= 57 }
+fn is_space(c: u8) -> bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+fn face_index(letter: u8) -> Option<u64> {
+    for f: u64 in 0..6 { if FACES[f] == letter { return .Some(f) } }
+    .None
+}
+
+/// WCA notation: R, R', R2, Rw, 3Rw, 3R, and x/y/z. None on a bad move.
+pub fn Big.apply_moves(b: Big, state: Vec<u8>, moves: Vec<u8>) -> Option<Vec<u8>> {
+    if state.len() != b.len { return .None }
+    let s = state.clone()
+    let i: u64 = 0
+    while i < moves.len() {
+        while i < moves.len() && is_space(moves[i]) { i += 1 }
+        if i >= moves.len() { break }
+        let start = i
+        while i < moves.len() && !is_space(moves[i]) { i += 1 }
+        let token = moves.view_of()[start..i]
+        let digits: u64 = 0
+        while digits < token.len() && is_digit(token[digits]) { digits += 1 }
+        let count: Option<u64> = if digits > 0 {
+            let n: u64 = 0
+            for k: u64 in 0..digits {
+                n = n * 10 + (token[k] - 48).to_u64()
+                if n > 99 { return .None }
+            }
+            .Some(n)
+        } else { .None }
+        if digits >= token.len() { return .None }
+        let letter = token[digits]
+        let rest = token[(digits + 1)..]
+        let wide = rest.len() > 0 && rest[0] == 119
+        let tail = if wide { rest[1..] } else { rest }
+        let times: u64 = 0
+        if tail.len() == 0 { times = 1 }
+        else if tail.len() == 1 && tail[0] == 39 { times = 3 }
+        else if tail.len() == 1 && tail[0] == 50 { times = 2 }
+        else if tail.len() == 2 && tail[0] == 50 && tail[1] == 39 { times = 2 }
+        else { return .None }
+        let face: u64 = 0
+        let layers: Vec<u64> = []
+        if letter == 120 || letter == 121 || letter == 122 {
+            face = [1u64, 0, 2][(letter - 120).to_u64()]
+            for d: u64 in 0..b.n { layers.push(d) }
+        } else {
+            let found = face_index(letter)
+            if found is .None { return .None }
+            if found is .Some(f) { face = f }
+            if wide {
+                if count is .Some(k) {
+                    if k == 0 { return .None }
+                    for d: u64 in 0..k { layers.push(d) }
+                } else {
+                    layers.push(0)
+                    layers.push(1)
+                }
+            } else if count is .Some(k) {
+                if k == 0 { return .None }
+                layers.push(k - 1)
+            } else {
+                layers.push(0)
+            }
+        }
+        for d in layers { if d >= b.n { return .None } }
+        b.turn_layers(mut s, face, layers, times)
+    }
+    .Some(s)
+}
+
+fn uf_root(mut parent: Vec<u64>, i: u64) -> u64 {
+    let at = i
+    while parent[at] != at {
+        parent[at] = parent[parent[at]]
+        at = parent[at]
+    }
+    at
+}
+
+/// Facelets that can trade places by turning any layer except the middle of an odd cube.
+pub fn Big.orbits(b: Big) -> Vec<Vec<u64>> {
+    let parent: Vec<u64> = []
+    for i: u64 in 0..b.len { parent.push(i) }
+    for face: u64 in 0..6 {
+        for d: u64 in 0..(b.n / 2) {
+            for from: u64 in 0..b.len {
+                let to = b.image(face, d, from)
+                let a = uf_root(mut parent, from)
+                let c = uf_root(mut parent, to)
+                parent[a] = c
+            }
+        }
+    }
+    let groups: Vec<Vec<u64>> = []
+    let seen: Vec<u64> = Vec.filled(b.len, b.len)
+    for i: u64 in 0..b.len {
+        let r = uf_root(mut parent, i)
+        if seen[r] == b.len {
+            seen[r] = groups.len()
+            groups.push([])
+        }
+        groups[seen[r]].push(i)
+    }
+    groups
+}
+
+fn same_spot(a: [i64; 6], b: [i64; 6]) -> bool {
+    a[0] == b[0] && a[1] == b[1] && a[2] == b[2]
+}
+
+/// Facelets of the same piece, listed once by lowest facelet.
+pub fn Big.pieces(b: Big) -> Vec<Vec<u64>> {
+    let result: Vec<Vec<u64>> = []
+    let done: Vec<bool> = Vec.filled(b.len, false)
+    for i: u64 in 0..b.len {
+        if done[i] { continue }
+        let piece: Vec<u64> = []
+        for j: u64 in 0..b.len {
+            if same_spot(b.spots[j], b.spots[i]) { piece.push(j) }
+        }
+        for j in piece { done[j] = true }
+        result.push(piece)
+    }
+    result
+}
+
+// ── the 5x5x5 as pieces in 24 slots per kind ───────────────────────────────
+
+/// Where each slot goes; or, as a state, what is in each slot.
+@derive(Copy)
+pub struct Map { x: [u8; 24], t: [u8; 24], w: [u8; 24], m: [u8; 24] }
+
+@derive(Copy)
+pub struct Sym { slots: Map, faces: [u8; 6], turns: [u8; 36], inverse: u8 }
+
+pub struct Geometry {
+    big: Big
+    turns: Vec<Map>
+    syms: Vec<Sym>
+    partner: [u8; 24]
+    x: [u64; 24]
+    t: [u64; 24]
+    w: [[u64; 2]; 24]
+    m: [[u64; 2]; 24]
+}
+
+@overflow(wrap) fn spots(big: Big, at: [[u64; 2]; 4]) -> [u64; 24] {
+    let out: [u64; 24] = [0u64; 24]
+    for i: u64 in 0..24 { out[i] = big.at(i / 4, at[i % 4][0], at[i % 4][1]) }
+    out
+}
+
+@overflow(wrap) fn slot(list: [u64; 24], facelet: u64) -> u64 {
+    let i: u64 = 0
+    while list[i] != facelet { i += 1 }
+    i
+}
+
+/// The other sticker of a two-sticker piece.
+@overflow(wrap) fn other(big: Big, i: u64) -> u64 {
+    let j: u64 = 0
+    loop {
+        if j != i && big.spots[j][0] == big.spots[i][0] && big.spots[j][1] == big.spots[i][1] && big.spots[j][2] == big.spots[i][2] { break j }
+        j += 1
+    }
+}
+
+@overflow(wrap) fn map_of(go: Vec<u64>, x: [u64; 24], t: [u64; 24], w: [[u64; 2]; 24], m: [[u64; 2]; 24]) -> Map {
+    let out = Map { x: [0u8; 24], t: [0u8; 24], w: [0u8; 24], m: [0u8; 24] }
+    for i: u64 in 0..24 {
+        out.x[i] = slot(x, go[x[i]]).to_u8()
+        out.t[i] = slot(t, go[t[i]]).to_u8()
+        let j = go[w[i][0]]
+        let p: u64 = 0
+        while w[p][0] != j && w[p][1] != j { p += 1 }
+        out.w[i] = p.to_u8()
+        let q: u64 = 0
+        while m[q][0] != go[m[i][0]] { q += 1 }
+        out.m[i] = q.to_u8()
+    }
+    out
+}
+
+@overflow(wrap) pub fn Geometry.new() -> Geometry {
+    let big = Big.new(5)
+    let x = spots(big, [[1, 1], [1, 3], [3, 1], [3, 3]])
+    let t = spots(big, [[1, 2], [2, 1], [2, 3], [3, 2]])
+    let sides = spots(big, [[0, 2], [2, 0], [2, 4], [4, 2]])
+    let left = spots(big, [[0, 1], [1, 0], [1, 4], [4, 1]])
+    let right = spots(big, [[0, 3], [3, 0], [3, 4], [4, 3]])
+    // The wing orbit of left[0].
+    let lead: Vec<bool> = Vec.filled(150, false)
+    let queue: Vec<u64> = [left[0]]
+    lead[left[0]] = true
+    let head: u64 = 0
+    while head < queue.len() {
+        let i = queue[head]
+        head += 1
+        for f: u64 in 0..6 {
+            for d: u64 in 0..2 {
+                let j = big.image(f, d, i)
+                if !lead[j] { lead[j] = true; queue.push(j) }
+            }
+        }
+    }
+    let w: [[u64; 2]; 24] = [[0u64; 2]; 24]
+    let m: [[u64; 2]; 24] = [[0u64; 2]; 24]
+    for i: u64 in 0..24 {
+        let a = if lead[left[i]] { left[i] } else { right[i] }
+        w[i] = [a, other(big, a)]
+        m[i] = [sides[i], other(big, sides[i])]
+    }
+    let partner: [u8; 24] = [0u8; 24]
+    for i: u64 in 0..24 { partner[i] = slot(sides, m[i][1]).to_u8() }
+    let turns: Vec<Map> = []
+    for turn: u64 in 0..36 {
+        let go: Vec<u64> = []
+        for i: u64 in 0..150 {
+            let j = i
+            for _: u64 in 0..=(turn % 3) {
+                for d: u64 in 0..=(turn / 18) { j = big.image(turn % 18 / 3, d, j) }
+            }
+            go.push(j)
+        }
+        turns.push(map_of(go, x, t, w, m))
+    }
+    let mirror: [u64; 6] = [0, 4, 2, 3, 1, 5]
+    let lift: [u64; 6] = [0, 1, 1, 1, 2, 2]
+    let times: [u64; 6] = [0, 1, 2, 3, 1, 3]
+    let syms: Vec<Sym> = []
+    for code: u64 in 0..48 {
+        let go: Vec<u64> = []
+        for start: u64 in 0..150 {
+            let i = start
+            if code % 2 == 1 { i = big.at(mirror[i / 25], i % 25 / 5, 4 - i % 5) }
+            for _: u64 in 0..times[code / 8] { for d: u64 in 0..5 { i = big.image(lift[code / 8], d, i) } }
+            for _: u64 in 0..(code / 2 % 4) { for d: u64 in 0..5 { i = big.image(0, d, i) } }
+            go.push(i)
+        }
+        let faces: [u8; 6] = [0u8; 6]
+        for f: u64 in 0..6 { faces[f] = (go[big.at(f, 2, 2)] / 25).to_u8() }
+        let after: [u8; 36] = [0u8; 36]
+        for k: u64 in 0..36 {
+            let power = if code % 2 == 1 { 2 - k % 3 } else { k % 3 }
+            after[k] = (k / 18 * 18 + faces[k % 18 / 3].to_u64() * 3 + power).to_u8()
+        }
+        syms.push(Sym { slots: map_of(go, x, t, w, m), faces, turns: after, inverse: 0u8 })
+    }
+    for a: u64 in 0..48 {
+        let b: u64 = 0
+        loop {
+            let undoes = true
+            for i: u64 in 0..24 {
+                if syms[b].slots.m[syms[a].slots.m[i].to_u64()].to_u64() != i { undoes = false }
+            }
+            if undoes { break }
+            b += 1
+        }
+        syms[a].inverse = b.to_u8()
+    }
+    Geometry { big: move big, turns: move turns, syms: move syms, partner, x, t, w, m }
+}
+
+@overflow(wrap) fn home(list: [[u64; 2]; 24], a: u64, b: u64) -> u8 {
+    let i: u64 = 0
+    while list[i][0] / 25 != a || list[i][1] / 25 != b { i += 1 }
+    i.to_u8()
+}
+
+@overflow(wrap) fn face_of(c: u8) -> u64 {
+    let f: u64 = 0
+    while FACES[f] != c { f += 1 }
+    f
+}
+
+@overflow(wrap) pub fn Geometry.parse(g: Geometry, s: Vec<u8>) -> Map {
+    let out = Map { x: [0u8; 24], t: [0u8; 24], w: [0u8; 24], m: [0u8; 24] }
+    for i: u64 in 0..24 {
+        out.x[i] = face_of(s[g.x[i]]).to_u8()
+        out.t[i] = face_of(s[g.t[i]]).to_u8()
+        out.w[i] = home(g.w, face_of(s[g.w[i][0]]), face_of(s[g.w[i][1]]))
+        out.m[i] = home(g.m, face_of(s[g.m[i][0]]), face_of(s[g.m[i][1]]))
+    }
+    out
+}
+
+@overflow(wrap) pub fn Geometry.turn(g: Geometry, p: Map, turn: u64) -> Map {
+    let to = g.turns[turn]
+    let q = p
+    for i: u64 in 0..24 {
+        q.x[to.x[i].to_u64()] = p.x[i]
+        q.t[to.t[i].to_u64()] = p.t[i]
+        q.w[to.w[i].to_u64()] = p.w[i]
+        q.m[to.m[i].to_u64()] = p.m[i]
+    }
+    q
+}
+
+@overflow(wrap) pub fn Geometry.view(g: Geometry, p: Map, sym: u64) -> Map {
+    let s = g.syms[sym]
+    let q = p
+    for i: u64 in 0..24 {
+        q.x[s.slots.x[i].to_u64()] = s.faces[p.x[i].to_u64()]
+        q.t[s.slots.t[i].to_u64()] = s.faces[p.t[i].to_u64()]
+        q.w[s.slots.w[i].to_u64()] = s.slots.w[p.w[i].to_u64()]
+        q.m[s.slots.m[i].to_u64()] = s.slots.m[p.m[i].to_u64()]
+    }
+    q
+}
+
+@overflow(wrap) pub fn Geometry.compose(g: Geometry, a: u64, b: u64) -> u64 {
+    let c: u64 = 0
+    loop {
+        let same = true
+        for i: u64 in 0..24 {
+            if g.syms[c].slots.m[i] != g.syms[b].slots.m[g.syms[a].slots.m[i].to_u64()] { same = false }
+        }
+        if same { break c }
+        c += 1
+    }
+}
+
+// ── tables ─────────────────────────────────────────────────────────────────
+
+/// Subsets of 24 slots as bits, moved three bytes at once.
+pub struct Mover { to: [u32; 768] }
+
+@overflow(wrap) pub fn Mover.new(to: [u8; 24]) -> Mover {
+    let out: [u32; 768] = [0u32; 768]
+    for k: u64 in 0..3 {
+        for byte: u64 in 0..256 {
+            let mask: u64 = 0
+            for b: u64 in 0..8 { if bit(byte, b) { mask = mask | 1u64 << to[8 * k + b].to_u64() } }
+            out[k * 256 + byte] = mask.to_u32()
+        }
+    }
+    Mover { to: out }
+}
+
+@inline
+@overflow(wrap) pub fn Mover.go(m: Mover, mask: u32) -> u32 {
+    let i = mask.to_u64()
+    m.to[i & 255] | m.to[256 + (i >> 8 & 255)] | m.to[512 + (i >> 16 & 255)]
+}
+
+@overflow(wrap) pub fn choose(n: u64, k: u64) -> u64 {
+    if n < k { return 0 }
+    let r: u64 = 1
+    for i: u64 in 0..k { r = r * (n - i) / (i + 1) }
+    r
+}
+
+pub struct Rank { sum: Vec<u32> }
+
+@overflow(wrap) pub fn Rank.new() -> Rank {
+    let sum: Vec<u32> = Vec.with_capacity<u32>(13 * 768)
+    for before: u64 in 0..13 {
+        for k: u64 in 0..3 {
+            for byte: u64 in 0..256 {
+                let total: u64 = 0
+                let i: u64 = 0
+                for b: u64 in 0..8 {
+                    if bit(byte, b) { total += choose(8 * k + b, before + i + 1); i += 1 }
+                }
+                sum.push(total.to_u32())
+            }
+        }
+    }
+    Rank { sum: move sum }
+}
+
+@inline
+@overflow(wrap) pub fn Rank.of(r: Rank, mask: u32) -> u64 {
+    let i = mask.to_u64()
+    let one = (i & 0xff).popcount()
+    let two = (i & 0xffff).popcount()
+    r.sum[i & 255].to_u64() + r.sum[one * 768 + 256 + (i >> 8 & 255)].to_u64() + r.sum[two * 768 + 512 + (i >> 16 & 255)].to_u64()
+}
+
+/// All subsets of the 24 slots with k members, in the order of their rank.
+@overflow(wrap) pub fn subsets(k: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let next: u64 = (1u64 << k) - 1
+    while next < 1u64 << 24 {
+        out.push(next.to_u32())
+        let low = 1u64 << next.trailing_zeros()
+        let ripple = next + low
+        next = ripple | ((next ^ ripple) >> 2) / low
+    }
+    out
+}
+
+@overflow(wrap) pub fn rank_perm(p: [u8; 8], n: u64) -> u64 {
+    let r: u64 = 0
+    for i: u64 in 0..n {
+        let less: u64 = 0
+        for j: u64 in (i + 1)..n { if p[j] < p[i] { less += 1 } }
+        r = r * (n - i) + less
+    }
+    r
+}
+
+@overflow(wrap) pub fn perm(rank: u64, n: u64) -> [u8; 8] {
+    let digits: [u64; 8] = [0u64; 8]
+    let rest = rank
+    for k: u64 in 1..=n {
+        digits[n - k] = rest % k
+        rest = rest / k
+    }
+    let left: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    let out: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..n {
+        out[i] = left[digits[i]]
+        for j: u64 in digits[i]..7 { left[j] = left[j + 1] }
+    }
+    out
+}
+
+/// States that look the same from another side share a class.
+pub struct Classes { of: Vec<u32>, chosen: Vec<u32>, still: Vec<u32> }
+
+@overflow(wrap) pub fn Classes.new(states: u64, inverse: Vec<u64>, look: (u64, u64) -> u64) -> Classes {
+    let of: Vec<u32> = Vec.filled(states, 0xffffffffu32)
+    let chosen: Vec<u32> = []
+    let still: Vec<u32> = []
+    for i: u64 in 0..states {
+        if of[i] != 0xffffffffu32 { continue }
+        let same: u64 = 0
+        let class = chosen.len() << 5
+        for s: u64 in 0..inverse.len() {
+            let j = look(i, s)
+            if j == i { same = same | 1u64 << s }
+            of[j] = (class | inverse[s]).to_u32()
+        }
+        of[i] = class.to_u32()
+        chosen.push(i.to_u32())
+        still.push(same.to_u32())
+    }
+    Classes { of: move of, chosen: move chosen, still: move still }
+}
+
+/// Distances modulo 3 in two bits; 3 stands for more than `known`.
+pub struct Table { cells: Vec<u8>, known: u64 }
+
+/// The neighbours of a state in one of an owner's tables.
+pub trait Around { fn around(p: Self, which: u64, i: u64, mut out: Vec<u64>); }
+
+pub fn Table.none() -> Table { Table { cells: [], known: 0 } }
+
+pub fn Table.build<P: Around>(p: P, which: u64, size: u64, known: u64, goals: Vec<u64>) -> Table {
+    let t = Table { cells: Vec.filled((size + 3) / 4, 255u8), known }
+    let now: Vec<u32> = []
+    for i in goals { claim(mut t, i, 0); now.push(i.to_u32()) }
+    let near: Vec<u64> = []
+    for depth: u64 in 1..=known {
+        let after: Vec<u32> = []
+        for i in now {
+            near.clear()
+            p.around(which, i.to_u64(), mut near)
+            for j in near {
+                if claim(mut t, j, depth) && depth < known { after.push(j.to_u32()) }
+            }
+        }
+        now = move after
+    }
+    t
+}
+
+@inline
+@overflow(wrap) fn claim(mut t: Table, i: u64, depth: u64) -> bool {
+    let shift = (i & 3) * 2
+    let cell = t.cells[i >> 2].to_u64()
+    if cell >> shift & 3 != 3 { return false }
+    t.cells[i >> 2] = (cell ^ (3 - depth % 3) << shift).to_u8()
+    true
+}
+
+@inline
+@overflow(wrap) pub fn Table.remainder(t: Table, i: u64) -> u64 { t.cells[i >> 2].to_u64() >> ((i & 3) * 2) & 3 }
+
+/// Distance of a neighbour of a state at distance `near`.
+@inline
+@overflow(wrap) pub fn Table.step(t: Table, i: u64, near: u64) -> u64 {
+    let code = t.remainder(i)
+    if code == 3 { t.known + 1 } else { near + (code + 4 - near % 3) % 3 - 1 }
+}
+
+@overflow(wrap) pub fn Table.far<P: Around>(t: Table, p: P, which: u64, start: u64) -> u64 {
+    let i = start
+    let code = t.remainder(i)
+    if code == 3 { return t.known + 1 }
+    let steps: u64 = 0
+    let near: Vec<u64> = []
+    loop {
+        let want = (code + 2) % 3
+        near.clear()
+        p.around(which, i, mut near)
+        let found = false
+        for j in near {
+            if t.remainder(j) == want { i = j; found = true; break }
+        }
+        if !found { break steps }
+        code = want
+        steps += 1
+    }
+}
+
+// ── the search all phases share ────────────────────────────────────────────
+
+@derive(Copy)
+pub struct Root<N> { from: u64, far: u64, node: N }
+
+pub trait Phase<N> {
+    fn count(p: Self) -> u64;
+    fn code(p: Self, k: u64) -> u64;
+    /// The next state, or how many turns too far it is.
+    fn step(p: Self, node: N, k: u64, left: u64) -> Result<N, u64>;
+}
+
+pub struct Candidate { pieces: Map, seen: u64, route: Vec<u8>, ends: [u8; 5] }
+
+pub struct Search { path: Vec<u8>, nodes: u64, limit: u64, keep: u64, index: u64, results: Vec<Candidate> }
+
+@inline
+@overflow(wrap) fn follows(path: Vec<u8>, turn: u64) -> bool {
+    if path.len() == 0 { return true }
+    let last = path[path.len() - 1].to_u64()
+    last / 3 % 3 != turn / 3 % 3 || last / 3 < turn / 3
+}
+
+/// Try every way to the goal in exactly `left` turns. True if stopped.
+@overflow(wrap) pub fn run<N: std.Copy, P: Phase<N>>(mut s: Search, p: P, g: Geometry, from: Candidate, node: N, left: u64) -> bool {
+    if left == 0 {
+        accept(mut s, g, from)
+        return s.results.len() >= s.keep
+    }
+    let count = p.count()
+    let k: u64 = 0
+    while k < count {
+        let turn = p.code(k)
+        k += 1
+        if !follows(s.path, turn) { continue }
+        s.nodes += 1
+        match p.step(node, k - 1, left - 1) {
+            .Ok(next) => {
+                s.path.push(turn.to_u8())
+                if run(mut s, p, g, from, next, left - 1) { return true }
+                s.path.truncate(s.path.len() - 1)
+            }
+            .Err(over) => {
+                // More or less of the same turn is one turn away from here.
+                if over >= 2 { while k < count && p.code(k) / 3 == turn / 3 { k += 1 } }
+            }
+        }
+    }
+    s.results.len() > 0 && s.nodes > s.limit
+}
+
+/// Search from all candidates at once, shortest total first.
+@overflow(wrap) pub fn phase<N: std.Copy, P: Phase<N>>(p: P, g: Geometry, now: Vec<Candidate>, roots: Vec<Root<N>>, index: u64, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
+    let order: Vec<u64> = []
+    for i: u64 in 0..roots.len() {
+        let len = now[roots[i].from].route.len()
+        order.push((len + roots[i].far) << 40 | len << 32 | i)
+    }
+    order.sort()
+    let s = Search { path: [], nodes: 0, limit: nodes * 1000000, keep, index, results: [] }
+    if order.len() == 0 { return s.results }
+    let total = order[0] >> 40
+    let stop = false
+    while total < shortest && !stop {
+        for key in order {
+            if key >> 40 > total { break }
+            let i = key & 0xffffffff
+            let from = roots[i].from
+            s.path.clear()
+            if run(mut s, p, g, now[from], roots[i].node, total - now[from].route.len()) { stop = true; break }
+        }
+        total += 1
+    }
+    for c in mut s.results {
+        let n = c.route.len().to_u8()
+        for k: u64 in index..5 { c.ends[k] = n }
+    }
+    s.results
+}

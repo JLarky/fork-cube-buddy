@@ -1,0 +1,165 @@
+/// Minimal JSON writer and a parser for a command array of strings.
+/// Floats go through std.json.encode, which Blood documents as serde_json's spelling.
+namespace json
+
+pub fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+pub fn push_null(mut out: Vec<u8>) { out.push_bytes(b"null") }
+
+pub fn push_bool(mut out: Vec<u8>, v: bool) {
+    if v { out.push_bytes(b"true") } else { out.push_bytes(b"false") }
+}
+
+pub fn push_u64(mut out: Vec<u8>, v: u64) { out.push_u64(v) }
+
+pub fn push_i64(mut out: Vec<u8>, v: i64) { out.push_i64(v) }
+
+pub fn push_f32(mut out: Vec<u8>, v: f32) { out.push_str(std.json.encode<f32>(v)) }
+
+pub fn push_f64(mut out: Vec<u8>, v: f64) { out.push_str(std.json.encode<f64>(v)) }
+
+priv fn hex_digit(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+priv fn push_u00(mut out: Vec<u8>, c: u8) {
+    out.push_byte(92u8)
+    out.push_byte(117u8)
+    out.push_byte(48u8)
+    out.push_byte(48u8)
+    out.push_byte(hex_digit(c >> 4))
+    out.push_byte(hex_digit(c & 15u8))
+}
+
+/// Quoted JSON string. serde_json escapes `"`, `\`, and bytes below 0x20.
+pub fn push_str(mut out: Vec<u8>, s: [u8]) {
+    out.push_byte(34u8)
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == 34u8 { out.push_bytes(b"\\\"") }
+        else if c == 92u8 { out.push_bytes(b"\\\\") }
+        else if c == 8u8 { out.push_bytes(b"\\b") }
+        else if c == 9u8 { out.push_bytes(b"\\t") }
+        else if c == 10u8 { out.push_bytes(b"\\n") }
+        else if c == 12u8 { out.push_bytes(b"\\f") }
+        else if c == 13u8 { out.push_bytes(b"\\r") }
+        else if c < 32u8 { push_u00(mut out, c) }
+        else { out.push_byte(c) }
+    }
+    out.push_byte(34u8)
+}
+
+priv fn skip_ws(src: [u8], i: u64) -> u64 {
+    let at = i
+    while at < src.len() {
+        let c = src[at]
+        if c != 32u8 && c != 9u8 && c != 10u8 && c != 13u8 { return at }
+        at = at + 1
+    }
+    at
+}
+
+priv fn hex_val(c: u8) -> u8 {
+    if c >= 48u8 && c <= 57u8 { return c - 48u8 }
+    if c >= 65u8 && c <= 70u8 { return c - 55u8 }
+    if c >= 97u8 && c <= 102u8 { return c - 87u8 }
+    assert false
+    0u8
+}
+
+priv fn parse_hex4(src: [u8], i: u64) -> u32 {
+    assert i + 4 <= src.len()
+    let v: u32 = 0u32
+    for k in 0..4 {
+        v = (v << 4) | hex_val(src[i + k]).to_u32()
+    }
+    v
+}
+
+priv fn push_utf8(mut out: Vec<u8>, cp: u32) {
+    if cp < 0x80u32 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 0x800u32 {
+        out.push_byte((0xc0u32 | (cp >> 6)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        out.push_byte((0xe0u32 | (cp >> 12)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    } else {
+        out.push_byte((0xf0u32 | (cp >> 18)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 12) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    }
+}
+
+/// Parse one JSON string starting at `"`. Returns (bytes, index past the closing quote).
+priv fn parse_string(src: [u8], start: u64) -> (Vec<u8>, u64) {
+    assert start < src.len() && src[start] == 34u8
+    let out: Vec<u8> = []
+    let i = start + 1
+    while i < src.len() {
+        let c = src[i]
+        if c == 34u8 { return (move out, i + 1) }
+        if c < 32u8 { assert false }
+        if c != 92u8 {
+            out.push_byte(c)
+            i = i + 1
+            continue
+        }
+        assert i + 1 < src.len()
+        let e = src[i + 1]
+        if e == 34u8 || e == 92u8 || e == 47u8 { out.push_byte(e); i = i + 2 }
+        else if e == 98u8 { out.push_byte(8u8); i = i + 2 }
+        else if e == 102u8 { out.push_byte(12u8); i = i + 2 }
+        else if e == 110u8 { out.push_byte(10u8); i = i + 2 }
+        else if e == 114u8 { out.push_byte(13u8); i = i + 2 }
+        else if e == 116u8 { out.push_byte(9u8); i = i + 2 }
+        else if e == 117u8 {
+            let hi = parse_hex4(src, i + 2)
+            i = i + 6
+            if hi >= 0xd800u32 && hi <= 0xdbffu32 {
+                assert i + 6 <= src.len() && src[i] == 92u8 && src[i + 1] == 117u8
+                let lo = parse_hex4(src, i + 2)
+                assert lo >= 0xdc00u32 && lo <= 0xdfffu32
+                push_utf8(mut out, 0x10000u32 + ((hi - 0xd800u32) << 10) + (lo - 0xdc00u32))
+                i = i + 6
+            } else {
+                assert hi < 0xd800u32 || hi > 0xdfffu32
+                push_utf8(mut out, hi)
+            }
+        } else { assert false }
+    }
+    assert false
+    (move out, i)
+}
+
+/// JSON array of strings, as `JSON.stringify(args)` writes it. Traps on bad input, like the
+/// Rust `unwrap` in bridge.rs.
+pub fn parse_strings(src: [u8]) -> Vec<Vec<u8>> {
+    let args: Vec<Vec<u8>> = []
+    let i = skip_ws(src, 0)
+    assert i < src.len() && src[i] == 91u8
+    i = skip_ws(src, i + 1)
+    if i < src.len() && src[i] == 93u8 { return args }
+    loop {
+        i = skip_ws(src, i)
+        let (s, next) = parse_string(src, i)
+        args.push(move s)
+        i = skip_ws(src, next)
+        if i < src.len() && src[i] == 44u8 {
+            i = i + 1
+            continue
+        }
+        assert i < src.len() && src[i] == 93u8
+        break
+    }
+    args
+}

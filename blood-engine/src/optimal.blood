@@ -1,0 +1,343 @@
+/// Port of engine/src/cube/optimal.rs. Pattern tables are built per call until state.blood exists.
+namespace optimal
+
+const MOVES: [[u8; 2]; 18] = [
+    [85u8, 0u8], [85u8, 39u8], [85u8, 50u8],
+    [82u8, 0u8], [82u8, 39u8], [82u8, 50u8],
+    [70u8, 0u8], [70u8, 39u8], [70u8, 50u8],
+    [68u8, 0u8], [68u8, 39u8], [68u8, 50u8],
+    [76u8, 0u8], [76u8, 39u8], [76u8, 50u8],
+    [66u8, 0u8], [66u8, 39u8], [66u8, 50u8],
+]
+const PAIR: u64 = 576
+const DIST_LEN: u64 = 331776
+
+fn move_bytes(i: u64) -> Vec<u8> {
+    let out: Vec<u8> = [MOVES[i][0]]
+    if MOVES[i][1] != 0 { out.push_byte(MOVES[i][1]) }
+    out
+}
+
+fn group_corners(c: cube.Cube, start: u64) -> u64 {
+    let id: u64 = 0
+    for p in 0..4 {
+        let piece = cube.CORNERS[start + p]
+        let index: u64 = 8
+        for s in 0..8 {
+            if cube.contains3(c, cube.CORNERS[s], piece) { index = s; break }
+        }
+        assert index != 8
+        let sticker: u64 = 3
+        for k in 0..3 {
+            if c.at[cube.CORNERS[index][k]] == cube.HOME[piece[0]] { sticker = k; break }
+        }
+        assert sticker != 3
+        id = id * 24 + index * 3 + sticker
+    }
+    id
+}
+
+fn group_edges(c: cube.Cube, start: u64) -> u64 {
+    let id: u64 = 0
+    for p in 0..4 {
+        let piece = cube.EDGES[start + p]
+        let index: u64 = 12
+        for s in 0..12 {
+            if cube.contains2(c, cube.EDGES[s], piece) { index = s; break }
+        }
+        assert index != 12
+        let sticker: u64 = 2
+        for k in 0..2 {
+            if c.at[cube.EDGES[index][k]] == cube.HOME[piece[0]] { sticker = k; break }
+        }
+        assert sticker != 2
+        id = id * 24 + index * 2 + sticker
+    }
+    id
+}
+
+fn position(c: cube.Cube) -> [u64; 5] {
+    [group_corners(c, 0), group_corners(c, 4), group_edges(c, 0), group_edges(c, 4), group_edges(c, 8)]
+}
+
+fn turn_corners(mv: [u8]) -> Vec<u16> {
+    let labels = cube.Cube { at: [0u8; 54] }
+    for i in 0..54 { labels.at[i] = i.to_u8() }
+    cube.turn(mut labels, mv)
+    let dest: [u64; 24] = [0u64; 24]
+    for to in 0..24 {
+        let slot = cube.CORNERS[to / 3][to % 3]
+        let from: u64 = 24
+        for f in 0..24 {
+            if labels.at[slot].to_u64() == cube.CORNERS[f / 3][f % 3] { from = f; break }
+        }
+        assert from != 24
+        dest[from] = to
+    }
+    let out: Vec<u16> = Vec.with_capacity<u16>(PAIR)
+    for i in 0..PAIR { out.push((24 * dest[i / 24] + dest[i % 24]).to_u16()) }
+    out
+}
+
+fn turn_edges(mv: [u8]) -> Vec<u16> {
+    let labels = cube.Cube { at: [0u8; 54] }
+    for i in 0..54 { labels.at[i] = i.to_u8() }
+    cube.turn(mut labels, mv)
+    let dest: [u64; 24] = [0u64; 24]
+    for to in 0..24 {
+        let slot = cube.EDGES[to / 2][to % 2]
+        let from: u64 = 24
+        for f in 0..24 {
+            if labels.at[slot].to_u64() == cube.EDGES[f / 2][f % 2] { from = f; break }
+        }
+        assert from != 24
+        dest[from] = to
+    }
+    let out: Vec<u16> = Vec.with_capacity<u16>(PAIR)
+    for i in 0..PAIR { out.push((24 * dest[i / 24] + dest[i % 24]).to_u16()) }
+    out
+}
+
+fn apply_turn(table: Vec<u16>, id: u64) -> u64 {
+    PAIR * table[id / PAIR].to_u64() + table[id % PAIR].to_u64()
+}
+
+fn relabel_corners(mut colors: cube.Cube, goal: cube.Cube) {
+    for from in 0..8 {
+        let dest: u64 = 8
+        for to in 0..8 {
+            let ok = true
+            for i in 0..3 {
+                let found = false
+                for j in 0..3 {
+                    if colors.at[cube.CORNERS[from][i]] == goal.at[cube.CORNERS[to][j]] { found = true }
+                }
+                if !found { ok = false }
+            }
+            if ok { dest = to; break }
+        }
+        assert dest != 8
+        for i in 0..3 {
+            let j: u64 = 3
+            for k in 0..3 {
+                if goal.at[cube.CORNERS[dest][k]] == colors.at[cube.CORNERS[from][i]] { j = k; break }
+            }
+            assert j != 3
+            colors.at[cube.CORNERS[from][i]] = cube.HOME[cube.CORNERS[dest][j]]
+        }
+    }
+}
+
+fn relabel_edges(mut colors: cube.Cube, goal: cube.Cube) {
+    for from in 0..12 {
+        let dest: u64 = 12
+        for to in 0..12 {
+            let ok = true
+            for i in 0..2 {
+                let found = false
+                for j in 0..2 {
+                    if colors.at[cube.EDGES[from][i]] == goal.at[cube.EDGES[to][j]] { found = true }
+                }
+                if !found { ok = false }
+            }
+            if ok { dest = to; break }
+        }
+        assert dest != 12
+        for i in 0..2 {
+            let j: u64 = 2
+            for k in 0..2 {
+                if goal.at[cube.EDGES[dest][k]] == colors.at[cube.EDGES[from][i]] { j = k; break }
+            }
+            assert j != 2
+            colors.at[cube.EDGES[from][i]] = cube.HOME[cube.EDGES[dest][j]]
+        }
+    }
+}
+
+fn relative(start: [u8], goal: [u8]) -> Option<cube.Cube> {
+    fast.relative(start, goal)
+}
+
+struct Tables {
+    corners: Vec<Vec<u16>>
+    edges: Vec<Vec<u16>>
+    distance: Vec<Vec<u8>>
+}
+
+/// Per-call tables: Blood has no mutable globals, and src/state.blood is not on this branch yet.
+fn tables() -> Tables {
+    let corners: Vec<Vec<u16>> = []
+    let edges: Vec<Vec<u16>> = []
+    for m in 0..18 {
+        let mv = move_bytes(m)
+        corners.push(turn_corners(mv.view_of()))
+        edges.push(turn_edges(mv.view_of()))
+    }
+    let .Some(solved) = cube.parse(cube.SOLVED) else { assert false; return Tables { corners, edges, distance: [] } }
+    let home = position(solved)
+    let distance: Vec<Vec<u8>> = []
+    for i in 0..5 {
+        let dist: Vec<u8> = Vec.filled<u8>(DIST_LEN, 255u8)
+        dist[home[i]] = 0u8
+        let queue: Vec<u32> = [home[i].to_u32()]
+        let head: u64 = 0
+        while head < queue.len() {
+            let id = queue[head].to_u64()
+            head += 1
+            for t in 0..18 {
+                let child = if i < 2 { apply_turn(corners[t], id) } else { apply_turn(edges[t], id) }
+                if dist[child] == 255u8 {
+                    dist[child] = dist[id] + 1u8
+                    queue.push(child.to_u32())
+                }
+            }
+        }
+        distance.push(move dist)
+    }
+    Tables { corners: move corners, edges: move edges, distance: move distance }
+}
+
+fn search(tabs: Tables, state: [u64; 5], left: u8, previous: Option<u64>, mut path: Vec<u64>, mut expansions: u64) -> Option<bool> {
+    for i in 0..5 {
+        if tabs.distance[i][state[i]] > left { return .Some(false) }
+    }
+    if left == 0 { return .Some(true) }
+    if expansions == 0 { return .None }
+    expansions -= 1
+    for i in 0..18 {
+        let face = i / 3
+        if previous is .Some(p) {
+            if p == face || p == face + 3 { continue }
+        }
+        let child: [u64; 5] = [
+            apply_turn(tabs.corners[i], state[0]),
+            apply_turn(tabs.corners[i], state[1]),
+            apply_turn(tabs.edges[i], state[2]),
+            apply_turn(tabs.edges[i], state[3]),
+            apply_turn(tabs.edges[i], state[4]),
+        ]
+        let .Some(hit) = search(tabs, child, left - 1u8, .Some(face), mut path, mut expansions) else { return .None }
+        if hit {
+            path.push(i)
+            return .Some(true)
+        }
+    }
+    .Some(false)
+}
+
+const OPT_READY: u8 = 1
+const OPT_N8: u64 = 1 + 5 * DIST_LEN
+const OPT_N16: u64 = 36 * PAIR
+const CORNER_TURNS: u64 = 0
+const EDGE_TURNS: u64 = 18 * PAIR
+
+fn fill_tables(mut bytes: [u8], mut halves: [u16]) {
+    if bytes[0] == OPT_READY { return }
+    for m in 0..18 {
+        let mv = move_bytes(m)
+        let corners = turn_corners(mv.view_of())
+        let edges = turn_edges(mv.view_of())
+        for i in 0..PAIR {
+            halves[CORNER_TURNS + m * PAIR + i] = corners[i]
+            halves[EDGE_TURNS + m * PAIR + i] = edges[i]
+        }
+    }
+    let .Some(solved) = cube.parse(cube.SOLVED) else { assert false; return }
+    let home = position(solved)
+    for g in 0..5 {
+        let base = 1 + g * DIST_LEN
+        for i in 0..DIST_LEN { bytes[base + i] = 255u8 }
+        bytes[base + home[g]] = 0u8
+        let queue: Vec<u32> = [home[g].to_u32()]
+        let head: u64 = 0
+        while head < queue.len() {
+            let id = queue[head].to_u64()
+            head += 1
+            for t in 0..18 {
+                let child = turn_at(halves, if g < 2 { CORNER_TURNS } else { EDGE_TURNS }, t, id)
+                if bytes[base + child] == 255u8 {
+                    bytes[base + child] = bytes[base + id] + 1u8
+                    queue.push(child.to_u32())
+                }
+            }
+        }
+    }
+    bytes[0] = OPT_READY
+}
+
+fn turn_at(halves: [u16], off: u64, m: u64, id: u64) -> u64 {
+    let a = halves[off + m * PAIR + id / PAIR].to_u64()
+    let b = halves[off + m * PAIR + id % PAIR].to_u64()
+    PAIR * a + b
+}
+
+fn search_kept(bytes: [u8], halves: [u16], state_ids: [u64; 5], left: u8, previous: Option<u64>, mut path: Vec<u64>, mut expansions: u64) -> Option<bool> {
+    for i in 0..5 {
+        if bytes[1 + i * DIST_LEN + state_ids[i]] > left { return .Some(false) }
+    }
+    if left == 0 { return .Some(true) }
+    if expansions == 0 { return .None }
+    expansions -= 1
+    for i in 0..18 {
+        let face = i / 3
+        if previous is .Some(p) {
+            if p == face || p == face + 3 { continue }
+        }
+        let child: [u64; 5] = [
+            turn_at(halves, CORNER_TURNS, i, state_ids[0]),
+            turn_at(halves, CORNER_TURNS, i, state_ids[1]),
+            turn_at(halves, EDGE_TURNS, i, state_ids[2]),
+            turn_at(halves, EDGE_TURNS, i, state_ids[3]),
+            turn_at(halves, EDGE_TURNS, i, state_ids[4]),
+        ]
+        let .Some(hit) = search_kept(bytes, halves, child, left - 1u8, .Some(face), mut path, mut expansions) else { return .None }
+        if hit {
+            path.push(i)
+            return .Some(true)
+        }
+    }
+    .Some(false)
+}
+
+fn optimal_visit(mut slot: [u8], mut halves: [u16], mut words: [u32], query: [u8], mut answer: [u8]) -> u64 {
+    fill_tables(mut slot, mut halves)
+    let limit = if query.len() > 108 { query[108] } else { 20u8 }
+    let .Some(cube_state) = relative(query[0..54], query[54..108]) else { return 0 }
+    if json.same(query[0..54], query[54..108]) { return 1 }
+    let root = position(cube_state)
+    let path: Vec<u64> = []
+    let expansions: u64 = 4000000
+    let cap = if limit < 20u8 { limit } else { 20u8 }
+    for depth in 1..=cap {
+        path.clear()
+        let .Some(hit) = search_kept(slot, halves, root, depth, .None, mut path, mut expansions) else { return 0 }
+        if hit {
+            path.reverse()
+            let parts: Vec<Vec<u8>> = []
+            for m in path { parts.push(move_bytes(m)) }
+            let moves = cube.join_ws(parts)
+            if moves.len() + 1 > answer.len() { return 0 }
+            for i in 0..moves.len() { answer[i] = moves[i] }
+            return moves.len() + 1
+        }
+    }
+    0
+}
+
+pub fn optimal(start: [u8], goal: [u8], limit: u8) -> Option<Vec<u8>> needs { state.Slots } {
+    let .Some(cube_state) = relative(start, goal) else { return .None }
+    if json.same(start, goal) { return .Some([]) }
+    state.ensure3(state.OPTIMAL, OPT_N8, OPT_N16, 0)
+    let query: Vec<u8> = Vec.filled(109, 0u8)
+    if start.len() != 54 || goal.len() != 54 { return .None }
+    for i in 0..54 { query[i] = start[i]; query[54 + i] = goal[i] }
+    query[108] = limit
+    let answer: Vec<u8> = Vec.filled(128, 0u8)
+    let got = state.Slots.lend(state.OPTIMAL.to_u32(), optimal_visit, query.view_of(), mut answer)
+    if got == 0 { return .None }
+    if got == 1 { return .Some([]) }
+    let moves: Vec<u8> = []
+    for i in 0..(got - 1) { moves.push_byte(answer[i]) }
+    let applied = cube.apply(cube.copy_bytes(start), moves.clone())
+    if json.same(applied.view_of(), goal) { .Some(moves) } else { .None }
+}

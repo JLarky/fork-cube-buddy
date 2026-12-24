@@ -1,0 +1,806 @@
+/// The five phases in a row, twice, then the oblique centres (mod.rs, seven.rs).
+namespace big;
+
+@overflow(wrap) fn half(t: u64) -> bool { t < 18 || t % 3 == 1 }
+@overflow(wrap) fn fourth(t: u64) -> bool { half(t) && (t % 3 == 1 || t / 3 % 3 == 0) }
+@overflow(wrap) fn fifth(t: u64) -> bool { (t % 3 == 1 && (t < 18 || t / 3 % 3 != 2)) || (t < 18 && t / 3 % 3 == 2) }
+
+/// Do the last turns, all about one axis, include one that keeps the goal?
+@overflow(wrap) fn lingers(path: Vec<u8>, keeps: u64 -> bool) -> bool {
+    let i = path.len()
+    if i == 0 { return false }
+    let axis = path[i - 1].to_u64() / 3 % 3
+    while i > 0 {
+        i -= 1
+        let t = path[i].to_u64()
+        if t / 3 % 3 != axis { return false }
+        if keeps(t) { return true }
+    }
+    false
+}
+
+@overflow(wrap) fn Candidate.then(c: Candidate, g: Geometry, path: Vec<u8>) -> Candidate {
+    let back = g.syms[g.syms[c.seen].inverse.to_u64()].turns
+    let pieces = c.pieces
+    let route = c.route.clone()
+    for t in path {
+        pieces = g.turn(pieces, t.to_u64())
+        route.push(back[t.to_u64()])
+    }
+    Candidate { pieces, seen: c.seen, route: move route, ends: c.ends }
+}
+
+@overflow(wrap) fn Candidate.viewed(c: Candidate, g: Geometry, sym: u64) -> Candidate {
+    Candidate { pieces: g.view(c.pieces, sym), seen: g.compose(c.seen, sym), route: c.route.clone(), ends: c.ends }
+}
+
+/// The rotation that brings these faces to the first places.
+@overflow(wrap) fn rotation(g: Geometry, a: u8, b: u8) -> u64 {
+    let s: u64 = 0
+    while g.syms[s].faces[0] != a || g.syms[s].faces[1] != b { s += 2 }
+    s
+}
+
+@overflow(wrap) fn turned(g: Geometry, now: Vec<Candidate>) -> Vec<Candidate> {
+    let spin = rotation(g, 1u8, 2u8)
+    let out: Vec<Candidate> = []
+    for c in now {
+        let one = c.viewed(g, spin)
+        let two = one.viewed(g, spin)
+        out.push(c.clone())
+        out.push(move one)
+        out.push(move two)
+    }
+    out
+}
+
+/// Can phase 4 join four edges with the sides of `axis` turning freely?
+@overflow(wrap) fn four_free(g: Geometry, p: Map, axis: u64) -> bool {
+    let stuck: u64 = 0
+    for i: u64 in 0..24 {
+        if i / 4 % 3 != axis && g.partner[i].to_u64() / 4 % 3 != axis {
+            stuck = stuck | (1u64 << edge_id(g.partner, p.w[i]).to_u64()) | (1u64 << edge_id(g.partner, p.m[i]).to_u64())
+        }
+    }
+    stuck.popcount() <= 8
+}
+
+/// Keep what a phase found, unless its last turns could wait.
+@overflow(wrap) fn accept(mut s: Search, g: Geometry, from: Candidate) {
+    if s.index == 2 {
+        let c = from.then(g, s.path)
+        if four_free(g, c.pieces, 0) && !lingers(s.path, { t => fourth(t) && t / 3 % 3 == 0 }) { s.results.push(c.clone()) }
+        if four_free(g, c.pieces, 2) && !lingers(s.path, { t => fourth(t) && t / 3 % 3 == 2 }) {
+            s.results.push(c.viewed(g, rotation(g, 2u8, 1u8)))
+        }
+        return
+    }
+    let late = false
+    if s.index == 0 { late = lingers(s.path, { t => t < 18 || t % 3 == 1 || t / 3 % 3 == 1 }) }
+    if s.index == 1 { late = lingers(s.path, { t => half(t) }) }
+    if s.index == 3 { late = lingers(s.path, { t => fifth(t) }) }
+    if s.index == 4 { late = lingers(s.path, { t => t < 18 }) }
+    if !late { s.results.push(from.then(g, s.path)) }
+}
+
+pub const STARTS: u64 = 200000
+
+@overflow(wrap) fn first_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
+    let p = First.new(g)
+    let roots: Vec<Root<Two>> = []
+    for i: u64 in 0..now.len() { roots.push(p.root(i, now[i].pieces)) }
+    phase(p, g, now, roots, 0, keep, nodes, shortest)
+}
+@overflow(wrap) fn second_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
+    let p = Second.new(g)
+    let roots: Vec<Root<Two>> = []
+    for i: u64 in 0..now.len() { roots.push(p.root(i, now[i].pieces)) }
+    phase(p, g, now, roots, 1, keep, nodes, shortest)
+}
+@overflow(wrap) fn third_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64) -> Vec<Candidate> {
+    let later: Vec<u64> = []
+    for t: u64 in 0..36 { if fourth(t) { later.push(t) } }
+    let p = Third.new(g, later)
+    let roots: Vec<Root<Orient>> = []
+    let most: u64 = 8
+    while roots.len() == 0 {
+        for i: u64 in 0..now.len() {
+            p.roots(i, now[i].pieces, most, mut roots)
+            if roots.len() > STARTS { break }
+        }
+        most += 1
+    }
+    phase(p, g, now, roots, 2, keep, nodes, shortest)
+}
+@overflow(wrap) fn fourth_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64, deep: [u64; 3]) -> Vec<Candidate> {
+    let turns: Vec<u64> = []
+    let later: Vec<u64> = []
+    for t: u64 in 0..36 { if fourth(t) { turns.push(t) }; if fifth(t) { later.push(t) } }
+    let p = Fourth.new(g, turns, later, deep)
+    let roots: Vec<Root<Four>> = []
+    for i: u64 in 0..now.len() {
+        if roots.len() < STARTS { p.roots(i, now[i].pieces, mut roots) }
+    }
+    roots.truncate(STARTS)
+    phase(p, g, now, roots, 3, keep, nodes, shortest)
+}
+@overflow(wrap) fn fifth_phase(g: Geometry, now: Vec<Candidate>, keep: u64, nodes: u64, shortest: u64, deep: u64) -> Vec<Candidate> {
+    let turns: Vec<u64> = []
+    for t: u64 in 0..36 { if fifth(t) { turns.push(t) } }
+    let p = Fifth.new(g, turns, deep)
+    let roots: Vec<Root<Eight>> = []
+    for i: u64 in 0..now.len() { roots.push(p.root(i, now[i].pieces)) }
+    phase(p, g, now, roots, 4, keep, nodes, shortest)
+}
+
+// ── the 48 oblique centres ─────────────────────────────────────────────────
+
+@derive(Copy)
+pub struct Cycles { a: [u8; 3], b: [u8; 3] }
+
+pub struct Comm { cycles: Cycles, path: Vec<u8> }
+
+pub struct Obliques { slots: [u64; 48], moves: Vec<Comm> }
+
+@overflow(wrap) fn undo(t: u8) -> u8 { t / 3u8 * 3u8 + 2u8 - t % 3u8 }
+
+@overflow(wrap) fn lowest_first(c: [u8; 3]) -> [u8; 3] {
+    if c[0] <= c[1] && c[0] <= c[2] { return c }
+    if c[1] <= c[2] { [c[1], c[2], c[0]] } else { [c[2], c[0], c[1]] }
+}
+@overflow(wrap) fn number3(c: [u8; 3]) -> u64 { (c[0].to_u64() * 64 + c[1].to_u64()) * 64 + c[2].to_u64() }
+@overflow(wrap) fn tidy_cycles(c: Cycles) -> Cycles {
+    let a = lowest_first(c.a)
+    let b = lowest_first(c.b)
+    if number3(b) < number3(a) { Cycles { a: b, b: a } } else { Cycles { a, b } }
+}
+@overflow(wrap) fn cycles_key(c: Cycles) -> u64 { number3(c.a) * 262144 + number3(c.b) }
+
+@overflow(wrap) fn add_cycle(mut moves: Vec<Comm>, mut seen: Set<u64>, turns: Vec<[u8; 48]>, move path: Vec<u8>) {
+    let to: [u8; 48] = [0u8; 48]
+    for i: u64 in 0..48 {
+        let j = i.to_u8()
+        for t in path { j = turns[t.to_u64()][j.to_u64()] }
+        to[i] = j
+    }
+    let c = Cycles { a: [0u8; 3], b: [0u8; 3] }
+    let count: u64 = 0
+    for i: u64 in 0..48 {
+        let j = to[i]
+        let k = to[j.to_u64()]
+        if i < j.to_u64() && i < k.to_u64() {
+            if count == 0 { c.a = [i.to_u8(), j, k] } else { c.b = [i.to_u8(), j, k] }
+            count += 1
+        }
+    }
+    let tidy = tidy_cycles(c)
+    if seen.insert(cycles_key(tidy)) { moves.push(Comm { cycles: tidy, path: move path }) }
+}
+
+@overflow(wrap) fn moved3(turn: [u8; 48], c: [u8; 3]) -> [u8; 3] {
+    if number3(c) == 0 { c } else { [turn[c[0].to_u64()], turn[c[1].to_u64()], turn[c[2].to_u64()]] }
+}
+
+@overflow(wrap) pub fn Obliques.new(big: Big) -> Obliques {
+    let slots: [u64; 48] = [0u64; 48]
+    let count: u64 = 0
+    for i: u64 in 0..294 {
+        let r = i % 49 / 7
+        let c = i % 7
+        let dr = if r > 3 { r - 3 } else { 3 - r }
+        let dc = if c > 3 { c - 3 } else { 3 - c }
+        if (dr == 1 && dc == 2) || (dr == 2 && dc == 1) { slots[count] = i; count += 1 }
+    }
+    let turns: Vec<[u8; 48]> = []
+    for t: u64 in 0..90 {
+        let row: [u8; 48] = [0u8; 48]
+        let depth: u64 = if t / 18 > 2 { t / 18 - 2 } else { 0 }
+        for s: u64 in 0..48 {
+            let i = slots[s]
+            for _: u64 in 0..=(t % 3) { i = big.image(t % 18 / 3, depth, i) }
+            let p: u64 = 0
+            while slots[p] != i { p += 1 }
+            row[s] = p.to_u8()
+        }
+        turns.push(row)
+    }
+    let moves: Vec<Comm> = []
+    let seen = Set.new<u64>()
+    for x: u64 in 54..72 {
+        for y: u64 in 72..90 {
+            let a = x.to_u8()
+            let b = y.to_u8()
+            if x / 3 % 3 != y / 3 % 3 {
+                add_cycle(mut moves, mut seen, turns, [a, b, undo(a), undo(b)])
+                add_cycle(mut moves, mut seen, turns, [b, a, undo(b), undo(a)])
+            } else {
+                for z: u64 in 0..18 {
+                    if z / 3 % 3 == x / 3 % 3 || z % 3 == 1 { continue }
+                    let f = z.to_u8()
+                    add_cycle(mut moves, mut seen, turns, [a, f, b, undo(f), undo(a), f, undo(b), undo(f)])
+                }
+            }
+        }
+    }
+    let i: u64 = 0
+    while i < moves.len() {
+        let c = moves[i].cycles
+        let path = moves[i].path.clone()
+        i += 1
+        if number3(c.a) != 0 && path.len() > 4 { continue }
+        for t: u64 in 0..90 {
+            if t >= 18 && t < 54 { continue }
+            let moved = tidy_cycles(Cycles { a: moved3(turns[t], c.a), b: moved3(turns[t], c.b) })
+            if seen.insert(cycles_key(moved)) {
+                let longer: Vec<u8> = Vec.with_capacity<u8>(path.len() + 2)
+                longer.push(undo(t.to_u8()))
+                for q in path { longer.push(q) }
+                longer.push(t.to_u8())
+                moves.push(Comm { cycles: moved, path: move longer })
+            }
+        }
+    }
+    Obliques { slots, moves: move moves }
+}
+
+pub struct Beam { cost: u64, wrong: u64, tiles: [u8; 48], path: Vec<u8> }
+
+@inline
+@overflow(wrap) fn delta(tiles: [u8; 48], goal: [u8; 48], i: u64, j: u64) -> i64 {
+    let x: i64 = if tiles[i] == goal[j] { 1 } else { 0 }
+    let y: i64 = if tiles[j] == goal[j] { 1 } else { 0 }
+    x - y
+}
+@inline
+@overflow(wrap) fn gain3(tiles: [u8; 48], goal: [u8; 48], c: [u8; 3]) -> i64 {
+    let x = c[0].to_u64()
+    let y = c[1].to_u64()
+    let z = c[2].to_u64()
+    delta(tiles, goal, x, y) + delta(tiles, goal, y, z) + delta(tiles, goal, z, x)
+}
+@overflow(wrap) fn cycle3(mut after: [u8; 48], tiles: [u8; 48], c: [u8; 3]) {
+    if number3(c) == 0 { return }
+    after[c[0].to_u64()] = tiles[c[2].to_u64()]
+    after[c[1].to_u64()] = tiles[c[0].to_u64()]
+    after[c[2].to_u64()] = tiles[c[1].to_u64()]
+}
+@overflow(wrap) fn same48(a: [u8; 48], b: [u8; 48]) -> bool {
+    for i: u64 in 0..48 { if a[i] != b[i] { return false } }
+    true
+}
+
+@overflow(wrap) pub fn Obliques.solve(o: Obliques, state: Vec<u8>) -> Vec<u8> {
+    let tiles: [u8; 48] = [0u8; 48]
+    let goal: [u8; 48] = [0u8; 48]
+    let wrong: u64 = 0
+    for i: u64 in 0..48 {
+        tiles[i] = state[o.slots[i]]
+        goal[i] = FACES[o.slots[i] / 49]
+        if tiles[i] != goal[i] { wrong += 1 }
+    }
+    let beam: Vec<Beam> = [Beam { cost: 0, wrong, tiles, path: [] }]
+    loop {
+        let next: Vec<Beam> = []
+        let limit: u64 = 0xffffffff
+        for b in beam {
+            if b.wrong == 0 { return b.path.clone() }
+            let now = b.tiles
+            for m in o.moves {
+                let gain = gain3(now, goal, m.cycles.a) + gain3(now, goal, m.cycles.b)
+                if gain <= 0 { continue }
+                let left = b.wrong - gain.to_u64()
+                let cost = b.path.len() + m.path.len() + left * 3
+                if cost >= limit { continue }
+                let after = now
+                cycle3(mut after, now, m.cycles.a)
+                cycle3(mut after, now, m.cycles.b)
+                let known = false
+                for n in next { if same48(n.tiles, after) { known = true; break } }
+                if known { continue }
+                let route = b.path.clone()
+                for q in m.path { route.push(q) }
+                next.push(Beam { cost, wrong: left, tiles: after, path: move route })
+                let at = next.len() - 1
+                while at > 0 {
+                    if next[at - 1].cost <= next[at].cost { break }
+                    next.swap(at - 1, at)
+                    at -= 1
+                }
+                next.truncate(8)
+                if next.len() == 8 { limit = next[7].cost }
+            }
+        }
+        beam = move next
+    }
+}
+
+// ── names, tidy, solver ────────────────────────────────────────────────────
+
+pub const INNER: [u64; 5] = [0, 2, 3, 4, 6]
+pub const OUTER: [u64; 5] = [0, 1, 3, 5, 6]
+pub const SOLVED3: [u8] = b"UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+
+@derive(Copy)
+pub struct Effort { keep: [u64; 5], nodes: [u64; 5], deep: [u64; 4] }
+
+pub fn rounds() -> Vec<Effort> {
+    [
+        Effort { keep: [500, 5000, 10000, 2000, 50], nodes: [4, 20, 20, 20, 20], deep: [8, 7, 8, 9] },
+        Effort { keep: [500, 10000, 20000, 5000, 500], nodes: [5, 40, 20, 40, 60], deep: [9, 8, 9, 10] },
+    ]
+}
+
+fn quick_effort() -> Effort {
+    Effort { keep: [80, 1000, 2000, 500, 5], nodes: [1, 4, 5, 5, 5], deep: [8, 7, 8, 9] }
+}
+
+pub fn quick_rounds() -> Vec<Effort> {
+    [Effort { keep: [50, 1000, 1000, 500, 5], nodes: [1, 5, 5, 5, 5], deep: [8, 7, 8, 9] }]
+}
+
+pub struct Stage { kind: Vec<u8>, moves: Vec<Vec<u8>> }
+
+pub struct Solver {
+    state: Vec<u8>
+    geometry: Geometry
+    rounds: Vec<Effort>
+    effort: Effort
+    now: Vec<Candidate>
+    round: u64
+    step: u64
+    best: Option<Vec<Vec<u8>>>
+    tried: std.Map<Vec<u8>, u64>
+}
+
+fn bytes_eq(a: Vec<u8>, b: Vec<u8>) -> bool {
+    if a.len() != b.len() { return false }
+    for i: u64 in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+fn all_faces(s: Vec<u8>) -> bool {
+    for c in s {
+        let ok = false
+        for f: u64 in 0..6 { if FACES[f] == c { ok = true } }
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn move_name(turn: u64) -> Vec<u8> {
+    let out: Vec<u8> = [FACES[turn % 18 / 3]]
+    if turn >= 18 { out.push(119) }
+    let p = turn % 3
+    if p == 1 { out.push(50) }
+    if p == 2 { out.push(39) }
+    out
+}
+
+pub fn move_number(name: Vec<u8>) -> Option<u8> {
+    for t: u64 in 0..36 {
+        if bytes_eq(move_name(t), name) { return .Some(t.to_u8()) }
+    }
+    .None
+}
+
+fn notation(t: u64) -> Vec<u8> {
+    let kind = t / 18
+    if kind <= 1 { return move_name(t) }
+    let out: Vec<u8> = []
+    if kind == 2 { out.push(51); out.append_copy(move_name(t - 18)); return out }
+    if kind == 3 { out.push(50); out.append_copy(move_name(t % 18)); return out }
+    out.push(51)
+    out.append_copy(move_name(t % 18))
+    out
+}
+
+fn join_moves(path: Vec<u8>, seven: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..path.len() {
+        if i > 0 { out.push(32) }
+        let n = if seven { notation(path[i].to_u64()) } else { move_name(path[i].to_u64()) }
+        out.append_copy(n)
+    }
+    out
+}
+
+fn stages_len(stages: Vec<Vec<u8>>) -> u64 {
+    let n: u64 = 0
+    for s in stages { n += s.len() }
+    n
+}
+
+fn tidy(mut stages: Vec<Vec<u8>>) {
+    loop {
+        let flat_s: Vec<u64> = []
+        let flat_t: Vec<u8> = []
+        for s: u64 in 0..stages.len() {
+            for t in stages[s] { flat_s.push(s); flat_t.push(t) }
+        }
+        let result: Vec<Vec<u8>> = []
+        for _: u64 in 0..stages.len() { result.push([]) }
+        let i: u64 = 0
+        while i < flat_t.len() {
+            let axis = flat_t[i].to_u64() / 3 % 3
+            let j = i + 1
+            while j < flat_t.len() && flat_t[j].to_u64() / 3 % 3 == axis { j += 1 }
+            let quarters: [u64; 30] = [0u64; 30]
+            for k: u64 in i..j { quarters[flat_t[k].to_u64() / 3] += flat_t[k].to_u64() % 3 + 1 }
+            let count: u64 = 0
+            for q in quarters { if q % 4 != 0 { count += 1 } }
+            if count == j - i {
+                for k: u64 in i..j { result[flat_s[k]].push(flat_t[k]) }
+            } else {
+                for layer: u64 in 0..30 {
+                    if quarters[layer] % 4 == 0 { continue }
+                    let stage: u64 = 0
+                    let found = false
+                    for k: u64 in i..j {
+                        if flat_t[k].to_u64() / 3 == layer { stage = flat_s[k]; found = true; break }
+                    }
+                    if found { result[stage].push((layer * 3 + quarters[layer] % 4 - 1).to_u8()) }
+                }
+            }
+            i = j
+        }
+        if stages_len(result) == flat_t.len() { return }
+        stages = move result
+    }
+}
+
+fn follows_path(path: Vec<u8>, turn: u64) -> bool {
+    if path.len() == 0 { return true }
+    let last = path[path.len() - 1].to_u64()
+    last / 3 % 3 != turn / 3 % 3 || last / 3 < turn / 3
+}
+
+fn around(big: Big, move start: Vec<u8>) -> std.Map<Vec<u8>, Vec<u8>> {
+    let seen: std.Map<Vec<u8>, Vec<u8>> = std.Map.new<Vec<u8>, Vec<u8>>()
+    seen.insert(start.clone(), [])
+    let now: Vec<Vec<u8>> = [start]
+    for _: u64 in 0..3 {
+        let after: Vec<Vec<u8>> = []
+        for state in now {
+            let path = seen.get_cloned(state.clone()).unwrap_or([])
+            for t: u64 in 0..36 {
+                if !follows_path(path, t) { continue }
+                let next = big.apply(state.clone(), [t.to_u8()])
+                if !seen.contains(next.clone()) {
+                    let grown = path.clone()
+                    grown.push(t.to_u8())
+                    seen.insert(next.clone(), move grown)
+                    after.push(next)
+                }
+            }
+        }
+        now = move after
+    }
+    seen
+}
+
+fn Solver.shortest(s: Solver) -> u64 {
+    if s.best is .Some(b) { stages_len(b) } else { 0xffffffffffffffff }
+}
+
+fn Solver.offer(mut s: Solver, move stages: Vec<Vec<u8>>) {
+    let moves: Vec<u8> = []
+    for part in stages {
+        for t in part { moves.push(t) }
+    }
+    let done = s.geometry.big.apply(s.state.clone(), moves)
+    if !bytes_eq(done, s.geometry.big.solved()) { return }
+    if join_moves(moves, false).len() == 0 && stages_len(stages) == 0 {
+        // empty route is fine for a solved cube
+    }
+    let n: u64 = 0
+    for part in stages { n += part.len() }
+    if n < s.shortest() { s.best = .Some(stages) }
+}
+
+fn Solver.shortcut(mut s: Solver) -> bool {
+    let big = s.geometry.big
+    let end = around(big, big.solved())
+    let start = around(big, s.state.clone())
+    let found = false
+    let best: u64 = 0xffffffffffffffff
+    let there: Vec<u8> = []
+    let back: Vec<u8> = []
+    for state in start.keys_view() {
+        let path = start.get_cloned(state.clone()).unwrap_or([])
+        let other = end.lookup(state.clone())
+        if other is .Some(back_path) {
+            let n = path.len() + back_path.len()
+            if n < best {
+                best = n
+                there = path.clone()
+                back = back_path.clone()
+                found = true
+            }
+        }
+    }
+    if !found { return false }
+    let route = there.clone()
+    let i = back.len()
+    while i > 0 {
+        i -= 1
+        let t = back[i].to_u64()
+        route.push((t / 3 * 3 + 2 - t % 3).to_u8())
+    }
+    let wide: u64 = 0
+    for k: u64 in 0..route.len() { if route[k] >= 18 { wide = k + 1 } }
+    let a: Vec<u8> = []
+    let b: Vec<u8> = []
+    for k: u64 in 0..route.len() {
+        if k < wide { a.push(route[k]) } else { b.push(route[k]) }
+    }
+    s.offer([a, b])
+    s.best.is_some()
+}
+
+fn Solver.turned_one(s: Solver, c: Candidate) -> Vec<Candidate> {
+    let g = s.geometry
+    let spin = rotation(g, 1u8, 2u8)
+    let out: Vec<Candidate> = []
+    let cur = c.clone()
+    for _: u64 in 0..3 {
+        out.push(cur.clone())
+        cur = cur.viewed(g, spin)
+    }
+    out
+}
+
+fn Solver.first(mut s: Solver) {
+    let start = s.now[0].clone()
+    s.now.drop_front(1)
+    s.now = s.turned_one(start)
+    s.now = first_phase(s.geometry, s.now, s.effort.keep[0], s.effort.nodes[0], s.shortest())
+}
+fn Solver.second(mut s: Solver) {
+    s.now = second_phase(s.geometry, s.now, s.effort.keep[1], s.effort.nodes[1], s.shortest())
+}
+fn Solver.third(mut s: Solver) {
+    let next: Vec<Candidate> = []
+    for c in s.now { next.append_move(s.turned_one(c)) }
+    s.now = move next
+    s.now = third_phase(s.geometry, s.now, s.effort.keep[2], s.effort.nodes[2], s.shortest())
+}
+fn Solver.fourth(mut s: Solver) {
+    s.now = fourth_phase(s.geometry, s.now, s.effort.keep[3], s.effort.nodes[3], s.shortest(), [s.effort.deep[0], s.effort.deep[1], s.effort.deep[2]])
+}
+fn Solver.fifth(mut s: Solver) {
+    s.now = fifth_phase(s.geometry, s.now, s.effort.keep[4], s.effort.nodes[4], s.shortest(), s.effort.deep[3])
+}
+
+fn split_moves(text: Vec<u8>) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let i: u64 = 0
+    while i < text.len() {
+        while i < text.len() && text[i] == 32 { i += 1 }
+        if i >= text.len() { break }
+        let start = i
+        while i < text.len() && text[i] != 32 { i += 1 }
+        out.push(text.slice(start, i))
+    }
+    out
+}
+
+fn Solver.finish(mut s: Solver, i: u64, limit: u8) needs { state.Slots } {
+    if i >= s.now.len() { return }
+    let c = s.now[i].clone()
+    let names = join_moves(c.route, false)
+    let applied = s.geometry.big.apply_moves(s.state.clone(), names)
+    if applied is .None { return }
+    let state = applied.unwrap_or(s.state.clone())
+    let outline: Vec<u8> = []
+    for k in s.geometry.big.skeleton() { outline.push(state[k]) }
+    let before = s.tried.lookup(outline.clone())
+    s.tried.insert(outline.clone(), if limit > 20 { 0xffffffffffffffff } else { c.route.len() })
+    if before is .Some(turns) && turns <= c.route.len() { return }
+    if c.route.len() >= s.shortest() { return }
+    let solved = SOLVED3.to_vec()
+    let end = fast.solve(outline, solved, limit)
+    if end is .None { return }
+    let text = end.unwrap_or([])
+    let stages: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    for e in c.ends {
+        stages.push(c.route.slice(from, e.to_u64()))
+        from = e.to_u64()
+    }
+    let last: Vec<u8> = []
+    for m in split_moves(text) {
+        let n = move_number(m)
+        if n is .Some(t) { last.push(t) }
+    }
+    stages.push(move last)
+    tidy(mut stages)
+    s.offer(move stages)
+}
+
+pub fn Solver.new(move state: Vec<u8>, move rounds: Vec<Effort>) -> Option<Solver> {
+    if state.len() != 150 || !all_faces(state) || problems(state).len() != 0 { return .None }
+    .Some(Solver {
+        state
+        geometry: Geometry.new()
+        effort: rounds[0]
+        rounds
+        now: []
+        round: 0
+        step: 0
+        best: .None
+        tried: std.Map.new<Vec<u8>, u64>()
+    })
+}
+
+pub fn Solver.advance(mut s: Solver) -> bool needs { state.Slots } {
+    let step = s.step
+    s.step += 1
+    if step == 0 && s.round == 0 && s.shortcut() { return false }
+    if step == 0 {
+        let pieces = s.geometry.parse(s.state.clone())
+        s.now = [Candidate { pieces, seen: 0, route: [], ends: [0u8; 5] }]
+        let solved = true
+        for i: u64 in 0..24 {
+            if pieces.x[i] != (i / 4).to_u8() || pieces.t[i] != (i / 4).to_u8() || pieces.w[i] != pieces.m[i] { solved = false }
+        }
+        if solved { s.step = 6; s.round = s.rounds.len() - 1 }
+    } else if step == 1 { s.first() }
+    else if step == 2 { s.second() }
+    else if step == 3 { s.third() }
+    else if step == 4 { s.fourth() }
+    else if step == 5 { s.fifth() }
+    else if step == 6 { s.finish(0, 22) }
+    else {
+        for i: u64 in 0..10 { s.finish((step - 7) * 10 + i, 20) }
+    }
+    if s.step > 1 && s.now.len() == 0 || s.step > 7 && (s.step - 7) * 10 >= s.now.len() {
+        s.round += 1
+        s.step = 0
+        if s.round >= s.rounds.len() { return false }
+        s.effort = s.rounds[s.round]
+    }
+    true
+}
+
+pub fn Solver.progress(s: Solver) -> f64 {
+    let within: f64 = 0.0
+    if s.step >= 2 && s.step <= 6 {
+        let pace: [f64; 5] = [0.1, 0.15, 0.4, 0.75, 0.85]
+        within = pace[s.step - 2]
+    } else if s.step > 6 {
+        let rest = (s.step - 7).to_f64() * 10.0 / s.now.len().to_f64()
+        let cap = if rest < 1.0 { rest } else { 1.0 }
+        within = 0.85 + (1.0 - 0.85) * cap
+    }
+    if s.round == 0 { 0.3 * within }
+    else if s.round == 1 { 0.3 + (1.0 - 0.3) * within }
+    else { 1.0 }
+}
+
+pub fn Solver.route(s: Solver) -> Option<Vec<Stage>> {
+    if s.best is .None { return .None }
+    let stages = s.best.clone().unwrap_or([])
+    let last = stages.len() - 1
+    let out: Vec<Stage> = []
+    for i: u64 in 0..stages.len() {
+        if i != last && stages[i].len() == 0 { continue }
+        let moves: Vec<Vec<u8>> = []
+        for t in stages[i] { moves.push(move_name(t.to_u64())) }
+        let kind = if i == last { b"finish".to_vec() } else { b"reduce".to_vec() }
+        out.push(Stage { kind, moves: move moves })
+    }
+    .Some(out)
+}
+
+fn cut(state: Vec<u8>, layers: [u64; 5]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..150 { out.push(state[49 * (i / 25) + 7 * layers[i / 5 % 5] + layers[i % 5]]) }
+    out
+}
+
+fn five(state: Vec<u8>, layers: [u64; 5]) -> Solver {
+    Solver.new(cut(state, layers), [quick_effort()]).unwrap_or(Solver {
+        state: [], geometry: Geometry.new(), rounds: [], effort: quick_effort(), now: [], round: 0, step: 0, best: .None, tried: std.Map.new<Vec<u8>, u64>()
+    })
+}
+
+pub struct Seven {
+    big: Big
+    state: Vec<u8>
+    five: Solver
+    first: Option<Vec<u8>>
+    obliques: Option<Obliques>
+    tried: u64
+    best: Option<Vec<Vec<u8>>>
+}
+
+pub fn Seven.new(state: Vec<u8>) -> Option<Seven> {
+    if state.len() != 294 || !all_faces(state) || problems(state).len() != 0 { return .None }
+    .Some(Seven {
+        big: Big.new(7)
+        state: state.clone()
+        five: five(state, INNER)
+        first: .None
+        obliques: .None
+        tried: 0
+        best: .None
+    })
+}
+
+pub fn Seven.progress(s: Seven) -> f64 {
+    let half: f64 = if s.first.is_some() { 1.0 } else { 0.0 }
+    let step = if s.five.step < 6 { s.five.step } else { 6 }
+    0.45 * (half + step.to_f64() / 6.0) + 0.1 * s.tried.to_f64() / 5.0
+}
+
+pub fn Seven.route(s: Seven) -> Option<Vec<Stage>> {
+    if s.best is .None { return .None }
+    let parts = s.best.clone().unwrap_or([])
+    let out: Vec<Stage> = []
+    for i: u64 in 0..parts.len() {
+        let end = i + 1 == parts.len()
+        if !end && parts[i].len() == 0 { continue }
+        let moves: Vec<Vec<u8>> = []
+        for t in parts[i] { moves.push(notation(t.to_u64())) }
+        let kind = if end { b"finish".to_vec() } else { b"reduce".to_vec() }
+        out.push(Stage { kind, moves: move moves })
+    }
+    .Some(out)
+}
+
+fn Seven.apply_path(s: Seven, state: Vec<u8>, path: Vec<u8>) -> Vec<u8> {
+    s.big.apply(state, path)
+}
+
+pub fn Seven.advance(mut s: Seven) -> bool needs { state.Slots } {
+    if s.first.is_none() && s.five.step == 0 {
+        let solved = s.big.solved()
+        if bytes_eq(s.state, solved) {
+            s.best = .Some([[]])
+            return false
+        }
+        for t: u64 in 0..90 {
+            if bytes_eq(s.big.apply(s.state.clone(), [t.to_u8()]), solved) {
+                if t < 18 { s.best = .Some([[t.to_u8()]]) }
+                else { s.best = .Some([[t.to_u8()], []]) }
+                return false
+            }
+        }
+    }
+    if s.five.step < 6 {
+        let more = s.five.advance()
+        if more && s.five.step < 6 { return true }
+    }
+    let route: Vec<u8> = []
+    if s.five.best is .Some(short) { route = short[0].clone() }
+    else { route = s.five.now[s.tried].route.clone() }
+    if s.first.is_none() {
+        let first: Vec<u8> = []
+        for t in route { first.push(if t >= 18 { t + 18 } else { t }) }
+        let state = s.big.apply(s.state.clone(), first.clone())
+        s.first = .Some(first)
+        s.five = five(state.clone(), OUTER)
+        s.state = move state
+        return true
+    }
+    let state = s.big.apply(s.state.clone(), route.clone())
+    if s.obliques is .None { s.obliques = .Some(Obliques.new(s.big)) }
+    let centers = if s.obliques is .Some(o) { o.solve(state.clone()) } else { [] }
+    let outline: Vec<u8> = []
+    for k in s.big.skeleton() { outline.push(state[k]) }
+    let end = fast.solve(outline, SOLVED3.to_vec(), 22)
+    if end is .Some(text) {
+        let finish: Vec<u8> = []
+        for m in split_moves(text) {
+            let n = move_number(m)
+            if n is .Some(t) { finish.push(t) }
+        }
+        let parts: Vec<Vec<u8>> = [s.first.clone().unwrap_or([]), route, centers, finish]
+        tidy(mut parts)
+        let better = true
+        if s.best is .Some(old) { better = stages_len(parts) < stages_len(old) }
+        if better { s.best = .Some(parts) }
+    }
+    s.tried += 1
+    s.tried < s.five.now.len()
+}

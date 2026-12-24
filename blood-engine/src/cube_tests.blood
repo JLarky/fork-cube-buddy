@@ -1,0 +1,107 @@
+/// Small tests ported from engine/src/cube/tests.rs.
+namespace cube_tests
+
+fn text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+fn apply_str(state: [u8], moves: [u8]) -> Vec<u8> {
+    cube.apply(cube.copy_bytes(state), cube.copy_bytes(moves))
+}
+
+fn changed(kind: u8) -> Vec<u8> {
+    let s = cube.copy_bytes(cube.SOLVED)
+    if kind == 0 { let t = s[4]; s[4] = s[13]; s[13] = t }
+    else if kind == 1 { s[7] = 63u8 }
+    else if kind == 2 { let t = s[19]; s[19] = s[52]; s[52] = t }
+    else if kind == 3 { let t = s[19]; s[19] = s[10]; s[10] = t }
+    else if kind == 4 {
+        let t = s[9]; s[9] = s[45]; s[45] = t
+        let u = s[20]; s[20] = s[11]; s[11] = u
+    } else if kind == 5 { let t = s[9]; s[9] = s[20]; s[20] = t }
+    else if kind == 6 {
+        let t = s[7]; s[7] = s[19]; s[19] = t
+        let u = s[5]; s[5] = s[10]; s[10] = u
+    }
+    s
+}
+
+test "turns and inverses" {
+    assert cube.valid(cube.SOLVED)
+    assert lessons.solve(cube.SOLVED).len() == 0
+    for f in 0..6 {
+        let turn: Vec<u8> = [cube.FACES[f]]
+        let once = apply_str(cube.SOLVED, turn.view_of())
+        assert !json.same(once.view_of(), cube.SOLVED)
+        assert cube.valid(once.view_of())
+        let prime: Vec<u8> = [cube.FACES[f], 39u8]
+        assert json.same(apply_str(once.view_of(), prime.view_of()).view_of(), cube.SOLVED)
+        let twice: Vec<u8> = [cube.FACES[f], 50u8]
+        assert json.same(apply_str(once.view_of(), turn.view_of()).view_of(), apply_str(cube.SOLVED, twice.view_of()).view_of())
+        let four: Vec<u8> = []
+        for _ in 0..4 {
+            if four.len() > 0 { four.push_byte(32u8) }
+            four.push_byte(cube.FACES[f])
+        }
+        assert json.same(apply_str(cube.SOLVED, four.view_of()).view_of(), cube.SOLVED)
+        assert lessons.solve(once.view_of()).len() == 1
+    }
+    let sexy = cube.copy_bytes(b"")
+    for _ in 0..6 {
+        if sexy.len() > 0 { sexy.push_byte(32u8) }
+        sexy.push_bytes(b"R U R' U'")
+    }
+    assert json.same(apply_str(cube.SOLVED, sexy.view_of()).view_of(), cube.SOLVED)
+    assert json.same(apply_str(cube.SOLVED, b"R").view_of(), b"UUFUUFUUFRRRRRRRRRFFDFFDFFDDDBDDBDDBLLLLLLLLLUBBUBBUBB")
+    assert json.same(apply_str(cube.SOLVED, b"F").view_of(), b"UUUUUULLLURRURRURRFFFFFFFFFRRRDDDDDDLLDLLDLLDBBBBBBBBB")
+}
+
+test "prefer more cross edges at equal depth" {
+    let start = apply_str(cube.SOLVED, b"R U")
+    let got = lessons.solve(start.view_of())
+    assert got.len() == 2
+    assert json.same(got[0].moves.view_of(), b"U'")
+    assert json.same(got[1].moves.view_of(), b"R'")
+}
+
+test "rejects unreachable states" {
+    assert !cube.valid(b"")
+    assert !cube.valid(b"UUU")
+    let q: Vec<u8> = Vec.filled<u8>(54, 63u8)
+    assert !cube.valid(q.view_of())
+    let uml: Vec<u8> = []
+    for _ in 0..27 { uml.push_bytes(b"\xc3\xbc") }
+    assert !cube.valid(uml.view_of())
+    let twice = cube.copy_bytes(cube.SOLVED)
+    twice.push_bytes(cube.SOLVED)
+    assert !cube.valid(twice.view_of())
+    assert !cube.valid(changed(0).view_of())
+    assert !cube.valid(changed(1).view_of())
+    assert !cube.valid(changed(2).view_of())
+    assert !cube.valid(changed(3).view_of())
+    assert !cube.valid(changed(4).view_of())
+    assert !cube.valid(changed(5).view_of())
+    for e in 0..12 {
+        let s = cube.copy_bytes(cube.SOLVED)
+        let a = cube.EDGES[e][0]
+        let b = cube.EDGES[e][1]
+        let t = s[a]
+        s[a] = s[b]
+        s[b] = t
+        assert !cube.valid(s.view_of())
+    }
+    for c in 0..8 {
+        let s = cube.copy_bytes(cube.SOLVED)
+        let a = cube.CORNERS[c][0]
+        let b = cube.CORNERS[c][1]
+        let d = cube.CORNERS[c][2]
+        let t = s[a]
+        s[a] = s[b]
+        s[b] = t
+        let u = s[b]
+        s[b] = s[d]
+        s[d] = u
+        assert !cube.valid(s.view_of())
+    }
+    assert cube.valid(changed(6).view_of())
+}

@@ -1,0 +1,695 @@
+/// Port of engine/src/vision/lattice/big.rs.
+namespace lattice_big
+
+pub struct BigDetection {
+    pub colors: Vec<[u8; 3]>
+    pub points: Vec<[f32; 2]>
+    pub confidence: f32
+    pub outer: f32
+}
+
+@derive(Copy)
+priv struct Proposal {
+    grid: lattice.Grid
+    support: f32
+    outer: f32
+}
+
+@derive(Copy)
+priv struct Lattice {
+    n: u64
+    h: f32
+    outer: f32
+}
+
+priv fn Lattice.new(n: u64, outer: f32) -> Lattice {
+    Lattice { n, h: (n.to_f32() - 1.0f32) * 0.5f32, outer }
+}
+
+priv fn Lattice.half(l: Lattice) -> f32 { l.h - 0.5f32 + l.outer }
+
+priv fn Lattice.mid(l: Lattice, k: u64) -> f32 {
+    let wide = (l.outer - 1.0f32) * 0.5f32
+    k.to_f32() - l.h + (if k == 0 { -wide } else if k == l.n - 1 { wide } else { 0.0f32 })
+}
+
+priv fn Lattice.width(l: Lattice, k: u64) -> f32 {
+    if k == 0 || k == l.n - 1 { l.outer } else { 1.0f32 }
+}
+
+priv fn Lattice.seam(l: Lattice, k: u64) -> f32 {
+    if k == 0 { -l.half() } else if k == l.n { l.half() } else { k.to_f32() - l.h - 0.5f32 }
+}
+
+priv fn Lattice.row(l: Lattice, t: f32) -> Option<u64> {
+    if std.f32.abs(t) < l.half() {
+        Option.Some(std.f32.clamp((t + l.h).round(), 0.0f32, l.n.to_f32() - 1.0f32).to_u64())
+    } else { .None }
+}
+
+priv fn Lattice.cell(l: Lattice, i: u64) -> lattice.V {
+    lattice.V { x: l.mid(i % l.n), y: l.mid(i / l.n) }
+}
+
+priv fn Lattice.size(l: Lattice, i: u64) -> lattice.V {
+    lattice.V { x: l.width(i % l.n), y: l.width(i / l.n) }
+}
+
+priv fn Lattice.valid(l: Lattice, g: lattice.Grid, image: f32) -> bool {
+    let area = lattice.cross(g.a, g.b)
+    let longest = std.f32.max(lattice.sq(g.a), lattice.sq(g.b))
+    let span = 2.0f32 * l.half()
+    (std.f32.abs(g.p) + std.f32.abs(g.q)) * l.half() < 0.36f32
+        && std.f32.sqrt(longest) * span < image * 1.25f32
+        && std.f32.sqrt(longest) > std.f32.max(image * 0.026f32, 8.0f32)
+        && area > (lattice.sq(g.a) + lattice.sq(g.b)) * 0.24f32
+}
+
+priv fn Lattice.corners(l: Lattice, g: lattice.Grid) -> [lattice.V; 4] {
+    let e = l.half() - 0.18f32
+    [
+        g.at(lattice.V { x: -e, y: -e }),
+        g.at(lattice.V { x: e, y: -e }),
+        g.at(lattice.V { x: e, y: e }),
+        g.at(lattice.V { x: -e, y: e }),
+    ]
+}
+
+priv fn Lattice.adjacent(l: Lattice, g: lattice.Grid, other: Lattice, k: lattice.Grid) -> bool {
+    let e = l.half()
+    let o = other.half()
+    let a = [
+        g.at(lattice.V { x: -e, y: -e }),
+        g.at(lattice.V { x: e, y: -e }),
+        g.at(lattice.V { x: e, y: e }),
+        g.at(lattice.V { x: -e, y: e }),
+    ]
+    let b = [
+        k.at(lattice.V { x: -o, y: -o }),
+        k.at(lattice.V { x: o, y: -o }),
+        k.at(lattice.V { x: o, y: o }),
+        k.at(lattice.V { x: -o, y: o }),
+    ]
+    let gd = g.depth()
+    let kd = k.depth()
+    for i in 0..4 {
+        for j in 0..4 {
+            if gd[i] * e < -0.022f32 || kd[j] * o < -0.022f32 { continue }
+            let tolerance = 0.0225f32 * std.f32.max(lattice.sq(lattice.sub(a[i], a[(i + 1) % 4])), lattice.sq(lattice.sub(b[j], b[(j + 1) % 4])))
+            if lattice.sq(lattice.sub(a[i], b[(j + 1) % 4])) < tolerance && lattice.sq(lattice.sub(a[(i + 1) % 4], b[j])) < tolerance {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn fills(g: lattice.Grid, uv: lattice.V, size: lattice.V, p: lattice_regions.Patch) -> bool {
+    let (xx, xy, yy) = p.moments()
+    let det = std.f32.max(xx * yy - xy * xy, 1.0e-3f32)
+    let w = lattice.V { x: size.x * 0.5f32, y: 0.0f32 }
+    let h = lattice.V { x: 0.0f32, y: size.y * 0.5f32 }
+    let e = lattice.sub(g.at(lattice.add(uv, w)), g.at(lattice.sub(uv, w)))
+    let f = lattice.sub(g.at(lattice.add(uv, h)), g.at(lattice.sub(uv, h)))
+    let cell = std.f32.max(std.f32.abs(lattice.cross(e, f)), 1.0f32)
+    let ratio = std.f32.sqrt(det) / cell
+    let cxx = e.x * e.x + f.x * f.x
+    let cxy = e.x * e.y + f.x * f.y
+    let cyy = e.y * e.y + f.y * f.y
+    let trace = (cyy * xx - 2.0f32 * cxy * xy + cxx * yy) / (cell * cell)
+    let isotropy = trace * trace / (4.0f32 * det / (cell * cell))
+    ratio >= 0.3f32 && ratio < 1.35f32 && isotropy < 1.7f32
+}
+
+priv fn recentre(g: lattice.Grid, uv: lattice.V) -> lattice.Grid {
+    let c = g.at(uv)
+    lattice.Grid {
+        c
+        a: lattice.sub(g.at(lattice.add(uv, lattice.V { x: 1.0f32, y: 0.0f32 })), c)
+        b: lattice.sub(g.at(lattice.add(uv, lattice.V { x: 0.0f32, y: 1.0f32 })), c)
+        p: 0.0f32
+        q: 0.0f32
+    }
+}
+
+priv fn gather(g: lattice.Grid, patches: Vec<lattice_regions.Patch>, reach: i32, radius: f32) -> Vec<(i32, i32, lattice_regions.Patch, f32)> {
+    let hits: Vec<(i32, i32, lattice_regions.Patch, f32)> = []
+    for p in patches {
+        let xy = g.inverse(p.c)
+        let i = xy.x.round().to_i32()
+        let j = xy.y.round().to_i32()
+        if std.i32.abs(i) > reach || std.i32.abs(j) > reach { continue }
+        let uv = lattice.V { x: i.to_f32(), y: j.to_f32() }
+        let d = lattice.sq(lattice.sub(xy, uv))
+        if d > radius * radius || !p.fits(g, uv) || !fills(g, uv, lattice.V { x: 1.0f32, y: 1.0f32 }, p) { continue }
+        let found = false
+        for hi in 0..hits.len() {
+            if hits[hi].0 == i && hits[hi].1 == j {
+                if d < hits[hi].3 { hits[hi] = (i, j, p, d) }
+                found = true
+                break
+            }
+        }
+        if !found { hits.push((i, j, p, d)) }
+    }
+    hits
+}
+
+priv fn pairs_of(hits: Vec<(i32, i32, lattice_regions.Patch, f32)>) -> Vec<(lattice.V, lattice_regions.Patch)> {
+    let out: Vec<(lattice.V, lattice_regions.Patch)> = []
+    for h in hits { out.push((lattice.V { x: h.0.to_f32(), y: h.1.to_f32() }, h.2)) }
+    out
+}
+
+priv fn propose(l: Lattice, patches: Vec<lattice_regions.Patch>, image: f32) -> Vec<Proposal> {
+    let n = l.n.to_i32()
+    let proposals: Vec<Proposal> = []
+    let nearby: Vec<(f32, lattice.V)> = []
+    for origin in patches {
+        nearby.clear()
+        for p in patches {
+            let d = lattice.sub(p.c, origin.c)
+            let r = origin.distance2(d)
+            if r >= 0.65f32 && r < 7.0f32 && p.distance2(d) >= 0.55f32 && p.distance2(d) < 8.0f32 {
+                nearby.push((r, d))
+            }
+        }
+        lattice.sort_unstable_f32_pairs(mut nearby)
+        if nearby.len() > 8 { nearby.truncate(8) }
+        for ia in 0..nearby.len() {
+            let a = nearby[ia].1
+            for ib in 0..nearby.len() {
+                let b = nearby[ib].1
+                let g = lattice.Grid { c: origin.c, a, b, p: 0.0f32, q: 0.0f32 }
+                if !l.valid(g, image) || !origin.fits(g, lattice.V { x: 0.0f32, y: 0.0f32 }) { continue }
+                let grown: Option<lattice.Grid> = Option.Some(g)
+                let reach: i32 = 1
+                while reach < n {
+                    let .Some(current) = grown else { break }
+                    let hits = gather(current, patches, reach, 0.27f32)
+                    let need: [u64; 9] = [0, 5, 9, 14, 20, 26, 32, 38, 44]
+                    if hits.len() < need[reach.to_u64()] {
+                        grown = Option.None
+                        break
+                    }
+                    grown = lattice.fit_pairs(current, pairs_of(hits))
+                    if grown is .Some(gg) {
+                        if !l.valid(gg, image) { grown = Option.None }
+                    }
+                    reach = reach + 1
+                }
+                let .Some(grown_g) = grown else { continue }
+                let hits = gather(grown_g, patches, n - 1, 0.24f32)
+                let span = (2 * n - 1).to_u64()
+                let seen: Vec<bool> = Vec.filled<bool>(span * span, false)
+                for h in hits {
+                    seen[((h.1 + n - 1).to_u64() * span + (h.0 + n - 1).to_u64())] = true
+                }
+                let oy = -(n - 1)
+                while oy <= 0 {
+                    let ox = -(n - 1)
+                    while ox <= 0 {
+                        let count: u64 = 0
+                        for h in hits {
+                            if h.0 >= ox && h.0 < ox + n && h.1 >= oy && h.1 < oy + n { count = count + 1 }
+                        }
+                        if count * 2 < l.n * l.n {
+                            ox = ox + 1
+                            continue
+                        }
+                        let top: u64 = 0
+                        let bot: u64 = 0
+                        let left: u64 = 0
+                        let right: u64 = 0
+                        for i in 0..l.n {
+                            if seen[((oy + n - 1).to_u64() * span + (ox + i.to_i32() + n - 1).to_u64())] { top = top + 1u64 }
+                            if seen[((oy + n - 1 + n - 1).to_u64() * span + (ox + i.to_i32() + n - 1).to_u64())] { bot = bot + 1u64 }
+                            if seen[((oy + i.to_i32() + n - 1).to_u64() * span + (ox + n - 1).to_u64())] { left = left + 1u64 }
+                            if seen[((oy + i.to_i32() + n - 1).to_u64() * span + (ox + n - 1 + n - 1).to_u64())] { right = right + 1u64 }
+                        }
+                        if !(top * 2 >= l.n - 1 && bot * 2 >= l.n - 1 && left * 2 >= l.n - 1 && right * 2 >= l.n - 1) {
+                            ox = ox + 1
+                            continue
+                        }
+                        let centre = lattice.V { x: ox.to_f32() + l.h, y: oy.to_f32() + l.h }
+                        let seed = recentre(grown_g, centre)
+                        let window: Vec<(lattice.V, lattice_regions.Patch)> = []
+                        for h in hits {
+                            if h.0 >= ox && h.0 < ox + n && h.1 >= oy && h.1 < oy + n {
+                                window.push((lattice.V { x: h.0.to_f32() - centre.x, y: h.1.to_f32() - centre.y }, h.2))
+                            }
+                        }
+                        let .Some(grid0) = lattice.fit_pairs(seed, window) else { ox = ox + 1; continue }
+                        if !l.valid(grid0, image) { ox = ox + 1; continue }
+                        let support = 0.0f32
+                        for w in window {
+                            let error = lattice.sq(lattice.sub(grid0.inverse(w.1.c), w.0))
+                            support = support + std.f32.max(1.0f32 - 19.0f32 * error, 0.0f32)
+                        }
+                        if support < 0.42f32 * (l.n * l.n).to_f32() { ox = ox + 1; continue }
+                        let grid = grid0.upright()
+                        let candidate = Proposal { grid, support, outer: 1.0f32 }
+                        let found = false
+                        for oi in 0..proposals.len() {
+                            let k = proposals[oi].grid
+                            if lattice.sq(k.inverse(grid.c)) < 0.09f32 {
+                                let ok = true
+                                let axes: [lattice.V; 2] = [grid.a, grid.b]
+                                for d in axes {
+                                    let xy = k.inverse(lattice.add(k.c, d))
+                                    if !(std.f32.min(std.f32.abs(xy.x), std.f32.abs(xy.y)) < 0.2f32
+                                        && std.f32.abs(std.f32.max(std.f32.abs(xy.x), std.f32.abs(xy.y)) - 1.0f32) < 0.2f32) {
+                                        ok = false
+                                    }
+                                }
+                                if ok {
+                                    if support > proposals[oi].support { proposals[oi] = candidate }
+                                    found = true
+                                    break
+                                }
+                            }
+                        }
+                        if !found { proposals.push(candidate) }
+                        ox = ox + 1
+                    }
+                    oy = oy + 1
+                }
+            }
+        }
+    }
+    lattice_sort.sort(mut proposals, 40, { (a: Proposal, b: Proposal) -> bool => lattice_math.total_cmp(b.support, a.support) == Ordering.Less })
+    if proposals.len() > 48 { proposals.truncate(48) }
+    proposals
+}
+
+priv fn width_vote(xy: lattice.V, edge: f32) -> Option<f32> {
+    let out = std.f32.max(std.f32.abs(xy.x), std.f32.abs(xy.y))
+    let along = std.f32.min(std.f32.abs(xy.x), std.f32.abs(xy.y))
+    if along < edge && out >= edge + 0.45f32 && out < edge + 0.92f32 {
+        Option.Some(2.0f32 * (out - edge))
+    } else { .None }
+}
+
+priv fn widen(n: u64, inner: lattice.Grid, patches: Vec<lattice_regions.Patch>, image: f32) -> Option<Proposal> {
+    let edge = n.to_f32() * 0.5f32 - 1.0f32
+    let votes: Vec<f32> = []
+    for p in patches {
+        if width_vote(inner.inverse(p.c), edge) is .Some(v) { votes.push(v) }
+    }
+    if votes.len() == 0 { return .None }
+    // max_by_key keeps the last maximum, in the unsorted vote order.
+    let first = votes[0]
+    let best_count: u64 = 0
+    for a in votes {
+        let c: u64 = 0
+        for v in votes { if v >= a && v < a + 0.3f32 { c = c + 1 } }
+        if c >= best_count { best_count = c; first = a }
+    }
+    lattice_sort.sort(mut votes, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+    let outer = 0.0f32
+    let near_n: u64 = 0
+    for v in votes {
+        if v >= first && v < first + 0.3f32 {
+            outer = outer + v
+            near_n = near_n + 1
+        }
+    }
+    outer = outer / near_n.to_f32()
+    let grid = inner
+    let hits: Vec<(u64, lattice_regions.Patch, f32)> = []
+    for round in 0..6 {
+        outer = std.f32.clamp(outer, 1.0f32, 1.75f32)
+        let l = Lattice.new(n, outer)
+        hits.clear()
+        for p in patches {
+            let xy = grid.inverse(p.c)
+            let .Some(i) = l.row(xy.x) else { continue }
+            let .Some(j) = l.row(xy.y) else { continue }
+            let k = j * n + i
+            let uv = l.cell(k)
+            let size = l.size(k)
+            let d = lattice.sq(lattice.sub(xy, uv))
+            let radius = if round < 3 { 0.4f32 } else { 0.27f32 }
+            if d > radius * radius || !p.fits_tile(grid, uv, size) || !fills(grid, uv, size, p) { continue }
+            let found = false
+            for hi in 0..hits.len() {
+                if hits[hi].0 == k {
+                    if d < hits[hi].2 { hits[hi] = (k, p, d) }
+                    found = true
+                    break
+                }
+            }
+            if !found { hits.push((k, p, d)) }
+        }
+        let matches: Vec<(lattice.V, lattice_regions.Patch)> = []
+        for h in hits { matches.push((l.cell(h.0), h.1)) }
+        let .Some(next) = lattice.fit_pairs(grid, matches) else { return .None }
+        if !l.valid(next, image) { return .None }
+        grid = next
+        let widths: Vec<f32> = []
+        for h in hits {
+            if width_vote(grid.inverse(h.1.c), edge) is .Some(v) { widths.push(v) }
+        }
+        if widths.len() < n { return .None }
+        lattice_sort.sort(mut widths, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+        outer = widths[widths.len() / 2]
+    }
+    if !(outer >= 0.94f32 && outer < 1.8f32) { return .None }
+    if outer < 1.06f32 { outer = 1.0f32 }
+    let l = Lattice.new(n, outer)
+    let top: u64 = 0
+    let bot: u64 = 0
+    let left: u64 = 0
+    let right: u64 = 0
+    for h in hits {
+        if h.0 < n { top = top + 1u64 }
+        if h.0 >= n * (n - 1) { bot = bot + 1u64 }
+        if h.0 % n == 0 { left = left + 1u64 }
+        if h.0 % n == n - 1 { right = right + 1u64 }
+    }
+    if !(top * 2 >= n - 1 && bot * 2 >= n - 1 && left * 2 >= n - 1 && right * 2 >= n - 1) { return .None }
+    let support = 0.0f32
+    for h in hits {
+        support = support + std.f32.max(1.0f32 - 19.0f32 * lattice.sq(lattice.sub(grid.inverse(h.1.c), l.cell(h.0))), 0.0f32)
+    }
+    if support >= 0.42f32 * (n * n).to_f32() {
+        Option.Some(Proposal { grid: grid.upright(), support, outer })
+    } else { .None }
+}
+
+priv fn seams(l: Lattice, image: lattice_regions.Image, g: lattice.Grid) -> Option<(f32, f32)> {
+    let inner = 0.0f32
+    let inner_strong: u64 = 0
+    let inner_count: u64 = 0
+    let outer = 0.0f32
+    let outer_strong: u64 = 0
+    let outer_count: u64 = 0
+    let normals: [lattice.V; 2] = [lattice.V { x: 1.0f32, y: 0.0f32 }, lattice.V { x: 0.0f32, y: 1.0f32 }]
+    for normal in normals {
+        let tangent = lattice.V { x: normal.y, y: normal.x }
+        for k in 0..=l.n {
+            let line = l.seam(k)
+            let edge = k == 0 || k == l.n
+            let line_score = 0.0f32
+            for t in 0..l.n {
+                let score = 0.0f32
+                for j in 0..5 {
+                    let jj = (j.to_i64() - 2).to_f32()
+                    let mid = lattice.add(lattice.mul(normal, line), lattice.mul(tangent, l.mid(t) + jj * 0.17f32 * l.width(t)))
+                    score = score + lattice_evidence.contrast(image, g.at(lattice.sub(mid, lattice.mul(normal, 0.18f32))), g.at(lattice.add(mid, lattice.mul(normal, 0.18f32)))) * 0.2f32
+                }
+                let strong = if score > 0.28f32 { 1 } else { 0 }
+                if edge {
+                    outer_strong = outer_strong + strong
+                    outer_count = outer_count + 1
+                } else {
+                    inner_strong = inner_strong + strong
+                    inner_count = inner_count + 1
+                }
+                line_score = line_score + score
+            }
+            line_score = line_score / l.n.to_f32()
+            if edge {
+                outer = outer + line_score
+            } else {
+                if line_score < 0.2f32 { return .None }
+                inner = inner + line_score
+            }
+        }
+    }
+    inner = inner / (2 * (l.n - 1)).to_f32()
+    outer = outer / 4.0f32
+    if inner_strong * 10 >= inner_count * 6 && outer_strong * 2 >= outer_count {
+        Option.Some((inner, outer))
+    } else { .None }
+}
+
+priv fn beige(muted: Vec<[u8; 3]>, colors: Vec<[u8; 3]>) -> bool {
+    let middle = muted.clone()
+    lattice_sort.sort(mut middle, 3, { (a: [u8; 3], b: [u8; 3]) -> bool =>
+        (a[0].to_u16() + a[1].to_u16() + a[2].to_u16()) < (b[0].to_u16() + b[1].to_u16() + b[2].to_u16())
+    })
+    let mid = middle[middle.len() / 2]
+    let bright: Vec<[u8; 3]> = []
+    for c in colors {
+        let lo = c[0]
+        if c[1] < lo { lo = c[1] }
+        if c[2] < lo { lo = c[2] }
+        if lattice_regions.vivid(c) && lattice.peak(c).to_f32() * 0.55f32 > lo.to_f32() { bright.push(c) }
+    }
+    let pale_all = true
+    for c in muted {
+        let pale = c[0] > 96 && c[0] >= c[1] && c[1] >= c[2] && c[2].to_f32() > c[0].to_f32() * 0.52f32
+        if !(pale && lattice.difference(c, mid) < 42) { pale_all = false }
+    }
+    let far: u64 = 0
+    if bright.len() > 0 {
+        for c in bright { if lattice.difference(c, bright[0]) > 60 { far = far + 1 } }
+    }
+    pale_all && bright.len() * 3 >= colors.len() && far >= 3
+}
+
+priv fn check(l: Lattice, image: lattice_regions.Image, patches: Vec<lattice_regions.Patch>, proposal: Proposal) -> Option<BigDetection> {
+    let g = proposal.grid
+    let e = l.half() + 0.5f32
+    let bits: [u16; 4] = [0, 0, 0, 0]
+    for p in patches {
+        let xy = g.inverse(p.c)
+        let probes: [(f32, f32); 4] = [(xy.x, -xy.y), (xy.y, xy.x), (xy.x, xy.y), (xy.y, -xy.x)]
+        for i in 0..4 {
+            let along = probes[i].0
+            let away = probes[i].1
+            if std.f32.abs(away - e) >= 0.15f32 { continue }
+            let .Some(k) = l.row(along) else { continue }
+            let off = lattice.sq(lattice.V { x: along - l.mid(k), y: away - e })
+            let uv = lattice.V { x: 0.0f32, y: 0.0f32 }
+            let size = lattice.V { x: 1.0f32, y: 1.0f32 }
+            if i == 0 { uv = lattice.V { x: l.mid(k), y: -e }; size = lattice.V { x: l.width(k), y: 1.0f32 } }
+            else if i == 1 { uv = lattice.V { x: e, y: l.mid(k) }; size = lattice.V { x: 1.0f32, y: l.width(k) } }
+            else if i == 2 { uv = lattice.V { x: l.mid(k), y: e }; size = lattice.V { x: l.width(k), y: 1.0f32 } }
+            else { uv = lattice.V { x: -e, y: l.mid(k) }; size = lattice.V { x: 1.0f32, y: l.width(k) } }
+            if off < 0.02f32 && p.fits_tile(g, uv, size) && fills(g, uv, size, p) {
+                bits[i] = bits[i] | (1u16 << k.to_u16())
+            }
+        }
+    }
+    let ring: [u64; 4] = [bits[0].popcount().to_u64(), bits[1].popcount().to_u64(), bits[2].popcount().to_u64(), bits[3].popcount().to_u64()]
+    let between: u64 = 0
+    for p in patches {
+        let xy = g.inverse(p.c)
+        let cx = false
+        let cy = false
+        for k in 1..l.n {
+            if std.f32.abs(xy.x - l.seam(k)) < 0.15f32 { cx = true }
+            if std.f32.abs(xy.y - l.seam(k)) < 0.15f32 { cy = true }
+        }
+        if cx && cy { between = between + 1 }
+    }
+    if between * 4 > l.n * l.n { return .None }
+    let wide: u64 = 0
+    for s in ring { if s * 3 >= l.n * 2 { wide = wide + 1 } }
+    if wide >= 2 { return .None }
+    let count = l.n * l.n
+    let points: Vec<[f32; 2]> = Vec.with_capacity<[f32; 2]>(count)
+    let colors: Vec<[u8; 3]> = Vec.with_capacity<[u8; 3]>(count)
+    let uniformity = 0.0f32
+    let middle = count / 2
+    for i in 0..count {
+        let uv = l.cell(i)
+        let xy = g.at(uv)
+        if std.f32.min(xy.x, xy.y) < 2.0f32 || std.f32.max(xy.x, xy.y) > image.n.to_f32() - 3.0f32 { return .None }
+        let mapped = lattice.add(image.offset, lattice.mul(xy, image.scale))
+        points.push([mapped.x, mapped.y])
+        let spacing = if i == middle && l.n % 2 == 1 { 0.11f32 } else { 0.075f32 }
+        let .Some(sampled) = lattice_evidence.sample_uv(image, g, uv, spacing) else { return .None }
+        colors.push(sampled.0)
+        uniformity = uniformity + sampled.1 / count.to_f32()
+    }
+    if uniformity < 0.74f32 { return .None }
+    let .Some(se) = seams(l, image, g) else { return .None }
+    let inner = se.0
+    let outer = se.1
+    let muted: Vec<[u8; 3]> = []
+    for c in colors { if !lattice_regions.vivid(c) { muted.push(c) } }
+    if muted.len() > l.n / 2
+        && (muted.len() >= l.n || inner < 0.7f32 || outer < 0.55f32 || proposal.support < 0.75f32 * count.to_f32())
+        && !(inner > 0.75f32 && outer > 0.7f32 && proposal.support > 0.7f32 * count.to_f32() && beige(muted, colors)) {
+        return .None
+    }
+    let same = true
+    for c in colors { if lattice.difference(c, colors[0]) >= 30 { same = false } }
+    if same && inner < 0.5f32 { return .None }
+    let extension = false
+    let depth = g.depth()
+    for i in 0..4 {
+        if ring[i] * 3 >= l.n * 2 && depth[i] < -0.02f32 / e { extension = true }
+    }
+    let confidence = std.f32.min(0.32f32 * uniformity + 0.29f32 * proposal.support / count.to_f32() + 0.26f32 * inner + 0.13f32 * outer, 1.0f32) - (if extension { 0.09f32 } else { 0.0f32 })
+    if confidence >= 0.62f32 {
+        Option.Some(BigDetection { colors, points, confidence, outer: l.outer })
+    } else { .None }
+}
+
+priv fn overlap(a: [lattice.V; 4], b: [lattice.V; 4]) -> bool { lattice.overlap(a, b) }
+
+priv fn compatible(move faces0: Vec<(lattice.Grid, BigDetection)>) -> Vec<(lattice.Grid, BigDetection)> {
+    let faces = faces0
+    faces.sort_by({ (a: (lattice.Grid, BigDetection), b: (lattice.Grid, BigDetection)) -> Ordering => lattice_math.total_cmp(b.1.confidence, a.1.confidence) })
+    if faces.len() > 64 { faces.truncate(64) }
+    let n = faces.len()
+    let clashes: Vec<u64> = Vec.filled<u64>(n, 0)
+    for i in 0..n {
+        for j in 0..i {
+            let li = Lattice.new(std.f32.sqrt(faces[i].1.colors.len().to_f32()).to_u64(), faces[i].1.outer)
+            let lj = Lattice.new(std.f32.sqrt(faces[j].1.colors.len().to_f32()).to_u64(), faces[j].1.outer)
+            if overlap(li.corners(faces[i].0), lj.corners(faces[j].0)) || !li.adjacent(faces[i].0, lj, faces[j].0) {
+                clashes[i] = clashes[i] | (1 << j)
+            }
+        }
+    }
+    let best_score = 0.0f32
+    let best_mask: u64 = 0
+    for i in 0..n {
+        let single = 1 << i
+        let si = lattice_math.powi5(faces[i].1.confidence)
+        if si > best_score { best_score = si; best_mask = single }
+        for j in (i + 1)..n {
+            if clashes[j] & single != 0 { continue }
+            let pair = single | (1 << j)
+            let value = si + lattice_math.powi5(faces[j].1.confidence)
+            if value > best_score { best_score = value; best_mask = pair }
+            for k in (j + 1)..n {
+                if clashes[k] & pair == 0 {
+                    let triple = value + lattice_math.powi5(faces[k].1.confidence)
+                    if triple > best_score { best_score = triple; best_mask = pair | (1 << k) }
+                    break
+                }
+            }
+        }
+    }
+    let out: Vec<(lattice.Grid, BigDetection)> = []
+    for i in 0..n {
+        if best_mask & (1 << i) != 0 { out.push(faces[i].clone()) }
+    }
+    out
+}
+
+pub fn find(rgba: [u8], size: u64, n: u64) -> Vec<BigDetection> {
+    if n < 4 || n > 9 { return [] }
+    let image = lattice_regions.Image.new(rgba, size)
+    let patches = image.patches_up_to(240)
+    let src = patches.clone()
+    for p in src {
+        if p.split() is .Some(halves) {
+            patches.push(halves[0])
+            patches.push(halves[1])
+        }
+    }
+    let size_f = image.n.to_f32()
+    let proposals = propose(Lattice.new(n, 1.0f32), patches, size_f)
+    if n >= 6 {
+        let inner = propose(Lattice.new(n - 2, 1.0f32), patches, size_f)
+        for p in inner {
+            if widen(n, p.grid, patches, size_f) is .Some(w) { proposals.push(w) }
+        }
+    }
+    let faces: Vec<(lattice.Grid, BigDetection)> = []
+    for p in proposals {
+        if check(Lattice.new(n, p.outer), image, patches, p) is .Some(d) {
+            faces.push((p.grid, d))
+        }
+    }
+    let wide: Vec<(lattice.Grid, f32)> = []
+    for f in faces {
+        if f.1.outer > 1.0f32 { wide.push((f.0, f.1.confidence)) }
+    }
+    let kept: Vec<(lattice.Grid, BigDetection)> = []
+    for f in faces {
+        let drop = false
+        if f.1.outer <= 1.0f32 {
+            for w in wide {
+                if lattice.sq(w.0.inverse(f.0.c)) < 0.09f32 && w.1 > f.1.confidence - 0.03f32 { drop = true }
+            }
+        }
+        if !drop { kept.push(f.clone()) }
+    }
+    faces = kept
+    if n < 6 && faces.len() > 0 {
+        let l = Lattice.new(n, 1.0f32)
+        for p in proposals {
+            if widen(n + 2, p.grid, patches, size_f) is .Some(bigp) {
+                let big = Lattice.new(n + 2, bigp.outer)
+                if check(big, image, patches, bigp) is .Some(d) && d.confidence > 0.8f32 {
+                    let next: Vec<(lattice.Grid, BigDetection)> = []
+                    for f in faces {
+                        if !overlap(l.corners(f.0), big.corners(bigp.grid)) { next.push(f.clone()) }
+                    }
+                    faces = next
+                }
+            }
+        }
+    }
+    let picked = compatible(move faces)
+    let out: Vec<BigDetection> = []
+    for f in picked { out.push(f.1.clone()) }
+    out
+}
+
+pub fn tiles(rgba: [u8], size: u64) -> f32 {
+    let l = Lattice.new(3, 1.0f32)
+    let image = lattice_regions.Image.new(rgba, size)
+    let size_f = image.n.to_f32()
+    let proposals = propose(l, image.patches_up_to(240), size_f)
+    for p in proposals {
+        let colors: Vec<[u8; 3]> = []
+        for i in 0..9 {
+            if lattice_evidence.sample_uv(image, p.grid, l.cell(i), 0.075f32) is .Some(sampled) {
+                if sampled.1 > 0.6f32 && lattice_regions.vivid(sampled.0) { colors.push(sampled.0) }
+            }
+        }
+        let varied = false
+        if colors.len() == 9 {
+            for c in colors { if lattice.difference(c, colors[0]) > 60 { varied = true } }
+        }
+        if colors.len() == 9 && varied {
+            if seams(l, image, p.grid) is .Some(s) && s.0 > 0.6f32 {
+                return std.f32.sqrt(lattice.cross(p.grid.a, p.grid.b)) / size_f
+            }
+        }
+    }
+    0.0f32
+}
+
+pub fn write(faces: Vec<BigDetection>, mut out: Vec<u8>) {
+    out.push_byte(91u8)
+    for i in 0..faces.len() {
+        if i > 0 { out.push_byte(44u8) }
+        let d = faces[i]
+        out.push_bytes(b"{\"colors\":[")
+        for k in 0..d.colors.len() {
+            if k > 0 { out.push_byte(44u8) }
+            out.push_byte(91u8)
+            json.push_u64(mut out, d.colors[k][0].to_u64())
+            out.push_byte(44u8)
+            json.push_u64(mut out, d.colors[k][1].to_u64())
+            out.push_byte(44u8)
+            json.push_u64(mut out, d.colors[k][2].to_u64())
+            out.push_byte(93u8)
+        }
+        out.push_bytes(b"],\"points\":[")
+        for k in 0..d.points.len() {
+            if k > 0 { out.push_byte(44u8) }
+            out.push_byte(91u8)
+            json.push_f32(mut out, d.points[k][0])
+            out.push_byte(44u8)
+            json.push_f32(mut out, d.points[k][1])
+            out.push_byte(93u8)
+        }
+        out.push_bytes(b"],\"confidence\":")
+        json.push_f32(mut out, d.confidence)
+        out.push_bytes(b",\"outer\":")
+        json.push_f32(mut out, d.outer)
+        out.push_byte(125u8)
+    }
+    out.push_byte(93u8)
+}

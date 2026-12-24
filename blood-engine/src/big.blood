@@ -1,0 +1,272 @@
+/// Any N×N×N cube: problems, apply, and the 5x5/7x7 search commands.
+namespace big;
+
+const HOME3: [u8] = b"UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+const EDGES3: [[u64; 2]; 12] = [
+    [7, 19], [5, 10], [1, 46], [3, 37], [28, 25], [32, 16],
+    [34, 52], [30, 43], [23, 12], [48, 14], [50, 39], [21, 41],
+]
+const CORNERS3: [[u64; 3]; 8] = [
+    [8, 9, 20], [2, 45, 11], [0, 36, 47], [6, 18, 38],
+    [29, 26, 15], [35, 17, 51], [33, 53, 42], [27, 44, 24],
+]
+
+fn contains_facelet(slot: [u64], piece_i: u64, colors: Vec<u8>, n: u64) -> bool {
+    for i: u64 in 0..n {
+        let hit = false
+        for j in slot { if colors[j] == HOME3[piece_i] { hit = true } }
+        // placeholder kept unused
+        let _ = i
+        let _ = hit
+    }
+    true
+}
+
+fn slot_has(colors: Vec<u8>, slot: [u64], piece: [u64], n: u64) -> bool {
+    for k: u64 in 0..n {
+        let found = false
+        for i in slot { if colors[i] == HOME3[piece[k]] { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+fn parity_n(colors: Vec<u8>, slots_e: [[u64; 2]; 12]) -> Option<bool> {
+    let seen: u64 = 0
+    let odd = false
+    let twist: u64 = 0
+    for s: u64 in 0..12 {
+        let id: Option<u64> = .None
+        for p: u64 in 0..12 {
+            if slot_has(colors, slots_e[s], slots_e[p], 2) { id = .Some(p); break }
+        }
+        if id is .None { return .None }
+        let pid = if id is .Some(v) { v } else { 0 }
+        if seen >> pid & 1 == 1 { return .None }
+        let inv: u64 = 0
+        for k: u64 in (pid + 1)..12 { if seen >> k & 1 == 1 { inv += 1 } }
+        if inv & 1 == 1 { odd = !odd }
+        seen = seen | 1u64 << pid
+        let shift_found = false
+        for shift: u64 in 0..2 {
+            let ok = true
+            for i: u64 in 0..2 {
+                if colors[slots_e[s][(i + shift) % 2]] != HOME3[slots_e[pid][i]] { ok = false }
+            }
+            if ok { twist += shift; shift_found = true; break }
+        }
+        if !shift_found { return .None }
+    }
+    if twist % 2 != 0 { return .None }
+    .Some(odd)
+}
+
+fn parity_c(colors: Vec<u8>) -> Option<bool> {
+    let seen: u64 = 0
+    let odd = false
+    let twist: u64 = 0
+    for s: u64 in 0..8 {
+        let id: Option<u64> = .None
+        for p: u64 in 0..8 {
+            if slot_has(colors, CORNERS3[s], CORNERS3[p], 3) { id = .Some(p); break }
+        }
+        if id is .None { return .None }
+        let pid = if id is .Some(v) { v } else { 0 }
+        if seen >> pid & 1 == 1 { return .None }
+        let inv: u64 = 0
+        for k: u64 in (pid + 1)..8 { if seen >> k & 1 == 1 { inv += 1 } }
+        if inv & 1 == 1 { odd = !odd }
+        seen = seen | 1u64 << pid
+        let shift_found = false
+        for shift: u64 in 0..3 {
+            let ok = true
+            for i: u64 in 0..3 {
+                if colors[CORNERS3[s][(i + shift) % 3]] != HOME3[CORNERS3[pid][i]] { ok = false }
+            }
+            if ok { twist += shift; shift_found = true; break }
+        }
+        if !shift_found { return .None }
+    }
+    if twist % 3 != 0 { return .None }
+    .Some(odd)
+}
+
+/// Same meaning as cube::valid for a 54-sticker outline.
+fn outline_valid(state: Vec<u8>) -> bool {
+    if state.len() != 54 { return false }
+    for i: u64 in 0..54 {
+        let ok = false
+        for f: u64 in 0..6 { if state[i] == FACES[f] { ok = true } }
+        if !ok { return false }
+    }
+    let i: u64 = 4
+    while i < 54 {
+        if state[i] != HOME3[i] { return false }
+        i += 9
+    }
+    let e = parity_n(state, EDGES3)
+    let c = parity_c(state)
+    e is .Some(ep) && c is .Some(cp) && ep == cp
+}
+
+fn size_of(len: u64) -> Option<u64> {
+    for n: u64 in 1..=9 { if 6 * n * n == len { return .Some(n) } }
+    .None
+}
+
+fn has_code(list: Vec<Vec<u8>>, code: [u8]) -> bool {
+    for s in list {
+        if s.len() != code.len() { continue }
+        let same = true
+        for i: u64 in 0..s.len() { if s[i] != code[i] { same = false } }
+        if same { return true }
+    }
+    false
+}
+
+fn sorted_bytes(move v: Vec<u8>) -> Vec<u8> { v.sort(); v }
+fn pair_less(a: [u8; 2], b: [u8; 2]) -> bool {
+    if a[0] != b[0] { return a[0] < b[0] }
+    a[1] < b[1]
+}
+fn sort_pairs(mut v: Vec<[u8; 2]>) {
+    v.sort_by({ (a: [u8; 2], b: [u8; 2]) -> Ordering =>
+        if pair_less(a, b) { .Less } else if pair_less(b, a) { .Greater } else { .Equal }
+    })
+}
+
+fn same_pairs(a: Vec<[u8; 2]>, b: Vec<[u8; 2]>) -> bool {
+    if a.len() != b.len() { return false }
+    for i: u64 in 0..a.len() { if a[i][0] != b[i][0] || a[i][1] != b[i][1] { return false } }
+    true
+}
+
+/// Problems with a big cube's facelets, as short codes.
+pub fn problems(state: Vec<u8>) -> Vec<Vec<u8>> {
+    let n_opt = size_of(state.len())
+    if n_opt is .None { return [b"size".to_vec()] }
+    let n = if n_opt is .Some(v) { v } else { 0 }
+    if n % 2 == 0 || n < 3 { return [b"size".to_vec()] }
+    let big = Big.new(n)
+    let result: Vec<Vec<u8>> = []
+    for f: u64 in 0..6 {
+        if state[big.at(f, n / 2, n / 2)] != FACES[f] {
+            result.push(b"centers".to_vec())
+            return result
+        }
+    }
+    let outline: Vec<u8> = []
+    for i in big.skeleton() { outline.push(state[i]) }
+    if !cube.valid(outline.view_of()) { result.push(b"outline".to_vec()) }
+    let solved = big.solved()
+    let pieces = big.pieces()
+    let orbits = big.orbits()
+    let skeleton = big.skeleton()
+    let orbit_of: Vec<u64> = Vec.filled(big.len, 0)
+    for k: u64 in 0..orbits.len() {
+        for i in orbits[k] { orbit_of[i] = k }
+    }
+    for orbit in orbits {
+        let single = false
+        for p in pieces { if p.len() == 1 && p[0] == orbit[0] { single = true } }
+        if orbit.len() == 24 && single {
+            let have: Vec<u8> = []
+            let want: Vec<u8> = []
+            for i in orbit { have.push(state[i]); want.push(solved[i]) }
+            have = sorted_bytes(move have)
+            want = sorted_bytes(move want)
+            let same = true
+            for i: u64 in 0..have.len() { if have[i] != want[i] { same = false } }
+            if !same && !has_code(result, b"centers") { result.push(b"centers".to_vec()) }
+        }
+    }
+    let wings_o: Vec<u64> = []
+    let wings_h: Vec<[u8; 2]> = []
+    let wings_w: Vec<[u8; 2]> = []
+    for p in pieces {
+        if p.len() != 2 { continue }
+        let on_skel = false
+        for k in skeleton { if k == p[0] { on_skel = true } }
+        if on_skel { continue }
+        let a = p[0]
+        let b = p[1]
+        if orbit_of[a] > orbit_of[b] { a = p[1]; b = p[0] }
+        wings_o.push(orbit_of[a])
+        wings_h.push([state[a], state[b]])
+        wings_w.push([solved[a], solved[b]])
+    }
+    let groups = wings_o.clone()
+    groups.sort()
+    groups.dedup()
+    for g in groups {
+        let have: Vec<[u8; 2]> = []
+        let want: Vec<[u8; 2]> = []
+        for i: u64 in 0..wings_o.len() {
+            if wings_o[i] == g { have.push(wings_h[i]); want.push(wings_w[i]) }
+        }
+        sort_pairs(mut have)
+        sort_pairs(mut want)
+        if !same_pairs(have, want) { result.push(b"wings".to_vec()); break }
+    }
+    result
+}
+
+fn isqrt_len(len: u64) -> u64 {
+    let n: u64 = 0
+    while (n + 1) * (n + 1) <= len { n += 1 }
+    n
+}
+
+fn push_json_strings(mut out: Vec<u8>, list: Vec<Vec<u8>>) {
+    out.push(91)
+    for i: u64 in 0..list.len() {
+        if i > 0 { out.push(44) }
+        json.push_str(mut out, list[i].view_of())
+    }
+    out.push(93)
+}
+
+fn push_stages(mut out: Vec<u8>, move stages: Option<Vec<Stage>>) {
+    if stages is .None { json.push_null(mut out); return }
+    let list = stages.unwrap_or([])
+    out.push(91)
+    for i: u64 in 0..list.len() {
+        if i > 0 { out.push(44) }
+        out.push_bytes(b"{\"kind\":")
+        json.push_str(mut out, list[i].kind.view_of())
+        out.push_bytes(b",\"moves\":")
+        push_json_strings(mut out, list[i].moves)
+        out.push(125)
+    }
+    out.push(93)
+}
+
+fn arg(args: Vec<Vec<u8>>, i: u64) -> Vec<u8> {
+    if i < args.len() { args[i].clone() } else { [] }
+}
+
+pub fn big_command(args: Vec<Vec<u8>>, mut out: Vec<u8>) needs { state.Slots, std.Unsafe } {
+    if args.len() == 0 { json.push_null(mut out); return }
+    let name = args[0].view_of()
+    let state = arg(args, 1)
+    if json.same(name, b"big_problems") {
+        push_json_strings(mut out, problems(state))
+        return
+    }
+    if json.same(name, b"big_apply") {
+        let n = isqrt_len(state.len() / 6)
+        if n < 2 || n > 9 || 6 * n * n != state.len() { json.push_null(mut out); return }
+        let got = Big.new(n).apply_moves(state, arg(args, 2))
+        if got is .Some(s) { json.push_str(mut out, s.view_of()) } else { json.push_null(mut out) }
+        return
+    }
+    if json.same(name, b"big_start") {
+        json.push_bool(mut out, hold_start(state))
+        return
+    }
+    if json.same(name, b"big_step") {
+        hold_step(mut out)
+        return
+    }
+    json.push_null(mut out)
+}

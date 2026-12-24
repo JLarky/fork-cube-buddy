@@ -1,0 +1,76 @@
+/// Port of engine/src/vision.rs scan entry points.
+namespace vision
+
+priv fn ready(rgba: [u8], size: u64) -> bool {
+    let side = size.to_f32()
+    side >= 96.0f32 && size * size * 4 <= rgba.len()
+}
+
+priv fn push_rgb(mut out: Vec<u8>, c: [u8; 3]) {
+    out.push_byte(91u8)
+    json.push_u64(mut out, c[0].to_u64())
+    out.push_byte(44u8)
+    json.push_u64(mut out, c[1].to_u64())
+    out.push_byte(44u8)
+    json.push_u64(mut out, c[2].to_u64())
+    out.push_byte(93u8)
+}
+
+priv fn push_point(mut out: Vec<u8>, p: [f32; 2]) {
+    out.push_byte(91u8)
+    json.push_f32(mut out, p[0])
+    out.push_byte(44u8)
+    json.push_f32(mut out, p[1])
+    out.push_byte(93u8)
+}
+
+priv fn push_detection(mut out: Vec<u8>, d: lattice.Detection) {
+    out.push_bytes(b"{\"colors\":[")
+    for i in 0..9 {
+        if i > 0 { out.push_byte(44u8) }
+        push_rgb(mut out, d.colors[i])
+    }
+    out.push_bytes(b"],\"points\":[")
+    for i in 0..9 {
+        if i > 0 { out.push_byte(44u8) }
+        push_point(mut out, d.points[i])
+    }
+    out.push_bytes(b"],\"confidence\":")
+    json.push_f32(mut out, d.confidence)
+    out.push_byte(125u8)
+}
+
+pub fn scan_all(rgba: [u8], size: u64, live: bool, mut out: Vec<u8>) {
+    if !ready(rgba, size) {
+        out.push_bytes(b"[]")
+        return
+    }
+    let faces = if live { lattice_live.find(rgba, size) } else { lattice.find(rgba, size) }
+    out.push_byte(91u8)
+    for i in 0..faces.len() {
+        if i > 0 { out.push_byte(44u8) }
+        push_detection(mut out, faces[i])
+    }
+    out.push_byte(93u8)
+}
+
+pub fn scan_corner(rgba: [u8], size: u64, mut out: Vec<u8>) {
+    if !ready(rgba, size) {
+        out.push_bytes(b"[]")
+        return
+    }
+    lattice_two.write(lattice_two.find(rgba, size), mut out)
+}
+
+pub fn scan_big(rgba: [u8], size: u64, n: u64, mut out: Vec<u8>) {
+    if !ready(rgba, size) {
+        out.push_bytes(b"[]")
+        return
+    }
+    lattice_big.write(lattice_big.find(rgba, size, n), mut out)
+}
+
+pub fn scan_tile(rgba: [u8], size: u64) -> f32 {
+    if !ready(rgba, size) { return 0.0f32 }
+    lattice_big.tiles(rgba, size)
+}

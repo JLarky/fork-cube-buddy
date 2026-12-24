@@ -1,0 +1,248 @@
+/// Port of engine/src/cube/tricks.rs.
+namespace tricks
+
+pub struct Trick {
+    pub id: Vec<u8>
+    pub stage: u8
+    pub goal: Vec<u8>
+    pub hold: Vec<u8>
+    pub setup: Vec<u8>
+    pub moves: Vec<u8>
+    pub pieces: Vec<Vec<u8>>
+    pub frame: Vec<u8>
+    pub finishes: bool
+    pub loses: Vec<u64>
+}
+
+pub struct Choices {
+    pub done: [bool; 7]
+    pub options: Vec<Trick>
+}
+
+pub fn translate(hold: [u8], moves: [u8]) -> Vec<u8> {
+    let .Some(up) = cube.face_index(hold[0]) else { assert false; return [] }
+    let rings: [[u8; 4]; 6] = [
+        [70u8, 82u8, 66u8, 76u8],
+        [85u8, 70u8, 68u8, 66u8],
+        [85u8, 76u8, 68u8, 82u8],
+        [70u8, 76u8, 66u8, 82u8],
+        [85u8, 66u8, 68u8, 70u8],
+        [85u8, 82u8, 68u8, 76u8],
+    ]
+    let ring = rings[up]
+    let front: u64 = 4
+    for i in 0..4 { if ring[i] == hold[1] { front = i; break } }
+    assert front != 4
+    let frame: [u8; 6] = [
+        cube.FACES[up],
+        ring[(front + 1) % 4],
+        ring[front],
+        cube.FACES[(up + 3) % 6],
+        ring[(front + 3) % 4],
+        ring[(front + 2) % 4],
+    ]
+    let out: Vec<u8> = []
+    for i in 0..moves.len() {
+        let b = moves[i]
+        let mapped = b
+        if cube.face_index(b) is .Some(k) { mapped = frame[k] }
+        out.push_byte(mapped)
+    }
+    out
+}
+
+pub fn trick_new(id: [u8], stage: u8, goal: [u8], hold: [u8], setup: [u8], moves: [u8], pieces: Vec<Vec<u8>>) -> Trick {
+    Trick {
+        id: cube.copy_bytes(id),
+        stage,
+        goal: cube.copy_bytes(goal),
+        hold: cube.copy_bytes(hold),
+        setup: cube.copy_bytes(setup),
+        moves: cube.copy_bytes(moves),
+        pieces: pieces.clone(),
+        frame: translate(hold, b"URFDLB"),
+        finishes: false,
+        loses: [],
+    }
+}
+
+pub fn sequence(t: Trick) -> Vec<u8> {
+    let joined: Vec<u8> = []
+    joined.push_bytes(t.setup.view_of())
+    joined.push_byte(32u8)
+    joined.push_bytes(t.moves.view_of())
+    cube.trim_ws(translate(t.hold.view_of(), joined.view_of()).view_of())
+}
+
+fn achievements(c: cube.Cube) -> [bool; 7] {
+    let cross = true
+    for i in 0..4 { if !cube.solved_slot2(c, cube.EDGES[i]) { cross = false } }
+    let corners = cross
+    if corners {
+        for i in 0..4 { if !cube.solved_slot3(c, cube.CORNERS[i]) { corners = false } }
+    }
+    let middle = corners
+    if middle {
+        for i in 8..12 { if !cube.solved_slot2(c, cube.EDGES[i]) { middle = false } }
+    }
+    let bottom = middle
+    if bottom {
+        for i in 4..8 { if c.at[cube.EDGES[i][0]] != 68u8 { bottom = false } }
+    }
+    let yellow_edges = bottom
+    if yellow_edges {
+        for i in 4..8 { if !cube.solved_slot2(c, cube.EDGES[i]) { yellow_edges = false } }
+    }
+    let yellow_pos = bottom
+    if yellow_pos {
+        for i in 4..8 { if !cube.contains3(c, cube.CORNERS[i], cube.CORNERS[i]) { yellow_pos = false } }
+    }
+    let yellow_face = bottom
+    if yellow_face {
+        for i in 4..8 { if c.at[cube.CORNERS[i][0]] != 68u8 { yellow_face = false } }
+    }
+    [cross, corners, middle, bottom, yellow_edges, yellow_pos, yellow_face]
+}
+
+fn choices(c: cube.Cube) -> Choices {
+    let done = achievements(c)
+    let options: Vec<Trick> = []
+    if !cube.is_solved(c) {
+        if done[2] { options = tricks_last.options(c) }
+        else { options = tricks_first.options(c) }
+    }
+    for t in mut options {
+        let after = achievements(cube.after(c, sequence(t).view_of()))
+        t.finishes = after[t.stage.to_u64()]
+        t.loses = []
+        for i in 0..7 {
+            if done[i] && !after[i] { t.loses.push(i) }
+        }
+    }
+    options.sort_by_key({ t => t.loses.len() })
+    Choices { done, options: move options }
+}
+
+pub fn tricks(state: [u8]) -> Choices {
+    let .Some(c) = cube.parse(state) else { assert false; return Choices { done: [false; 7], options: [] } }
+    choices(c)
+}
+
+fn tokens_eq_rev_take7(a: [u8], b: [u8]) -> bool {
+    let ta = cube.split_ws(a)
+    let tb = cube.split_ws(b)
+    let na = if ta.len() < 7 { ta.len() } else { 7 }
+    let nb = if tb.len() < 7 { tb.len() } else { 7 }
+    if na != nb { return false }
+    for i in 0..na {
+        if !json.same(ta[ta.len() - 1 - i].view_of(), tb[tb.len() - 1 - i].view_of()) { return false }
+    }
+    true
+}
+
+pub fn guided(state: [u8], goal: [u8], piece: [u8], moves: [u8]) -> Option<Trick> {
+    let .Some(c) = cube.parse(state) else { return .None }
+    let after = cube.after(c, moves)
+    if json.same(goal, b"white_edge") || json.same(goal, b"white_corner") || json.same(goal, b"free_corner")
+        || json.same(goal, b"middle_edge") || json.same(goal, b"free_middle") {
+        for t in tricks_first.options(c) {
+            if !json.same(t.goal.view_of(), goal) || t.pieces.len() == 0 || !json.same(t.pieces[0].view_of(), piece) { continue }
+            let seq = sequence(t)
+            if json.same(seq.view_of(), moves)
+                || (json.same(goal, b"middle_edge")
+                    && tokens_eq_rev_take7(seq.view_of(), moves)
+                    && cube.same_cube(cube.after(c, seq.view_of()), after)) {
+                let trick = t.clone()
+                if piece.len() > 0 && trick.pieces.len() == 0 { trick.pieces.push(cube.copy_bytes(piece)) }
+                trick.finishes = achievements(after)[trick.stage.to_u64()]
+                return .Some(trick.clone())
+            }
+        }
+        return .None
+    }
+    let .Some(found) = tricks_last.guided(goal, moves) else { return .None }
+    let trick = found.clone()
+    if piece.len() > 0 && trick.pieces.len() == 0 { trick.pieces.push(cube.copy_bytes(piece)) }
+    trick.finishes = achievements(after)[trick.stage.to_u64()]
+    .Some(trick.clone())
+}
+
+fn seen_has(seen: Vec<[u8; 54]>, cube_at: [u8; 54]) -> bool {
+    for s in seen {
+        let same = true
+        for i in 0..54 { if s[i] != cube_at[i] { same = false; break } }
+        if same { return true }
+    }
+    false
+}
+
+fn continuation(start: cube.Cube) -> Option<Vec<Trick>> {
+    let c = start
+    let path: Vec<Trick> = []
+    let seen: Vec<[u8; 54]> = []
+    while !cube.is_solved(c) {
+        if seen.len() >= 48 || seen_has(seen, c.at) { return .None }
+        seen.push(c.at)
+        let opts = choices(c).options
+        if opts.len() == 0 { return .None }
+        let next = opts[0].clone()
+        c = cube.after(c, sequence(next).view_of())
+        path.push(move next)
+    }
+    .Some(path)
+}
+
+pub fn suggest(state: [u8]) -> Option<Vec<Trick>> {
+    let .Some(c) = cube.parse(state) else { return .None }
+    continuation(c)
+}
+
+pub fn push_trick(t: Trick, mut out: Vec<u8>) {
+    out.push_bytes(b"{\"id\":")
+    json.push_str(mut out, t.id.view_of())
+    out.push_bytes(b",\"stage\":")
+    json.push_u64(mut out, t.stage.to_u64())
+    out.push_bytes(b",\"goal\":")
+    json.push_str(mut out, t.goal.view_of())
+    out.push_bytes(b",\"hold\":")
+    json.push_str(mut out, t.hold.view_of())
+    out.push_bytes(b",\"setup\":")
+    json.push_str(mut out, t.setup.view_of())
+    out.push_bytes(b",\"moves\":")
+    json.push_str(mut out, t.moves.view_of())
+    out.push_bytes(b",\"pieces\":[")
+    for i in 0..t.pieces.len() {
+        if i > 0 { out.push_byte(44u8) }
+        json.push_str(mut out, t.pieces[i].view_of())
+    }
+    out.push_bytes(b"],\"frame\":")
+    json.push_str(mut out, t.frame.view_of())
+    out.push_bytes(b",\"finishes\":")
+    json.push_bool(mut out, t.finishes)
+    out.push_bytes(b",\"loses\":[")
+    for i in 0..t.loses.len() {
+        if i > 0 { out.push_byte(44u8) }
+        json.push_u64(mut out, t.loses[i])
+    }
+    out.push_bytes(b"]}")
+}
+
+pub fn push_tricks(list: Vec<Trick>, mut out: Vec<u8>) {
+    out.push_byte(91u8)
+    for i in 0..list.len() {
+        if i > 0 { out.push_byte(44u8) }
+        push_trick(list[i].clone(), mut out)
+    }
+    out.push_byte(93u8)
+}
+
+pub fn push_choices(ch: Choices, mut out: Vec<u8>) {
+    out.push_bytes(b"{\"done\":[")
+    for i in 0..7 {
+        if i > 0 { out.push_byte(44u8) }
+        json.push_bool(mut out, ch.done[i])
+    }
+    out.push_bytes(b"],\"options\":")
+    push_tricks(ch.options, mut out)
+    out.push_byte(125u8)
+}

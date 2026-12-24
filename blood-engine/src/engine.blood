@@ -1,0 +1,158 @@
+/// WASM ABI matching engine/src/bridge.rs. JS writes the 1 MiB input, then reads JSON.
+namespace engine
+
+extern service Store {
+    fn input_ptr() -> std.ffi.MutPtr<u8> = "engine_input_ptr"
+    fn input_cap() -> u32 = "engine_input_cap"
+    fn output_ptr() -> std.ffi.MutPtr<u8> = "engine_output_ptr"
+    fn output_len() -> u32 = "engine_output_len"
+    fn set_output_len(n: u32) = "engine_set_output_len"
+    fn set_scan(size: u32, n: u32, live: u32) = "engine_set_scan"
+    fn with_bufs(n: u32, visit: fn([u8], mut [u8], u32, u32, u32) -> u32) -> u32 = "engine_with_bufs"
+}
+
+fn copy_out(src: [u8], mut dst: [u8]) -> u32 {
+    assert src.len() <= dst.len()
+    for i in 0..src.len() { dst[i] = src[i] }
+    src.len().to_u32()
+}
+
+fn is_cube(name: [u8]) -> bool {
+    json.same(name, b"apply") || json.same(name, b"optimal") || json.same(name, b"solve")
+        || json.same(name, b"tricks") || json.same(name, b"guided") || json.same(name, b"suggest")
+        || json.same(name, b"valid") || json.same(name, b"two") || json.same(name, b"rotations")
+}
+
+fn is_big(name: [u8]) -> bool {
+    json.same(name, b"big_problems") || json.same(name, b"big_apply")
+        || json.same(name, b"big_start") || json.same(name, b"big_step")
+}
+
+fn read_input(len: u32) -> Vec<u8> needs { Store, std.Unsafe } {
+    let p = Store.input_ptr()
+    let n = len.to_u64()
+    let out = Vec.with_capacity<u8>(n)
+    for i in 0..n { out.push_byte(p.read_at(i)) }
+    out
+}
+
+fn dispatch(src: [u8], mut out: Vec<u8>) needs { state.Slots, std.Unsafe } {
+    let args = json.parse_strings(src)
+    if args.len() == 0 {
+        json.push_null(mut out)
+    } else {
+        let name = args[0].view_of()
+        if json.same(name, b"fast") { fast.fast_command(args, mut out) }
+        else if is_big(name) { big.big_command(args, mut out) }
+        else if is_cube(name) { cube.cube_command(args, mut out) }
+        else { json.push_null(mut out) }
+    }
+}
+
+fn rgba_len(size: u32) -> u32 needs { Store } {
+    let n = size.to_u64() * size.to_u64() * 4
+    assert n <= Store.input_cap().to_u64()
+    n.to_u32()
+}
+
+fn on_detect_all(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    let out: Vec<u8> = []
+    vision.scan_all(src, size.to_u64(), live != 0u32, mut out)
+    copy_out(out.view_of(), mut dst)
+}
+
+fn on_detect_corner(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    let out: Vec<u8> = []
+    vision.scan_corner(src, size.to_u64(), mut out)
+    copy_out(out.view_of(), mut dst)
+}
+
+fn on_detect_big(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    let out: Vec<u8> = []
+    vision.scan_big(src, size.to_u64(), n.to_u64(), mut out)
+    copy_out(out.view_of(), mut dst)
+}
+
+fn on_tile(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    vision.scan_tile(src, size.to_u64()).to_bits()
+}
+
+fn on_assemble(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    let out: Vec<u8> = []
+    assemble.assemble_three(src, mut out)
+    copy_out(out.view_of(), mut dst)
+}
+
+fn on_assemble_big(src: [u8], mut dst: [u8], size: u32, n: u32, live: u32) -> u32 {
+    let out: Vec<u8> = []
+    assemble_big.assemble_n(src, n.to_u64(), mut out)
+    copy_out(out.view_of(), mut dst)
+}
+
+@export("input") pub fn input() -> u32 {
+    provide { Store, std.Unsafe } { Store.input_ptr().raw().to_u32() }
+}
+
+@export("output_len") pub fn output_len() -> u32 {
+    provide { Store } { Store.output_len() }
+}
+
+@export("command") pub fn command(len: u32) -> u32 {
+    provide { Store, state.Slots, std.Unsafe } {
+        let src = read_input(len)
+        let out: Vec<u8> = []
+        dispatch(src.view_of(), mut out)
+        let dst = Store.output_ptr()
+        assert out.len() <= 4 * 1024 * 1024
+        for i in 0..out.len() { dst.write_at(i, out[i]) }
+        Store.set_output_len(out.len().to_u32())
+        dst.raw().to_u32()
+    }
+}
+
+@export("detect_all") pub fn detect_all(size: u32, live: bool) -> u32 {
+    provide { Store, std.Unsafe } {
+        Store.set_scan(size, 0u32, if live { 1u32 } else { 0u32 })
+        let _ = Store.with_bufs(rgba_len(size), on_detect_all)
+        Store.output_ptr().raw().to_u32()
+    }
+}
+
+@export("detect_corner") pub fn detect_corner(size: u32) -> u32 {
+    provide { Store, std.Unsafe } {
+        Store.set_scan(size, 0u32, 0u32)
+        let _ = Store.with_bufs(rgba_len(size), on_detect_corner)
+        Store.output_ptr().raw().to_u32()
+    }
+}
+
+@export("detect_big") pub fn detect_big(size: u32, n: u32) -> u32 {
+    provide { Store, std.Unsafe } {
+        Store.set_scan(size, n, 0u32)
+        let _ = Store.with_bufs(rgba_len(size), on_detect_big)
+        Store.output_ptr().raw().to_u32()
+    }
+}
+
+@export("tile_size") pub fn tile_size(size: u32) -> f32 {
+    provide { Store } {
+        Store.set_scan(size, 0u32, 0u32)
+        let bits = Store.with_bufs(rgba_len(size), on_tile)
+        std.f32.from_bits(bits)
+    }
+}
+
+@export("assemble") pub fn assemble() -> u32 {
+    provide { Store, std.Unsafe } {
+        let _ = Store.with_bufs(Store.input_cap(), on_assemble)
+        Store.output_ptr().raw().to_u32()
+    }
+}
+
+@export("assemble_big") pub fn assemble_big(n: u32) -> u32 {
+    provide { Store, std.Unsafe } {
+        Store.set_scan(0u32, n, 0u32)
+        let _ = Store.with_bufs(Store.input_cap(), on_assemble_big)
+        Store.output_ptr().raw().to_u32()
+    }
+}

@@ -1,0 +1,186 @@
+/// Port of engine/src/vision/lattice/evidence.rs.
+namespace lattice_evidence
+
+@overflow(wrap)
+priv fn median49(mut vals: [u8; 49]) -> u8 {
+    let lo: u64 = 0
+    let hi: u64 = 48
+    loop {
+        let mid = (lo + hi) >> 1
+        if vals[mid] < vals[lo] { let t = vals[lo]; vals[lo] = vals[mid]; vals[mid] = t }
+        if vals[hi] < vals[lo] { let t = vals[lo]; vals[lo] = vals[hi]; vals[hi] = t }
+        if vals[hi] < vals[mid] { let t = vals[mid]; vals[mid] = vals[hi]; vals[hi] = t }
+        let pivot = vals[mid]
+        let i = lo
+        let j = hi
+        loop {
+            while vals[i] < pivot { i = i + 1 }
+            while vals[j] > pivot { j = j - 1 }
+            if i >= j { break }
+            let t = vals[i]
+            vals[i] = vals[j]
+            vals[j] = t
+            i = i + 1
+            j = j - 1
+        }
+        if 24 <= j {
+            hi = j
+        } else {
+            lo = j + 1
+        }
+        if lo == hi { return vals[24] }
+    }
+}
+
+@overflow(wrap)
+pub fn sample_uv(image: lattice_regions.Image, g: lattice.Grid, uv: lattice.V, spacing: f32) -> Option<([u8; 3], f32)> {
+    let pixels: [[u8; 3]; 49] = [[0; 3]; 49]
+    for j in 0..49 {
+        let d = lattice.V { x: (j % 7).to_f32() - 3.0f32, y: (j / 7).to_f32() - 3.0f32 }
+        pixels[j] = image.at(g.at(lattice.add(uv, lattice.mul(d, spacing))))
+    }
+    finish_sample(pixels)
+}
+
+pub fn sample(image: lattice_regions.Image, g: lattice.Grid, i: u64) -> Option<([u8; 3], f32)> {
+    sample_uv(image, g, lattice.cell(i), if i == 4 { 0.11f32 } else { 0.08f32 })
+}
+
+pub fn sample_at(image: lattice_regions.Image, xy: lattice.V, e: lattice.V, f: lattice.V) -> Option<([u8; 3], f32)> {
+    let pixels: [[u8; 3]; 49] = [[0; 3]; 49]
+    for j in 0..49 {
+        let dx = (j % 7).to_f32() - 3.0f32
+        let dy = (j / 7).to_f32() - 3.0f32
+        pixels[j] = image.at(lattice.add(lattice.add(xy, lattice.mul(e, dx * 0.2f32)), lattice.mul(f, dy * 0.2f32)))
+    }
+    let sampled = finish_sample_any(pixels)
+    if lattice.peak(sampled.0) < 34 { .None } else { Option.Some(sampled) }
+}
+
+priv fn finish_sample(pixels: [[u8; 3]; 49]) -> Option<([u8; 3], f32)> {
+    let (rgb, stable) = finish_sample_any(pixels)
+    if lattice.peak(rgb) < 34 { return .None }
+    if stable >= 0.43f32 { Option.Some((rgb, stable)) } else { .None }
+}
+
+@overflow(wrap)
+priv fn finish_sample_any(pixels: [[u8; 3]; 49]) -> ([u8; 3], f32) {
+    let rgb: [u8; 3] = [0, 0, 0]
+    for c in 0..3 {
+        let vals: [u8; 49] = [0; 49]
+        for j in 0..49 { vals[j] = pixels[j][c] }
+        rgb[c] = median49(mut vals)
+    }
+    if lattice.peak(rgb) < 34 && false { return (rgb, 0.0f32) }
+    let limit = 19u8
+    let sixth = lattice.peak(rgb) / 6
+    if sixth > limit { limit = sixth }
+    let stable_n: u64 = 0
+    for p in pixels {
+        if lattice.difference(p, rgb) <= limit { stable_n = stable_n + 1 }
+    }
+    (rgb, stable_n.to_f32() / 49.0f32)
+}
+
+pub fn contrast(image: lattice_regions.Image, a: lattice.V, b: lattice.V) -> f32 {
+    contrast_cap(image, a, b, 36)
+}
+
+@overflow(wrap)
+pub fn contrast_cap(image: lattice_regions.Image, a: lattice.V, b: lattice.V, cap: u64) -> f32 {
+    let count0 = std.f32.sqrt(lattice.sq(lattice.sub(b, a))).ceil().to_u64()
+    let count = if count0 < 4 { 4 } else if count0 > cap { cap } else { count0 }
+    let step = lattice.mul(lattice.sub(b, a), 1.0f32 / count.to_f32())
+    let lo = image.at(a)
+    let hi = lo
+    for i in 1..=count {
+        let p = image.at(lattice.add(a, lattice.mul(step, i.to_f32())))
+        for c in 0..3 {
+            if p[c] < lo[c] { lo[c] = p[c] }
+            if p[c] > hi[c] { hi[c] = p[c] }
+        }
+    }
+    let d = lattice.difference(hi, lo)
+    let sat = if d > 9 { d - 9 } else { 0 }
+    std.f32.min(sat.to_f32() / 48.0f32, 1.0f32)
+}
+
+@overflow(wrap)
+pub fn seams(image: lattice_regions.Image, g: lattice.Grid, outer: bool) -> Option<f32> {
+    let gap = if outer { 1.5f32 } else { 0.5f32 }
+    let step = if outer { 0.13f32 } else { 0.2f32 }
+    let sum = 0.0f32
+    let strong: u64 = 0
+    let normals: [lattice.V; 2] = [lattice.V { x: 1.0f32, y: 0.0f32 }, lattice.V { x: 0.0f32, y: 1.0f32 }]
+    for normal in normals {
+        let tangent = lattice.V { x: normal.y, y: normal.x }
+        let lines: [f32; 2] = [-gap, gap]
+        for line in lines {
+            let line_score = 0.0f32
+            for k in 0..3 {
+                let score = 0.0f32
+                for j in 0..5 {
+                    let kk = k.to_i64() - 1
+                    let jj = j.to_i64() - 2
+                    let mid = lattice.add(lattice.mul(normal, line), lattice.mul(tangent, kk.to_f32() + jj.to_f32() * step))
+                    score = score + contrast(image, g.at(lattice.sub(mid, lattice.mul(normal, 0.18f32))), g.at(lattice.add(mid, lattice.mul(normal, 0.18f32)))) * 0.2f32
+                }
+                if score > 0.28f32 { strong = strong + 1 }
+                line_score = line_score + score
+            }
+            if !outer && line_score < 0.44f32 { return .None }
+            sum = sum + line_score
+        }
+    }
+    let need = if outer { 7 } else { 9 }
+    if strong >= need { Option.Some(sum / 12.0f32) } else { .None }
+}
+
+pub fn check(image: lattice_regions.Image, patches: Vec<lattice_regions.Patch>, proposal: lattice.Proposal) -> Option<lattice.Detection> {
+    let g = proposal.grid
+    let ring: [u8; 4] = [0, 0, 0, 0]
+    for p in patches {
+        let xy = g.inverse(p.c)
+        let uv = lattice.V { x: xy.x.round(), y: xy.y.round() }
+        if std.f32.max(std.f32.abs(uv.x), std.f32.abs(uv.y)) == 2.0f32 && lattice.sq(lattice.sub(uv, xy)) < 0.013f32 && p.fits(g, uv) {
+            let probes: [(f32, f32); 4] = [(uv.x, -uv.y), (uv.y, uv.x), (uv.x, uv.y), (uv.y, -uv.x)]
+            for i in 0..4 {
+                let along = probes[i].0
+                let away = probes[i].1
+                if away == 2.0f32 && std.f32.abs(along) <= 1.0f32 {
+                    ring[i] = ring[i] | (1u8 << (along + 1.0f32).to_u8())
+                }
+            }
+        }
+    }
+    let wide: u64 = 0
+    for s in ring { if s.popcount() >= 2 { wide = wide + 1 } }
+    if wide >= 2 { return .None }
+    let points: [[f32; 2]; 9] = [[0.0f32; 2]; 9]
+    let colors: [[u8; 3]; 9] = [[0; 3]; 9]
+    let uniformity = 0.0f32
+    for i in 0..9 {
+        let xy = g.at(lattice.cell(i))
+        if std.f32.min(xy.x, xy.y) < 2.0f32 || std.f32.max(xy.x, xy.y) > image.n.to_f32() - 3.0f32 { return .None }
+        let mapped = lattice.add(image.offset, lattice.mul(xy, image.scale))
+        points[i] = [mapped.x, mapped.y]
+        let .Some(sampled) = sample(image, g, i) else { return .None }
+        colors[i] = sampled.0
+        uniformity = uniformity + sampled.1 / 9.0f32
+    }
+    if uniformity < 0.79f32 { return .None }
+    let .Some(inner) = seams(image, g, false) else { return .None }
+    let .Some(outer) = seams(image, g, true) else { return .None }
+    let vivid_n: u64 = 0
+    for c in colors { if lattice_regions.vivid(c) { vivid_n = vivid_n + 1 } }
+    if vivid_n < 7 && (inner < 0.82f32 || outer < 0.66f32 || proposal.support < 7.0f32) { return .None }
+    let extension = false
+    let depth = g.depth()
+    for i in 0..4 {
+        if ring[i].popcount() >= 2 && depth[i] < -0.02f32 { extension = true }
+    }
+    let confidence = std.f32.min(0.32f32 * uniformity + 0.29f32 * proposal.support / 9.0f32 + 0.26f32 * inner + 0.13f32 * outer, 1.0f32) - (if extension { 0.09f32 } else { 0.0f32 })
+    if confidence >= 0.65f32 {
+        Option.Some(lattice.Detection { colors, points, confidence })
+    } else { .None }
+}

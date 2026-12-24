@@ -1,0 +1,293 @@
+/// Port of engine/src/cube/tricks/last.rs.
+namespace tricks_last
+
+const UP: [[u8; 2]; 4] = [[68u8, 70u8], [68u8, 82u8], [68u8, 66u8], [68u8, 76u8]]
+const FRONT: [[u8; 2]; 4] = [[70u8, 68u8], [82u8, 68u8], [66u8, 68u8], [76u8, 68u8]]
+const SETUPS: [[u8; 2]; 4] = [[0u8, 0u8], [85u8, 0u8], [85u8, 39u8], [85u8, 50u8]]
+
+fn hold_bytes(h: [u8; 2]) -> Vec<u8> { [h[0], h[1]] }
+
+fn setup_bytes(t: [u8; 2]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if t[0] != 0 {
+        out.push_byte(t[0])
+        if t[1] != 0 { out.push_byte(t[1]) }
+    }
+    out
+}
+
+fn yellow_edge(c: cube.Cube, i: u64) -> bool { c.at[cube.EDGES[4 + i][0]] == 68u8 }
+fn yellow_corner_slot(c: cube.Cube, slot: [u64; 3]) -> bool { c.at[slot[0]] == 68u8 }
+
+fn cross(c: cube.Cube) -> bool {
+    for i in 0..4 { if !yellow_edge(c, i) { return false } }
+    true
+}
+
+fn face(c: cube.Cube) -> bool {
+    for i in 4..8 { if c.at[cube.CORNERS[i][0]] != 68u8 { return false } }
+    true
+}
+
+fn edges(c: cube.Cube) -> bool {
+    for i in 4..8 { if !cube.solved_slot2(c, cube.EDGES[i]) { return false } }
+    true
+}
+
+fn positions(c: cube.Cube) -> bool {
+    for i in 4..8 { if !cube.contains3(c, cube.CORNERS[i], cube.CORNERS[i]) { return false } }
+    true
+}
+
+fn starts_with_u(s: [u8]) -> bool { s.len() > 0 && s[0] == 85u8 }
+
+fn split_setup(local: [u8]) -> (Vec<u8>, Vec<u8>) {
+    for i in 0..local.len() {
+        if local[i] == 32u8 {
+            return (cube.copy_bytes(local[..i]), cube.copy_bytes(local[(i + 1)..]))
+        }
+    }
+    ([], cube.copy_bytes(local))
+}
+
+fn is_setup_body(body: [u8]) -> bool {
+    json.same(body, b"U") || json.same(body, b"U'") || json.same(body, b"U2")
+}
+
+pub fn guided(goal: [u8], moves: [u8]) -> Option<tricks.Trick> {
+    for h in 0..4 {
+        let hold = hold_bytes(UP[h])
+        let local = tricks.translate(hold.view_of(), moves)
+        let setup: Vec<u8> = []
+        let body: Vec<u8> = cube.copy_bytes(local.view_of())
+        if (json.same(goal, b"yellow_edges") || json.same(goal, b"yellow_twist")) && starts_with_u(local.view_of()) {
+            let parts = split_setup(local.view_of())
+            setup = parts.0
+            body = parts.1
+        }
+        let stage: u8 = 0
+        let id: Vec<u8> = []
+        let matched = false
+        if json.same(goal, b"yellow_cross") {
+            stage = 3u8
+            if json.same(body.view_of(), b"F R U R' U' F'") { id = cube.copy_bytes(b"bar"); matched = true }
+            else if json.same(body.view_of(), b"F U R U' R' F'") { id = cube.copy_bytes(b"bar_inverse"); matched = true }
+        } else if json.same(goal, b"yellow_edges") && json.same(body.view_of(), b"R U R' U R U2 R' U") {
+            stage = 4u8
+            id = cube.copy_bytes(b"edge_swap")
+            matched = true
+        } else if json.same(goal, b"yellow_positions") {
+            stage = 5u8
+            if json.same(body.view_of(), b"U R U' L' U R' U' L") { id = cube.copy_bytes(b"corner_cycle"); matched = true }
+            else if json.same(body.view_of(), b"L' U R U' L U R' U'") { id = cube.copy_bytes(b"corner_cycle_inverse"); matched = true }
+        } else if (json.same(goal, b"yellow_edges") || json.same(goal, b"finish")) && is_setup_body(body.view_of()) {
+            stage = if json.same(goal, b"finish") { 6u8 } else { 4u8 }
+            id = cube.copy_bytes(b"align")
+            matched = true
+        } else if json.same(goal, b"yellow_twist")
+            && (json.same(body.view_of(), b"R' D' R D R' D' R D")
+                || json.same(body.view_of(), b"R' D' R D R' D' R D R' D' R D R' D' R D")) {
+            stage = 6u8
+            id = cube.copy_bytes(b"twists")
+            matched = true
+        }
+        if matched {
+            return .Some(tricks.trick_new(id.view_of(), stage, goal, hold.view_of(), setup.view_of(), body.view_of(), []))
+        }
+    }
+    .None
+}
+
+struct Trial { trick: tricks.Trick, after: cube.Cube, sequence: Vec<u8> }
+
+fn toward(c: cube.Cube, stage: u8, goal: [u8], ids: Vec<Vec<u8>>, algs: Vec<Vec<u8>>, kind: u8, allow_two: bool) -> Vec<tricks.Trick> {
+    let trials: Vec<Trial> = []
+    for a in 0..ids.len() {
+        let setups_n: u64 = if stage == 4 { 4 } else { 1 }
+        for s in 0..setups_n {
+            let holds_n: u64 = 4
+            for h in 0..holds_n {
+                let hold = if json.same(ids[a].view_of(), b"telephone") { hold_bytes(FRONT[h]) } else { hold_bytes(UP[h]) }
+                let setup = if stage == 4 { setup_bytes(SETUPS[s]) } else { setup_bytes(SETUPS[0]) }
+                let trick = tricks.trick_new(ids[a].view_of(), stage, goal, hold.view_of(), setup.view_of(), algs[a].view_of(), [])
+                let sequence = tricks.sequence(trick)
+                let after = cube.after(c, sequence.view_of())
+                trials.push(Trial { trick, after, sequence: move sequence })
+            }
+        }
+    }
+    let direct = false
+    for t in trials { if checkpoint(t.after, kind) { direct = true } }
+    let out: Vec<tricks.Trick> = []
+    for t in trials {
+        let keep = false
+        if direct { keep = checkpoint(t.after, kind) }
+        else if allow_two {
+            for u in trials {
+                if checkpoint(cube.after(t.after, u.sequence.view_of()), kind) { keep = true; break }
+            }
+        }
+        if keep { out.push(t.trick.clone()) }
+    }
+    out
+}
+
+fn checkpoint(c: cube.Cube, kind: u8) -> bool {
+    if kind == 3 { cross(c) }
+    else if kind == 6 { face(c) }
+    else if kind == 4 { edges(c) }
+    else { positions(c) }
+}
+
+fn achieved_edge(c: cube.Cube, piece: [u64; 2], yellow: bool) -> bool {
+    for i in 4..8 {
+        let ok = if yellow { yellow_edge(c, i - 4) } else { cube.solved_slot2(c, cube.EDGES[i]) }
+        if ok && cube.contains2(c, cube.EDGES[i], piece) { return true }
+    }
+    false
+}
+
+fn achieved_corner(c: cube.Cube, piece: [u64; 3], yellow: bool) -> bool {
+    for i in 4..8 {
+        let ok = if yellow { c.at[cube.CORNERS[i][0]] == 68u8 } else { cube.contains3(c, cube.CORNERS[i], cube.CORNERS[i]) }
+        if ok && cube.contains3(c, cube.CORNERS[i], piece) { return true }
+    }
+    false
+}
+
+fn targets(before: cube.Cube, after: cube.Cube, stage: u8) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    if stage == 3 || stage == 4 {
+        for i in 4..8 {
+            let piece = cube.EDGES[i]
+            let yellow = stage == 3
+            if achieved_edge(after, piece, yellow) && !achieved_edge(before, piece, yellow) {
+                out.push([cube.HOME[piece[0]], cube.HOME[piece[1]]])
+            }
+        }
+    } else {
+        for i in 4..8 {
+            let piece = cube.CORNERS[i]
+            let yellow = stage != 5
+            if achieved_corner(after, piece, yellow) && !achieved_corner(before, piece, yellow) {
+                out.push([cube.HOME[piece[0]], cube.HOME[piece[1]], cube.HOME[piece[2]]])
+            }
+        }
+    }
+    out
+}
+
+fn twists(start: cube.Cube) -> tricks.Trick {
+    let c = start
+    let twist = tricks.translate(b"DF", b"R' D' R D R' D' R D")
+    let moves: Vec<Vec<u8>> = []
+    for _ in 0..4 {
+        let turn: u64 = 4
+        for s in 0..4 {
+            let setup = setup_bytes(SETUPS[s])
+            let seq = tricks.translate(b"DF", setup.view_of())
+            if !yellow_corner_slot(cube.after(c, seq.view_of()), cube.CORNERS[7]) { turn = s; break }
+        }
+        if turn == 4 { break }
+        let setup = setup_bytes(SETUPS[turn])
+        if setup.len() > 0 {
+            moves.push(setup.clone())
+            c = cube.after(c, tricks.translate(b"DF", setup.view_of()).view_of())
+        }
+        moves.push(cube.copy_bytes(b"R' D' R D R' D' R D"))
+        c = cube.after(c, twist.view_of())
+        if !yellow_corner_slot(c, cube.CORNERS[7]) {
+            moves.push(cube.copy_bytes(b"R' D' R D R' D' R D"))
+            c = cube.after(c, twist.view_of())
+        }
+    }
+    let align: u64 = 4
+    for s in 0..4 {
+        let setup = setup_bytes(SETUPS[s])
+        if cube.is_solved(cube.after(c, tricks.translate(b"DF", setup.view_of()).view_of())) { align = s; break }
+    }
+    assert align != 4
+    let last = setup_bytes(SETUPS[align])
+    if last.len() > 0 { moves.push(move last) }
+    tricks.trick_new(b"twists", 6u8, b"yellow_twist", b"DF", b"", cube.join_ws(moves).view_of(), [])
+}
+
+fn score_after(c: cube.Cube, t: tricks.Trick) -> u64 {
+    let n = cube.after(c, tricks.sequence(t).view_of())
+    let s: u64 = 0
+    if face(n) { s += 1 }
+    if edges(n) { s += 1 }
+    if positions(n) { s += 1 }
+    3 - s
+}
+
+fn same_id_has_new_piece(result: Vec<tricks.Trick>, trick: tricks.Trick) -> bool {
+    let any = false
+    for t in result {
+        if json.same(t.id.view_of(), trick.id.view_of()) { any = true }
+    }
+    if !any { return true }
+    for p in trick.pieces {
+        let seen = false
+        for t in result {
+            if json.same(t.id.view_of(), trick.id.view_of()) {
+                for q in t.pieces {
+                    if json.same(q.view_of(), p.view_of()) { seen = true }
+                }
+            }
+        }
+        if !seen { return true }
+    }
+    false
+}
+
+pub fn options(c: cube.Cube) -> Vec<tricks.Trick> {
+    if cube.is_solved(c) { return [] }
+    let choices: Vec<tricks.Trick> = []
+    if !cross(c) {
+        choices = toward(c, 3u8, b"yellow_cross", [cube.copy_bytes(b"bar"), cube.copy_bytes(b"bar_inverse")], [cube.copy_bytes(b"F R U R' U' F'"), cube.copy_bytes(b"F U R U' R' F'")], 3u8, true)
+    } else {
+        let oriented = face(c)
+        let matched = edges(c)
+        let one_fish: u64 = 0
+        for i in 4..8 { if c.at[cube.CORNERS[i][0]] == 68u8 { one_fish += 1 } }
+        if !oriented {
+            let fish = toward(c, 6u8, b"yellow_face", [cube.copy_bytes(b"fish"), cube.copy_bytes(b"fish_mirror")], [cube.copy_bytes(b"R U R' U R U2 R'"), cube.copy_bytes(b"L' U' L U' L' U2 L")], 6u8, !matched)
+            for t in fish { choices.push(t.clone()) }
+        }
+        if !matched {
+            let turn: u64 = 4
+            for s in 1..4 {
+                let seq = tricks.translate(b"DF", setup_bytes(SETUPS[s]).view_of())
+                if edges(cube.after(c, seq.view_of())) { turn = s; break }
+            }
+            if turn != 4 {
+                choices.push(tricks.trick_new(b"align", 4u8, b"yellow_edges", b"DF", b"", setup_bytes(SETUPS[turn]).view_of(), []))
+            } else {
+                let lrrl = toward(c, 4u8, b"yellow_edges", [cube.copy_bytes(b"lrrl")], [cube.copy_bytes(b"R' U R' U' R' U' R' U R U R' R'")], 4u8, true)
+                for t in lrrl { choices.push(t.clone()) }
+                if !oriented {
+                    let swap = toward(c, 4u8, b"yellow_edges", [cube.copy_bytes(b"edge_swap")], [cube.copy_bytes(b"R U R' U R U2 R' U")], 4u8, one_fish != 1)
+                    for t in swap { choices.push(t.clone()) }
+                }
+            }
+        } else if !positions(c) {
+            let tel = toward(c, 5u8, b"yellow_positions", [cube.copy_bytes(b"telephone")], [cube.copy_bytes(b"R U' R D2 R' U R D2 R2")], 5u8, true)
+            for t in tel { choices.push(t.clone()) }
+            if !oriented {
+                let cyc = toward(c, 5u8, b"yellow_positions", [cube.copy_bytes(b"corner_cycle"), cube.copy_bytes(b"corner_cycle_inverse")], [cube.copy_bytes(b"U R U' L' U R' U' L"), cube.copy_bytes(b"L' U R U' L U R' U'")], 5u8, true)
+                for t in cyc { choices.push(t.clone()) }
+            }
+        } else {
+            choices.push(twists(c))
+        }
+    }
+    choices.sort_by_key({ t => score_after(c, t) })
+    let result: Vec<tricks.Trick> = []
+    for trick in mut choices {
+        let after = cube.after(c, tricks.sequence(trick).view_of())
+        trick.pieces = targets(c, after, trick.stage)
+        if same_id_has_new_piece(result, trick) { result.push(trick.clone()) }
+    }
+    result
+}

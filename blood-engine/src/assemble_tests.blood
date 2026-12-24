@@ -1,0 +1,129 @@
+namespace assemble
+
+const COLORS: [[u8; 3]; 6] = [
+    [247, 241, 238],
+    [225, 21, 28],
+    [5, 194, 110],
+    [252, 216, 39],
+    [251, 114, 13],
+    [22, 101, 236]
+]
+
+fn face_of(letter: u8) -> u64 {
+    cube.face_index(letter) ?? 0
+}
+
+fn samples_of(state: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..state.len() {
+        let c = COLORS[face_of(state[i])]
+        out.push(c[0])
+        out.push(c[1])
+        out.push(c[2])
+    }
+    out
+}
+
+fn classify_scan(scan: [u8]) -> Vec<u8> {
+    let a = assemble(scan, b"BUUFUU")
+    if a.alternatives == 1 { a.state } else { [] }
+}
+
+fn text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+test "recover borderline red orange even if counts match" {
+    let scan = samples_of(cube.SOLVED)
+    scan[9 * 3] = 232u8
+    scan[9 * 3 + 1] = 63u8
+    scan[9 * 3 + 2] = 13u8
+    scan[36 * 3] = 232u8
+    scan[36 * 3 + 1] = 54u8
+    scan[36 * 3 + 2] = 13u8
+    assert json.same(classify_scan(scan.view_of()).view_of(), cube.SOLVED)
+}
+
+test "two equally plausible legal states are rejected" {
+    let scan = samples_of(cube.SOLVED)
+    let spots: [u64; 4] = [10, 37, 16, 43]
+    for k: u64 in 0..4 {
+        let i = spots[k]
+        scan[i * 3] = 232u8
+        scan[i * 3 + 1] = 58u8
+        scan[i * 3 + 2] = 13u8
+    }
+    assert classify_scan(scan.view_of()).len() == 0
+}
+
+test "refuse weak or impossible scans" {
+    assert classify_scan([]).len() == 0
+    let grey: Vec<u8> = []
+    for _: u64 in 0..54 {
+        grey.push(240u8)
+        grey.push(240u8)
+        grey.push(240u8)
+    }
+    assert classify_scan(grey.view_of()).len() == 0
+    let scan = samples_of(cube.SOLVED)
+    for c: u64 in 0..3 {
+        let tmp = scan[7 * 3 + c]
+        scan[7 * 3 + c] = scan[19 * 3 + c]
+        scan[19 * 3 + c] = tmp
+    }
+    assert classify_scan(scan.view_of()).len() == 0
+    for c: u64 in 0..3 {
+        let tmp = scan[7 * 3 + c]
+        scan[7 * 3 + c] = scan[19 * 3 + c]
+        scan[19 * 3 + c] = tmp
+    }
+    scan[0] = 214u8
+    scan[1] = 0u8
+    scan[2] = 240u8
+    assert classify_scan(scan.view_of()).len() == 0
+    scan[0] = COLORS[0][0]
+    scan[1] = COLORS[0][1]
+    scan[2] = COLORS[0][2]
+    scan[13 * 3] = COLORS[4][0]
+    scan[13 * 3 + 1] = COLORS[4][1]
+    scan[13 * 3 + 2] = COLORS[4][2]
+    assert classify_scan(scan.view_of()).len() == 0
+}
+
+test "classify exposure and red wraparound" {
+    let solved: Vec<u8> = []
+    for i: u64 in 0..54 { solved.push(cube.SOLVED[i]) }
+    let moves: Vec<u8> = []
+    moves.push_bytes(b"R U F2 L' B D' B2 R F U")
+    let state = cube.apply(solved, moves)
+    let scan = samples_of(state.view_of())
+    for i: u64 in 0..54 {
+        let v = 0.6f32 + (i / 9).to_f32() * 0.08f32
+        scan[i * 3] = (scan[i * 3].to_f32() * v).to_u8()
+        scan[i * 3 + 1] = (scan[i * 3 + 1].to_f32() * v).to_u8()
+        scan[i * 3 + 2] = (scan[i * 3 + 2].to_f32() * v).to_u8()
+        scan[i * 3 + 1] = scan[i * 3 + 1] + ((i % 7) * 2).to_u8()
+    }
+    assert json.same(classify_scan(scan.view_of()).view_of(), state.view_of())
+}
+
+test "hungarian finds the cheapest matching" {
+    let cost: Vec<Vec<f32>> = [[4.0f32, 1.0f32, 3.0f32], [2.0f32, 0.0f32, 5.0f32], [3.0f32, 2.0f32, 2.0f32]]
+    let got = assemble_big.hungarian(cost)
+    assert got.len() == 3
+    assert got[0] == 1 && got[1] == 0 && got[2] == 2
+}
+
+test "assemble_n refuses n greater than 9" {
+    let input: Vec<u8> = Vec.filled(64, 0u8)
+    let out: Vec<u8> = []
+    assemble_big.assemble_n(input.view_of(), 10, mut out)
+    assert text(out) == "null"
+}
+
+test "solved 3x3 photos assemble uniquely" {
+    let scan = samples_of(cube.SOLVED)
+    let a = assemble(scan.view_of(), b"??????")
+    assert a.alternatives == 1
+    assert json.same(a.state.view_of(), cube.SOLVED)
+}
