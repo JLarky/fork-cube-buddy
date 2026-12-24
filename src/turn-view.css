@@ -26,6 +26,8 @@
   .work.white-line { width:min(100%,1180px) }
   .learn .small-views.with-after { width:min(39.5svh,420px,50% - min(41svh,460px)/2 - 14px); gap:6px 12px }
   body:has(.white-line) main { padding-bottom:4px }
+  .work.learn.white-line:has(.plan) { gap:7px }
+  .white-line h2 { max-width:none }
 }
 @media (max-width:550px) {
   .small-views.with-after { grid-auto-flow:row }

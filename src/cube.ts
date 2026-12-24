@@ -397,14 +397,16 @@ function core() {
 
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
-function arrow(whole = false, double = false) {
+// `heads` is for the arrow that counts quarter turns, with a bolder edge.
+function arrow(whole = false, heads = 0) {
+  const double = heads === 2
   const group = new T.Group()
   // Around one layer, or a longer and wider band around the entire cube.
   const { radius, height, from, length, band, head, tip } = whole
     ? { radius: 2.26, height: 0, from: -1.15, length: 1.85, band: 0.15, head: 0.34, tip: 0.36 }
-    : { radius: 2.19, height: 1, from: -0.5, length: 0.79, band: 0.074, head: 0.22, tip: 0.22 }
+    : { radius: 2.19, height: 1, from: double ? -0.6 : -0.5, length: double ? 0.99 : 0.79, band: 0.074, head: 0.22, tip: 0.22 }
   // Two heads need a shorter shaft: the last one stays at the tip.
-  const shaft = double ? length - tip - 0.11 : length
+  const shaft = double ? length - tip - 0.13 : length
   for (const outline of [true, false]) {
     const geometry = new T.BufferGeometry()
     const vertices: number[] = [],
@@ -416,14 +418,19 @@ function arrow(whole = false, double = false) {
       vertices.push(x, height - width, z, x, height + width, z)
       if (i && joined) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
     }
-    const pad = outline ? 0.04 : 0
+    const pad = outline ? (heads ? 0.055 : 0.04) : 0
     for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * shaft) / 24, band + pad)
-    if (double) {
-      strip(from + shaft - pad / 2, head + 1.5 * pad)
-      strip(from + shaft + tip + pad, 0)
+    if (heads) {
+      // Bend these heads with the ribbon, or a flat one hides its own edge
+      // when we see it from the side.
+      for (const end of double ? [shaft, length] : [length]) {
+        const base = from + end - pad / 2, reach = tip + 1.7 * pad
+        for (let i = 0; i <= 8; i++) strip(base + (i * reach) / 8, (head + 1.6 * pad) * (1 - i / 8), i > 0 || end === shaft)
+      }
+    } else {
+      strip(from + length - pad / 2, head + 1.5 * pad)
+      strip(from + length + tip + pad, 0)
     }
-    strip(from + length - pad / 2, head + 1.5 * pad, !double)
-    strip(from + length + tip + pad, 0)
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geometry.setIndex(indices)
     const mesh = new T.Mesh(
@@ -635,9 +642,11 @@ export class Cube {
   private blocks: ReturnType<typeof body>
   private hub = mechanism()
   private core = core()
-  private single = arrow()
-  private double = arrow(false, true)
-  private guide = this.single
+  private plain = arrow()
+  private single = arrow(false, 1)
+  private double = arrow(false, 2)
+  private guide = this.plain
+  private room = 1 // a canvas wider than its place, so that no arrow is cut off
   private whole = arrow(true)
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: T.Quaternion // where a turn of the whole cube starts
@@ -684,7 +693,7 @@ export class Cube {
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.core, this.single, this.double, this.outline, this.place)
+    this.pivot.add(this.blocks, this.hub, this.core, this.plain, this.single, this.double, this.outline, this.place)
     this.air.add(this.whole)
     this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
@@ -812,9 +821,11 @@ export class Cube {
       tile.position.copy(home).addScaledVector(out, 0.525)
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
-    this.guide = this.single
-    this.single.visible = this.double.visible = false
-    if (heads && move && /2'?$/.test(move)) this.guide = this.double
+    this.plain.visible = this.single.visible = this.double.visible = false
+    this.guide = !heads ? this.plain : move && /2'?$/.test(move) ? this.double : this.single
+    this.room = heads ? 1.12 : 1
+    this.canvas.style.width = this.canvas.style.height = `${100 * this.room}%`
+    this.canvas.style.margin = `${50 * (1 - this.room)}%`
     this.turn = undefined
     this.block = undefined
     this.dropArrow()
@@ -903,6 +914,7 @@ export class Cube {
         paints[axis].setXYZ(i, color.r, color.g, color.b)
       }
     })
+    blocks.geometry.attributes.fade.array.set(this.blocks.geometry.attributes.fade.array)
     blocks.scale.setScalar(this.size.scale)
     blocks.frustumCulled = false
     blocks.visible = false
@@ -915,7 +927,9 @@ export class Cube {
     const now = [canvas.clientWidth, this.canvas.width, this.pitch, this.yaw, ...grip.toArray()].join()
     if (now === key) return
     rest.key = now
-    this.blocks.visible = this.outline.visible = false
+    this.blocks.visible = false
+    this.outline.visible = !!this.block
+    this.outline.rotation.set(0, 0, 0)
     blocks.visible = true
     this.drawSmall(canvas, grip, [this.look[0] + this.pitch, this.look[1] + this.yaw])
     blocks.visible = false
@@ -1114,8 +1128,8 @@ export class Cube {
     this.trace(rotation)
     if (this.arrow) {
       this.arrow.visible = true
-      this.zoom(this.camera.aspect, 5.75, 0)
-    } else this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
+      this.zoom(this.camera.aspect, 5.75 * this.room, 0)
+    } else this.zoom(this.camera.aspect, this.room * (this.turn ? 5.34 : 4.93 + 0.41 * offset), 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
 
