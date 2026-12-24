@@ -247,7 +247,7 @@ function describe(state: string, { moves, to: net }: Round, pieces: number[], ab
       if (coming === 1 && at.length > 1) return 'one'
     } else if (goal === 'turn') {
       const layers = to(...moves.slice(halfway + 1))
-      const turning = next.filter((s, i) => s !== at[i])
+      const turning = next
       return turning.every(s => layers[s] === s) ? 'stay' : turning.every(s => layers[s] !== s) ? 'go' : undefined
     }
   }

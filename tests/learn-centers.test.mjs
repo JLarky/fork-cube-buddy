@@ -57,6 +57,16 @@ function check(start, name) {
     } else if (step.goal === 'back') assert.equal(steps[i + 1].goal, 'back', at)
     if (step.goal === 'over') assert.ok(['over', 'turn'].includes(steps[i + 1].goal), at)
     if (step.goal === 'turn') assert.equal(steps[i + 1].goal, 'back', at)
+    if (step.goal === 'turn' && (step.story === 'stay' || step.story === 'go')) {
+      const labels = Array.from({ length: 150 }, (_, j) => String.fromCharCode(j)).join('')
+      const inverse = m => m.endsWith('2') ? m : m.endsWith("'") ? m.slice(0, -1) : m + "'"
+      const destination = (...ms) => [...turnBig(labels, ...ms.slice().reverse().map(inverse))].map(c => c.charCodeAt(0))
+      const current = destination(moves[i])
+      const back = []
+      for (let j = i + 1; j < moves.length && steps[j].goal === 'back'; j++) back.push(moves[j])
+      const returning = destination(...back)
+      assert.ok(step.focus.every(s => (returning[current[s]] === current[s]) === (step.story === 'stay')), at + ' incorrect story')
+    }
   }
   assert.equal(whole(result).length, 6, name)
   assert.deepEqual([...faces].map((_, f) => result[f * 25 + 12]).join(''), faces)
