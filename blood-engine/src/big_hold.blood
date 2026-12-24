@@ -210,38 +210,13 @@ fn get_solver_at(src: [u8], start: u64) -> (Solver, u64) {
     (Solver { state, geometry, rounds, effort, now, round, step, best, tried }, at)
 }
 
-fn put_obliques(mut out: Vec<u8>, o: Obliques) {
-    for i: u64 in 0..48 { put_u64(mut out, o.slots[i]) }
-    put_u64(mut out, o.moves.len())
-    for m in o.moves {
-        for i: u64 in 0..3 { out.push(m.cycles.a[i]); out.push(m.cycles.b[i]) }
-        put_bytes(mut out, m.path)
-    }
-}
-fn get_obliques(src: [u8], at: u64) -> (Obliques, u64) {
-    let slots: [u64; 48] = [0u64; 48]
-    let i = at
-    for k: u64 in 0..48 { slots[k] = get_u64(src, i); i += 8 }
-    let n = get_u64(src, i)
-    i += 8
-    let moves: Vec<Comm> = []
-    for _: u64 in 0..n {
-        let c = Cycles { a: [0u8; 3], b: [0u8; 3] }
-        for k: u64 in 0..3 { c.a[k] = src[i]; c.b[k] = src[i + 1]; i += 2 }
-        let (path, next) = get_bytes(src, i)
-        moves.push(Comm { cycles: c, path })
-        i = next
-    }
-    (Obliques { slots, moves: move moves }, i)
-}
-
 fn put_seven(mut out: Vec<u8>, s: Seven) {
     put_big(mut out, s.big)
     put_bytes(mut out, s.state)
-    put_solver(mut out, s.five)
-    if s.first is .Some(f) { put_u64(mut out, 1); put_bytes(mut out, f) } else { put_u64(mut out, 0) }
-    if s.obliques is .Some(o) { put_u64(mut out, 1); put_obliques(mut out, o) } else { put_u64(mut out, 0) }
-    put_u64(mut out, s.tried)
+    put_solver(mut out, s.solver)
+    put_map(mut out, s.start[0])
+    put_map(mut out, s.start[1])
+    put_u64(mut out, s.step)
     if s.best is .Some(b) {
         put_u64(mut out, 1)
         put_u64(mut out, b.len())
@@ -252,35 +227,24 @@ fn put_seven(mut out: Vec<u8>, s: Seven) {
 fn get_seven(src: [u8]) -> Seven {
     let (big, a) = get_big(src, 1)
     let (state, b) = get_bytes(src, a)
-    let (five, c) = get_solver_at(src, b)
-    let at = c
-    let first: Option<Vec<u8>> = .None
-    if get_u64(src, at) == 1 {
-        let (f, next) = get_bytes(src, at + 8)
-        first = .Some(f)
-        at = next
-    } else { at += 8 }
-    let obliques: Option<Obliques> = .None
-    if get_u64(src, at) == 1 {
-        let (o, next) = get_obliques(src, at + 8)
-        obliques = .Some(o)
-        at = next
-    } else { at += 8 }
-    let tried = get_u64(src, at)
-    at += 8
+    let (solver, c) = get_solver_at(src, b)
+    let (inner, d) = get_map(src, c)
+    let (outer, e) = get_map(src, d)
+    let step = get_u64(src, e)
+    let at = e + 8
     let best: Option<Vec<Vec<u8>>> = .None
     if get_u64(src, at) == 1 {
-        let k = get_u64(src, at + 8)
+        let count = get_u64(src, at + 8)
         let parts: Vec<Vec<u8>> = []
-        at = at + 16
-        for _: u64 in 0..k {
+        at += 16
+        for _: u64 in 0..count {
             let (part, next) = get_bytes(src, at)
             parts.push(part)
             at = next
         }
         best = .Some(parts)
     }
-    Seven { big, state, five, first, obliques, tried, best }
+    Seven { big, state, solver, start: [inner, outer], step, best }
 }
 
 fn load_blob() -> Vec<u8> needs { state.Slots, std.Unsafe } {

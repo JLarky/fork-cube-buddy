@@ -1,0 +1,260 @@
+/// Reduction of a seven through its inner and outer fives.
+namespace big;
+
+const SEVEN_KEEP: [u64; 5] = [100, 500, 5000, 2000, 500]
+const SEVEN_NODES: [u64; 5] = [2, 4, 5, 5, 5]
+const SEVEN_DEEP: [u64; 4] = [8, 6, 8, 9]
+const THIRD_DEPTH: u64 = 6
+const SEVEN_ROOTS: u64 = 20000
+const WIDTHS: [u64; 2] = [20000, 40000]
+const EXTRA: u64 = 3
+const ENDINGS: u64 = 50
+const SOON: u64 = 19
+const PAIR: u64 = 6
+const FINISH: u64 = 12
+const PACE_SEVEN: [f64; 13] = [0.0, 0.01, 0.08, 0.09, 0.15, 0.39, 0.51, 0.68, 0.75, 0.76, 0.82, 0.91, 0.99]
+
+fn seven_effort() -> Effort { Effort { keep: SEVEN_KEEP, nodes: SEVEN_NODES, deep: SEVEN_DEEP } }
+
+fn cut(state: Vec<u8>, layers: [u64; 5]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..150 { out.push(state[49 * (i / 25) + 7 * layers[i / 5 % 5] + layers[i % 5]]) }
+    out
+}
+
+fn five(state: Vec<u8>, layers: [u64; 5]) -> Solver {
+    let cut = cut(state, layers)
+    assert all_faces(cut) && problems(cut).len() == 0
+    let effort = seven_effort()
+    Solver {
+        state: move cut, geometry: Geometry.new(), rounds: [effort], effort, now: []
+        round: 0, step: 0, best: .None, tried: std.Map.new<Vec<u8>, u64>()
+    }
+}
+
+fn short(mut s: Solver) -> Option<Vec<u8>> needs { state.Slots } {
+    let _ = s.advance()
+    if s.best is .Some(parts) { return .Some(parts[0].clone()) }
+    if s.step > 1 { .Some([]) } else { .None }
+}
+
+fn widen(mut route: Vec<u8>) {
+    for i: u64 in 0..route.len() {
+        if route[i] >= 18 && route[i] < 36 { route[i] += 18 }
+    }
+}
+
+fn seen(outer: bool, t: u8) -> Vec<u8> {
+    let side = t % 18
+    let wide = side + 18
+    let kind = t / 18
+    if kind == 0 || kind == 1 && !outer { return [side] }
+    if kind == 1 && outer || kind == 2 { return [wide] }
+    if kind == 3 && outer || kind == 4 && !outer { return [wide, undo(side)] }
+    []
+}
+
+/// Beam results keep Rust's stable order among routes of the same length.
+@overflow(wrap) fn spread<N: std.Copy + std.Storable, P: Phase<N> + Guide<N>>(mut s: Solver, p: P, index: u64, roots: Vec<Root<N>>) {
+    let starts: Vec<(u64, N)> = []
+    for r in roots { starts.push((s.now[r.from].route.len(), r.node)) }
+    let found: Vec<Candidate> = []
+    for result in beam(p, starts, WIDTHS[index - 3], EXTRA) {
+        let path = result.1
+        let late = if index == 3 { lingers(path, { t => fifth(t) }) } else { lingers(path, { t => t < 18 }) }
+        if !late { found.push(s.now[roots[result.0].from].then(s.geometry, path)) }
+    }
+    if found.len() == 0 {
+        s.now = phase(p, s.geometry, s.now, roots, index, s.effort.keep[index], s.effort.nodes[index], s.shortest())
+        return
+    }
+    let order: Vec<u64> = []
+    for i: u64 in 0..found.len() { order.push(found[i].route.len() << 32 | i) }
+    order.sort()
+    let sorted: Vec<Candidate> = []
+    for key in order { sorted.push(found[key & 0xffffffff].clone()) }
+    s.now = move sorted
+}
+
+fn seven_fourth(mut s: Solver) {
+    let turns: Vec<u64> = []
+    let later: Vec<u64> = []
+    for t: u64 in 0..36 { if fourth(t) { turns.push(t) }; if fifth(t) { later.push(t) } }
+    let p = Fourth.new(s.geometry, turns, later, [SEVEN_DEEP[0], SEVEN_DEEP[1], SEVEN_DEEP[2]])
+    let roots: Vec<Root<Four>> = []
+    for i: u64 in 0..s.now.len() {
+        if roots.len() >= SEVEN_ROOTS { break }
+        p.roots(i, s.now[i].pieces, mut roots)
+    }
+    roots.truncate(SEVEN_ROOTS)
+    spread(mut s, p, 3, roots)
+}
+
+fn seven_fifth(mut s: Solver) {
+    let turns: Vec<u64> = []
+    for t: u64 in 0..36 { if fifth(t) { turns.push(t) } }
+    let p = Fifth.new(s.geometry, turns, SEVEN_DEEP[3])
+    let roots: Vec<Root<Eight>> = []
+    for i: u64 in 0..s.now.len() { roots.push(p.root(i, s.now[i].pieces)) }
+    spread(mut s, p, 4, roots)
+}
+
+pub struct Seven {
+    big: Big
+    state: Vec<u8>
+    solver: Solver
+    start: [Map; 2]
+    step: u64
+    best: Option<Vec<Vec<u8>>>
+}
+
+pub fn Seven.new(state: Vec<u8>) -> Option<Seven> {
+    if state.len() != 294 || !all_faces(state) || problems(state).len() != 0 { return .None }
+    let solver = five(state, INNER)
+    let inner = solver.geometry.parse(solver.state)
+    let outer = solver.geometry.parse(cut(state, OUTER))
+    .Some(Seven { big: Big.new(7), state: state.clone(), solver: move solver, start: [inner, outer], step: 0, best: .None })
+}
+
+pub fn Seven.progress(s: Seven) -> f64 {
+    PACE_SEVEN[if s.step < FINISH { s.step } else { FINISH }]
+}
+
+pub fn Seven.route(s: Seven) -> Option<Vec<Stage>> {
+    if s.best is .None { return .None }
+    let parts = s.best.clone().unwrap_or([])
+    let out: Vec<Stage> = []
+    for i: u64 in 0..parts.len() {
+        let end = i + 1 == parts.len()
+        if !end && parts[i].len() == 0 { continue }
+        let moves: Vec<Vec<u8>> = []
+        for t in parts[i] { moves.push(big_layers.notation(t)) }
+        let kind = if end { b"finish".to_vec() } else { b"reduce".to_vec() }
+        out.push(Stage { kind, moves: move moves })
+    }
+    .Some(out)
+}
+
+fn Seven.shortest(s: Seven) -> u64 {
+    if s.best is .Some(parts) { stages_len(parts) } else { 0xffffffffffffffff }
+}
+
+fn Seven.start_from(mut s: Seven, routes: Vec<Vec<u8>>) {
+    let now: Vec<Candidate> = []
+    for route in routes { now.push(Candidate { pieces: s.start[0], seen: 0, route: route.clone(), ends: [0u8; 5] }) }
+    s.solver.now = move now
+}
+
+fn Seven.pair(mut s: Seven, done: bool) {
+    let routes: Vec<Vec<u8>> = []
+    for c in s.solver.now { routes.push(c.route.clone()) }
+    let obliques = big_obliques.Obliques.new(s.big, s.state.view_of())
+    s.start_from(obliques.pair(routes, done))
+}
+
+fn Seven.begin(mut s: Seven) -> bool needs { state.Slots } {
+    let solved = s.big.solved()
+    if bytes_eq(s.state, solved) { s.best = .Some([[], []]); return false }
+    for t: u64 in 0..90 {
+        if bytes_eq(s.big.apply(s.state.clone(), [t.to_u8()]), solved) {
+            if t < 18 { s.best = .Some([[], [t.to_u8()]]) } else { s.best = .Some([[t.to_u8()], []]) }
+            return false
+        }
+    }
+    let first = five(s.state, INNER)
+    let route = short(mut first)
+    if route is .None { s.start_from([[]]); return true }
+    if route is .Some(inner) {
+        let path = inner.clone()
+        widen(mut path)
+        let rest_state = s.big.apply(s.state.clone(), path.clone())
+        let outer = five(rest_state, OUTER)
+        let rest = short(mut outer)
+        let done = rest.is_some()
+        if rest is .Some(r) { path.append_copy(r) }
+        s.start_from([path])
+        s.pair(done)
+        s.step = if done { FINISH } else { PAIR + 1 }
+    }
+    true
+}
+
+fn Seven.phase(mut s: Seven, outer: bool, index: u64) {
+    let g = s.solver.geometry
+    for c in mut s.solver.now {
+        let pieces = if outer { s.start[1] } else { s.start[0] }
+        for turn in c.route {
+            for t in seen(outer, turn) { pieces = g.turn(pieces, t.to_u64()) }
+        }
+        c.pieces = g.view(pieces, c.seen)
+    }
+    if index == 1 { s.solver.first() }
+    else if index == 2 { s.solver.second() }
+    else if index == 3 {
+        let next: Vec<Candidate> = []
+        for c in s.solver.now { next.append_move(s.solver.turned_one(c)) }
+        s.solver.now = move next
+        s.solver.now = third_phase(g, s.solver.now, s.solver.effort.keep[2], s.solver.effort.nodes[2], s.solver.shortest(), THIRD_DEPTH)
+    }
+    else if index == 4 { seven_fourth(mut s.solver) }
+    else { seven_fifth(mut s.solver) }
+    if !outer { for c in mut s.solver.now { widen(mut c.route) } }
+}
+
+fn Seven.finish(mut s: Seven, i: u64) needs { state.Slots } {
+    let reduce = s.solver.now[i].route.clone()
+    let state = s.big.apply(s.state.clone(), reduce.clone())
+    let outline: Vec<u8> = []
+    for k in s.big.skeleton() { outline.push(state[k]) }
+    let limit: u64 = 22
+    if s.best.is_some() {
+        let shortest = s.shortest() - 1
+        limit = if shortest > reduce.len() { shortest - reduce.len() } else { 0 }
+        if limit > 20 { limit = 20 }
+    }
+    if limit < SOON { return }
+    let end = fast.solve(outline, SOLVED3.to_vec(), limit.to_u8())
+    if end is .None { return }
+    let finish: Vec<u8> = []
+    if end is .Some(text) {
+        for m in split_moves(text) {
+            let n = move_number(m)
+            assert n is .Some(_)
+            if n is .Some(t) { finish.push(t) }
+        }
+    }
+    loop {
+        let found = false
+        let k: u64 = 0
+        while k < finish.len() && big_layers.axis(finish[k]) == big_layers.axis(finish[0]) {
+            let joined = reduce.clone()
+            big_layers.extend(mut joined, [finish[k]])
+            if joined.len() <= reduce.len() {
+                reduce = move joined
+                for j: u64 in k..(finish.len() - 1) { finish[j] = finish[j + 1] }
+                finish.truncate(finish.len() - 1)
+                found = true
+                break
+            }
+            k += 1
+        }
+        if !found { break }
+    }
+    if reduce.len() + finish.len() < s.shortest() { s.best = .Some([reduce, finish]) }
+}
+
+pub fn Seven.advance(mut s: Seven) -> bool needs { state.Slots } {
+    let step = s.step
+    s.step += 1
+    if step == 0 { return s.begin() }
+    if step == PAIR { s.pair(false); return true }
+    if step < FINISH {
+        let outer = step > PAIR
+        let index = if outer { step - PAIR } else { step }
+        s.phase(outer, index)
+        return true
+    }
+    s.finish(step - FINISH)
+    let end = if s.solver.now.len() < ENDINGS { s.solver.now.len() } else { ENDINGS }
+    s.step - FINISH < end
+}
