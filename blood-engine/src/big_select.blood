@@ -1,0 +1,170 @@
+// Rust's select_nth_unstable_by_key, preserving the entire permutation including ties.
+// This follows the Rust standard library, licensed MIT or Apache-2.0.
+// MIT license: Copyright (c) The Rust Project Developers. Permission is hereby granted,
+// free of charge, to any person obtaining a copy of this software and associated
+// documentation files (the "Software"), to deal in the Software without restriction,
+// including without limitation the rights to use, copy, modify, merge, publish,
+// distribute, sublicense, and/or sell copies of the Software, and to permit persons
+// to whom the Software is furnished to do so, subject to the following conditions:
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+// PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+// HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+// OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+// SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+namespace big_select
+
+@derive(Copy) pub struct Ranked { pub score: u32, pub id: u32 }
+
+fn swap(mut v: [Ranked], a: u64, b: u64) {
+    let t = v[a]
+    v[a] = v[b]
+    v[b] = t
+}
+fn extreme(mut v: [Ranked], lo: u64, n: u64, max: bool) {
+    let best = lo
+    for i in lo + 1..lo + n {
+        if (max && v[best].score < v[i].score) || (!max && v[i].score < v[best].score) { best = i }
+    }
+    let dest = if max { lo + n - 1 } else { lo }
+    swap(mut v, best, dest)
+}
+fn insertion(mut v: [Ranked], lo: u64, n: u64) {
+    for i in lo + 1..lo + n {
+        let t = v[i]
+        let j = i
+        while j > lo && t.score < v[j - 1].score { v[j] = v[j - 1]; j -= 1 }
+        v[j] = t
+    }
+}
+fn median(v: [Ranked], a: u64, b: u64, c: u64) -> u64 {
+    let x = v[a].score < v[b].score
+    let y = v[a].score < v[c].score
+    if x == y {
+        let z = v[b].score < v[c].score
+        if z != x { return c }
+        return b
+    }
+    a
+}
+fn medrec(v: [Ranked], a0: u64, b0: u64, c0: u64, n: u64) -> u64 {
+    let a = a0
+    let b = b0
+    let c = c0
+    if n >= 8 {
+        let d = n / 8
+        a = medrec(v, a, a + 4 * d, a + 7 * d, d)
+        b = medrec(v, b, b + 4 * d, b + 7 * d, d)
+        c = medrec(v, c, c + 4 * d, c + 7 * d, d)
+    }
+    median(v, a, b, c)
+}
+fn pivot(v: [Ranked], lo: u64, n: u64) -> u64 {
+    let d = n / 8
+    if n < 64 { return median(v, lo, lo + 4 * d, lo + 7 * d) }
+    medrec(v, lo, lo + 4 * d, lo + 7 * d, d)
+}
+fn partition(mut v: [Ranked], lo: u64, n: u64, p: u64, equal: bool) -> u64 {
+    swap(mut v, lo, p)
+    let key = v[lo].score
+    let base = lo + 1
+    let saved = v[base]
+    let gap = base
+    let count: u64 = 0
+    let r = base + 1
+    while r < lo + n {
+        let value = v[r]
+        let less = if equal { value.score <= key } else { value.score < key }
+        v[gap] = v[base + count]
+        v[base + count] = value
+        gap = r
+        if less { count += 1 }
+        r += 1
+    }
+    let less = if equal { saved.score <= key } else { saved.score < key }
+    v[gap] = v[base + count]
+    v[base + count] = saved
+    if less { count += 1 }
+    swap(mut v, lo, lo + count)
+    count
+}
+fn midx(v: [Ranked], a0: u64, b: u64, c0: u64) -> u64 {
+    let a = a0
+    let c = c0
+    if v[c].score < v[a].score { let t = a; a = c; c = t }
+    if v[c].score < v[b].score { return c }
+    if v[b].score < v[a].score { return a }
+    b
+}
+fn ninther(mut v: [Ranked], a: u64, b0: u64, c: u64, d0: u64, e: u64, f0: u64, g: u64, h0: u64, i: u64) {
+    let b = midx(v, a, b0, c)
+    let h = midx(v, g, h0, i)
+    let d = d0
+    let f = f0
+    if v[h].score < v[b].score { let t = b; b = h; h = t }
+    if v[f].score < v[d].score { let t = d; d = f; f = t }
+    if v[e].score < v[d].score { } else if v[f].score < v[e].score { d = f } else {
+        if v[e].score < v[b].score { swap(mut v, e, b) } else if v[h].score < v[e].score { swap(mut v, e, h) }
+        return
+    }
+    if v[d].score < v[b].score { d = b } else if v[h].score < v[d].score { d = h }
+    swap(mut v, d, e)
+}
+fn fallback(mut v: [Ranked], start: u64, length: u64, idx: u64) {
+    let lo = start
+    let n = length
+    let k = idx
+    loop {
+        if n <= 16 { if n >= 2 { insertion(mut v, lo, n) }; return }
+        if k == 0 { extreme(mut v, lo, n, false); return }
+        if k == n - 1 { extreme(mut v, lo, n, true); return }
+        let frac = if n <= 1024 { n / 12 } else if n <= 131072 { n / 64 } else { n / 1024 }
+        let p = frac / 2
+        let center = lo + n / 2 - p
+        let hi = center + frac
+        let gap = (n - 9 * frac) / 4
+        let a = center - 4 * frac - gap
+        let b = hi + gap
+        for j in center..hi {
+            ninther(mut v, a, j - frac, b, a + 1, j, b + 1, a + 2, j + frac, b + 2)
+            a += 3
+            b += 3
+        }
+        fallback(mut v, center, frac, p)
+        let m = partition(mut v, lo, n, center + p, false)
+        if m == k { return }
+        if m > k { n = m } else { lo += m + 1; n -= m + 1; k -= m + 1 }
+    }
+}
+pub fn nth(mut v: [Ranked], index: u64) {
+    let n = v.len()
+    assert index < n
+    if index == n - 1 { extreme(mut v, 0, n, true); return }
+    if index == 0 { extreme(mut v, 0, n, false); return }
+    let lo: u64 = 0
+    let k = index
+    let limit: u64 = 16
+    let has_ancestor = false
+    let ancestor: u32 = 0
+    loop {
+        if n <= 16 { if n >= 2 { insertion(mut v, lo, n) }; return }
+        if limit == 0 { fallback(mut v, lo, n, k); return }
+        limit -= 1
+        let p = pivot(v, lo, n)
+        if has_ancestor && ancestor >= v[p].score {
+            let m = partition(mut v, lo, n, p, true) + 1
+            if m > k { return }
+            lo += m; n -= m; k -= m; has_ancestor = false
+        } else {
+            let m = partition(mut v, lo, n, p, false)
+            if m == k { return }
+            if m > k { n = m } else {
+                ancestor = v[lo + m].score
+                has_ancestor = true
+                lo += m + 1; n -= m + 1; k -= m + 1
+            }
+        }
+    }
+}
