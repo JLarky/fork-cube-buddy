@@ -52,7 +52,7 @@ test('all 21 PLLs start in the named grip with the lower two layers solved', () 
   }
 })
 
-// Cross-check the JS permutations independently. Let Rust do the outer
+// Cross-check the JS permutations independently. Let the engine do the outer
 // turns; rotate by moving whole faces, and express M as x′ R L′.
 function apply(state, move) {
   const [m, suffix] = move

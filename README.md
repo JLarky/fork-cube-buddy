@@ -35,13 +35,24 @@ progress on your device.
   <img src="screenshots/quiz.png" width="32%" alt="Recognition quiz asking which of four PLL cases matches the diagram">
 </p>
 
+## Development
+
+You need Node.js 24 or newer, Clang and wasm-ld 16 or newer. Install Clang and lld with
+`sudo apt install clang lld` on Ubuntu, or `brew install llvm lld` on macOS.
+The engine uses the young [Blood language](https://github.com/anomalyco/blood),
+with its version pinned to 0.0.20.
+
+Run `npm ci` to install JavaScript dependencies, `npm run dev` to start the
+app, `npm test` to run the tests, or `npm run build` to build the app. The
+`npm run wasm` command downloads pinned Blood when needed and builds the engine.
+
 ## Credits
 
 The speedcubing algorithms, recognition cues and finger tricks come from
 CubeHead’s sheets on [Cube Academy](https://www.cube.academy/3x3-algorithms-overview).
 The solver builds on [min2phase](https://github.com/cs0x7f/min2phase) by Chen Shuang.
 The 5x5 solver follows the five phases of [cube555](https://github.com/cs0x7f/cube555), also by Chen Shuang,
-and uses it under its [MIT licence](engine/src/cube/big_solve/mod.rs).
+and uses it under its [MIT licence](blood-engine/src/big_solve.blood).
 
 ## License and Links
 

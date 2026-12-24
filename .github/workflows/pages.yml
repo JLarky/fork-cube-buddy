@@ -21,7 +21,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: rustup target add wasm32-unknown-unknown
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/cube-buddy
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/engine.mjs') }}
       - run: npm ci
       - run: npm run build -- --base=./
       - uses: actions/upload-pages-artifact@v5

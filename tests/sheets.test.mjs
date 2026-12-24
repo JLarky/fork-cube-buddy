@@ -17,7 +17,7 @@ const run = (state, moves) => trace(state, moves.split(' ')).at(-1)
 const mixed = engine.apply(solved, "R U2 F' L D B' R2 U' F D2 L'")
 
 test('slices, wide turns and rotations agree with the outer turns', () => {
-  // Rust does the outer turns. Rotate independently by moving whole faces.
+  // The engine does the outer turns. Rotate independently by moving whole faces.
   const [u, r, f, d, l, b] = [...faces].map((face) => side(mixed, face))
   const cw = (s) => [...'630741852'].map((k) => s[k]).join('')
   const ccw = (s) => [...'258147036'].map((k) => s[k]).join('')
