@@ -1,0 +1,153 @@
+namespace big;
+
+// Check both phases through their public search interface, including replay.
+@overflow(wrap) fn check_beam_paths<N: std.Copy + std.Storable, P: Phase<N> + Guide<N>>(p: P, goal: N) {
+    assert p.far(goal) == 0
+    let empty: Vec<(u64, N)> = []
+    assert beam(p, empty, 8, 0).len() == 0
+
+    let goals: Vec<(u64, N)> = [(3, goal.clone()), (0, goal.clone()), (0, goal.clone()), (1, goal.clone())]
+    let immediate = beam(p, goals, 1, 3)
+    assert immediate.len() == 4
+    assert immediate[0].0 == 1 && immediate[1].0 == 2
+    assert immediate[2].0 == 3 && immediate[3].0 == 0
+    for result in immediate { assert result.1.len() == 0 }
+
+    let near = goal.clone()
+    let found = false
+    for k: u64 in 0..p.count() {
+        let step = p.step(goal, k, 255)
+        if step is .Ok(node) {
+            if p.far(node) > 0 { near = node.clone(); found = true; break }
+        }
+    }
+    assert found
+    let roots: Vec<(u64, N)> = [(1, near.clone()), (2, goal.clone()), (0, near.clone())]
+    let results = beam(p, roots, 16, 1)
+    let got: [bool; 3] = [false; 3]
+    let previous: u64 = 0
+    for result in results {
+        let from = result.0
+        assert from < roots.len()
+        let total = roots[from].0 + result.1.len()
+        assert total >= previous && total >= 1 && total <= 2
+        if from == 0 { assert result.1.len() == 1 }
+        if from == 1 { assert result.1.len() == 0 }
+        previous = total
+        assert result.1.len() >= p.far(roots[from].1)
+        let node = roots[from].1.clone()
+        for turn in result.1 {
+            let k: u64 = 0
+            while k < p.count() && p.code(k) != turn.to_u64() { k += 1 }
+            assert k < p.count()
+            let next = p.step(node, k, 255)
+            assert next is .Ok(_)
+            if next is .Ok(after) { node = after.clone() }
+        }
+        assert p.far(node) == 0
+        got[from] = true
+    }
+    assert got[0] && got[1] && got[2]
+
+    let joined: Vec<(u64, N)> = [(1, goal.clone()), (0, near.clone())]
+    let joined_results = beam(p, joined, 32, 0)
+    assert joined_results.len() >= 2
+    assert joined_results[0].0 == 1
+    assert joined_results[joined_results.len() - 1].0 == 0
+    let zero_width: Vec<(u64, N)> = [(0, near.clone())]
+    assert beam(p, zero_width, 0, 0).len() == 0
+}
+
+test "phase four beam replays paths and joins roots by length" {
+    let geometry = Geometry.new()
+    let turns: Vec<u64> = []
+    let later: Vec<u64> = []
+    for turn: u64 in 0..36 {
+        if fourth(turn) { turns.push(turn) }
+        if fifth(turn) { later.push(turn) }
+    }
+    let p = Fourth.new(geometry, turns, later, [2, 2, 2])
+    let roots: Vec<Root<Four>> = []
+    p.roots(0, geometry.parse(geometry.big.solved()), mut roots)
+    assert roots.len() > 0
+    let goal = roots[0].node
+    let found = false
+    for root in roots {
+        if p.far(root.node) == 0 { goal = root.node; found = true; break }
+    }
+    assert found
+    check_beam_paths(p, goal)
+}
+
+test "phase five beam replays paths and joins roots by length" {
+    let geometry = Geometry.new()
+    let turns: Vec<u64> = []
+    for turn: u64 in 0..36 { if fifth(turn) { turns.push(turn) } }
+    let p = Fifth.new(geometry, turns, 2)
+    let goal = p.root(0, geometry.parse(geometry.big.solved())).node
+    check_beam_paths(p, goal)
+}
+
+test "beam membership handles collisions and every u64 key" {
+    let keys: Vec<u64> = Vec.filled(8, 0u64)
+    let used: Vec<u8> = Vec.filled(8, 0u8)
+    assert beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 0)
+    assert beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 8)
+    assert beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 0xffffffffffffffffu64)
+    assert !beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 0)
+    assert !beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 8)
+    assert !beam_insert(mut keys.slice_mut(0, 8), mut used.slice_mut(0, 8), 0xffffffffffffffffu64)
+}
+
+@derive(Copy)
+struct BeamFixture {}
+
+impl Phase<u64> for BeamFixture {
+    fn count(_p: BeamFixture) -> u64 { 18 }
+    fn code(_p: BeamFixture, k: u64) -> u64 { k }
+    @overflow(wrap) fn step(_p: BeamFixture, node: u64, k: u64, left: u64) -> Result<u64, u64> {
+        assert left == 255
+        .Ok((node * 17 + (k + 1) * 13) % 71)
+    }
+}
+
+impl Guide<u64> for BeamFixture {
+    fn far(_p: BeamFixture, node: u64) -> u64 { if node % 17 == 0 { 0 } else { 1 } }
+    @overflow(wrap) fn score(_p: BeamFixture, node: u64) -> u64 {
+        if node % 17 == 0 { 0 } else { (node * 7 + 3) % 11 + 1 }
+    }
+    fn key(_p: BeamFixture, node: u64) -> u64 { node % 11 }
+}
+
+// These lengths and hashes were produced by Rust's search::beam. Hash every
+// root index, path length and turn in order, so ties and duplicates matter.
+@overflow(wrap) fn check_beam_fixture() {
+    let expected: [(u64, u64); 24] = [
+        (4, 0x868c984423eb3ba0), (6, 0x0cd2d2f8a37b7e01), (8, 0x34ec568a7b06656a), (10, 0xc3afc8c91b85a092),
+        (21, 0x6e32b58c7ee0a72a), (29, 0xac940eda6c7745db), (4, 0x049a2b3873000326), (7, 0xd62c116d0ddbfd17),
+        (9, 0x9cb6c33a0d77e400), (9, 0x3cad95bc4b08ed83), (18, 0x76d8db9a117f02e2), (24, 0x4fb317f6fb62d0e0),
+        (3, 0x5de3bbe331c132ea), (6, 0x2e4d6ec9fff9bd29), (8, 0x2d25da00056aebc7), (9, 0xf177b0c7f4d30eba),
+        (18, 0x28248d58ff859d3f), (29, 0xed097f43fc9d90b7), (4, 0xfe635b3fc8747be2), (6, 0xb6125bc5e24f28f9),
+        (8, 0x136e9d2215aac4d5), (11, 0x3151544ccb6ff1c5), (19, 0xed0f1f3fd978a22c), (27, 0x4a55ba7ed54b97bd),
+    ]
+    let widths: [u64; 6] = [1, 2, 3, 5, 8, 16]
+    for seed: u64 in 0..24 {
+        let roots: Vec<(u64, u64)> = [
+            (2, (seed * 7 + 5) % 71), (0, (seed * 9 + 7) % 71),
+            (1, (seed * 11 + 12) % 71), (0, (seed * 13 + 4) % 71), (3, 17),
+        ]
+        let results = beam(BeamFixture {}, roots, widths[seed % 6], 3)
+        assert results.len() == expected[seed].0
+        let hash = 0xcbf29ce484222325u64
+        for result in results {
+            hash = (hash ^ result.0) * 0x100000001b3u64
+            hash = (hash ^ result.1.len()) * 0x100000001b3u64
+            for turn in result.1 { hash = (hash ^ turn.to_u64()) * 0x100000001b3u64 }
+        }
+        assert hash == expected[seed].1
+    }
+}
+
+test "beam matches Rust with ties, repeated keys and mixed roots" {
+    check_beam_fixture()
+}

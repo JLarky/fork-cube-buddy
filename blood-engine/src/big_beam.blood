@@ -1,0 +1,158 @@
+/// Beam search for the edge-pairing phases.
+namespace big;
+
+@derive(Copy)
+struct BeamSpot<N> { node: N, from: u32, turn: Option<u8> }
+
+@derive(Copy)
+struct BeamTrace { from: u32, turn: Option<u8> }
+
+@inline
+@overflow(wrap) fn beam_follows(last: Option<u8>, turn: u64) -> bool {
+    if last is .Some(t) {
+        let previous = t.to_u64()
+        return previous / 3 % 3 != turn / 3 % 3 || previous / 3 < turn / 3
+    }
+    true
+}
+
+// The table is at most half full. The multiply intentionally wraps like Mix.
+@inline
+@overflow(wrap) fn beam_insert(mut keys: [u64], mut used: [u8], key: u64) -> bool {
+    let mixed = (key ^ (key >> 31)) * 0x9e3779b97f4a7c15u64
+    let mask = keys.len() - 1
+    let at = (mixed ^ (mixed >> 32)) & mask
+    while used[at] != 0u8 {
+        if keys[at] == key { return false }
+        at = (at + 1) & mask
+    }
+    used[at] = 1u8
+    keys[at] = key
+    true
+}
+
+// Selection permutes ranks exactly as Rust does; ids carry that order to spots.
+@overflow(wrap) fn beam_cut<N: std.Copy>(mut spots: Vec<BeamSpot<N>>, mut ranks: Vec<big_select.Ranked>, mut positions: Vec<u32>, mut locations: Vec<u32>, width: u64) -> u32 {
+    let len = ranks.len()
+    big_select.nth(mut ranks.slice_mut(0, len), width)
+    positions.clear()
+    locations.clear()
+    for i: u64 in 0..len { positions.push(i.to_u32()); locations.push(i.to_u32()) }
+    let order = ranks.slice_mut(0, len)
+    let pos = positions.slice_mut(0, len)
+    let loc = locations.slice_mut(0, len)
+    let limit: u32 = 0
+    for i: u64 in 0..width {
+        let id = order[i].id
+        let at = pos[id.to_u64()].to_u64()
+        if at != i {
+            let displaced = loc[i]
+            spots.swap(i, at)
+            loc[i] = id
+            loc[at] = displaced
+            pos[id.to_u64()] = i.to_u32()
+            pos[displaced.to_u64()] = at.to_u32()
+        }
+        if order[i].score > limit { limit = order[i].score }
+        order[i].id = i.to_u32()
+    }
+    spots.truncate(width)
+    ranks.truncate(width)
+    limit
+}
+
+/// Roots are (already-used length, node); results are (root index, turns).
+/// Four's score is at most 1530 and Fifth's at most 765. In practice there
+/// are at most 200,000 roots, 160,000 retained states, and 36 turns per node.
+@overflow(wrap) pub fn beam<N: std.Copy + std.Storable, P: Phase<N> + Guide<N>>(p: P, roots: Vec<(u64, N)>, width: u64, extra: u64) -> Vec<(u64, Vec<u8>)> {
+    let results: Vec<(u64, Vec<u8>)> = []
+    if roots.len() == 0 { return results }
+    assert roots.len() <= 0xffffffff
+    assert width <= 0x3fffffff
+    let start = roots[0].0
+    let last = start
+    for root in roots {
+        if root.0 < start { start = root.0 }
+        if root.0 > last { last = root.0 }
+    }
+    assert last <= 0xffffffffffffffe0
+    last += 30
+    assert extra <= 0xffffffffffffffffu64 - last
+
+    let count = p.count()
+    assert count == 0 || roots.len() <= 0x3fffffffffffffffu64 / count
+    let capacity = if width == 0 { roots.len() * count } else { 4 * width }
+    assert capacity <= 0xffffffff
+    let now: Vec<BeamSpot<N>> = Vec.with_capacity<BeamSpot<N>>(capacity)
+    let next: Vec<BeamSpot<N>> = Vec.with_capacity<BeamSpot<N>>(capacity)
+    let ranks: Vec<big_select.Ranked> = Vec.with_capacity<big_select.Ranked>(capacity)
+    let positions: Vec<u32> = Vec.with_capacity<u32>(capacity)
+    let locations: Vec<u32> = Vec.with_capacity<u32>(capacity)
+    let past: Vec<Vec<BeamTrace>> = []
+    let keys: Vec<u64> = []
+    let used: Vec<u8> = []
+    let length = start
+    while length <= last {
+        for i: u64 in 0..roots.len() {
+            if roots[i].0 == length { now.push(BeamSpot { node: roots[i].1, from: i.to_u32(), turn: .None }) }
+        }
+        assert now.len() <= 0xffffffff
+        let trace: Vec<BeamTrace> = Vec.with_capacity<BeamTrace>(now.len())
+        for spot in now { trace.push(BeamTrace { from: spot.from, turn: spot.turn }) }
+        past.push(move trace)
+
+        // There can be at most count insertions for each state in this layer.
+        assert count == 0 || now.len() <= 0x3fffffffffffffffu64 / count
+        let required = now.len() * count * 2
+        let size: u64 = 8
+        while size < required { size *= 2 }
+        if keys.len() < size {
+            keys = Vec.filled(size, 0u64)
+            used = Vec.filled(size, 0u8)
+        } else {
+            let flags = used.slice_mut(0, used.len())
+            for i: u64 in 0..flags.len() { flags[i] = 0u8 }
+        }
+        let limit: u32 = 0xffffffffu32
+        let current = now.view_of()
+        for i: u64 in 0..current.len() {
+            let spot = current[i]
+            if p.far(spot.node) == 0 {
+                if length + extra < last { last = length + extra }
+                let path: Vec<u8> = []
+                let at = BeamTrace { from: spot.from, turn: spot.turn }
+                while at.turn is .Some(turn) {
+                    path.push(turn)
+                    at = past[length - start - path.len()][at.from.to_u64()]
+                }
+                path.reverse()
+                results.push((at.from.to_u64(), move path))
+                continue
+            }
+            for k: u64 in 0..count {
+                let turn = p.code(k)
+                assert turn <= 255
+                if !beam_follows(spot.turn, turn) { continue }
+                let step = p.step(spot.node, k, 255)
+                if step is .Ok(node) {
+                    let score = p.score(node)
+                    if score < limit.to_u64() && (beam_insert(mut keys.slice_mut(0, keys.len()), mut used.slice_mut(0, used.len()), p.key(node)) || p.far(node) == 0) {
+                        let id = next.len().to_u32()
+                        next.push(BeamSpot { node, from: i.to_u32(), turn: .Some(turn.to_u8()) })
+                        ranks.push(big_select.Ranked { score: score.to_u32(), id })
+                        if next.len() == 4 * width {
+                            limit = beam_cut(mut next, mut ranks, mut positions, mut locations, width)
+                        }
+                    }
+                }
+            }
+        }
+        if next.len() > width { let _ = beam_cut(mut next, mut ranks, mut positions, mut locations, width) }
+        let previous = std.mem.replace(mut now, move next)
+        next = move previous
+        next.clear()
+        ranks.clear()
+        length += 1
+    }
+    results
+}
