@@ -1,0 +1,74 @@
+/// Seven-layer turn codes, in the order used by the reduction search.
+namespace big_layers;
+
+pub const TURNS: u8 = 90
+
+pub fn notation(t: u8) -> Vec<u8> {
+    let k = t.to_u64() / 18
+    if k < 2 { return big.move_name(t.to_u64()) }
+    let out: Vec<u8> = []
+    if k == 2 { out.push(51); out.append_copy(big.move_name(t.to_u64() - 18)); return out }
+    if k == 3 { out.push(50) } else { out.push(51) }
+    out.append_copy(big.move_name(t.to_u64() % 18))
+    out
+}
+pub fn axis(t: u8) -> u8 { t / 3 % 3 }
+pub fn face(t: u8) -> u8 { t / 3 % 6 }
+
+fn quarters(t: u8) -> [u8; 3] {
+    let q = t % 3 + 1
+    match t / 18 {
+        0 => [q, 0, 0],
+        1 => [q, q, 0],
+        2 => [q, q, q],
+        3 => [0, q, 0],
+        _ => [0, 0, q],
+    }
+}
+fn both(a: [u8; 3], b: [u8; 3]) -> [u8; 3] {
+    [(a[0] + b[0]) % 4, (a[1] + b[1]) % 4, (a[2] + b[2]) % 4]
+}
+
+/// Returns the first shortest representation in Rust's enumeration order.
+pub fn fewest(face: u8, q: [u8; 3]) -> Vec<u8> {
+    let best: Vec<u8> = []
+    let size: u64 = 4
+    for k: u8 in 0..16 {
+        let three = k / 4
+        let two = k % 4
+        let turns: [u8; 5] = [(q[0] + 8 - three - two) % 4, two, three, (q[1] + 8 - three - two) % 4, (q[2] + 8 - three) % 4]
+        let candidate: Vec<u8> = []
+        for kind: u64 in 0..5 {
+            if turns[kind] > 0 { candidate.push(kind.to_u8() * 18 + face * 3 + turns[kind] - 1) }
+        }
+        if candidate.len() < size { size = candidate.len(); best = move candidate }
+    }
+    best
+}
+
+pub fn ending(route: [u8], side: u8) -> [u8; 3] {
+    let q: [u8; 3] = [0u8; 3]
+    let i = route.len()
+    while i > 0 {
+        i -= 1
+        let t = route[i]
+        if axis(t) != side % 3 { break }
+        if face(t) == side { q = both(q, quarters(t)) }
+    }
+    q
+}
+
+pub fn extend(mut route: Vec<u8>, turns: [u8]) {
+    for t in turns {
+        let had = ending(route.view_of(), face(t))
+        if had[0] == 0 && had[1] == 0 && had[2] == 0 { route.push(t); continue }
+        let joined = fewest(face(t), both(had, quarters(t)))
+        let start = route.len()
+        while start > 0 && axis(route[start - 1]) == axis(t) { start -= 1 }
+        let others: Vec<u8> = []
+        for i: u64 in start..route.len() { if face(route[i]) != face(t) { others.push(route[i]) } }
+        route.truncate(start)
+        route.append_copy(others)
+        route.append_copy(joined)
+    }
+}
