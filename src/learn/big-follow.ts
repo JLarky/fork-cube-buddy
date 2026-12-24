@@ -140,8 +140,11 @@ export class BigFollow {
       })
       this.useful = [...'UFRLBD'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))
     }
-    this.last = this.prompt()
+    const initial = this.prompt()
+    this.last = initial.status === 'show' ? { status: 'watching' } : initial
   }
+
+  initial() { return this.last }
 
   prompt(seen: View[] = []): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
@@ -187,6 +190,7 @@ export class BigFollow {
       // Hands hide the cube while they turn it back.
       return at - this.lastSeen > 3000 && !this.slip ? this.say(at, { status: 'lost' }) : this.last
     }
+    this.usefulAt ??= at
     this.lastSeen = at
     const scores = this.states.map(s => score(s, views))
     const before = scores[0]
@@ -222,9 +226,9 @@ export class BigFollow {
       // A thumb can hide the very strip that would settle the turn.
       if (useful && scores[1] <= 1) next = { status: 'tilt' }
     }
-    // Ask for a side only once it has been away for a while.
+    // Give a new screen time to turn before asking for another side.
     if (useful) this.usefulAt = at
-    else if (next.status === 'show' && at - (this.usefulAt ?? -Infinity) < 1000) next = { status: 'watching' }
+    else if (next.status === 'show' && at - this.usefulAt < 2000) next = { status: 'watching' }
     return this.say(at, this.slip ? { status: 'slip', slip: this.slip.slip } : next)
   }
 }

@@ -94,7 +94,7 @@ export class BigLive {
     this.recording?.screen(this.here)
     this.id++
     this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette)
-    this.message(this.coach?.prompt() ?? { status: 'done' })
+    this.message(this.coach?.initial() ?? { status: 'done' })
   }
 
   private observe(frame: BigFrame) {
