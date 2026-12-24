@@ -650,6 +650,12 @@ pub trait Phase<N> {
     fn step(p: Self, node: N, k: u64, left: u64) -> Result<N, u64>;
 }
 
+pub trait Guide<N> {
+    fn far(p: Self, node: N) -> u64;
+    fn score(p: Self, node: N) -> u64;
+    fn key(p: Self, node: N) -> u64;
+}
+
 pub struct Candidate { pieces: Map, seen: u64, route: Vec<u8>, ends: [u8; 5] }
 
 pub struct Search { path: Vec<u8>, nodes: u64, limit: u64, keep: u64, index: u64, results: Vec<Candidate> }

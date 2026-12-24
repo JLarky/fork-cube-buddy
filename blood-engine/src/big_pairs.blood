@@ -455,6 +455,26 @@ impl Phase<Four> for Fourth {
     }
 }
 
+impl Guide<Four> for Fourth {
+    @overflow(wrap) fn far(p: Fourth, node: Four) -> u64 {
+        let far = p.sides[node.ud.to_u64() * p.rl.size + node.rl.to_u64()].to_u64()
+        for x in node.far { if x.to_u64() > far { far = x.to_u64() } }
+        far
+    }
+    @overflow(wrap) fn score(p: Fourth, node: Four) -> u64 {
+        let total = p.sides[node.ud.to_u64() * p.rl.size + node.rl.to_u64()].to_u64()
+        for x in node.far { total += x.to_u64() }
+        total
+    }
+    @overflow(wrap) fn key(p: Fourth, node: Four) -> u64 {
+        let key = node.a.to_u64()
+        key = key << 11 | node.b.to_u64()
+        key = key << 17 | node.c.to_u64()
+        key = key << 13 | node.ud.to_u64()
+        key << 6 | node.rl.to_u64()
+    }
+}
+
 // ── phase 5 ────────────────────────────────────────────────────────────────
 
 pub struct Fifth {
@@ -603,5 +623,19 @@ impl Phase<Eight> for Fifth {
         let two = p.with_fb.step(p.at(c.to_u64(), p.fb.look[fb.to_u64() * 9 + 8].to_u64()), node.far[1].to_u64())
         if two > left { return .Err(two - left) }
         .Ok(Eight { a, c, fb, bars, far: [one.to_u8(), two.to_u8()] })
+    }
+}
+
+impl Guide<Eight> for Fifth {
+    @overflow(wrap) fn far(p: Fifth, node: Eight) -> u64 {
+        let far = p.sides[node.bars.to_u64() * ALL + node.fb.to_u64()].to_u64()
+        for x in node.far { if x.to_u64() > far { far = x.to_u64() } }
+        far
+    }
+    @overflow(wrap) fn score(p: Fifth, node: Eight) -> u64 {
+        p.sides[node.bars.to_u64() * ALL + node.fb.to_u64()].to_u64() + node.far[0].to_u64() + node.far[1].to_u64()
+    }
+    @overflow(wrap) fn key(p: Fifth, node: Eight) -> u64 {
+        node.a.to_u64() << 48 | node.c.to_u64() << 32 | node.fb.to_u64() << 16 | node.bars.to_u64()
     }
 }
