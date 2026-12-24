@@ -4,11 +4,10 @@
 use super::pieces::{Geometry, Map, Pieces};
 use super::search::{Phase, Root};
 use super::table::{subsets, Classes, Mover, Rank, Table};
-use super::closure;
+use super::{closure, fourth};
 
 /// Every turn of a side, and half turns of two layers.
 const TURNS: usize = 24;
-const KNOWN: u8 = 8;
 
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -81,7 +80,9 @@ pub fn center_move(map: &Map, [x, t]: [u8; 2]) -> [u8; 2] {
 }
 
 impl Third {
-    pub fn new(g: &Geometry, later: &[u8]) -> Self {
+    /// `known`: how far the table of the edges reaches.
+    pub fn new(g: &Geometry, known: u8) -> Self {
+        let later = super::turns(fourth);
         let turns: Vec<u8> = (0..36).filter(|t| *t < 18 || t % 3 == 1).collect();
         // Follow one sticker around, without quarter turns of R and L.
         let mut kind = 1u32;
@@ -133,7 +134,8 @@ impl Third {
         goals.sort();
         goals.dedup();
         let mut center_far = vec![u8::MAX; 35 * 35 << 11];
-        let mut queue: Vec<u32> = goals.iter().flat_map(|&c| [c << 11, c << 11 | 2047]).map(|i| i as u32).collect();
+        let mut queue: Vec<u32> = Vec::with_capacity(center_far.len());
+        queue.extend(goals.iter().flat_map(|&c| [c << 11, c << 11 | 2047]).map(|i| i as u32));
         for &i in &queue {
             center_far[i as usize] = 0;
         }
@@ -149,6 +151,7 @@ impl Third {
                 }
             }
         }
+        drop(queue);
         let movers: Vec<Mover> = maps.iter().map(|m| Mover::new(&m.w)).collect();
         let mut third = Third {
             turns,
@@ -165,11 +168,15 @@ impl Third {
             edge_of,
         };
         let goals: Vec<usize> = [(kind, 2047), (!kind & 0xff_ffff, 0)].iter().map(|&(w, m)| third.index(w, m)).collect();
-        third.edges = Table::new(third.wings.len() << 11, KNOWN, &goals, |i, each| third.around(i, &patterns, each));
+        third.edges = Table::new(third.wings.len() << 11, known, &goals, |i, each| third.around(i, &patterns, each));
         third
     }
 
-    #[inline]
+    pub fn known(&self) -> u8 {
+        self.edges.known
+    }
+
+    #[inline(always)]
     fn index(&self, wings: u32, middles: usize) -> usize {
         let class = self.wings.of[self.rank.of(wings)] as usize;
         (class >> 5) << 11 | self.middle_view[middles << 5 | class & 31] as usize
@@ -191,7 +198,7 @@ impl Third {
         let mut steps = 0;
         n.far = self.edges.remainder(self.index(n.wings, n.middles as usize));
         if n.far == 3 {
-            return KNOWN + 1;
+            return self.known() + 1;
         }
         loop {
             let want = (n.far + 2) % 3;
@@ -249,7 +256,7 @@ impl Phase for Third {
         &self.turns
     }
 
-    #[inline]
+    #[inline(always)]
     fn step(&self, node: &Node, k: usize, left: u8) -> Result<Node, u8> {
         let centers = self.center_turn[node.centers as usize * TURNS + k];
         let middles = self.middle_turn[node.middles as usize * TURNS + k];

@@ -190,7 +190,7 @@ fn turns_merge_where_stages_meet() {
 fn last_phase_measures_solved() {
     let g = Geometry::new();
     let turns: Vec<u8> = (0..36).filter(|&t| fifth(t)).collect();
-    let table = pairs::Fifth::new(&g, &turns, 8);
+    let table = pairs::Fifth::new(&g, 8);
     let solved = g.parse(&g.big.solved());
     assert_eq!(table.root(&solved).far, 0);
     for &t in &turns {
