@@ -42,8 +42,9 @@ function bigHome(n: Big, resume: Resume) {
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${n === 5 ? t('Over 10<sup>74</sup> combinations · one buddy', 'Über 10<sup>74</sup> Kombinationen · ein Buddy') : t('Over 10<sup>160</sup> combinations · one buddy', 'Über 10<sup>160</sup> Kombinationen · ein Buddy')}</p>
     ${sizeSwitch()}
-    <div class="destinations one">
+    <div class="destinations two">
       ${destination(1, 'solver', t('Solve my cube', 'Würfel lösen'), t('Find a short solution', 'Schnell zum Ziel'), bigMix(n))}
+      ${destination(2, 'learn', 'Learn v2', t('New lessons, in progress', 'Neue Lektionen, im Aufbau'), [...faces].map((f) => '?'.repeat((n * n) >> 1) + f + '?'.repeat((n * n) >> 1)).join(''))}
     </div>
     ${resumeButton(resume)}
     ${footer}

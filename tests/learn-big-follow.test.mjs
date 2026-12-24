@@ -128,6 +128,33 @@ for (const n of [5, 7]) {
     for (let at = 0; at < 1200; at += 100) assert.notEqual(twice.read({ at, full: [frame(turnBig(state, 'Rw2'))] }).status, 'slip')
   })
 
+  test(`${n}x${n} tells U from D' on a solved cube by two sides, and never by one`, () => {
+    const solved = [...faces].map(f => f.repeat(n * n)).join('')
+    const both = state => [frame(state, 'U', 1), frame(state, 'F', 2)]
+    const coach = move => new BigFollow({ state: solved, hold: 'UF', move, phase: 'turn' }, defaultPalette)
+    for (const move of lineTurns(n).filter(m => !/^\d\w(?!w)/.test(m))) {
+      const after = turnBig(solved, move)
+      assert.equal(read(coach(move), both(after)).advance, 1, move)
+      assert.equal(read(coach(move), both(solved)).advance, undefined)
+      for (const other of lineTurns(n)) if (other !== move)
+        assert.equal(read(coach(move), both(turnBig(solved, other))).advance, undefined, move + ' is not ' + other)
+    }
+    assert.equal(coach('U').prompt().status, 'tilt')
+    assert.equal(read(coach('U'), [frame(turnBig(solved, 'U'), 'F')]).advance, undefined)
+    // Both sides are needed to tell how a solved cube is held.
+    const hold = () => new BigFollow({ state: solved, hold: 'UF', phase: 'grasp' }, defaultPalette)
+    assert.equal(read(hold(), both(solved)).advance, 1)
+    assert.equal(read(hold(), [frame(solved, 'F')]).advance, undefined)
+  })
+
+  test(`${n}x${n} doesn't count a turn again after going back`, () => {
+    const coach = new BigFollow({ ...screen, rewound: true }, defaultPalette), after = turnBig(state, 'Rw')
+    read(coach, [frame(after)])
+    assert.deepEqual(read(coach, [frame(after)], 1000), { status: 'back' })
+    read(coach, [frame(state)], 2000)
+    assert.equal(read(coach, [frame(after)], 3000).advance, 1)
+  })
+
   test(`${n}x${n} keeps a message up for a second`, () => {
     const coach = new BigFollow(screen, defaultPalette), seen = []
     // The top can show the turn, the right side cannot.

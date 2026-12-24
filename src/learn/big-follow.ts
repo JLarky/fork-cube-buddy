@@ -2,16 +2,17 @@ import { sizeOf, turnBig } from '../big-moves'
 import { faces, side, type Detection, type RGB } from '../engine'
 import { daylight, difference, hue } from '../palette'
 import type { Big } from '../size'
-import { rotate } from '../tracker'
+import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { slips, type Slip } from './big-slips'
 import { centerOf, checkable, grids, misses, rivals, rolls } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[] }
 // `before` is the same cube as it was held until this whole-cube turn.
-export type BigScreen = Screen & { before?: string }
+// `rewound`: the learner went back, so the turn may still be done.
+export type BigScreen = Screen & { before?: string; rewound?: boolean }
 export type Read = {
-  status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'got' | 'done'
+  status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
   show?: string // center color, not the local face
   advance?: number
@@ -55,6 +56,29 @@ function score(state: string, views: View[]) {
     errors += Math.min(...v.grids.map(g => misses(expected, g)))
   }
   return errors
+}
+
+// Two sides in one picture also show how each is rolled: one edge of a side
+// lies towards the other. U and D' of a solved cube differ in nothing else.
+function joined(views: View[]) {
+  const middle = ({ points }: View) => points[points.length >> 1]
+  const sure = views.flatMap(v => {
+    const n = Math.sqrt(v.points.length), half = n >> 1
+    for (const w of views) {
+      const edge = ring[v.face].indexOf(w.face)
+      if (edge < 0) continue
+      const [x, y] = middle(w)
+      const far = rolls.map(k => {
+        const points = rotate(v.points, k)
+        const [u, t] = points[[half, half * n + n - 1, n * (n - 1) + half, half * n][edge]]
+        return Math.hypot(u - x, t - y)
+      })
+      const [near, next] = [...far].sort((a, b) => a - b)
+      if (near * 1.25 < next) return [{ ...v, grids: [v.grids[far.indexOf(near)]] }]
+    }
+    return []
+  })
+  return sure.length > 1 ? sure : undefined
 }
 
 // In the requested grip the lower edge of U meets the upper edge of F.
@@ -119,9 +143,11 @@ export class BigFollow {
   private last: Read
   private since?: number // when the message last changed
   private usefulAt?: number
+  private rewound: boolean
 
   constructor(readonly screen: BigScreen, private palette?: RGB[]) {
     const { state, move, nextMoves } = screen
+    this.rewound = !!screen.rewound
     const n = sizeOf(state) as Big
     this.centers = [...faces].map(f => side(state, f)[n * n >> 1]).join('')
     this.states = [state]
@@ -144,7 +170,7 @@ export class BigFollow {
     this.last = initial.status === 'show' ? { status: 'watching' } : initial
   }
 
-  initial() { return this.last }
+  get current() { return this.last }
 
   prompt(seen: View[] = []): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
@@ -167,15 +193,34 @@ export class BigFollow {
 
   // Name a likely wrong turn only if nothing else comes close. Keep it until
   // the cube shows something else.
-  private wrongTurn(at: number, views: View[], scores: number[]) {
+  private wrongTurn(at: number, views: View[], scores: number[], sure?: View[]) {
     const wrong = this.slips.map(s => score(s.state, views))
-    const k = wrong.findIndex((errors, i) => errors <= 1 && this.slips[i].others.every(s => score(s, views) >= errors + 2))
+    const name = (views: View[]) => this.slips.findIndex(({ state, others }) => {
+      const errors = score(state, views)
+      return errors <= 1 && others.every(s => score(s, views) >= errors + 2)
+    })
+    let k = name(views)
+    if (k < 0 && sure) k = name(sure)
     if (this.wrong.enough(at, k + 1, wrong[this.wrong.candidate - 1] <= 1)) this.slip = this.slips[k]
     if (!this.slip) return false
     if (this.slip === this.slips[k]) this.slipAt = at
     const fits = score(this.slip.state, views) <= 1
     if (!fits && scores.some(s => s <= 1)) this.slip = undefined
     return fits
+  }
+
+  // How many turns these sides show for sure, if any.
+  private turned(views: View[]) {
+    const scores = this.states.map(s => score(s, views))
+    // Prefer a single turn if the second could be out of sight. To
+    // skip ahead we must also rule out doing the second turn alone.
+    for (let i = 1; i < scores.length; i++) {
+      if (scores[i] > 1 || scores[0] <= 1 || scores[0] - scores[i] < 2) continue
+      if (i === 2 && scores[1] <= 1) continue
+      if (this.rivals.slice(0, i).some(group => group.some(s => score(s, views) < scores[i] + 2))) continue
+      return i
+    }
+    return 0
   }
 
   read({ at, full }: BigFrame): Read {
@@ -194,24 +239,19 @@ export class BigFollow {
     this.lastSeen = at
     const scores = this.states.map(s => score(s, views))
     const before = scores[0]
+    const sure = joined(views)
     let advance = 0
     if (!this.screen.move) {
       if (before <= 1 && turnedOver(this.screen, views)) advance = 1
     } else {
-      // Prefer a single turn if the second could be out of sight. To
-      // skip ahead we must also rule out doing the second turn alone.
-      for (let i = 1; i < scores.length; i++) {
-        if (scores[i] > 1 || before <= 1 || before - scores[i] < 2) continue
-        if (i === 2 && scores[1] <= 1) continue
-        if (this.rivals.slice(0, i).some(group => group.some(s => score(s, views) < scores[i] + 2))) continue
-        advance = i
-        break
-      }
+      advance = this.turned(views) || (sure ? this.turned(sure) : 0)
+      if (before <= 1 && scores[1] > 1) this.rewound = false
+      if (advance && this.rewound) return this.say(at, { status: 'back' })
     }
     // A side that can't tell says nothing against the turn. Any other does.
     if (this.votes.enough(at, advance, !!this.screen.move && scores[this.votes.candidate] <= 1)) return { status: 'got', advance }
     if (advance) this.mismatch = undefined
-    const named = this.wrongTurn(at, views, scores)
+    const named = this.wrongTurn(at, views, scores, sure)
     if (this.votes.any) return this.say(at, { status: 'checking' })
     let next = this.prompt(views)
     const useful = next.status === 'watching'

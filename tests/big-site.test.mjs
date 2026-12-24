@@ -169,8 +169,8 @@ test('big cubes start on the same two pages as the 2x2', async () => {
     await click(`size-${n}`)
     assert.match(page.url(), new RegExp(`#${n}x${n}$`))
     assert.equal(await pressed(n), 'true')
-    assert.equal(await page.locator('.destination').count(), 1)
-    assert.equal(await page.locator('.destination svg rect').count(), 3 * n * n)
+    assert.equal(await page.locator('.destination').count(), 2)
+    assert.equal(await page.locator('.destination svg rect').count(), 2 * 3 * n * n)
     // A link and a reload open it too, without starting the camera.
     await page.reload()
     assert.equal(await pressed(n), 'true')
@@ -198,7 +198,7 @@ test('big cubes start on the same two pages as the 2x2', async () => {
 
 test('big cube home, solver, scan and color editor follow the keyboard', async () => {
   await page.goto(server.resolvedUrls.local[0] + '#7x7')
-  await page.waitForSelector('.welcome .destinations.one')
+  await page.waitForSelector('.welcome .destinations.two')
   await page.keyboard.press('Space')
   await button('scan').waitFor()
   await page.keyboard.press('ArrowRight')

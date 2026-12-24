@@ -44,7 +44,7 @@ for (const n of [5, 7]) {
     await press('Space')
     await step(end(n))
     assert.match(await page.locator('.white-line p').innerText(), /already/)
-    await press('Space')
+    await click('line-review')
     await step('review')
 
     // Choose a cube that actually needs turns, then play the entire lesson.
@@ -71,7 +71,11 @@ for (const n of [5, 7]) {
     assert.match(await page.locator('main h2').innerText(), n === 5 ? /six centers are done/ : /white center is done/)
     assert.equal(await page.locator('.line-top .target').count(), (n - 2) ** 2)
     await press('Space')
+    // The rest goes to the solver, with the cube as it is now.
+    await step('search')
+    await press('ArrowLeft')
     await step('review')
+    assert.equal(await page.locator('[data-action=big-solve]').count(), 1)
     assert.equal(await state(), plan.result)
   })
 
@@ -115,7 +119,7 @@ for (const n of [5, 7]) {
     await step('hold')
     for (let i = 0; i <= moves.length; i++) await press('ArrowRight')
     await step(end(n))
-    await press('ArrowRight')
+    await click('line-review')
     await step('review')
     assert.equal(await state(), result)
   })
@@ -227,7 +231,7 @@ for (const n of [5, 7]) {
     assert.equal(log.n, n)
     assert.equal(log.frames.filter(f => f.decision.advance).length, 1 + moves.length)
     assert.ok(log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
-    await press('Space')
+    await click('line-review')
     await step('review')
     await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
     await show(states[0], 'F', 2)
@@ -259,6 +263,8 @@ for (const n of [5, 7]) {
     await click('learn-rescan')
     await page.waitForSelector('.big-scan')
     await click('cancel')
+    await step('hold')
+    await page.waitForSelector('.white-line')
   })
 }
 

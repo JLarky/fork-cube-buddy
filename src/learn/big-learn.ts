@@ -12,7 +12,20 @@ import { centers, type CenterPlan } from './centers'
 import type { WhiteStep } from './white-center'
 import { purpose } from './white-purpose'
 
-type Review = (state: string, palette?: RGB[]) => void
+type Exit = (state: string, palette?: RGB[]) => void
+// `back` leads to the cube we started with, the others go on with the result.
+export type Exits = { back: Exit; review: Exit; solve: Exit }
+
+// The last lesson of each size: its address after learn/5x5/, and the colors.
+const key = (n: Big) => `learn${n}`
+function saved(n: Big): { path: string; palette?: RGB[] } | undefined {
+  try {
+    const last = JSON.parse(localStorage.getItem(key(n)) ?? 'null')
+    if (typeof last?.path === 'string') return last
+  } catch {
+    // Nothing we can go on with.
+  }
+}
 
 
 function aim({ first, n, states }: CenterPlan, { goal, focus, side }: WhiteStep, index: number) {
@@ -46,20 +59,40 @@ export class BigLearn {
   constructor(
     private plan: CenterPlan,
     private redraw: () => void,
-    private review: Review,
-    private palette?: RGB[],
+    private exits: Exits,
+    readonly palette?: RGB[],
     private index = -1,
   ) {}
 
-  static open(engine: Engine, n: Big, path: string[], redraw: () => void, review: Review) {
+  static open(engine: Engine, n: Big, path: string[], redraw: () => void, exits: Exits) {
     const [hold, start, step] = path
     if (path.length !== 3 || start.length !== 6 * n * n || /[^URFDLB]/.test(start) || engine.bigProblems(start).length) return
-    const plan = centers(start, n)
+    const plan = centers(start, n), last = saved(n)
     // 'done' is where white is done. It ends the 7×7 lesson, and once ended all.
     const index = step === 'hold' ? -1 : step === 'done' ? plan.white : step === 'centers' ? plan.moves.length : Number(step)
-    const lesson = new BigLearn(plan, redraw, review, undefined, index)
+    const lesson = new BigLearn(plan, redraw, exits, last?.path.split('/')[1] === start ? last.palette : undefined, index)
     if (hold === plan.hold && Number.isInteger(index) && index >= -1 && index <= plan.moves.length &&
       (step === 'done' || lesson.step === step)) return lesson
+  }
+
+  static last(engine: Engine, n: Big, redraw: () => void, exits: Exits) {
+    const last = saved(n)
+    return last && BigLearn.open(engine, n, last.path.split('/'), redraw, exits)
+  }
+  private remember() {
+    const { n } = this.plan
+    localStorage.setItem(key(n), JSON.stringify({ path: this.page.slice(`learn/${n}x${n}/`.length), palette: this.palette }))
+  }
+  // Where we are, for the button that leads back here.
+  get place() {
+    const { moves, steps, n } = this.plan, step = steps[this.index]
+    if (this.index === moves.length) return n === 5 ? t('all centers done', 'alle Mitten fertig') : t('white center done', 'weiße Mitte fertig')
+    if (isCenter(step) && step.partner) return t('last two centers', 'die letzten zwei Mitten')
+    const color = colorName(isCenter(step) ? step.center : 'U')
+    return t(`${color.toLowerCase()} center`, `Mitte in ${color}`)
+  }
+  get cube() {
+    return this.plan.states[Math.max(0, this.index)]
   }
 
   private get step() {
@@ -70,7 +103,7 @@ export class BigLearn {
     return `learn/${n}x${n}/${hold}/${start}/${this.step}`
   }
   snapshot() {
-    return new BigLearn(this.plan, this.redraw, this.review, this.palette, this.index)
+    return new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index)
   }
 
   // History can also arrive between two quick Left presses. Stay in
@@ -102,18 +135,20 @@ export class BigLearn {
       return this.redraw()
     }
     if (action === 'line-back') {
-      if (this.index < 0) return this.review(this.plan.start, this.palette)
+      if (this.index < 0) return this.exits.back(this.plan.start, this.palette)
       this.index--
     } else if (action === 'line-next') {
-      if (this.index === this.plan.moves.length) return this.review(this.plan.result, this.palette)
+      if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
       this.index++
-    } else if (action === 'line-restart') this.index = -1
+    } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
+    else if (action === 'line-restart') this.index = -1
     else if (action !== 'line-again') return
     this.replay = action === 'line-again'
     this.redraw()
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
+    this.remember()
     usePalette(this.palette)
     const { n, moves, states, steps } = this.plan
     const first = this.index < 0, done = this.index === moves.length
@@ -144,7 +179,7 @@ export class BigLearn {
       text: !moves.length ? all ? t('Your centers are already complete.', 'Deine Mitten sind schon fertig.') : t('Your white center is already complete.', 'Deine weiße Mitte ist schon fertig.')
         : all ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')
         : t(`All ${(n - 2) ** 2} white center pieces are on top.`, `Alle ${(n - 2) ** 2} weißen Mittelsteine sind oben.`),
-      label: t('Review cube', 'Würfel prüfen'),
+      label: t('Solve the rest', 'Den Rest lösen'),
     } : {
       title: instruction(move as Move | LayerMove),
       text: center ? centerWords(this.plan, index, center) : aim(this.plan, white!, index),
@@ -181,8 +216,8 @@ export class BigLearn {
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
       </div>
-      <div class="row">${done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw') : replay}${next('line-next', words.label)}</div>
-      ${move ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}
+      <div class="row">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine') : replay}${next('line-next', words.label)}</div>
+      ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}
     </section>`
     this.live?.show($('.white-line .cubes'), {
       phase: holding ? 'grasp' : done ? 'done' : 'turn',

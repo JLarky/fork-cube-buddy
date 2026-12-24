@@ -263,7 +263,7 @@ test('optional transcript follows moves, respects highlighting and remembers set
     }),
   )
   await page.setViewportSize({ width: 390, height: 844 })
-  assert.equal(await page.evaluate(() => document.body.scrollWidth), 390)
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= document.documentElement.clientWidth))
   await click('notation')
   assert.equal(await pane.count(), 0)
   await click('home')

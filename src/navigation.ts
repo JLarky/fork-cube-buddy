@@ -56,7 +56,7 @@ export class Navigation {
     // recording. Learn can reopen on a different page based on saved progress.
     const replace =
       !current ||
-      /^(\dx\d\/|learn\/)?(search|scan|record)$/.test(current.name) ||
+      /^(learn\/)?(\dx\d\/)?(search|scan|record)$/.test(current.name) ||
       (this.restoring && current.name.startsWith('learn'))
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
     const url = location.pathname + location.search + (name ? '#' + name : '')
