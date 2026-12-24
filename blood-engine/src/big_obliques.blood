@@ -2,7 +2,7 @@ namespace big_obliques;
 
 // The initial 72 colours must be kept between calls. All other fields are
 // derived from the seven's fixed geometry and can be rebuilt from those bytes.
-pub struct Trade { turns: Vec<u8>, loose: u64, moved: Vec<[u8; 2]> }
+pub struct Trade { turns: Vec<u8>, loose: u64, moved: [[u8; 2]; 6], moved_len: u8 }
 pub struct Route { turns: Vec<u8>, wrong: u64 }
 pub struct Obliques {
     start: [u8; 72]
@@ -32,13 +32,14 @@ fn trade(turns: Vec<[u8; 72]>, a: [u8], b: [u8], loose: u64) -> Trade {
     for t in b { path.push(t) }
     path.append_copy(back(a))
     path.append_copy(back(b))
-    let moved: Vec<[u8; 2]> = []
+    let moved: [[u8; 2]; 6] = [[0u8; 2]; 6]
+    let moved_len: u8 = 0
     for i: u64 in 0..72 {
         let j = i.to_u8()
         for t in path { j = turns[t.to_u64()][j.to_u64()] }
-        if i.to_u8() != j { moved.push([i.to_u8(), j]) }
+        if i.to_u8() != j { moved[moved_len.to_u64()] = [i.to_u8(), j]; moved_len += 1 }
     }
-    Trade { turns: move path, loose, moved: move moved }
+    Trade { turns: move path, loose, moved, moved_len }
 }
 
 pub fn load(cube: big.Big, data: [u8]) -> Obliques {
@@ -119,7 +120,9 @@ pub fn Obliques.new(cube: big.Big, state: [u8]) -> Obliques {
     load(cube, data.view_of())
 }
 
-fn Obliques.turn(o: Obliques, slots: [u8; 72], t: u8) -> [u8; 72] {
+// Turn indices are below 90 and slot indices are below 72.
+@inline
+@overflow(wrap) fn Obliques.turn(o: Obliques, slots: [u8; 72], t: u8) -> [u8; 72] {
     let next = slots
     for i: u64 in 0..72 { next[o.turns[t.to_u64()][i].to_u64()] = slots[i] }
     next
@@ -152,7 +155,9 @@ fn longer(setups: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     out
 }
 
-fn targets(slots: [u8; 72], pairs: [[u8; 2]; 48]) -> ([u8; 72], [u8; 72]) {
+// Pair indices refer only to the 72 slots.
+@inline
+@overflow(wrap) fn targets(slots: [u8; 72], pairs: [[u8; 2]; 48]) -> ([u8; 72], [u8; 72]) {
     let want: [u8; 72] = [0u8; 72]
     let right: [u8; 72] = [0u8; 72]
     for i: u64 in 0..48 {
@@ -164,18 +169,24 @@ fn targets(slots: [u8; 72], pairs: [[u8; 2]; 48]) -> ([u8; 72], [u8; 72]) {
     (want, right)
 }
 
-fn gains(trade: Trade, slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
-    let gain: i64 = 0
-    for m in trade.moved {
-        let a = m[0].to_u64()
-        let b = m[1].to_u64()
-        if slots[a] == want[b] { gain += 1 }
-        gain -= right[b].to_i64()
-    }
-    gain
+// Each crossing moves six slots and each bar moves three; gain is within -6..6.
+@inline
+@overflow(wrap) fn delta(m: [u8; 2], slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    let hit: i64 = if slots[m[0].to_u64()] == want[m[1].to_u64()] { 1 } else { 0 }
+    hit - right[m[1].to_u64()].to_i64()
+}
+@inline
+@overflow(wrap) fn gains3(t: Trade, slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    delta(t.moved[0], slots, want, right) + delta(t.moved[1], slots, want, right) + delta(t.moved[2], slots, want, right)
+}
+@inline
+@overflow(wrap) fn gains6(t: Trade, slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    gains3(t, slots, want, right) + delta(t.moved[3], slots, want, right) + delta(t.moved[4], slots, want, right) + delta(t.moved[5], slots, want, right)
 }
 
-fn offer(mut lists: Vec<Vec<Change>>, cost: u64, c: Change) {
+// There are 12 cost lists, each cut back to 50 after reaching 201 entries.
+@inline
+@overflow(wrap) fn offer(mut lists: Vec<Vec<Change>>, cost: u64, c: Change) {
     let k = if cost < 12 { cost } else { 11 }
     lists[k].push(c)
     if lists[k].len() > 200 {
@@ -215,7 +226,8 @@ fn Obliques.changed(o: Obliques, turns: [u8], c: Change, setup: [u8], done: bool
     route
 }
 
-fn Obliques.changes(o: Obliques, routes: Vec<Route>, setups: Vec<Vec<u8>>, done: bool) -> Vec<Change> {
+// Indices are bounded by the 72 slots, the route length, and the setup tables.
+@overflow(wrap) fn Obliques.changes(o: Obliques, routes: Vec<Route>, setups: Vec<Vec<u8>>, done: bool) -> Vec<Change> {
     let lists: Vec<Vec<Change>> = []
     for _: u64 in 0..12 { lists.push([]) }
     for n: u64 in 0..routes.len() {
@@ -255,7 +267,7 @@ fn Obliques.changes(o: Obliques, routes: Vec<Route>, setups: Vec<Vec<u8>>, done:
             if gap < end {
                 let (want, right) = targets(slots, pairs)
                 for k: u64 in 0..o.crossings.len() {
-                    let gain = gains(o.crossings[k], slots, want, right)
+                    let gain = gains6(o.crossings[k], slots, want, right)
                     if gain > 0 { offer(mut lists, 5, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: 0, kind: 1, index: k }) }
                 }
             } else {
@@ -263,14 +275,14 @@ fn Obliques.changes(o: Obliques, routes: Vec<Route>, setups: Vec<Vec<u8>>, done:
                     let cur = o.follow(slots, setups[s].view_of())
                     let (want, right) = targets(cur, pairs)
                     for k: u64 in 0..o.crossings.len() {
-                        let gain = gains(o.crossings[k], cur, want, right)
+                        let gain = gains6(o.crossings[k], cur, want, right)
                         if gain > 0 {
                             let cost = if done { 4 + 2 * setups[s].len() } else { 4 - o.crossings[k].loose + setups[s].len() }
                             offer(mut lists, 1 + cost, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: s, kind: 1, index: k })
                         }
                     }
                     for k: u64 in 0..o.bars.len() {
-                        let gain = gains(o.bars[k], cur, want, right)
+                        let gain = gains3(o.bars[k], cur, want, right)
                         if gain > 0 {
                             let cost = if done { 8 + 2 * setups[s].len() } else { 8 - o.bars[k].loose + setups[s].len() }
                             offer(mut lists, 1 + cost, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: s, kind: 2, index: k })
