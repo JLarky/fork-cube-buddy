@@ -340,7 +340,7 @@ function plastic(style: CubeStyle) {
         float fade = muted * useDim;
         if (fade > .001) {
           float luma = dot(color, vec3(.2126, .7152, .0722));
-          color = mix(color, mix(vec3(luma), color, .76) * .25, fade);
+          color = mix(color, mix(vec3(luma), color, .84) * .44, fade);
         }
         // Each sticker has its own UV square. Trace a rounded rectangle in
         // that space so the ink stays on the plastic throughout a turn.
@@ -432,6 +432,68 @@ function arrow(whole = false) {
   return group
 }
 
+// Slimmer floating arrow for 5×5 / 7×7 that leaves stickers visible and shows
+// 90° (short arc, single head) vs 180° (long arc, nested double head) at a glance.
+function bigArrow(half: boolean) {
+  const group = new T.Group()
+  const radius = 2.25
+  const height = 1
+  const from = half ? -0.62 : -0.34
+  const length = half ? 0.82 : 0.6
+  const band = 0.03
+  const head = 0.145
+  const tip = 0.19
+
+  for (const outline of [true, false]) {
+    const geometry = new T.BufferGeometry()
+    const vertices: number[] = [],
+      indices: number[] = []
+    const pushPt = (t: number, y: number) => {
+      const i = vertices.length / 3
+      vertices.push(Math.sin(t) * radius, height + y, Math.cos(t) * radius)
+      return i
+    }
+    const strip = (t: number, width: number, connect: boolean) => {
+      const a = pushPt(t, -width)
+      const b = pushPt(t, width)
+      if (connect) indices.push(a - 2, a, b, a - 2, b, a - 1)
+    }
+    const pad = outline ? 0.022 : 0
+    const end = from + length
+    for (let i = 0; i <= 24; i++) strip(from - pad * 0.6 + (i * length) / 24, band + pad, i > 0)
+    strip(end - pad * 0.5, head + 1.5 * pad, true)
+    strip(end + tip + pad * 1.4, 0, true)
+
+    if (half) {
+      // Second crisp chevron nested ahead of the first arrowhead.
+      const t0 = end + 0.14 - pad * 1.1
+      const tInner = end + 0.25 - pad * 1.0
+      const tTip = end + 0.42 + pad * 1.5
+      const h = head + 1.5 * pad
+      const top = pushPt(t0, h)
+      const bot = pushPt(t0, -h)
+      const inner = pushPt(tInner, 0)
+      const nose = pushPt(tTip, 0)
+      indices.push(top, inner, nose, inner, bot, nose)
+    }
+
+    geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+    geometry.setIndex(indices)
+    const mesh = new T.Mesh(
+      geometry,
+      new T.MeshBasicMaterial({
+        color: outline ? '#121520' : '#ffda32',
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    mesh.renderOrder = outline ? 1 : 2
+    group.add(mesh)
+  }
+  group.visible = false
+  return group
+}
+
 // A 12-edge rectangular frame hugging the turning layer block as one piece,
 // with a dark back-face keyline so the yellow stays crisp against every color.
 function slabFrame() {
@@ -457,9 +519,9 @@ function slabFrame() {
     const u = Math.abs(axis.x) > 0.5 ? normal.U : normal.R
     const v = u.clone().cross(axis)
     group.setRotationFromMatrix(new T.Matrix4().makeBasis(u, axis, v))
-    const R = 1.528
-    const t = 0.032
-    const pad = 0.02
+    const R = 1.516
+    const t = 0.017
+    const pad = 0.011
     const yHi = hi > 1.49 ? R : hi
     const yLo = lo < -1.49 ? -R : lo
     const yMid = (yHi + yLo) / 2
@@ -678,6 +740,8 @@ export class Cube {
   private slabPivot = new T.Group()
   private slab = slabFrame()
   private guide = arrow()
+  private bigGuide90 = bigArrow(false)
+  private bigGuide180 = bigArrow(true)
   private whole = arrow(true)
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: T.Quaternion // where a turn of the whole cube starts
@@ -698,7 +762,7 @@ export class Cube {
   private frame = 0
   private wake = 0
   private last = 0
-  private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
+  private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number; half?: boolean }
   private still = false
   private once = false
   private twice = false
@@ -724,7 +788,16 @@ export class Cube {
     this.configureHub(style)
     this.slabPivot.visible = false
     this.slabPivot.add(this.slab.group)
-    this.pivot.add(this.blocks, this.hub, this.core, this.slabPivot, this.guide, this.place)
+    this.pivot.add(
+      this.blocks,
+      this.hub,
+      this.core,
+      this.slabPivot,
+      this.guide,
+      this.bigGuide90,
+      this.bigGuide180,
+      this.place,
+    )
     this.air.add(this.whole)
     this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
@@ -865,8 +938,19 @@ export class Cube {
       const seam = (k: number) => n / 2 - k + (k === 0 ? 2 * extra : k === n ? -2 * extra : 0)
       const middle = (seam(depths[0]) + seam(depths.at(-1)! + 1)) / 2
       if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * scale - 1)
+      for (const g of [this.bigGuide90, this.bigGuide180]) {
+        g.quaternion.copy(this.guide.quaternion)
+        g.position.copy(this.guide.position)
+        g.scale.copy(this.guide.scale)
+      }
       const layers = depths.length < n ? depths : undefined
-      this.turn = { axis: normal[face], layers, duration, angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2) }
+      this.turn = {
+        axis: normal[face],
+        layers,
+        duration,
+        angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2),
+        half: quarters === 2,
+      }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
       // its face along, and x/y/z rotate all layers like R/U/F.
@@ -1006,7 +1090,11 @@ export class Cube {
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
     this.whole.visible = !!this.carried && away < 0.3
-    this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
+    const showGuide = !!this.turn && !this.turn.duration && away < 0.3
+    const useBigGuide = showGuide && this.size.n > 3
+    this.guide.visible = showGuide && !useBigGuide
+    this.bigGuide90.visible = useBigGuide && !this.turn!.half
+    this.bigGuide180.visible = useBigGuide && !!this.turn!.half
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
     let progress = 0
@@ -1088,6 +1176,8 @@ export class Cube {
       useBorder: useBorder.value,
       slab: this.slabPivot.visible,
       guide: this.guide.visible,
+      big90: this.bigGuide90.visible,
+      big180: this.bigGuide180.visible,
       whole: this.whole.visible,
     }
     const rotation = this.pivot.quaternion.clone()
@@ -1096,7 +1186,12 @@ export class Cube {
     shine.value = glare(pitch)
     useDim.value = 0
     if (hideBorders) useBorder.value = 0
-    this.slabPivot.visible = this.guide.visible = this.whole.visible = false
+    this.slabPivot.visible =
+      this.guide.visible =
+      this.bigGuide90.visible =
+      this.bigGuide180.visible =
+      this.whole.visible =
+        false
     this.zoom(1, 5.34, 0)
     this.renderer.setViewport(0, 0, size / ratio, size / ratio)
     this.renderer.render(this.scene, this.camera)
@@ -1107,6 +1202,8 @@ export class Cube {
     this.pivot.quaternion.copy(rotation)
     this.slabPivot.visible = before.slab
     this.guide.visible = before.guide
+    this.bigGuide90.visible = before.big90
+    this.bigGuide180.visible = before.big180
     this.whole.visible = before.whole
     shine.value = before.shine
     useDim.value = before.useDim

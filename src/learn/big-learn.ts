@@ -1,5 +1,5 @@
 import type { CubeOptions } from '../cube'
-import { layerBadge } from '../big-turn'
+import { moveTag } from '../big-turn'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
@@ -159,7 +159,7 @@ export class BigLearn {
     const turns = moves.map((m, i) => together(steps[i])
       ? `${i > begin && 'first' in steps[i] && steps[i].first ? '· ' : ''}<span ${i === index ? 'aria-current="step"' : i < index ? 'class="past"' : ''}>${m.replace("'", '′')}</span>` : '').filter(Boolean).join(' ')
     const replay = btn('line-again', t('Show me again', 'Nochmal zeigen'), 'RotateCcw')
-    const layers = move ? layerBadge(move, n) : ''
+    const tag = move ? moveTag(move) : ''
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
@@ -173,7 +173,7 @@ export class BigLearn {
         ${move ? `<span aria-current="step">${center?.partner ? t('Round', 'Runde') : t('Line', 'Linie')} ${number}/${center?.parts ?? n - 2}</span>` : ''}
       </div>
       ${move ? `<p class="plan">${turns}</p>` : ''}
-      ${layers ? `<div class="turn-title"><h2>${words.title}</h2>${layers}</div>` : `<h2>${words.title}</h2>`}<p>${words.text}</p>
+      ${tag ? `<div class="turn-title"><h2>${words.title}</h2>${tag}</div>` : `<h2>${words.title}</h2>`}<p>${words.text}</p>
       ${holding ? '' : `<small>${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}</small>`}
       ${this.live && !done ? `<small class="match">${t('Show the requested side, then return to this grip.', 'Zeig die gewünschte Seite und halte den Würfel dann wieder wie hier.')}</small>` : ''}
       <div class="cubes">

@@ -631,3 +631,31 @@ body {
   .film .feed { width:min(100%,24svh*var(--shape)) }
   .film-parts li { padding:4px 6px }
 }
+
+/* 5x5 / 7x7 turn screen: main cube alongside "After this turn" + notation badge. */
+.solve.big-turn { width:min(100%,1160px) }
+.solve.big-turn .split { grid-template-columns:minmax(0,1.32fr) minmax(300px,.84fr); gap:3.5%; align-items:center }
+.big-cubes { display:grid; grid-template-columns:minmax(0,1fr) 196px; gap:18px; align-items:end; width:100% }
+.big-cubes .stage { width:100% }
+.after-view { margin:0; padding:12px 12px 10px; background:var(--panel); border:1.5px solid var(--border); border-radius:12px; text-align:center }
+.after-view canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
+.after-view figcaption { margin-top:6px; color:var(--muted); font-size:14px; font-weight:800 }
+.turn-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px 12px; width:100% }
+.turn-title h2 { width:auto }
+.big-move-tag { font:700 20px/1 var(--mono); color:var(--accent); background:var(--panel-2); border:1.5px solid #ffda3259; border-radius:8px; padding:6px 12px; letter-spacing:.02em }
+.solve.big-turn .lesson-copy { min-height:0; gap:14px }
+.solve.big-turn .lesson-copy:has(.progress) { grid-template-rows:auto 20px auto; gap:12px 12px }
+.solve.big-turn .lesson-copy .turn-title { grid-row:3 }
+.solve.big-turn .lesson-copy .turn-title h2 { min-height:0; font-size:clamp(22px,6.4cqw,32px) }
+@media (min-width:1000px) {
+  .solve.big-turn:has(.transcript) { width:min(100%,1360px) }
+  .solve.big-turn .split:has(.transcript) { grid-template-columns:minmax(0,1.25fr) minmax(290px,.85fr) minmax(240px,.72fr); gap:2.2% }
+  .solve.big-turn:has(.transcript) .big-cubes { grid-template-columns:minmax(0,1fr) 150px; gap:12px }
+}
+@media (max-width:760px), (max-aspect-ratio:4/5) and (max-width:1050px) {
+  .solve.big-turn .split { grid-template-columns:1fr; gap:12px }
+  .big-cubes { grid-template-columns:minmax(0,1fr) min(33vw,148px); gap:10px; max-width:460px; align-items:center }
+  .solve.big-turn .stage { width:100%; margin:0 }
+  .after-view { padding:8px 8px 6px }
+  .after-view figcaption { font-size:12px; margin-top:4px }
+}

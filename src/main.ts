@@ -67,7 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf } from './big-moves'
-import { layerBadge } from './big-turn'
+import { moveTag } from './big-turn'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -1163,11 +1163,11 @@ function render() {
         <span>${Array.from({ length: beat.length }, (_, i) => `<i class="${i + 1 === beat.number ? 'now' : i < beat.number ? 'past' : ''}"></i>`).join('')}</span>
       </div>`
           : ''
-      const layers = big && !after ? layerBadge(turn.move, sizeOf(state)) : ''
+      const tag = big && !after ? moveTag(turn.local) : ''
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${activeTrick(turn)}${layers ? `<div class="turn-title"><h2>${title}</h2>${layers}</div>` : `<h2>${title}</h2>`}
+        ${activeTrick(turn)}${tag ? `<div class="turn-title"><h2>${title}</h2>${tag}</div>` : `<h2>${title}</h2>`}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         ${
           big && !after
