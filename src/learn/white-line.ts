@@ -25,8 +25,9 @@ function orbit(n: Big, distance: number, permutations: string[]) {
   const from = permutations.map(p => Int16Array.from(choices, ([a, b]) => {
     const x = p.charCodeAt(a), y = p.charCodeAt(b)
     // Once a selected white piece is on top, keep it there. It can
-    // still slide into line with a turn of U.
-    if ((x < n * n && a >= n * n) || (y < n * n && b >= n * n)) return -1
+    // still slide into line with a turn of U. (On a 7×7, wide turns can't
+    // always reach the inner pieces without the outer ones.)
+    if (n === 5 && ((x < n * n && a >= n * n) || (y < n * n && b >= n * n))) return -1
     return pair(slots.indexOf(x), slots.indexOf(y))
   }))
   const white = (state: string) => choices.flatMap(([a, b], i) => state[a] === 'U' && state[b] === 'U' ? [i] : [])
@@ -34,7 +35,7 @@ function orbit(n: Big, distance: number, permutations: string[]) {
 }
 
 function search(n: Big) {
-  const turns = lineTurns(n)
+  const turns = lineTurns(n).filter(m => !/^\d[URFDLB](?!w)/.test(m)) // no inner layer alone
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(move => turnBig(labels, move))
   const inner = orbit(n, 1, permutations)

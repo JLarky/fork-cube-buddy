@@ -70,7 +70,8 @@ function aim({ first, n, states }: CenterPlan, { goal, focus, side }: WhiteStep,
     )
     case 'upright': return t('Turn the white line upright.', 'Stell die weiße Linie senkrecht.')
     case 'position': return t('Move the whole line into position.', 'Bring die ganze Linie in Position.')
-    case 'insert': return t('Lift the whole line into the marked column on top.', 'Dreh die ganze Linie oben in die markierte Spalte.')
+    case 'place': return t('Turn the top to make room for the marked pieces.', 'Dreh die Oberseite, um Platz für die markierten Steine zu machen.')
+    case 'insert': return t('Lift the whole line into the marked place on top.', 'Dreh die ganze Linie nach oben an die markierte Stelle.')
   }
 }
 
@@ -229,7 +230,7 @@ export class BigLearn {
     }, this.page)
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
-    const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : center?.target ?? white!.column
+    const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : (center ?? white)!.target
     for (const s of targets) tiles[s].classList.add('target')
     const reduced = !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches
     // The sides that were on top and in front, as we hold the cube now.

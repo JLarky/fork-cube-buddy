@@ -102,7 +102,7 @@ for (const n of [5, 7]) {
     await click('line-again')
     assert.equal(page.url(), url + (white - 1))
     await page.locator('#language').selectOption('de')
-    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Spalte/)
+    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Stelle/)
     await page.locator('#language').selectOption('en')
     // Lessons used to end here on every cube.
     await page.goto(url + 'done')

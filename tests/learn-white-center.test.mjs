@@ -13,11 +13,12 @@ for (const n of [5, 7]) {
   const solved = [...'URFDLB'].map(f => f.repeat(n * n)).join('')
   const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
   const columns = inner.map(c => inner.map(r => r * n + c))
+  const rows = inner.map(r => inner.map(c => r * n + c))
   const white = state => s => state[s] === 'U'
 
   test(`${n}x${n} keeps a finished center and inserts a ready line in one turn`, () => {
     assert.deepEqual(whiteCenter(solved, n).moves, [])
-    for (const move of n === 5 ? ['Rw', 'Lw'] : ['Rw', 'Lw', '3R', '3L']) {
+    for (const move of n === 5 ? ['Rw', 'Lw'] : ['Rw', 'Lw', '3Rw', '3Lw']) {
       const { steps, result } = whiteCenter(turnBig(solved, move), n)
       assert.deepEqual(steps.map(s => s.goal), ['insert'])
       assert.equal(result, solved)
@@ -27,20 +28,21 @@ for (const n of [5, 7]) {
   })
 
   test(`${n}x${n} joins short runs on the front before lifting the whole line`, () => {
-    const start = turnBig(solved, "Rw'", '2U', n === 5 ? 'Dw' : '3Dw')
+    const start = turnBig(solved, "Rw'", ...(n === 5 ? ['Dw'] : ['Dw', '3Dw']))
     const { steps, states } = whiteCenter(start, n)
-    assert.deepEqual(steps.map(s => s.goal), [n === 5 ? 'pair' : 'extend', 'finish', 'insert'])
-    assert.deepEqual(steps.map(s => s.focus.length), [n - 3, n - 2, n - 2])
+    assert.deepEqual(steps.map(s => s.goal), [...(n === 5 ? [] : ['extend']), 'finish', 'insert'])
+    assert.deepEqual(steps.map(s => s.focus.length), [...(n === 5 ? [] : [n - 3]), n - 2, n - 2])
     const front = columns.at(-1).map(s => s + 2 * n * n)
-    assert.equal(front.filter(white(states[1])).length, n - 3)
-    assert.ok(front.every(white(states[2])))
-    assert.ok(columns.at(-1).every(white(states[3])))
+    if (n === 7) assert.equal(front.filter(white(states[1])).length, n - 3)
+    assert.ok(front.every(white(states.at(-2))))
+    assert.ok(columns.at(-1).every(white(states.at(-1))))
   })
 
   test(`whole white center on 1,000 random ${n}x${n} cubes`, t => {
     let seed = 73
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
-    const lengths = []
+    const lengths = [], joins = []
+    let hidden = 0, inserts = 0
     for (let k = 0; k < 1000; k++) {
       const start = turnBig(solved, ...randomTurns(n, n === 5 ? 60 : 100, random))
       const { states, moves, steps, result, first } = whiteCenter(start, n)
@@ -48,19 +50,25 @@ for (const n of [5, 7]) {
       assert.equal(steps.length, moves.length)
       assert.ok(columns.flat().every(white(result)))
       assert.equal(turnBig(result, ...first.rotation), states.at(-1))
-      for (const [i, { column, focus, goal }] of steps.entries()) {
+      const made = state => Math.max(...[columns, rows].map(set => set.filter(line => line.every(white(state))).length))
+      let done = 1
+      for (const [i, { column, target, focus, goal, side }] of steps.entries()) {
+        assert.doesNotMatch(moves[i], /^\d[URFDLB](?!w)/, `cube ${k}, an inner layer alone`)
         const before = states[i], after = states[i + 1]
         assert.equal(after, turnBig(before, moves[i]))
         assert.ok(focus.length && focus.every(white(before)))
         if (goal === 'first') continue
-        for (const line of columns) {
-          if (line.every(white(before))) assert.ok(line.every(white(after)), `cube ${k}, broke a line on turn ${i}`)
-        }
+        assert.ok(made(after) >= done, `cube ${k}, broke a line on turn ${i}`)
+        assert.ok(target.every(s => s < n * n) && target.length === n - 2)
+        if (['pair', 'gap', 'extend', 'finish'].includes(goal)) joins.push('FR'.includes('URFDLB'[side]))
         if (goal === 'insert') {
           assert.ok(column.every(white(after)))
+          done++
+          inserts++
+          if (focus[0] >= 3 * n * n) hidden++
           const top = Math.min(...focus)
           assert.ok(top >= n * n)
-          assert.deepEqual(focus.toSorted((a, b) => a - b), inner.map(r => top + (r - 1) * n))
+          assert.deepEqual(focus.toSorted((a, b) => a - b), inner.map(r => top + (r - 1) * (focus.includes(top + n) ? n : 1)))
         }
         if (k < 10) {
           const others = rivals(n, before, moves[i])
@@ -68,6 +76,9 @@ for (const n of [5, 7]) {
         }
       }
     }
+    const seen = joins.filter(Boolean).length / joins.length
+    assert.ok(n === 5 ? seen === 1 : seen > .995)
+    t.diagnostic(`${joins.length} joins, ${(seen * 100).toFixed(2)}% in front or on the right. ${hidden} of ${inserts} lines go up from a hidden side`)
     lengths.sort((a, b) => a - b)
     t.diagnostic(`Turns (one step each): mean ${lengths.reduce((a, b) => a + b) / lengths.length}, p95 ${lengths[949]}, max ${lengths.at(-1)}`)
   })
