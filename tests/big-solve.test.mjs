@@ -278,8 +278,8 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
   await click('play')
   assert.match(await goal(), /make it a 3×3/i)
   assert.equal(await position(), 'Turn 1 of 22')
-  // The camera can't follow a big cube.
-  assert.equal(await page.locator('[data-action=live]').count(), 0)
+  // The camera can follow a big cube too, if asked.
+  assert.equal(await page.locator('[data-action=live]').count(), 1)
   await click('notation')
   assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), solution)
   assert.equal(await page.locator('.transcript strong').count(), 2)
