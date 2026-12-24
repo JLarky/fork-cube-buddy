@@ -1,0 +1,32 @@
+namespace big_layers;
+
+@overflow(wrap) fn next_seed(seed: u32) -> u32 { seed * 48271 % 0x7fffffff }
+
+test "joined seven turns preserve the cube" {
+    let cube = big.Big.new(7)
+    let solved = cube.solved()
+    let seed: u32 = 1
+    let saved: u64 = 0
+    for _: u64 in 0..200 {
+        let turns: Vec<u8> = []
+        for _: u64 in 0..12 {
+            seed = next_seed(seed)
+            let t = (seed >> 8).to_u8() % TURNS
+            turns.push(if seed % 5 == 0 { t } else { t / 18 * 18 + 3 + t % 2 * 9 + t % 3 })
+        }
+        let route: Vec<u8> = []
+        extend(mut route, turns.view_of())
+        let a = cube.apply(solved, turns)
+        let b = cube.apply(solved, route)
+        for i: u64 in 0..294 { assert a[i] == b[i] }
+        assert route.len() <= turns.len()
+        saved += turns.len() - route.len()
+    }
+    assert saved > 200
+    assert fewest(0, [0, 0, 0]).len() == 0
+    assert fewest(0, [1, 1, 1]).len() == 1
+    assert fewest(0, [2, 2, 0]).len() == 1
+    assert fewest(0, [0, 3, 0]).len() == 1
+    assert fewest(0, [1, 2, 2]).len() == 2
+    assert fewest(0, [1, 2, 3]).len() == 3
+}
