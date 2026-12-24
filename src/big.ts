@@ -73,6 +73,7 @@ export class BigSetup {
     readonly n: 5 | 7,
     private check?: BigCheck,
     manual = false,
+    private learning = false, // the cube is for the lesson, not the solver
   ) {
     // Start from a solved cube and paint it, side by side.
     if (manual) this.toReview(this.solved)
@@ -102,7 +103,7 @@ export class BigSetup {
 
   get page() {
     const name = `${this.n}x${this.n}`
-    return `${name}/${this.mode === 'solve' ? 'search' : this.mode}`
+    return `${this.learning ? 'learn/' : ''}${name}/${this.mode === 'solve' ? 'search' : this.mode}`
   }
   private get count() {
     return this.n * this.n
@@ -115,7 +116,7 @@ export class BigSetup {
   snapshot() {
     // Forward after leaving a recording must not open the mic again.
     if (this.shuffled) return
-    return Object.assign(new BigSetup(this.engine, this.cb, this.n, this.check), {
+    return Object.assign(new BigSetup(this.engine, this.cb, this.n, this.check, false, this.learning), {
       mode: this.mode === 'record' ? 'review' : this.mode,
       state: this.state,
       centers: this.centers,
@@ -326,11 +327,11 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length || this.check ? '' : mixCard(this.mix(), [['big-solve', solve]])}
-      ${problems.length || this.check ? '' : btn('big-learn', this.n === 5 ? t('Learn v2 · Centers', 'Learn v2 · Mitten') : t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
+      ${this.learning ? next('big-learn', t('Use this cube', 'Diesen Würfel nehmen'), !!problems.length) : problems.length || this.check ? '' : mixCard(this.mix(), [['big-solve', solve]])}
+      ${problems.length || this.check || this.learning ? '' : btn('big-learn', this.n === 5 ? t('Learn v2 · Centers', 'Learn v2 · Mitten') : t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${problems.length || this.check ? onward() : ''}
+        ${!this.learning && (problems.length || this.check) ? onward() : ''}
         ${problems.length || isSolved(this.state) ? '' : recordButton('big-record')}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
