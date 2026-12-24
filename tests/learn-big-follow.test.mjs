@@ -69,6 +69,34 @@ for (const n of [5, 7]) {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     assert.deepEqual(read(hidden, [frame(turnBig(state, 'U'))]), { status: 'show', show: 'F' })
   })
+
+  test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
+    const after = turnBig(state, 'Rw'), good = frame(after), blind = frame(after, 'R')
+    // The grid sits a column beside the side.
+    const beside = frame(after)
+    beside.colors = beside.colors.map((_, i) => beside.colors[i % n === n - 1 ? i + 1 - n : i + 1])
+    const votes = between => {
+      const coach = new BigFollow({ ...screen, nextMoves: [] }, defaultPalette)
+      return [good, between, good, between, good].map((d, i) => coach.read({ at: i * 100, full: [d] }).advance).at(-1)
+    }
+    assert.equal(votes(blind), 1)
+    assert.equal(votes(beside), 1)
+    for (const wrong of [state, turnBig(state, 'Rw2'), turnBig(state, 'R'), turnBig(state, "Rw'")])
+      assert.equal(votes(frame(wrong)), undefined)
+    for (const only of [blind, beside]) assert.equal(read(new BigFollow(screen, defaultPalette), [only]).advance, undefined)
+  })
+
+  test(`${n}x${n} keeps a message up for a second`, () => {
+    const coach = new BigFollow(screen, defaultPalette), seen = []
+    // The top can show the turn, the right side cannot.
+    for (let at = 0; at < 6000; at += 100) {
+      const { status, show } = coach.read({ at, full: [frame(state, at < 3000 && at % 200 ? 'U' : 'R')] })
+      if (status + show !== seen.at(-1)?.text) seen.push({ at, text: status + show })
+    }
+    assert.ok(seen.length <= 3, JSON.stringify(seen))
+    for (let i = 1; i < seen.length; i++) assert.ok(i === 1 || seen[i].at - seen[i - 1].at >= 1000, JSON.stringify(seen))
+    assert.equal(seen.at(-1).text, 'showU')
+  })
 }
 
 test('5x5 follows every turn after white, and each turn of the whole cube', () => {

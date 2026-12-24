@@ -94,6 +94,8 @@ export class BigFollow {
   private mismatch?: number
   private lastSeen?: number
   private last: Read
+  private since?: number // when the message last changed
+  private usefulAt?: number
 
   constructor(readonly screen: BigScreen, private palette?: RGB[]) {
     const { state, move, nextMoves } = screen
@@ -122,13 +124,24 @@ export class BigFollow {
     return { status: 'show', show: this.centers[faces.indexOf(face)] }
   }
 
+  // Sides come and go between fingers. Leave each message up for a second, but
+  // show at once that the turn was seen.
+  private say(at: number, next: Read): Read {
+    this.since ??= at
+    if (next.status === this.last.status && next.show === this.last.show) return this.last
+    if (next.status !== 'checking' && at - this.since < 1000) return this.last
+    this.since = at
+    return this.last = next
+  }
+
   read({ at, full }: BigFrame): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
+    // No turn makes most of a side wrong: then the grid sits beside the side.
     const views = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
+      .filter(v => this.states.some(s => score(s, [v]) <= full[0].colors.length / 2))
     this.lastSeen ??= at
     if (!views.length) {
-      if (at - this.lastSeen > 3000) this.last = { status: 'lost' }
-      return this.last
+      return at - this.lastSeen > 3000 ? this.say(at, { status: 'lost' }) : this.last
     }
     this.lastSeen = at
     const scores = this.states.map(s => score(s, views))
@@ -147,25 +160,30 @@ export class BigFollow {
         break
       }
     }
-    if (advance !== this.candidate) this.votes = []
-    this.candidate = advance
+    // A side that can't tell says nothing against the turn. Any other does.
+    const agrees = this.screen.move && scores[this.candidate] <= 1
+    if (advance ? advance !== this.candidate : !agrees) this.votes = []
+    if (advance) this.candidate = advance
+    this.votes = this.votes.filter(t => at - t < 1000)
     if (advance) {
       this.mismatch = undefined
-      this.votes = this.votes.filter(t => at - t < 1000)
       this.votes.push(at)
       if (this.votes.length >= 3 && at - this.votes[0] >= 160) return { status: 'got', advance }
-      this.last = { status: 'checking' }
-      return this.last
     }
-    this.last = this.prompt(views)
+    if (this.votes.length) return this.say(at, { status: 'checking' })
+    let next = this.prompt(views)
+    const useful = next.status === 'watching'
     if (scores.every(s => s > 1)) {
       this.mismatch ??= at
-      if (at - this.mismatch >= 1600) this.last = { status: 'lost' }
+      if (at - this.mismatch >= 1600) next = { status: 'lost' }
     } else {
       this.mismatch = undefined
       // A thumb can hide the very strip that would settle the turn.
-      if (this.last.status === 'watching' && scores[1] <= 1) this.last = { status: 'tilt' }
+      if (useful && scores[1] <= 1) next = { status: 'tilt' }
     }
-    return this.last
+    // Ask for a side only once it has been away for a while.
+    if (useful) this.usefulAt = at
+    else if (next.status === 'show' && at - (this.usefulAt ?? -Infinity) < 1000) next = { status: 'watching' }
+    return this.say(at, next)
   }
 }
