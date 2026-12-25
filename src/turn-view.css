@@ -100,3 +100,4 @@ main:has(.turn-views) { justify-content:start }
 body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-bottom)) }
 .solve .ways .btn { min-height:54px; font-size:17px; padding:0 16px }
 @media (max-width:760px) { .solve:has(.ways) .lesson-copy { min-height:200px } }
+@media (max-width:760px) { .work.solve:has(.dock):has(.split > .live-panel) .lesson-copy { min-height:270px } }

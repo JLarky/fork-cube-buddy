@@ -311,8 +311,9 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
   await click('jump-4')
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone')
-  const controls = await page.locator('.step-buttons').boundingBox()
-  assert.ok(controls.y + controls.height < 844, 'the cube and the next step share the first screen')
+  // The button is always at the bottom of the screen, below the whole cube.
+  const [cube, next] = await Promise.all(['.stage', '[data-action=advance]'].map((s) => page.locator(s).boundingBox()))
+  assert.ok(cube.y + cube.height <= next.y && next.y + next.height < 844, 'the cube and the next step share the first screen')
   await page.setViewportSize({ width: 1000, height: 900 })
 })
 

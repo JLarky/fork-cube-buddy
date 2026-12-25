@@ -7,7 +7,7 @@ import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { turnBig } from '../big-moves'
 import type { BigScreen } from './big-follow'
-import { didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
+import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
 import { centerOf } from './big-visibility'
@@ -228,8 +228,7 @@ export class BigLearn {
         ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}</div>
       ${dock((fix && fixButton(fix.kind)) || next('line-next', done ? t('Solve the rest', 'Den Rest lösen') : holding ? ready() : didIt()))}
     </section>`
-    const plan = $('.plan'), current = plan.querySelector<HTMLElement>('[aria-current]')
-    if (current) plan.scrollLeft = current.getBoundingClientRect().left - plan.getBoundingClientRect().left - plan.clientWidth / 2 + current.offsetWidth / 2
+    centerCurrent($('.plan'))
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: holding ? 'grasp' : done ? 'done' : 'turn',
       state: planned, before: grip && states[index], hold: top + facing, move,

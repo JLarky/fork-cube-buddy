@@ -7,6 +7,14 @@ export const didIt = () => t('I did it!', 'Geschafft!')
 export const turnedBack = () => t('Turned back', 'Zurückgedreht')
 export const dock = (button: string, before = '') => `<div class="dock">${before}${button}</div>`
 
+// Scroll a row of steps or letters so that the current one is in its middle.
+export function centerCurrent(row: HTMLElement) {
+  const current = row.querySelector<HTMLElement>('[aria-current]')
+  if (!current) return
+  const [at, box] = [current, row].map((e) => e.getBoundingClientRect())
+  row.scrollLeft += at.left + at.width / 2 - box.left - box.width / 2
+}
+
 // The turn's letters, always shown on a big cube.
 export const turnLetters = (move: string) => `<code class="turn-letters">${move.replace("'", '′')}</code>`
 

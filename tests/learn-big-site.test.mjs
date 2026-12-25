@@ -104,8 +104,7 @@ for (const n of [5, 7]) {
     await page.reload()
     await page.waitForSelector('.white-line')
     assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /Lift the whole line/)
-    await click('line-again')
-    assert.equal(page.url(), url + (white - 1))
+    assert.equal(await page.locator('[data-action=line-again]').count(), 0, 'turns repeat by themselves')
     await page.locator('#language').selectOption('de')
     assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Stelle/)
     await page.locator('#language').selectOption('en')
@@ -205,6 +204,7 @@ for (const n of [5, 7]) {
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     assert.ok(page.url().endsWith('/0'), 'a guess never moves the lesson')
     await show(states[1], 'U', 1)
+    let lastFace
     for (let i = 1; i < moves.length; i++) {
       await step(String(i))
       const state = states[i]
@@ -219,31 +219,36 @@ for (const n of [5, 7]) {
       const { show: color } = new BigFollow({ state, hold, move: moves[i], phase: 'turn' }).prompt()
       const face = [...faces].find((_, j) => state[j * n * n + (n * n >> 1)] === color)
       assert.ok(face, `no visible side for turn ${i}`)
+      lastFace = face
+      if (i === moves.length - 1) break
       await show(states[i + 1], face)
     }
-    await step(end(n))
-    const movie = page.waitForEvent('download', file => /\.(webm|mp4)$/.test(file.suggestedFilename()))
-    const notes = page.waitForEvent('download', file => file.suggestedFilename().endsWith('.json'))
-    await click('learn-record')
     const replay = async file => {
       const result = execFileSync(process.execPath, ['scripts/replay-learn-big-live.mjs', await file.path()], { encoding: 'utf8' })
       assert.match(result, /differences: 0/)
     }
-    await replay(await notes)
-    assert.ok((await readFile(await (await movie).path())).length > 0)
     const download = page.waitForEvent('download')
     await click('learn-log')
-    const file = await download
+    await replay(await download)
+    // The end turns the camera off, and that saves the recording.
+    const movie = page.waitForEvent('download', file => /\.(webm|mp4)$/.test(file.suggestedFilename()))
+    const notes = page.waitForEvent('download', file => file.suggestedFilename().endsWith('.json'))
+    await show(states.at(-1), lastFace)
+    await step(end(n))
+    assert.equal(await page.locator('.live-panel').count(), 0)
+    assert.ok((await readFile(await (await movie).path())).length > 0)
+    const file = await notes
     await replay(file)
     const log = JSON.parse(await readFile(await file.path(), 'utf8'))
-    assert.equal(log.n, n)
-    assert.equal(log.frames.filter(f => f.decision.advance).length, 1 + moves.length)
-    assert.ok(log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
+    assert.equal(log.log.n, n)
+    assert.equal(log.log.frames.filter(f => f.decision.advance).length, 1 + moves.length)
+    assert.ok(log.log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
     await click('line-review')
     await step('review')
     await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
     await show(states[0], 'F', 2)
-    await click('learn-live')
+    // Live was on for this cube, so it starts again.
+    await page.waitForSelector('.live-panel')
     if (n === 7) {
       await press('Space')
       await step('0')

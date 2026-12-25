@@ -1,5 +1,6 @@
 main:has(.learn) { justify-content:start }
-.learn .stage { width:min(100%,41svh,460px) }
+.work.learn { --cube:min(41svh,460px) }
+.learn .stage { width:min(100%,var(--cube)) }
 .work.learn { gap:14px }
 .learn .letter { display:inline; margin-left:6px; font:700 15px "Space Mono",monospace }
 .lesson-steps { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 6px }
@@ -14,7 +15,7 @@ main:has(.learn) { justify-content:start }
 .lesson-steps .restart svg { color:inherit }
 .learn .match { display:block; color:var(--accent) }
 .cubes { position:relative; display:flex; justify-content:center; align-items:center; gap:8px; width:100% }
-.small-views { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); bottom:0; width:min(34svh + 8px,368px,50% - min(41svh,460px)/2 - 14px); display:grid; grid-template-columns:repeat(2,1fr); gap:8px; pointer-events:none; text-align:center }
+.small-views { position:absolute; left:calc(50% + var(--cube)/2 + 14px); bottom:0; width:min(34svh + 8px,368px,50% - var(--cube)/2 - 14px); display:grid; grid-template-columns:repeat(2,1fr); gap:8px; pointer-events:none; text-align:center }
 .small-views figure { min-width:0; margin:0 }
 .cross-progress canvas { transform:scaleY(-1) } /* WebGL reads from the bottom row up. */
 .small-views canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
@@ -40,10 +41,9 @@ main:has(.learn) { justify-content:start }
 
 .learn .learn-live { position:absolute; top:0; right:0; display:flex }
 .learn .learn-live .btn { color:var(--muted); padding-inline:8px; gap:5px }
-.learn .learn-live [data-action=learn-change] span { display:none }
 .learn .learn-live [aria-pressed=true] { color:#78d2b4 }
 .learn .live-panel {
-  position:absolute; right:calc(50% + min(41svh,460px)/2 + 18px);
+  position:absolute; right:calc(50% + var(--cube)/2 + 18px);
   width:min(28%,28svh,300px); max-width:none;
 }
 .learn .live-window { aspect-ratio:4/3; background:#171a20 }
@@ -80,7 +80,7 @@ main:has(.learn) { justify-content:start }
 }
 
 /* Keep both live projections together above the small views. */
-.learn .hands { position:absolute; left:calc(50% + min(41svh,460px)/2 + 14px); top:0; width:min(30svh,29%); margin:0; text-align:center; background:#ffffff08; border-radius:12px; padding-bottom:5px }
+.learn .hands { position:absolute; left:calc(50% + var(--cube)/2 + 14px); top:0; width:min(30svh,29%); margin:0; text-align:center; background:#ffffff08; border-radius:12px; padding-bottom:5px }
 .hands canvas { display:block; width:100%; aspect-ratio:1; transition:opacity .15s }
 .hands figcaption { margin-top:4px; color:var(--muted); font-size:13px; font-weight:700 }
 .hands .pose-pair { grid-template-columns:1.5fr 1fr; align-items:end }
@@ -91,7 +91,7 @@ main:has(.learn) { justify-content:start }
 }
 /* A screen about the hold: the real cube next to the wanted one. */
 .holding .hands.right { box-shadow:inset 0 0 0 5px #35c98a }
-.learn .holding .hands { width:min(39svh,430px,50% - min(41svh,460px)/2 - 14px) }
+.learn .holding .hands { width:min(39svh,430px,50% - var(--cube)/2 - 14px) }
 .holding .hands .pose-pair { grid-template-columns:1fr }
 .holding .hands .pose-pair > :last-child,.learn .holding .small-views { display:none }
 body:has(.learn .hands) main { padding-bottom:4px }
@@ -125,7 +125,7 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 }
 
 /* Mirror the small views so Tilted sits beside the cube at the same scale. */
-.tilted { left:auto; right:calc(50% + min(41svh,460px)/2 + 14px) }
+.tilted { left:auto; right:calc(50% + var(--cube)/2 + 14px) }
 .tilted figure { grid-column:2 }
 .learn .cubes:has(.tilted):has(.live-panel) { flex-wrap:wrap }
 .learn .cubes:has(.tilted) .live-panel { position:static; order:1; margin-inline:30% }
@@ -141,9 +141,6 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 .scan-progress i { border:2px solid var(--c); width:clamp(13px,10cqw,21px); aspect-ratio:1; border-radius:3px }
 .scan-progress .filled { background:var(--c) }
 .learn [data-action=learn-side-scan] { padding:8px; font-weight:700; color:var(--accent); text-decoration:underline }
-@media (min-width:1100px) {
-  .learn .lesson-steps { margin-inline:195px }
-}
 .learn [data-action=learn-side-scan][hidden] { display:none }
 
 .learn h2 .letter { padding:4px 8px; color:var(--accent); cursor:pointer; border:1px solid var(--border); background:var(--panel); border-radius:6px; vertical-align:middle }
@@ -193,8 +190,31 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .white-line .live-window { width:min(100%,19svh); margin:auto }
 }
 
-/* The steps sit between Back and the links on the right. */
+/* The steps sit between Back and the links on the right. Where they need more
+   than one line, they are a row to scroll, with the current one in the middle. */
+.lesson-steps button { flex:none; white-space:nowrap }
+.lesson-steps:has(li:nth-child(8)) { flex-wrap:nowrap; justify-content:safe center; overflow-x:auto; scrollbar-width:none; padding-inline:12px; mask:linear-gradient(90deg,#0000,#000 14px calc(100% - 14px),#0000) }
+@media (max-width:650px) {
+  .work.learn .lesson-steps { max-width:100%; flex-wrap:nowrap; justify-content:safe center; overflow-x:auto; scrollbar-width:none; padding-inline:12px; mask:linear-gradient(90deg,#0000,#000 14px calc(100% - 14px),#0000) }
+}
 @media (min-width:821px) {
-  .work.learn .learn-live + .lesson-steps { margin-left:100px; margin-right:245px }
-  .work.learn.complete .learn-live + .lesson-steps { margin-right:190px }
+  .work.learn .learn-live + .lesson-steps { margin-left:100px; margin-right:245px; max-width:calc(100% - 345px) }
+  .work.learn.complete .learn-live + .lesson-steps { margin-right:190px; max-width:calc(100% - 290px) }
+}
+
+/* Everything stays above the main button. To find a pair there is more to
+   read, so the cube is smaller. With Live, Tilted takes the place of the
+   progress, and the camera stays where it always is. */
+.work.learn:has(.tilted) { --cube:min(37svh,460px) }
+@media (min-width:1001px) {
+  .learn .cubes:has(.tilted):has(.live-panel) { flex-wrap:nowrap }
+  .learn .cubes:has(.tilted) .live-panel { position:absolute; margin:0 }
+  .learn .cubes:has(.live-panel) .tilted { left:calc(50% + var(--cube)/2 + 14px); right:auto }
+  .learn .cubes:has(.tilted):has(.live-panel) .small-views { width:min(26svh,29%) }
+}
+.cubes:has(.tilted):has(.live-panel) .cross-progress { display:none }
+@media (max-width:650px) {
+  .learn .cubes.cubes:has(.tilted):has(.live-panel) { grid-template-columns:40% 39% 1fr; align-items:center }
+  .learn .cubes.cubes:has(.tilted) .live-panel { grid-column:1; justify-self:stretch }
+  .learn .cubes:has(.tilted):has(.live-panel) .small-views:not(.tilted) { display:none }
 }

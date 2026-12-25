@@ -5,6 +5,7 @@ import { hero } from '../home'
 import type { Cue } from '../lines'
 import { keepLive, liveOn, loadLive, setLive } from '../live-choice'
 import { usePalette } from '../palette'
+import { centerCurrent } from '../turn-view'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, icon, next, t } from '../ui'
@@ -443,7 +444,7 @@ export class Learn {
       const toggle = `<div class="learn-live">
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
         ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
-        ${fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')} <span>${change}</span></button>`}</div>`
+        ${fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')}</button>`}</div>`
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
@@ -459,6 +460,8 @@ export class Learn {
           <form method="dialog"><button class="btn secondary">Close</button></form>
         </dialog>
       </section>`
+      const steps = main.querySelector<HTMLElement>('.lesson-steps')
+      if (steps) centerCurrent(steps)
       if (this.live) {
         const screen: Screen = { state, hold, phase: 'done', anchor: !!this.correction }
         if (lesson instanceof PlaceEdge) {

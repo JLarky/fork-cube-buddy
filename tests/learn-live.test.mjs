@@ -452,7 +452,7 @@ async function lessonController(redraw) {
 
 test('a late press or held key cannot mark another turn after Live advances', async () => {
   const lesson = await lessonController()
-  lesson.live = { leaving() {}, confirm() {} }
+  lesson.live = { leaving() {}, confirm() {}, dispose() {} }
   lesson.observed({ confirm: true })
   const at = lesson.automaticAt
   let actions = 0
@@ -463,7 +463,13 @@ test('a late press or held key cannot mark another turn after Live advances', as
   assert(lesson.blockAdvance(false, at + 699))
   assert(!lesson.blockAdvance(false, at + 700))
   assert(lesson.blockAdvance(true, at + 900))
+  // Without Live an edge goes on by itself, too. A held key may go on then.
   lesson.live = undefined
+  lesson.action('edge-did')
+  assert.equal(actions, 0)
+  assert(!lesson.blockAdvance(true, at + 900))
+  // Whoever switches Live off can press the button right away.
+  lesson.stopLive()
   lesson.action('edge-did')
   assert.equal(actions, 1)
 })
