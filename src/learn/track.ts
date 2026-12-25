@@ -88,7 +88,7 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
 }
 
 // The turn that the plan still wants once the wrong one is undone.
-export const wanted = ({ undo }: Here) => undo?.resume.active && expected(undo.resume.active)
+export const wanted = ({ resume }: NonNullable<Here['undo']>) => resume.active && expected(resume.active)
 
 // Undoing a wrong turn and going on at once leaves no trace of the wrong turn.
 export function addTurns(engine: Engine, cube: Cube, moves: string[]) {

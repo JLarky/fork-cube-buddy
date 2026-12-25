@@ -271,6 +271,7 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-panel')
     await page.goForward()
     await step(end(n))
+    await page.waitForSelector('[data-action=line-review]') // the address changes before the screen
     for (let i = 0; i <= moves.length; i++) await press('ArrowLeft')
     await step('hold')
     await click('learn-rescan')

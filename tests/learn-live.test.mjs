@@ -369,13 +369,13 @@ test('with no corner in place, Live takes one trick, looks again and takes the s
   assert.equal(history(engine, cube).at(-1).active, undefined)
 })
 
-test('Live follows both twists and quick bottom turns without changing the white-up hold', async () => {
+test('Live follows both twists and the bottom turns without changing the white-up hold', async () => {
   const { history } = await load('learn/track')
   const setup = "R' D' R D R' D' R D U' R' D' R D R' D' R D R' D' R D R' D' R D U"
   const start = engine.apply(solved, setup.split(' ').map(m => byCenter('DF', m)).join(' '))
   const cube = { start, before: [], made: [] }
   assert.equal(history(engine, cube)[0].hold, 'DF')
-  for (const count of [8, 2, 1, 8, 1]) {
+  for (const count of [8, 1, 8, 1]) {
     const { plan, step } = history(engine, cube).at(-1).active
     assert.equal(plan.hold, 'UF')
     const moves = plan.steps.slice(step).map(s => s.move)
@@ -394,6 +394,135 @@ test('Live follows both twists and quick bottom turns without changing the white
   }
   assert.equal(history(engine, cube).at(-1).active, undefined)
   assert.equal(engine.apply(start, cube.made.join(' ')), solved)
+})
+
+// Load a part of the lesson without starting a browser or camera.
+async function page(name) {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { language: 'en' } })
+    globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
+    const { module } = await runnerImport(`./src/learn/${name}.ts`, {
+      configFile: false,
+      plugins: [{
+        name: 'skip-styles', enforce: 'pre',
+        resolveId(id) { if (id.endsWith('.css')) return 'virtual:empty' },
+        load(id) { if (id === 'virtual:empty') return 'export {}' },
+      }],
+    })
+    return module
+  } finally {
+    delete globalThis.document
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  }
+}
+const inverse = (move) => move.endsWith('2') ? move : move.endsWith("'") ? move[0] : move + "'"
+const twice = { right: "R U R' U' R U R' U'", front: "U R U' R' U R U' R'" }
+
+test('one bottom turn goes from a twisted corner to the next, and either half of D2 leads on', async () => {
+  const { history } = await load('learn/track')
+  const { lessonScene } = await page('edge')
+  for (const move of ["D'", 'D2', 'D']) {
+    const turns = `${twice.right} ${move} ${twice.front} ${inverse(move)}`.split(' ')
+    const cube = { start: engine.apply(solved, turns.map(inverse).reverse().join(' ')), before: [], made: [] }
+    const bottom = []
+    let last = ''
+    for (let k = 0; k < 40; k++) {
+      const { active } = history(engine, cube).at(-1)
+      if (!active) break
+      const { plan, step } = active
+      const next = plan.steps[step].move
+      if (plan.shape === 'bottom') {
+        assert.equal(plan.steps.length, 1)
+        assert(last[0] !== 'D', 'two bottom turns in a row')
+        bottom.push(next)
+        const { title, text } = lessonScene(history(engine, cube).at(-1), false, 'twist-corners')
+        assert.equal(text.includes('ring finger'), next === "D'")
+        assert.equal(text.includes('Either direction'), next === 'D2')
+        assert.equal(title.includes('halfway around'), next === 'D2')
+        if (next === 'D2') for (const half of ['D', "D'"]) {
+          const on = history(engine, { ...cube, made: [...cube.made, half] }).at(-1)
+          assert(!on.undo)
+          assert.deepEqual(on.active.plan, plan)
+          const scene = lessonScene(on, false, 'twist-corners')
+          assert.equal(scene.move, half)
+          assert.match(scene.text, /same direction/)
+          const done = (moves) => history(engine, { ...cube, made: [...cube.made, ...moves] }).at(-1)
+          assert.deepEqual(done([half, half]), done(['D2']))
+        }
+        // Addresses from before this change count the quarters as D'.
+        const quarters = { "D'": 1, D2: 2, D: 3 }[next]
+        for (let q = 1; q <= quarters; q++) {
+          const old = history(engine, { ...cube, made: [...cube.made, ...Array(q).fill("D'")] }).at(-1)
+          assert(!old.undo)
+          if (q === quarters) assert.deepEqual(old, history(engine, { ...cube, made: [...cube.made, next] }).at(-1))
+        }
+      }
+      cube.made.push(last = next)
+    }
+    assert.equal(engine.apply(cube.start, cube.made.join(' ')), solved)
+    assert.deepEqual(bottom.sort(), [move, inverse(move)].sort())
+  }
+})
+
+test('Live goes on when a wrong turn is undone and the right one made at once', async () => {
+  const { addTurns, history } = await load('learn/track')
+  const { lessonScene, PlaceEdge } = await page('edge')
+  // The middle layer moves the way L, D and F do.
+  const slices = { U: ['E', -1], D: ['E', 1], R: ['M', -1], L: ['M', 1], F: ['S', 1], B: ['S', -1] }
+  let halves = 0, layers = 0
+  for (let i = 0; i < 12; i++) {
+    const cube = { start: random(), before: [], made: [], startHold: 'DF' }
+    for (let k = 0; k < 5; k++) {
+      const here = history(engine, cube).at(-1)
+      if (!here.active || here.active.plan.part === 'last') break
+      const planned = here.active.plan.steps[here.active.step].move
+      const other = 'DURLFB'['UDLRBF'.indexOf(planned[0])] + planned.slice(1)
+      const aside = 'RFDLBU'[faces.indexOf(planned[0])]
+      for (const wrong of [other, aside]) {
+        const off = { ...cube, made: [...cube.made, wrong] }
+        const undoing = history(engine, off).at(-1)
+        const scene = lessonScene(undoing, false, 'green')
+        assert(scene.undo)
+        assert.equal(scene.centerMove, inverse(wrong))
+        // Two layers together look like a turn of the opposite side.
+        assert.equal(!!scene.middle, wrong === other)
+        const state = engine.apply(cube.start, off.made.join(' '))
+        if (scene.middle) {
+          layers++
+          assert.equal(scene.title, 'Turn only the middle layer back')
+          assert.match(scene.text, /two layers together/)
+          const [letter, way] = slices[wrong[0]]
+          assert.equal(scene.middle.move, letter + (way > 0 ? wrong : inverse(wrong)).slice(1))
+          let did
+          new PlaceEdge(scene, undoing.hold, { did: (...moves) => (did = moves) }).action('edge-did')
+          assert.deepEqual(did, [inverse(wrong), planned])
+        } else assert.match(scene.text, /different turn/)
+        const ways = [[inverse(wrong)], [inverse(wrong), planned]]
+        if (planned.endsWith('2')) {
+          halves++
+          ways.push([inverse(wrong), planned[0]], [inverse(wrong), planned[0] + "'"])
+        }
+        for (const moves of ways) {
+          const coach = new FollowCamera(engine, {
+            phase: 'turn', state, hold: undoing.hold, move: scene.centerMove, nextMoves: scene.nextMoves, halves: scene.halves,
+          })
+          const read = scanViews(coach, Array(12).fill(engine.apply(state, moves.join(' '))))
+          assert.deepEqual(read?.moves, moves)
+          const made = addTurns(engine, off, read.moves)
+          assert.deepEqual(made, moves.length > 1 ? [...cube.made, moves[1]] : [...off.made, moves[0]])
+          assert.equal(engine.apply(cube.start, made.join(' ')), engine.apply(state, moves.join(' ')))
+          assert(!history(engine, { ...cube, made }).at(-1).undo)
+        }
+        // The cube as it is, still with the wrong turn, is none of these.
+        const stranger = new FollowCamera(engine, { phase: 'turn', state, hold: undoing.hold, move: scene.centerMove, nextMoves: scene.nextMoves, halves: scene.halves })
+        assert(!scanViews(stranger, Array(12).fill(state))?.moves)
+      }
+      cube.made.push(planned)
+    }
+  }
+  assert(halves > 5 && layers > 20)
 })
 
 test('Continue restores the physical cube and lesson independently in each tab', async () => {
@@ -438,26 +567,9 @@ test('Back and Restart undo one real turn at a time, including wide and twist ho
   }
 })
 
-// Load the lesson controller without starting a browser or camera.
 async function lessonController(redraw) {
-  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  try {
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { language: 'en' } })
-    globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
-    const { module: { Learn } } = await runnerImport('./src/learn/learn.ts', {
-      configFile: false,
-      plugins: [{
-        name: 'skip-styles', enforce: 'pre',
-        resolveId(id) { if (id.endsWith('.css')) return 'virtual:empty' },
-        load(id) { if (id === 'virtual:empty') return 'export {}' },
-      }],
-    })
-    return new Learn(engine, { redraw })
-  } finally {
-    delete globalThis.document
-    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
-    else delete globalThis.localStorage
-  }
+  const { Learn } = await page('learn')
+  return new Learn(engine, { redraw })
 }
 
 test('a late press or held key cannot mark another turn after Live advances', async () => {

@@ -71,7 +71,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   if (undo) {
     const move = local(hold, undo.move)
     const pair = active?.plan.part === 'last' ? yellow : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
-    const next = wanted({ undo } as Here)
+    const next = wanted(undo)
     const live = {
       undo: true, pair, move, centerMove: undo.move, nextMoves: next ? [next] : [],
       halves: next?.endsWith('2') ? [next[0], next[0] + "'"] : [],
