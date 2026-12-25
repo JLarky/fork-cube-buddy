@@ -77,6 +77,9 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
       }
     } else if (active && expected(active) === move[0] + '2') {
       path.push({ at, hold, active: { ...active, half: move } })
+    } else if (active && active.plan.part === 'last' && active.plan.shape === 'bottom' && expected(active) === 'D' && move === "D'") {
+      // The long way around gets there, too. Older addresses always went this way.
+      path.push({ at, hold, active: { plan: twistPlan(at, hold)!, step: 0 } })
     } else {
       path.push({ at, hold, active, undo: { move: inverse(move), resume: prev } })
     }

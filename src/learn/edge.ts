@@ -137,8 +137,9 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
       pair: yellow, plan: planLine(plan, step), title: title + letter(move), move, centerMove,
       nextMoves: steps.slice(step + 1).map(s => s.move),
       text: 'last' in plan && shape === 'bottom'
-        ? 'Use your right ring finger. Keep turning only the bottom until ' +
-          (plan.last ? 'the cube is solved.' : 'the next twisted corner is at the front right.')
+        ? (active!.half ? 'One more quarter turn in the same direction. '
+          : move === "D'" ? 'Use your right ring finger. ' : 'Turn only the bottom. ' + (move === 'D2' ? 'Either direction is fine. ' : '')) +
+          (plan.last ? 'This solves the cube.' : 'This brings the next twisted corner to the front right.')
         : shape === 'align' ? 'Turn the top until two edges match their centers.' : move === 'f' ? 'Two layers this time: the front and the middle one.' : undefined,
     }
   }
