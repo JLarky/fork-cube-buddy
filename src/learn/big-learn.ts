@@ -2,6 +2,7 @@ import type { CubeOptions } from '../cube'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
+import { keepLive, liveOn, setLive } from '../live-choice'
 import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { turnBig } from '../big-moves'
@@ -94,6 +95,9 @@ export class BigLearn {
     const color = colorName(isCenter(step) ? step.center : 'U')
     return t(`${color.toLowerCase()} center`, `Mitte in ${color}`)
   }
+  get start() {
+    return this.plan.start
+  }
   get cube() {
     return this.plan.states[Math.max(0, this.index)]
   }
@@ -129,11 +133,8 @@ export class BigLearn {
     if (action === 'learn-undone') return this.live?.undone()
     if (action === 'learn-flip') return this.live?.flip()
     if (action === 'learn-live') {
+      setLive(!this.live)
       if (this.live) this.dispose()
-      else this.live = new BigLive(this.plan.n, this.palette, count => {
-        this.index += count
-        this.redraw()
-      }, undefined, () => this.redraw())
       return this.redraw()
     }
     if (action === 'line-back') {
@@ -155,6 +156,13 @@ export class BigLearn {
     const first = this.index < 0, done = this.index === moves.length
     const index = Math.max(0, this.index)
     const step = steps[this.index]
+    keepLive(key(n), this.plan.start)
+    // The camera isn't needed at the end.
+    if (done) this.dispose()
+    else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+      this.index += count
+      this.redraw()
+    }, undefined, () => this.redraw())
     const center = isCenter(step) ? step : undefined, white = isCenter(step) ? undefined : step
     const grip = center?.goal === 'grip' ? center : undefined
     const holding = first || !!grip
@@ -200,7 +208,7 @@ export class BigLearn {
       ${back('line-back')}
       <div class="learn-live">
         ${this.live ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
-        <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>
+        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
       </div>
       <div class="line-steps"><b>${size}</b>
         <span ${move ? '' : 'aria-current="step"'}>${done ? icon('Check', 17) : dot(center?.center ?? 'U') + (center?.partner ? dot(center.partner) : '')}${

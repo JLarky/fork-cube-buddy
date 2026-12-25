@@ -3,6 +3,7 @@ import { solved, startOf, type Engine, type RGB } from '../engine'
 import { halfway, type CubeOptions } from '../cube'
 import { hero } from '../home'
 import type { Cue } from '../lines'
+import { keepLive, liveOn, loadLive, setLive } from '../live-choice'
 import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
@@ -30,9 +31,10 @@ let latest: Run = {}
 
 // Begin with this cube. Returns its page.
 export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft) {
-  const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup }
+  const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: setup && { ...setup, camera: undefined } }
   save(engine, { cube, draft: undefined })
   latest = {}
+  keepLive('learn', start)
   return address(cube)
 }
 
@@ -100,6 +102,7 @@ export class Learn {
         return
       }
       const linked = settle(this.engine, typed)
+      loadLive('learn', linked.start)
       // The same cube keeps its colors, review and progress from this tab.
       const same = cube?.start === linked.start
       const mine = same && cube.startHold === linked.startHold && cube.before.join('') === linked.before.join('')
@@ -225,6 +228,9 @@ export class Learn {
     save(this.engine, { cube: this.cube })
     this.prepare()
     redraw()
+  }
+  private startLive() {
+    return (this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), this.cb.redraw))
   }
   private stopLive() {
     this.live?.dispose()
@@ -367,12 +373,13 @@ export class Learn {
     if (action === 'learn-cancel-scan' && !this.live?.scanning) return
     if (['learn-live', 'learn-rescan', 'learn-cancel-scan'].includes(action)) {
       document.querySelector<HTMLButtonElement>('[data-action=learn-rescan]')?.blur()
-      if (action === 'learn-live' && this.live) {
-        this.stopLive()
+      if (action !== 'learn-cancel-scan') setLive(action === 'learn-rescan' || !this.live)
+      if (action === 'learn-live') {
+        if (this.live) this.stopLive()
         return this.cb.redraw()
       }
-      this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), this.cb.redraw)
-      this.live.rescan = action === 'learn-rescan' && !this.live.scanning
+      const live = this.startLive()
+      live.rescan = action === 'learn-rescan' && !live.scanning
       return this.cb.redraw()
     }
     if (action === 'learn-log') return this.live?.save()
@@ -422,14 +429,18 @@ export class Learn {
       const hold = this.correction ? grip ?? this.cube.hold : this.cube.hold
       const match = regrip(grip ?? hold, hold)
       const state = now(this.engine, this.correction ? { ...this.cube, made: real! } : this.cube)
-      const toggle = `<div class="learn-live">
-        <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
-        <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button></div>`
       usePalette()
       const done = lesson instanceof PlaceEdge && lesson.scene.solved
       const placed = lesson instanceof PlaceEdge ? lesson.scene.next && !lesson.scene.preview
         : lesson instanceof TurnOver && hold === crossHold && this.yellowVerified
       if (placed) this.pass()
+      keepLive('learn', this.cube.start)
+      // The camera isn't needed at the end, except to look for another cube.
+      if (done && !this.live?.scanning) this.stopLive()
+      else if (liveOn() && !document.hidden) this.startLive()
+      const toggle = `<div class="learn-live">
+        <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
+        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}</div>`
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}

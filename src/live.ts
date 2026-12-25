@@ -3,6 +3,7 @@ import './live.css'
 import { Camera, liveSize } from './camera'
 import type { Detection, Engine } from './engine'
 import { inverse, type plan } from './lessons'
+import { setLive } from './live-choice'
 import { LiveGate } from './live-gate'
 import { guideInk } from './live-ink'
 import { LiveMatcher } from './live-match'
@@ -130,6 +131,7 @@ export class Live {
         () => {
           this.stop()
           this.failed = true
+          setLive(false)
           this.render()
         },
         () => this.gate ?? this.matcher,

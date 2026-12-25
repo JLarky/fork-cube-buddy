@@ -6,6 +6,7 @@ import { keepAwake } from '../awake'
 import { Camera } from '../camera'
 import { CameraCheck } from './camera-check'
 import type { Engine, RGB } from '../engine'
+import { setLive } from '../live-choice'
 import { mirrorTool, tool } from '../ui'
 import { canRecord, download, Recording } from './record'
 import { FollowCamera, type Decision, type Frame, type Screen } from './follow-camera'
@@ -100,6 +101,7 @@ export class LearnLive {
       () => {},
       () => {
         this.failed = true
+        setLive(false)
         this.message('failed')
       },
       () => this.coach,

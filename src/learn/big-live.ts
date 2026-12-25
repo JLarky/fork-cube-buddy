@@ -1,6 +1,7 @@
 import { keepAwake } from '../awake'
 import { Camera } from '../camera'
 import type { RGB } from '../engine'
+import { setLive } from '../live-choice'
 import type { Big } from '../size'
 import { colorName, mirrorTool, t, tool } from '../ui'
 import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follow'
@@ -45,6 +46,7 @@ export class BigLive {
       () => {},
       () => {
         this.failed = true
+        setLive(false)
         this.message({ status: 'lost' })
       },
       () => this.coach, false, n,

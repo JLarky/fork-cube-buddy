@@ -71,6 +71,7 @@ import { fixButton, fixWords, restCanvases, restViews, turnLetters } from './tur
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
+import { keepLive, liveChoice, liveOn, loadLive, setLive, useChoice } from './live-choice'
 import { LiveBig } from './live-big'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
@@ -198,6 +199,7 @@ function openAnchor(name: string) {
   if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
   if (place === 'learn' && bigSize()) {
     const n = bigSize()!
+    loadLive(`learn${n}`, path[2] ?? '')
     section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length === 4)
   } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
@@ -220,7 +222,10 @@ const bigStart = (n: Big, invalid = false) =>
       setup = learnBig(n, manual)
       render()
     },
-    open: openLesson,
+    open: (lesson) => {
+      loadLive(`learn${n}`, lesson.start)
+      openLesson(lesson)
+    },
     redraw: render,
     exits: lessonExits(n, true),
   }, invalid)
@@ -304,6 +309,7 @@ function rememberPage() {
   // Share the immutable plan, not the current playhead. Visiting a past
   // screen doesn't edit the saved solve: only a new decision or turn does.
   const cube = size()
+  const choice = liveChoice()
   const saved = {
     view,
     detail,
@@ -330,6 +336,7 @@ function rememberPage() {
         session.progress.start === saved.session.progress.start,
     )
     setSize(cube)
+    useChoice(choice)
     ;({
       view,
       detail,
@@ -385,6 +392,7 @@ const resumable = (): Resume => {
 }
 function resume() {
   const progress: Progress = JSON.parse(localStorage.progress)
+  loadLive('solve', progress.start)
   return start(progress)
 }
 // Turn the whole 2x2 on screen to match the cube in the person's hands, and
@@ -511,6 +519,8 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
+const startLive = () =>
+  bigSize() ? new LiveBig(render, liveAdvance) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
   live = undefined
@@ -803,6 +813,10 @@ function render() {
     guide ||
     (active && active.progress.practice !== 'demo' &&
       (view === 'turn' || (liveThroughout() && (view === 'hold' || view === 'milestone'))))
+  if (active && liveThroughout()) {
+    keepLive('solve', active.progress.start)
+    if (canLive && liveOn() && !document.hidden) live ??= startLive()
+  }
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else if (view === 'hold' && liveThroughout() && !returned) live?.hold(active)
@@ -1466,9 +1480,9 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'live' || action === 'live-retry') {
+    setLive(!live || action === 'live-retry')
     if (live && action === 'live') stopLive()
-    else if (bigSize()) live = new LiveBig(render, liveAdvance)
-    else live = small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
+    else live = startLive()
     returned = false
     return render()
   }
@@ -1656,7 +1670,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && live) {
     stopLive()
     render()
-  }
+  } else if (!document.hidden && !live && liveOn() && !setup && !searching && !choices &&
+    (section ? section instanceof Learn || section instanceof BigLearn : liveThroughout())) render()
 })
 window.addEventListener('pagehide', () => {
   if (!(section instanceof Library)) section?.dispose()

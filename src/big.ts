@@ -5,6 +5,7 @@ import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
 import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
+import { useChoice, type Choice } from './live-choice'
 import { FilmScreen, recordButton, type Origin } from './record-big'
 import { Scanner, pairPrompt } from './scanner'
 import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
@@ -59,6 +60,8 @@ export class BigSetup {
   private paint = 'U'
   private copied = false
   private manual = false // colors entered by hand, not scanned
+  private live?: Choice // of a new cube
+  private photos = false
   private lastAttempt = ''
   private nextAttempt = 0
   private solution?: Solution
@@ -83,6 +86,7 @@ export class BigSetup {
     this.toReview(state)
     this.centers = palette
     this.manual = !palette
+    this.live = undefined
     return this
   }
   // Go straight to recording a shuffled cube, and back to where we came from.
@@ -98,6 +102,7 @@ export class BigSetup {
     this.copied = false
     this.solution = undefined
     this.manual = true
+    this.live = { on: false }
     this.mode = 'review'
   }
 
@@ -124,6 +129,7 @@ export class BigSetup {
       face: this.face,
       paint: this.paint,
       manual: this.manual,
+      live: this.live,
       solution: this.solution && { ...this.solution },
       counted: this.counted, // shared: the number may come later
     })
@@ -234,6 +240,7 @@ export class BigSetup {
 
   private observe(views: Detection[], snapshot: boolean) {
     views = views.map((d) => ({ ...d, colors: daylight(d.colors) }))
+    this.photos ||= !!this.scanner?.photos
     this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
     const previous = this.samples
     this.samples = this.tracker.samples
@@ -278,6 +285,7 @@ export class BigSetup {
     this.solution = undefined
     this.copied = false
     this.manual = false
+    this.live = { on: !this.photos }
     this.mode = 'review'
     this.render()
   }
@@ -413,6 +421,7 @@ export class BigSetup {
     if (!over) this.cancelSearch = cancel
   }
   private begin() {
+    if (this.live) useChoice(this.live)
     this.cb.begin({
       start: this.state,
       index: 0,
@@ -493,7 +502,10 @@ export class BigSetup {
   action(a: string) {
     if (this.film) return this.film.action(a)
     if (a === 'cancel') return this.cb.cancel()
-    if (a === 'big-learn') return this.cb.learn(this.state, this.centers)
+    if (a === 'big-learn') {
+      if (this.live) useChoice(this.live)
+      return this.cb.learn(this.state, this.centers)
+    }
     if (a === 'big-record') {
       this.mode = 'record'
       return this.render()
@@ -522,6 +534,7 @@ export class BigSetup {
       this.draft = undefined
       this.lastAttempt = ''
       this.nextAttempt = 0
+      this.photos = false
       this.mode = 'scan'
       return this.render()
     }
@@ -558,9 +571,15 @@ export class BigSetup {
       this.mode = 'solve'
       return this.render()
     }
-    if (a === 'shuffle' && !this.engine.bigProblems(this.state).length) return this.cb.shuffle(this.state, this.centers)
+    if (a === 'shuffle' && !this.engine.bigProblems(this.state).length) {
+      if (this.live) useChoice(this.live)
+      return this.cb.shuffle(this.state, this.centers)
+    }
     if (a === 'big-begin' && this.solution?.route) return this.begin()
-    if (a === 'big-go-on' && this.place >= 0) return this.cb.jump(this.place)
+    if (a === 'big-go-on' && this.place >= 0) {
+      if (this.live?.on) useChoice(this.live)
+      return this.cb.jump(this.place)
+    }
     if (a === 'big-review') {
       this.cancelSearch?.()
       this.cancelSearch = undefined

@@ -126,6 +126,7 @@ export class Scanner {
   camera: Camera
   private closed = false
   private readingPhotos = false
+  photos = false // some sides may come from files, not from the camera
   private lastPrompt = ''
   private holdUntil = 0
   private lastSeen = performance.now()
@@ -209,7 +210,7 @@ export class Scanner {
       const files = Array.from(input.files ?? [])
       input.value = ''
       if (!files.length) return
-      this.readingPhotos = true
+      this.readingPhotos = this.photos = true
       let misses = 0
       for (const file of files) {
         let detections: Detection[] = []
