@@ -2,7 +2,6 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { outerRow, parse, sizeOf } from './big-moves'
 import { COLORS } from './palette'
-import { arrowKind, dial } from './turn-arrows'
 
 // A teacher points at more than one thing at a time. Pieces are named by
 // their colors and keep their outline through a turn; the spot is a place
@@ -656,7 +655,6 @@ export class Cube {
   private behind?: HTMLCanvasElement
   private outline = blockOutline()
   private block?: { min: T.Vector3; max: T.Vector3; open: Set<string> } // open: faces that show on the cube
-  private arrow?: T.Group
   private rests: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }[] = []
   private place = placeMarker()
   private placeHome?: T.Vector3
@@ -828,7 +826,6 @@ export class Cube {
     this.canvas.style.margin = `${50 * (1 - this.room)}%`
     this.turn = undefined
     this.block = undefined
-    this.dropArrow()
     const fades = this.blocks.geometry.attributes.fade
     pieces.forEach((_, i) => fades.setX(i, 0))
     fades.needsUpdate = true
@@ -857,12 +854,6 @@ export class Cube {
           return Math.abs((normal[f][k] > 0 ? max : min)[k]) > 1.49
         }))
         this.block = { min, max, open }
-        this.orient(0, 0)
-        const eye = normal.F.clone().applyQuaternion(this.pivot.quaternion.clone().invert())
-        if (arrowKind() === 'a') {
-          this.arrow = dial({ axis: normal[face], sign, half: quarters === 2, low: bottom, high: top, eye })
-          this.pivot.add(this.arrow)
-        }
       }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
@@ -880,15 +871,6 @@ export class Cube {
     this.showRests(state, after)
     this.start = performance.now()
     this.resize()
-  }
-
-  private dropArrow() {
-    if (!this.arrow) return
-    this.pivot.remove(this.arrow)
-    this.arrow.traverse((o) => {
-      if (o instanceof T.Mesh) (o.geometry.dispose(), o.material.dispose())
-    })
-    this.arrow = undefined
   }
 
   // The cube at rest, before and after the turn: more sets of pieces that share
@@ -1083,7 +1065,7 @@ export class Cube {
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
     this.whole.visible = !!this.carried && away < 0.3
-    this.guide.visible = !!this.turn && !this.arrow && !this.turn.duration && away < 0.3
+    this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
     let progress = 0
@@ -1120,16 +1102,12 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
-    if (this.arrow) this.arrow.visible = false // not in the small views
     for (const rest of this.rests) this.drawRest(rest, grip)
     this.trace(rotation) // the view from behind turns it to its own angle
     if (this.behind) this.drawSmall(this.behind, grip, opposite)
     if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
     this.trace(rotation)
-    if (this.arrow) {
-      this.arrow.visible = true
-      this.zoom(this.camera.aspect, 5.75 * this.room, 0)
-    } else this.zoom(this.camera.aspect, this.room * (this.turn ? 5.34 : 4.93 + 0.41 * offset), 0.195 * (1 - offset))
+    this.zoom(this.camera.aspect, this.room * (this.turn ? 5.34 : 4.93 + 0.41 * offset), 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
 

@@ -75,9 +75,11 @@ main:has(.turn-views) { justify-content:start }
   .live-panel.big .live-window { border-radius:6px }
   .turn-views .live-panel.big .live-window { aspect-ratio:1 }
   .big-cubes .live-panel.big .live-window { height:100%; min-height:90px }
-  .live-panel.big :is(.live-status,.camera-check:not([hidden])) { position:absolute; left:0; bottom:0; right:136px; height:62px; font-size:13px; line-height:1.12; padding:2px 6px; border-radius:6px; display:grid; place-content:center }
-  .live-panel.big .check-drawing { display:none }
-  .live-panel.big .check-hint { font-size:13px }
+  .live-panel.big :is(.live-status,.camera-check:not([hidden])) { position:absolute; left:0; bottom:0; right:136px; height:62px; font-size:13px; line-height:1.12; padding:2px 6px; border-radius:6px; align-content:center }
+  .live-panel.big .camera-check:not([hidden]) { grid-template-columns:52px minmax(0,1fr); gap:0 4px; padding:0 4px; align-items:center }
+  .checking .camera-check { display:grid }
+  .live-panel.big .check-drawing { grid-row:1; margin:0 }
+  .live-panel.big .check-hint { font-size:12px; line-height:1.03 }
   .live-panel.big .check-ticks { font-size:10px; gap:0 4px; padding:2px 0; flex-wrap:wrap }
   .live-panel.big .live-tools.live-tools { position:absolute; right:0; bottom:0; width:132px; height:62px; padding:0; gap:2px; justify-content:flex-end; align-items:center }
   .live-panel.big .live-tools.live-tools .tool { width:32px; height:44px; min-height:0 }
