@@ -1,6 +1,6 @@
 import type { CubeOptions } from '../cube'
 import { faces } from '../engine'
-import { btn, colorName, next } from '../ui'
+import { colorName, next } from '../ui'
 import { home, members, pairs, type LessonPlan as Plan } from './pairs'
 import { placeOf, type Places } from './method'
 import type { Cube } from './store'
@@ -116,11 +116,10 @@ export class Regrasp {
     readonly plan: Plan,
     private at: Places,
     private from: string,
-    private act: { redraw: () => void; done: (hold: string) => void; back: () => void },
+    private act: { done: (hold: string) => void; back: () => void },
   ) {}
 
   action(action: string) {
-    if (action === 'grasp-again') this.act.redraw()
     if (action === 'grasp-done') this.act.done(this.plan.hold)
     if (action === 'grasp-back') this.act.back()
   }
@@ -135,7 +134,7 @@ export class Regrasp {
       const hint = flip ? `Keep ${color(hold[1])} in front. Yellow goes underneath.`
         : `${way} Keep white on top. Bring the twisted corner to the bottom right at the front.`
       return `<h2>${title}</h2><p>${hint}</p>${above}${cubes(true, false, true, false, false, true)}
-        <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', 'Ready')}</div>`
+        <div class="row">${next('grasp-done', 'Ready')}</div>`
     }
     const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
     const place = { R: 'on the right', L: 'on the left' }[placeOf(hold, hold[1] === this.plan.center ? hold[1] : face)]
@@ -143,7 +142,7 @@ export class Regrasp {
       ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges', this.plan.center === 'yellow-corners')}
-      <div class="row">${btn('grasp-again', 'Show me again', 'RotateCcw')}${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
+      <div class="row">${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
   }
   options(): CubeOptions {
     const { hold, center, placed } = this.plan
@@ -179,7 +178,6 @@ export class TurnOver {
   }
 
   action(action: string) {
-    if (action === 'hold-again') this.change({})
     if (action === 'hold-next') this.leave()
     if (action === 'hold-done') this.change({ hold: crossHold, grip: crossHold })
     if (action === 'hold-back') this.change({ hold: 'UF' })
@@ -194,7 +192,7 @@ export class TurnOver {
     return `<h2>Turn your whole cube so yellow is on top</h2>
       <p>An edge has two colors. The center is the fixed middle sticker. Keep green facing you and turn no layers.</p>
       ${stage}
-      <div class="row">${btn('hold-again', 'Show me again', 'RotateCcw')}${next('hold-done', 'Yellow is on top')}</div>`
+      <div class="row">${next('hold-done', 'Yellow is on top')}</div>`
   }
   options(): CubeOptions {
     return {

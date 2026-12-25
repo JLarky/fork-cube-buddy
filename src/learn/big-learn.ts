@@ -56,7 +56,6 @@ function aim({ first, n, states }: CenterPlan, { goal, focus, side }: WhiteStep,
 // layers or, before every center after white, of the whole cube.
 // The deterministic plan and all its pictures are shared across snapshots.
 export class BigLearn {
-  private replay = false
   private live?: BigLive
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
 
@@ -115,7 +114,6 @@ export class BigLearn {
   restoreLive(saved: BigLearn) {
     if (!this.live || saved.plan !== this.plan) return false
     this.index = saved.index
-    this.replay = false
     this.redraw()
     return true
   }
@@ -134,7 +132,6 @@ export class BigLearn {
       if (this.live) this.dispose()
       else this.live = new BigLive(this.plan.n, this.palette, count => {
         this.index += count
-        this.replay = false
         this.redraw()
       }, undefined, () => this.redraw())
       return this.redraw()
@@ -147,8 +144,7 @@ export class BigLearn {
       this.index++
     } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
     else if (action === 'line-restart') this.index = -1
-    else if (action !== 'line-again') return
-    this.replay = action === 'line-again'
+    else return
     this.redraw()
   }
 
@@ -200,7 +196,6 @@ export class BigLearn {
     const begin = steps.findIndex(together)
     const turns = moves.map((m, i) => together(steps[i])
       ? `${i > begin && 'first' in steps[i] && steps[i].first ? '· ' : ''}<span ${i === index ? 'aria-current="step"' : i < index ? 'class="past"' : ''}>${m.replace("'", '′')}</span>` : '').filter(Boolean).join(' ')
-    const replay = btn('line-again', t('Show me again', 'Nochmal zeigen'), 'RotateCcw')
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
@@ -224,7 +219,7 @@ export class BigLearn {
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
       </div>
-      <div class="row">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine') : replay}${(fix && fixButton(fix.kind)) || next('line-next', words.label)}</div>
+      <div class="row">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine') : ''}${(fix && fixButton(fix.kind)) || next('line-next', words.label)}</div>
       ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}
     </section>`
     const plan = $('.plan'), current = plan.querySelector<HTMLElement>('[aria-current]')
@@ -239,18 +234,16 @@ export class BigLearn {
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : (center ?? white)!.target
     for (const s of targets) tiles[s].classList.add('target')
-    const reduced = !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches
     // The sides that were on top and in front, as we hold the cube now.
     const from = grip && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(states[index], f))).join('')
     show(state, {
-      steady: true, heads: true, move, carry: holding && !reduced ? from ?? 'BU' : undefined,
+      steady: true, heads: true, move, carry: holding ? from ?? 'BU' : undefined,
       markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix
         // The marked pieces went along with the wrong turn.
         ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), fix.made)].flatMap((c, i) => c === '1' ? i : [])
         : step.focus,
       after: move ? { state: turnBig(state, move), ...restCanvases() } : undefined,
       behind: $<HTMLCanvasElement>('.behind canvas'),
-      once: true, still: reduced,
     })
   }
 }

@@ -41,7 +41,6 @@ export class LearnLive {
   private log: Entry[] = []
   private id = 0
   private screenAt = 0
-  private timer?: number
   private started = false
   private failed = false
   private lostSince?: number
@@ -101,7 +100,6 @@ export class LearnLive {
       () => {},
       () => {
         this.failed = true
-        clearTimeout(this.timer)
         this.message('failed')
       },
       () => this.coach,
@@ -118,7 +116,6 @@ export class LearnLive {
 
   private visibility = async () => {
     if (document.hidden) {
-      clearTimeout(this.timer)
       this.recording?.stop()
       this.hands.reset()
       this.camera.dispose()
@@ -261,7 +258,7 @@ export class LearnLive {
   }
 
   // `half` is the way the big cube turns over on a screen about the hold.
-  show(container: Element, screen: Screen, address: string, paused: boolean, half?: Quaternion) {
+  show(container: Element, screen: Screen, address: string, half?: Quaternion) {
     // Keep normal turn tracking during automatic recovery. A requested
     // scan must orient by centers alone, even for the very first sample.
     this.hands.centersOnly = this.rescan
@@ -279,15 +276,9 @@ export class LearnLive {
     this.recording?.screen(this.here)
     container.append(this.panel)
     this.check.draw()
-    const hold = paused || screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
+    const hold = screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
     this.hands.wide = !!(screen.wideTurn || screen.wideGrip)
     this.hands.show(container, screen.state, hold, asksHold(screen), half)
-    clearTimeout(this.timer)
-    if (paused) {
-      this.coach = undefined
-      this.message('got')
-      return
-    }
     if (this.manual && screen.phase === 'turn') screen.anchor = true
     this.manual = false
     this.screenAt = performance.now()
@@ -300,8 +291,6 @@ export class LearnLive {
       this.started = true
       void this.camera.start()
     }
-    if (!this.rescan && screen.phase === 'placed' && !this.failed)
-      this.timer = window.setTimeout(() => this.advance({ status: 'got', confirm: true }), 2000)
   }
 
   dispose() {
@@ -311,7 +300,6 @@ export class LearnLive {
     clearTimeout(this.dismiss)
     clearTimeout(this.fallback)
     this.recording?.stop()
-    clearTimeout(this.timer)
     document.removeEventListener('visibilitychange', this.visibility)
     this.hands.dispose()
     this.camera.dispose()

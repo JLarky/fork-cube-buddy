@@ -119,6 +119,9 @@ let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: (Cue | LayerMove)[] = []
 let live: Live | Live2 | LiveBig | undefined
+let passing: number | undefined // the timer of a screen that goes on by itself
+let passedAt = -Infinity
+let arrived = -1 // the turn after which we came to a finished stage
 let returned = false // back on the hold screen: Live must not leave it again
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
@@ -158,6 +161,7 @@ function closeSection() {
   section = undefined
 }
 function leavePage(withinGuide = false) {
+  arrived = -1
   closeSection()
   pllSetup = undefined
   if (withinGuide) live?.reset()
@@ -605,7 +609,7 @@ function huntTap(piece: string) {
 }
 function advance() {
   const { turns, progress } = session!
-  const now = ++progress.index
+  const now = arrived = ++progress.index
   const built = explanation === 'teacher' && turns[now - 1].trick ? lessonNow() : undefined
   if (built) {
     lesson = { ...lesson!, frame: lesson!.frame + 1, answer: undefined, wrong: undefined, tried: false }
@@ -780,7 +784,17 @@ function lessonToggle(action: string, on: boolean, symbol: Icon, label: string, 
     ${icon(symbol, 19)}<span>${label}</span><b>${short}</b><i></i></button>`
 }
 
+// A finished stage of a big cube goes on after a look at it.
+function passMilestone() {
+  passing = window.setTimeout(() => {
+    if (document.hidden) return passMilestone()
+    passedAt = performance.now()
+    go('turn')
+  }, 2000)
+}
+
 function render() {
+  clearTimeout(passing)
   if (section instanceof Speed) section.dispose()
   const active = !setup && !searching && !choices && !section ? session : undefined
   const taught = active ? syncLesson() : undefined
@@ -1098,6 +1112,7 @@ function render() {
         : [beginning ? 'prepare' : 'hold', colorCue('top', hold[0]), colorCue('front', hold[1])]
     if (pattern) words.unshift(pattern as Cue)
   } else if (view === 'milestone') {
+    if (big && arrived === index) passMilestone()
     const title = t('Great work!', 'Gut gemacht!')
     const [last, following] = [turns[index - 1], turns[index]]
     const note = milestone(last.stage)
@@ -1327,6 +1342,8 @@ document.addEventListener('keydown', (e) => {
 
   // Follow the visible controls, including the return action in a preview.
   const prev = leaving || e.key === 'ArrowLeft'
+  // This press was meant for the screen that has just gone on by itself.
+  if (!prev && performance.now() - passedAt < 700) return e.preventDefault()
   const shuffling = !!session?.progress.route?.shuffle
   const selector = big && !setup && view === 'home'
     ? prev ? '.welcome .back' : '[data-action=solver]'

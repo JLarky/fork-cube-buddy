@@ -10,8 +10,6 @@ export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
   reverseHalf?: boolean
-  still?: boolean
-  once?: boolean // show the move one time, then rest before it
   twice?: boolean // a half turn in two steps
   duration?: number // a single timed move instead of a repeating lesson preview
   piece?: string
@@ -26,7 +24,7 @@ export type CubeOptions = {
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
   onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
-  carry?: string // the grip we come from: show the whole cube turning from it, once
+  carry?: string // the grip we come from: show the whole cube turning from it, again and again
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
@@ -668,8 +666,6 @@ export class Cube {
   private wake = 0
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
-  private still = false
-  private once = false
   private twice = false
   private interactive = false
   private picker?: {
@@ -708,9 +704,7 @@ export class Cube {
     {
       move,
       duration,
-      once = false,
       reverseHalf = false,
-      still = false,
       twice = false,
       piece,
       view = 'F',
@@ -758,8 +752,6 @@ export class Cube {
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
     this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
-    this.still = still
-    this.once = once
     this.twice = twice
     this.orientation = held(orientation, view)
     this.carried = carry ? held(carry, view) : undefined
@@ -1046,13 +1038,16 @@ export class Cube {
       else this.request()
     }
     this.last = now
-    let grip = this.orientation
+    let grip = this.orientation, turning = false
     if (this.carried) {
-      // Show the old grip for a moment, then turn the cube over slowly.
-      const fraction = this.still ? 0 : T.MathUtils.smoothstep(now - this.start, 900, 3300)
+      // Show the old grip for a moment, turn the cube over slowly, and leave
+      // time to read the new grip before it starts again.
+      const at = Math.max(0, now - this.start) % 6300
+      const fraction = T.MathUtils.smoothstep(at, 900, 3300)
       grip = this.carried.clone().slerp(this.orientation, fraction)
-      if (fraction === 1) this.carried = undefined
-      if (!this.still) this.request()
+      turning = fraction < 1
+      if (at >= 900 && turning) this.request()
+      else if (!this.frame) this.wake = window.setTimeout(this.request, (turning ? 900 : 6300) - at)
     } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)
@@ -1064,7 +1059,7 @@ export class Cube {
     // to swing out when dragging or showing a move.
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
-    this.whole.visible = !!this.carried && away < 0.3
+    this.whole.visible = turning && away < 0.3
     this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
@@ -1073,15 +1068,14 @@ export class Cube {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
       const elapsed = Math.max(0, now - this.start)
-      const over = this.once && delay > 0 && (this.still || elapsed >= duration + 2 * delay)
-      const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
+      const t = delay ? elapsed % (duration + 2 * delay) : elapsed
       const part = (from: number, to: number) =>
         T.MathUtils.smoothstep(t, delay + from * duration, delay + to * duration)
       const fraction = this.twice ? (part(0, 0.42) + part(0.58, 1)) / 2 : part(0, 1)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
       progress = fraction
       if (t >= delay && t < duration + delay) this.request()
-      else if (delay && !over && !this.frame)
+      else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
     const { n, pieces } = this.size

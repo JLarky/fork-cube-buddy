@@ -201,46 +201,18 @@ export function correctionScene(move: string, undo: boolean): Scene {
 
 export class PlaceEdge {
   readonly back = 'edge-back'
-  doing = false
-  private timer?: number
-  private replay = false
 
   constructor(
     readonly scene: Scene,
     private hold: string,
-    private act: { redraw: () => void; did: (move: string) => void; back: () => void; next: () => void },
+    private act: { did: (move: string) => void; back: () => void; next: () => void },
   ) {}
 
   action(action: string) {
-    const { move } = this.scene
-    // Going on during the animation finishes the turn right away.
-    if (this.doing) {
-      if (action === 'edge-did') return this.finish()
-      if (action === 'edge-back') {
-        clearTimeout(this.timer)
-        this.doing = false
-        this.act.redraw()
-      }
-      return
-    }
-    if (action === 'edge-again') {
-      this.replay = true
-      this.act.redraw()
-    }
+    const { move, centerMove } = this.scene
     if (action === 'edge-back') this.act.back()
     if (action === 'edge-next') this.act.next()
-    if (action === 'edge-did' && move) {
-      this.doing = true
-      this.act.redraw()
-      this.timer = window.setTimeout(() => this.finish(), this.duration + 100)
-    }
-  }
-  private finish() {
-    clearTimeout(this.timer)
-    this.act.did(this.scene.centerMove ?? byCenter(this.hold, this.scene.move!))
-  }
-  private get duration() {
-    return this.scene.move?.endsWith('2') ? 1300 : 700
+    if (action === 'edge-did' && move) this.act.did(centerMove ?? byCenter(this.hold, move))
   }
 
   render(above: string, live = false) {
@@ -252,7 +224,7 @@ export class PlaceEdge {
       ${text ? `<p>${text}</p>` : ''}
       ${!live && this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
-      ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
+      ${move ? `<div class="row">${next('edge-did', 'I did it')}</div>` : ''}
       ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
       ${more ? next('edge-next') : ''}`
   }
@@ -267,9 +239,6 @@ export class PlaceEdge {
       ...(preview?.target && { orientation: preview.target, carry: this.hold }),
       move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
       reverseHalf: move === 'L2',
-      duration: this.doing ? this.duration : undefined,
-      once: true,
-      still: !!preview || !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches,
       twice: move === 'U2', // the top goes step by step, until it fits
       ...smallViews(),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),

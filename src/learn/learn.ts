@@ -46,7 +46,7 @@ export class Learn {
   private yellowVerified = false
 
   blockAdvance(repeat = false, at = performance.now()) {
-    return !!this.live && (repeat || at - this.automaticAt < 700)
+    return (!!this.live && repeat) || at - this.automaticAt < 700
   }
   private setup?: Setup
   private before?: Draft
@@ -55,6 +55,8 @@ export class Learn {
   private lesson?: TurnOver | Regrasp | PlaceEdge
   private savedAt = 0
   private sides = 0
+  private forward = false // came here by going on, not by going back or reloading
+  private passing?: number
 
   // `wanted` is the address under #learn/ to open when it is first needed.
   constructor(
@@ -168,27 +170,20 @@ export class Learn {
     if (first && finding && hold !== first.plan.hold) {
       const target = hold === here.hold ? over : first.plan.hold
       return new Regrasp({ ...first.plan, hold: target }, here.at, hold, {
-        redraw: () => this.change({}, false),
         done: hold => this.change({ hold, grip: hold }),
         back,
       })
     }
     if (!result && !cross && !finding && active && !ended && !undo && hold !== turnHold(active))
       return new Regrasp(active.plan, here.at, hold, {
-        redraw: () => this.change({}, false),
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
     const old = !twisting && !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
     if (finding && active) scene.preview = preview(active, hold)
-    const lesson: PlaceEdge = new PlaceEdge(scene, hold, {
-      redraw: () => this.change({}, false),
-      did: (move) => {
-        // A turn may end after its screen was left.
-        const now = [...made, move]
-        if (this.lesson === lesson) go(now, cube.step, true)
-      },
+    return new PlaceEdge(scene, hold, {
+      did: (move) => go([...made, move], cube.step, true),
       back: () => (old === hold ? back() : this.change({ hold: old })),
       next: () => {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
@@ -198,7 +193,6 @@ export class Learn {
         this.change({ step: finding && active ? stepOf(active.plan) : nextStep(here) })
       },
     })
-    return lesson
   }
   private prepare() {
     const cube = this.cube!
@@ -207,7 +201,6 @@ export class Learn {
     const fix = correction(cube)
     if (!fix) return
     this.correction = new PlaceEdge(correctionScene(local(fix.hold, fix.move), fix.undo), fix.hold, {
-      redraw: () => this.cb.redraw(),
       back: () => this.lesson?.action(this.lesson.back),
       next: () => {},
       did: move => {
@@ -223,14 +216,14 @@ export class Learn {
     this.change({ real, realStep: undefined, grip: fix.hold })
   }
 
-  private change(changes: Partial<Cube>, leave = true, redraw = this.cb.redraw) {
+  private change(changes: Partial<Cube>, redraw = this.cb.redraw) {
     const previous = this.cube!
     const updated = { ...previous, ...changes }
     if (!correction(updated)) updated.realStep = undefined
     else if (!correction(previous) && previous.start === updated.start) updated.realStep = previous.step
     this.cube = this.run.cube = reach(this.engine, updated)
     save(this.engine, { cube: this.cube })
-    if (leave) this.prepare()
+    this.prepare()
     redraw()
   }
   private stopLive() {
@@ -240,7 +233,19 @@ export class Learn {
     this.automaticAt = -Infinity
   }
 
+  // An edge or a stage is done: go on after a look at it. Not after going back.
+  private pass() {
+    clearTimeout(this.passing)
+    if (!this.forward) return
+    this.passing = window.setTimeout(() => {
+      if (document.hidden || this.live?.scanning) return this.pass()
+      this.observed({ status: 'got', confirm: true })
+    }, 2000)
+  }
+
   private close() {
+    clearTimeout(this.passing)
+    this.forward = false
     this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
@@ -306,6 +311,7 @@ export class Learn {
 
   private observed({ moves, confirm, state }: Decision) {
     const cube = this.cube!
+    this.forward = true
     const lesson = this.correction ?? this.lesson
     this.automaticAt = performance.now()
     this.yellowVerified = !!confirm && lesson instanceof TurnOver && cube.hold !== crossHold
@@ -321,8 +327,8 @@ export class Learn {
       fresh.step = nextStep(history(this.engine, fresh).at(-1)!)
       this.run = latest = {}
       this.cube = fresh
-      this.change({}, true, this.cb.restarted)
-    } else if (moves && lesson instanceof PlaceEdge && !lesson.doing) {
+      this.change({}, this.cb.restarted)
+    } else if (moves && lesson instanceof PlaceEdge) {
       if (this.correction) return this.correct(moves[0])
       const made = [...cube.made, ...moves]
       const hold = lesson.scene.preview?.target ?? cube.hold
@@ -376,6 +382,7 @@ export class Learn {
       return this.cb.redraw()
     }
     this.yellowVerified = false
+    this.forward = ['edge-did', 'edge-next', 'grasp-done', 'hold-next'].includes(action)
     this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
     if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
     if (action === 'hold-done') this.live?.confirm(crossHold)
@@ -398,7 +405,7 @@ export class Learn {
       this.go('review')
     } else if (action === 'learn-restart') {
       this.run = latest = {}
-      this.change(restart(this.engine, this.cube!), true, this.cb.restarted)
+      this.change(restart(this.engine, this.cube!), this.cb.restarted)
     } else if (action.startsWith('learn-step-'))
       this.change(jump(this.engine, this.cube!, action.slice('learn-step-'.length)))
     else if (this.setup) this.setup.action(action)
@@ -406,6 +413,7 @@ export class Learn {
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
+    clearTimeout(this.passing)
     if (this.setup) return this.setup.render()
     const main = document.querySelector('main')!
     if (this.cube) {
@@ -419,6 +427,9 @@ export class Learn {
         <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button></div>`
       usePalette()
       const done = lesson instanceof PlaceEdge && lesson.scene.solved
+      const placed = lesson instanceof PlaceEdge ? lesson.scene.next && !lesson.scene.preview
+        : lesson instanceof TurnOver && hold === crossHold && this.yellowVerified
+      if (placed) this.pass()
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
@@ -470,7 +481,7 @@ export class Learn {
           row.append(stage)
         }
         const half = screen.target ? halfway(hold, screen.target) : undefined
-        this.live.show(stage.parentElement!, screen, address(this.cube), lesson instanceof PlaceEdge && lesson.doing, half)
+        this.live.show(stage.parentElement!, screen, address(this.cube), half)
       }
       return show(state, { orientation: hold, heads: true, ...lesson.options(!!this.live) })
     }
