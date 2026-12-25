@@ -5,7 +5,7 @@ import type { Big } from '../size'
 import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { slips, type Slip } from './big-slips'
-import { centerOf, checkable, grids, misses, rivals, rolls } from './big-visibility'
+import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[] }
 // `before` is the same cube as it was held until this whole-cube turn.
@@ -153,15 +153,17 @@ export class BigFollow {
     this.states = [state]
     this.rivals = []
     if (move) {
+      let now = state
       for (const expected of [move, ...nextMoves ?? []]) {
-        const before = this.states.at(-1)!
         // A later turn on its own is another one that must not count.
-        this.rivals.push([...rivals(n, before, expected), ...(this.states.length > 1 ? [turnBig(state, expected)] : [])])
-        this.states.push(turnBig(before, expected))
+        this.rivals.push([...rivals(n, now, expected), ...(this.states.length > 1 ? [turnBig(state, expected)] : [])].map(s => steady(s, state)))
+        this.states.push(steady(now = turnBig(now, expected), state))
       }
+      // Turning the top layers of a slide is like turning those below them.
+      this.rivals = this.rivals.map(group => group.filter(s => !this.states.includes(s, 1)))
       // Rw twice can also be this step and the next: then never call it wrong.
       this.slips = slips(n, move).map(slip => {
-        const after = turnBig(state, slip.move)
+        const after = steady(turnBig(state, slip.move), state)
         return { slip, state: after, others: [...this.states, ...this.rivals.flat().filter(s => s !== after)] }
       })
       this.useful = [...'UFRLBD'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))

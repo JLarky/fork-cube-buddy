@@ -11,7 +11,7 @@ import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, r
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
 import { centerOf } from './big-visibility'
-import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, trickWords, turnWords } from './center-words'
+import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { centers, type CenterPlan } from './centers'
 import type { WhiteStep } from './white-center'
 import { purpose } from './white-purpose'
@@ -207,10 +207,11 @@ export class BigLearn {
     const front = colorName(facing), topName = colorName(top)
     const all = done && n === 5
     const trick = fix ? undefined : trickWords(this.plan, index)
-    const words = grip ? center && !center.turn ? gripWords(this.plan, index, center) : turnWords(this.plan, index) : find && !fix ? findWords(this.plan, index, find) : first ? {
+    const slide = fix ? undefined : slideWords(this.plan, index)
+    const words = slide && !holding && !done ? slide : grip ? center && !center.turn ? gripWords(this.plan, index, center) : turnWords(this.plan, index) : find && !fix ? findWords(this.plan, index, find) : first ? {
       title: t(`Turn your whole cube so ${topName.toLowerCase()} is on top`, `Dreh den ganzen Würfel, bis ${topName} oben ist`),
-      text: top !== 'U' ? t(`${n === 5 ? 'The white center is done' : 'The first line is done, on the right'}. Turn ${front.toLowerCase()} to the front, and don’t turn any layers.`,
-        `${n === 5 ? 'Die weiße Mitte ist fertig' : 'Die erste Linie ist fertig, rechts'}. Dreh ${front} nach vorn und dabei keine einzelne Ebene.`) : t(
+      text: top !== 'U' ? t(`The white center is done. Turn ${front.toLowerCase()} to the front, and don’t turn any layers.`,
+        `Die weiße Mitte ist fertig. Dreh ${front} nach vorn und dabei keine einzelne Ebene.`) : t(
         `The middle of each side is fixed. Find the white middle and bring it to the top with ${front.toLowerCase()} facing you. Don’t turn any layers.`,
         `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`,
       ),
@@ -228,11 +229,11 @@ export class BigLearn {
     const line = !step || (isGrip(step) && !(center?.turn || white)) ? '' : center?.partner ? t(`Round ${part} of ${count}`, `Runde ${part} von ${count}`)
       : t(`Line ${part} of ${count}`, `Linie ${part} von ${count}`)
     const together = (s: CenterPlan['steps'][number]) => !isCenter(s) && s.part === white?.part && s.goal !== 'grip'
-    const told = trick ? `<span aria-current="step">${centerWords(this.plan, index, center!)}</span>`
+    const told = trick || (slide && center) ? `<span aria-current="step">${centerWords(this.plan, index, center!)}</span>`
       : white && move ? moves.map((m, i) => together(steps[i])
         ? `<span ${i === index ? 'aria-current="step"' : i < index ? 'class="past"' : ''}>${m.replace("'", '′')}</span>` : '').filter(Boolean).join(' ') : ''
     // With Live, Find already shows what to do next, as on the 3×3.
-    const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
+    const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : slideWords(this.plan, index + 1)?.title ?? instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
     const early = !!this.live && !!upcoming
     const shown = early && !isGrip(coming) ? moves[index + 1] : move
     $('main').innerHTML = `<section class="work learn white-line">
@@ -242,7 +243,7 @@ export class BigLearn {
         ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
       </div>
       ${this.header()}
-      <p class="plan${trick ? ' told' : ''}">${[line, told].filter(Boolean).join(' · ')}</p>
+      <p class="plan${trick || (slide && center) ? ' told' : ''}">${[line, told].filter(Boolean).join(' · ')}</p>
       <h2>${words.title}</h2>${early ? `<strong class="find-action">${upcoming}</strong>` : ''}<p class="words"><span>${words.text}</span></p>
       <small>${upcoming && !early ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
       <div class="cubes big-cubes">

@@ -13,8 +13,8 @@ function layers(move: string, n: Big) {
     ? t(`the second layer from the ${en}`, `die zweite Ebene von ${from}`)
     : t(`the third layer from the ${en}`, `die dritte Ebene von ${from}`)
   return depths.length === 1 ? t(`the ${en} layer`, `die ${de} Ebene`)
-    : depths.length === 2 ? t(`the ${en} two layers`, `die zwei ${de}n Ebenen`)
-    : t(`the ${en} three layers`, `die drei ${de}n Ebenen`)
+    : t(`the ${en} ${['two', 'three', 'four', 'five', 'six'][depths.length - 2]} layers`,
+      `die ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][depths.length - 2]} ${de}n Ebenen`)
 }
 
 export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {

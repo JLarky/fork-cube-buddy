@@ -1,8 +1,8 @@
-import { inverseOf, turnBig } from '../big-moves'
+import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import type { Big } from '../size'
 import { centerOf } from './big-visibility'
-import { goes, regrip } from './grips'
+import { goes, regrip, slides, topFirst } from './grips'
 import { whiteLine } from './white-line'
 
 // The middle piece of a side line tells us where all its other slots
@@ -26,23 +26,21 @@ function geometry(n: Big) {
       }
     }
   }
-  // The front is awkward, and an inner layer alone or a turn at the back is
-  // worse. So turn the whole cube instead.
-  // The holds: white on top with any front, or white on the right with any of
-  // the sides on top. Wide turns of the right and left then leave the finished
-  // white lines whole. `grip` turns the whole cube from the first hold.
-  const holds = ['', 'y', 'y2', "y'", 'z', 'z x', 'z x2', "z x'"].map(g => g ? g.split(' ') : [])
+  // White stays on top and any side can be in front. `grip` turns the whole
+  // cube from the first hold. Slides bring pieces around and leave the top as
+  // it was, so the finished white lines stay whole. The bottom never turns.
+  const holds = ['', 'y', 'y2', "y'"].map(g => g ? [g] : [])
   const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F']
+  const units = [...bases.flatMap(base => ['', "'", '2'].map(tail => [base + tail])), ...slides(n, 2)]
+  const cost = (move: string) => 20 + (move[0] === 'F' ? 6 : move[0] === 'L' ? 4 : 0) + (move.endsWith('2') ? 1 : 0)
   const turns = holds.map((grip, hold) => {
     const out = goes(n, ...grip)
-    const sees = [...faces].map((_, f) => Math.floor(out[f * count + (count >> 1)] / count) < 3)
-    return { grip, hold, out, sees, moves: bases.flatMap(base => ['', "'", '2'].map(tail => {
-      const move = base + tail
-      const path = [...grip, move, ...grip.slice().reverse().map(inverseOf)]
+    return { grip, hold, out, moves: units.map(moves => {
+      const path = [...grip, ...moves, ...grip.slice().reverse().map(inverseOf)]
       const to = goes(n, ...path)
-      return { move, hold, to, from: goes(n, ...path.slice().reverse().map(inverseOf)), spins: to[0] < count && to[0] > 0,
-        effort: 20 + (move[0] === 'F' ? 12 : 0) + (tail === '2' ? 1 : 0) }
-    })) }
+      return { moves, hold, to, from: goes(n, ...path.slice().reverse().map(inverseOf)), spins: to[0] < count && to[0] > 0,
+        effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length > 1 && moves[0].endsWith('2') ? 6 : 0) }
+    }) }
   })
   return { lines, centers, turns }
 }
@@ -51,12 +49,13 @@ type Hold = ReturnType<typeof geometry>['turns'][number]
 type Turn = Hold['moves'][number]
 const tables = new Map<Big, ReturnType<typeof geometry>>()
 
-// Find the shortest way to add one piece without disturbing the ones in place.
-// Lines grow where the learner sees them, on top, in front or on the right,
-// from the middle out, and join another there. How the cube is held is part of
-// the search: two turns of the whole cube never follow each other. Wide turns may spin the top, so follow
-// its finished pieces too. A full line goes to a free place beside those.
-function join(lines: number[][], holds: Hold[], start: number, count: number, anchor: number, whites: number[], done: number[], limit: number) {
+// Find the easiest way to add one piece without disturbing the ones in place.
+// Lines grow in front of the learner, from the middle out: the loose piece comes
+// to them. How the cube is held is part of the search: two turns of the whole
+// cube never follow each other. The top may turn, so follow its finished pieces
+// too. A full line stands upright in front and goes up to a free place beside
+// those.
+function join(n: Big, trail: Turn[], lines: number[][], holds: Hold[], start: number, count: number, anchor: number, whites: number[], done: number[], limit: number) {
   const line = lines[anchor], middle = line.length >> 1
   const has = (i: number) => whites.includes(line[i])
   let from = middle, to = middle
@@ -66,7 +65,7 @@ function join(lines: number[][], holds: Hold[], start: number, count: number, an
   const full = filled.length === line.length
   const wanted = [from - 1, to + 1].filter(i => line[i] !== undefined)
   const spins = [done]
-  for (const { to } of Array(3).fill(holds[0].moves.find(t => t.move === 'U')!)) spins.push(spins.at(-1)!.map(s => to[s]))
+  for (const { to } of Array(3).fill(holds[0].moves.find(t => t.moves.join() === 'U')!)) spins.push(spins.at(-1)!.map(s => to[s]))
   const usable = holds.map(({ moves }) => spins.map(slots => moves.flatMap(turn => {
     if (slots.some(s => turn.to[s] >= count)) return []
     const spin = slots.length ? spins.findIndex(next => next.every(s => slots.some(d => turn.to[d] === s))) : 0
@@ -81,18 +80,21 @@ function join(lines: number[][], holds: Hold[], start: number, count: number, an
     const key = ((at * 6 * count + piece) * 4 + now) * 8 + hold
     if (seen.has(key)) continue
     seen.add(key)
-    if (!regripped) for (const other of holds) if (other.hold !== hold)
-      (queue[cost + 24] ??= []).push({ hold: other.hold, regripped: true, at, piece, spin: now, path })
+    // Nor do we turn it back after a single turn.
+    const [before, last] = [...trail, ...path].slice(-2)
+    if (!regripped) for (const other of holds) if (other.hold !== hold && !(last && before.hold === other.hold && last.hold === hold))
+      (queue[cost + 50] ??= []).push({ hold: other.hold, regripped: true, at, piece, spin: now, path })
     for (const { turn, spin } of usable[hold][now]) {
       const next = turn.to[at], incoming = turn.to[piece]
       if (filled.some(i => turn.to[lines[at][i]] !== lines[next][i])) continue
-      const visible = next >= count && holds[hold].sees[Math.floor(next / count)]
-      const over = full ? next < count && !lines[next].some(s => spins[spin].includes(s))
-        : visible && wanted.some(i => lines[next][i] === incoming)
-      // The top is for full lines. Nothing joins out of sight.
-      if (!over && ((next < count && at >= count) || (!full && !visible && lines[next].includes(incoming)))) continue
+      const { out } = holds[hold], inFront = Math.floor(out[next] / count) === 2
+      const upright = () => Math.floor(out[at] / count) === 2 && out[lines[at][0]] % n === out[at] % n
+      const over = full ? next < count && upright() && !lines[next].some(s => spins[spin].includes(s))
+        : inFront && wanted.some(i => lines[next][i] === incoming)
+      // The top is for full lines. Nothing joins anywhere but in front.
+      if (!over && ((next < count && at >= count) || (!full && !inFront && lines[next].includes(incoming)))) continue
       if (!over && seen.has(((next * 6 * count + incoming) * 4 + spin) * 8 + hold)) continue
-      ;(queue[cost + turn.effort] ??= []).push({ hold, at: next, piece: incoming, spin, path: [...path, turn], over })
+      ;(queue[cost + turn.effort + (over && !full && next !== at ? 10 : 0)] ??= []).push({ hold, at: next, piece: incoming, spin, path: [...path, turn], over })
     }
   }
 }
@@ -120,7 +122,7 @@ function nextLine(state: string, n: Big, done: number[], start: number) {
     let pieces = whites, top = done, effort = 0, hold = start
     const path: Turn[] = []
     do {
-      const add = join(lines, turns, hold, count, anchor, pieces, top, limit - effort)
+      const add = join(n, path, lines, turns, hold, count, anchor, pieces, top, limit - effort)
       if (!add) return
       effort += add.cost
       hold = add.hold
@@ -146,6 +148,7 @@ export type WhiteStep = {
   column: number[], target: number[], focus: number[], goal: Goal | 'grip', side: number
   part: number // which line
   first?: number // turn of the first line
+  slide?: 1 | 2 // the two turns of a slide
   pieces?: number[] // all pieces of the line, where it begins
 }
 
@@ -178,9 +181,7 @@ function describe(n: Big, column: number[], path: Turn[], part: number) {
       const span = before.indexOf(joined.at(-1)!) - before.indexOf(joined[0]) + 1
       goal = span > joined.length ? 'gap' : joined.length === 2 ? 'pair' : 'extend'
     }
-    const held = (slots: number[]) => slots.map(s => out[s])
-    // White on the right: mark where the line grows instead of its goal.
-    const place = held(out[count >> 1] < count ? target : line)
+    const held = (slots: number[]) => slots.map(s => out[s]), place = held(target)
     steps.unshift({
       column: place, target: place, focus: held(focus), goal, part, pieces: held(before),
       side: Math.floor(out[adding ? after[middle] : focus[0]] / count),
@@ -195,6 +196,7 @@ export function whiteCenter(start: string, n: Big) {
   const moves = first.moves.slice(), states = first.states.slice()
   const column = Array.from({ length: n - 2 }, (_, i) => (i + 1) * n + (n >> 1))
   const steps: WhiteStep[] = first.moves.map((move, i) => ({
+    slide: first.slides[i],
     column, target: column, focus: first.focus[i], goal: move[0] === 'y' ? 'grip' : 'first', side: 0,
     part: 1, first: i, pieces: i ? undefined : first.marks[0],
   }))
@@ -209,8 +211,9 @@ export function whiteCenter(start: string, n: Big) {
     if (!next) throw Error('No way to extend the white center')
     const part = done.length / (n - 2) + 1
     done = next.done
-    const told = describe(n, next.column, next.path, part)
-    for (const [i, turn] of next.path.entries()) {
+    const path = topFirst(next.path, (a, b) => a.hold === b.hold)
+    const told = describe(n, next.column, path, part)
+    for (const [i, turn] of path.entries()) {
       const { pieces, ...rest } = told[i], step: WhiteStep = rest
       if (turn.hold !== hold) {
         const now = states.at(-1)!, then = turnBig(frame, ...turns[turn.hold].grip)
@@ -228,14 +231,15 @@ export function whiteCenter(start: string, n: Big) {
           steps.push({ ...step, focus: at(step.focus), goal: 'grip', pieces: i ? undefined : at(pieces!) })
         }
       } else if (!i) step.pieces = pieces
-      frame = turnBig(frame, ...turns[hold].grip, turn.move, ...turns[hold].grip.slice().reverse().map(inverseOf))
-      moves.push(turn.move)
-      states.push(turnBig(states.at(-1)!, turn.move))
-      steps.push(step)
+      frame = turnBig(frame, ...turns[hold].grip, ...turn.moves, ...turns[hold].grip.slice().reverse().map(inverseOf))
+      moves.push(...turn.moves)
+      states.push(...traceBig(states.at(-1)!, turn.moves).slice(1))
+      if (turn.moves.length === 1) steps.push(step)
+      else steps.push({ ...step, slide: 1 }, { ...step, slide: 2, pieces: undefined, focus: step.focus.map(s => goes(n, turn.moves[0])[s]) })
     }
   }
-  const spun = [...first.rotation, ...first.moves.filter(m => m[0] === 'y')]
-  const result = turnBig(frame, ...spun.reverse().map(inverseOf))
+  // Slides may have carried the middles around.
+  const now = states.at(-1)!, result = turnBig(now, ...regrip(now, 'U', 'F'))
   return { start, n, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), first, steps, moves, states, result }
 }
 

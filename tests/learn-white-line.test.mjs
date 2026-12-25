@@ -5,7 +5,7 @@ import { runnerImport } from 'vite'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport(file, { configFile: false })).module
 const { whiteLine } = await load('./src/learn/white-line.ts')
-const { checkable, rivals } = await load('./src/learn/big-visibility.ts')
+const { checkable, rivals, steady } = await load('./src/learn/big-visibility.ts')
 const { randomTurns } = await load('./src/shuffle.ts')
 const { turnBig } = await load('./src/big-moves.ts')
 
@@ -29,7 +29,7 @@ for (const n of [5, 7]) {
       total += moves.length
       max = Math.max(max, moves.length)
       assert.equal(hold, 'U' + states[0][2 * n * n + middle])
-      assert.ok(moves.every(m => /^(y|3?[RL]w|[RLUF])['2]?$/.test(m)), moves.join(' '))
+      assert.ok(moves.every(m => /^(y|3?[RL]w|[RLUF]|[3-6]?Uw)['2]?$/.test(m)), moves.join(' '))
       for (const [i, at] of states.entries()) {
         assert.ok(marks[i].every(s => at[s] === 'U'))
         assert.equal(at[middle], 'U')
@@ -37,7 +37,7 @@ for (const n of [5, 7]) {
           assert.equal(at, turnBig(states[i - 1], moves[i - 1]))
           if (moves[i - 1][0] === 'y') continue
           const others = rivals(n, states[i - 1], moves[i - 1])
-          assert.ok(['U', 'F'].some(face => checkable(face, states[i - 1], at, others)),
+          assert.ok(['U', 'F'].some(face => checkable(face, states[i - 1], steady(at, states[i - 1]), others)),
             `cube ${k}, turn ${i} needs a hidden side`)
           const onTop = s => s < n * n
           if (n === 5) assert.ok(marks[i].filter(onTop).length >= marks[i - 1].filter(onTop).length)
