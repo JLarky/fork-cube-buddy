@@ -40,6 +40,7 @@ main:has(.learn) { justify-content:start }
 
 .learn .learn-live { position:absolute; top:0; right:0; display:flex }
 .learn .learn-live .btn { color:var(--muted); padding-inline:8px; gap:5px }
+.learn .learn-live [data-action=learn-change] span { display:none }
 .learn .learn-live [aria-pressed=true] { color:#78d2b4 }
 .learn .live-panel {
   position:absolute; right:calc(50% + min(41svh,460px)/2 + 18px);
@@ -190,4 +191,10 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .work.white-line .plan { font-size:14px; word-spacing:.2em }
   .white-line .line-steps span { padding-block:4px }
   .white-line .live-window { width:min(100%,19svh); margin:auto }
+}
+
+/* The steps sit between Back and the links on the right. */
+@media (min-width:821px) {
+  .work.learn .learn-live + .lesson-steps { margin-left:100px; margin-right:245px }
+  .work.learn.complete .learn-live + .lesson-steps { margin-right:190px }
 }

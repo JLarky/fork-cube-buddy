@@ -438,15 +438,18 @@ export class Learn {
       // The camera isn't needed at the end, except to look for another cube.
       if (done && !this.live?.scanning) this.stopLive()
       else if (liveOn() && !document.hidden) this.startLive()
+      const fresh = done && !this.cube.made.length
+      const change = t('Edit starting cube', 'Würfel ändern')
       const toggle = `<div class="learn-live">
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
-        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}</div>`
+        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
+        ${fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')} <span>${change}</span></button>`}</div>`
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
         ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live)}
-        ${done && !this.cube.made.length ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
-          : btn('learn-change', t('Edit starting cube', 'Würfel ändern'), 'Pencil', 'link')}
+        ${fresh ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
+          : ''}
         <dialog class="letter-key">
           <h3>How to read turns</h3>
           <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
