@@ -1,0 +1,441 @@
+namespace assemble
+
+const COLORS: [[u8; 3]; 6] = [
+    [247, 241, 238],
+    [225, 21, 28],
+    [5, 194, 110],
+    [252, 216, 39],
+    [251, 114, 13],
+    [22, 101, 236]
+]
+
+fn face_of(letter: u8) -> u64 {
+    cube.face_index(letter) ?? 0
+}
+
+fn samples_of(state: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..state.len() {
+        let c = COLORS[face_of(state[i])]
+        out.push(c[0])
+        out.push(c[1])
+        out.push(c[2])
+    }
+    out
+}
+
+fn classify_scan(scan: [u8]) -> Vec<u8> {
+    let a = assemble(scan, b"BUUFUU")
+    if a.alternatives == 1 { a.state } else { [] }
+}
+
+fn text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+test "recover borderline red orange even if counts match" {
+    let scan = samples_of(cube.SOLVED)
+    scan[9 * 3] = 232u8
+    scan[9 * 3 + 1] = 63u8
+    scan[9 * 3 + 2] = 13u8
+    scan[36 * 3] = 232u8
+    scan[36 * 3 + 1] = 54u8
+    scan[36 * 3 + 2] = 13u8
+    assert json.same(classify_scan(scan.view_of()).view_of(), cube.SOLVED)
+}
+
+test "two equally plausible legal states are rejected" {
+    let scan = samples_of(cube.SOLVED)
+    let spots: [u64; 4] = [10, 37, 16, 43]
+    for k: u64 in 0..4 {
+        let i = spots[k]
+        scan[i * 3] = 232u8
+        scan[i * 3 + 1] = 58u8
+        scan[i * 3 + 2] = 13u8
+    }
+    assert classify_scan(scan.view_of()).len() == 0
+}
+
+test "refuse weak or impossible scans" {
+    assert classify_scan([]).len() == 0
+    let grey: Vec<u8> = []
+    for _: u64 in 0..54 {
+        grey.push(240u8)
+        grey.push(240u8)
+        grey.push(240u8)
+    }
+    assert classify_scan(grey.view_of()).len() == 0
+    let scan = samples_of(cube.SOLVED)
+    for c: u64 in 0..3 {
+        let tmp = scan[7 * 3 + c]
+        scan[7 * 3 + c] = scan[19 * 3 + c]
+        scan[19 * 3 + c] = tmp
+    }
+    assert classify_scan(scan.view_of()).len() == 0
+    for c: u64 in 0..3 {
+        let tmp = scan[7 * 3 + c]
+        scan[7 * 3 + c] = scan[19 * 3 + c]
+        scan[19 * 3 + c] = tmp
+    }
+    scan[0] = 214u8
+    scan[1] = 0u8
+    scan[2] = 240u8
+    assert classify_scan(scan.view_of()).len() == 0
+    scan[0] = COLORS[0][0]
+    scan[1] = COLORS[0][1]
+    scan[2] = COLORS[0][2]
+    scan[13 * 3] = COLORS[4][0]
+    scan[13 * 3 + 1] = COLORS[4][1]
+    scan[13 * 3 + 2] = COLORS[4][2]
+    assert classify_scan(scan.view_of()).len() == 0
+}
+
+test "classify exposure and red wraparound" {
+    let solved: Vec<u8> = []
+    for i: u64 in 0..54 { solved.push(cube.SOLVED[i]) }
+    let moves: Vec<u8> = []
+    moves.push_bytes(b"R U F2 L' B D' B2 R F U")
+    let state = cube.apply(solved, moves)
+    let scan = samples_of(state.view_of())
+    for i: u64 in 0..54 {
+        let v = 0.6f32 + (i / 9).to_f32() * 0.08f32
+        scan[i * 3] = (scan[i * 3].to_f32() * v).to_u8()
+        scan[i * 3 + 1] = (scan[i * 3 + 1].to_f32() * v).to_u8()
+        scan[i * 3 + 2] = (scan[i * 3 + 2].to_f32() * v).to_u8()
+        scan[i * 3 + 1] = scan[i * 3 + 1] + ((i % 7) * 2).to_u8()
+    }
+    assert json.same(classify_scan(scan.view_of()).view_of(), state.view_of())
+}
+
+test "hungarian finds the cheapest matching" {
+    let cost: Vec<Vec<f32>> = [[4.0f32, 1.0f32, 3.0f32], [2.0f32, 0.0f32, 5.0f32], [3.0f32, 2.0f32, 2.0f32]]
+    let got = assemble_big.hungarian(cost)
+    assert got.len() == 3
+    assert got[0] == 1 && got[1] == 0 && got[2] == 2
+}
+
+test "assemble_n refuses n greater than 9" {
+    let input: Vec<u8> = Vec.filled(64, 0u8)
+    let out: Vec<u8> = []
+    assemble_big.assemble_n(input.view_of(), 10, mut out)
+    assert text(out) == "null"
+}
+
+test "solved 3x3 photos assemble uniquely" {
+    let scan = samples_of(cube.SOLVED)
+    let a = assemble(scan.view_of(), b"??????")
+    assert a.alternatives == 1
+    assert json.same(a.state.view_of(), cube.SOLVED)
+}
+
+test "color ties are uncertain rather than loose" {
+    let scan = samples_of(cube.SOLVED)
+    let spots: [u64; 4] = [10, 37, 16, 43]
+    for k: u64 in 0..4 {
+        let i = spots[k]
+        scan[i * 3] = 232u8
+        scan[i * 3 + 1] = 58u8
+        scan[i * 3 + 2] = 13u8
+    }
+    let a = assemble(scan.view_of(), b"BUUFUU")
+    assert a.alternatives == 2
+    assert text(a.uncertain) == "RL"
+    assert a.seam.len() == 0 && a.loose.len() == 0
+}
+
+const TEST_ROLLS: [u8; 6] = [1u8, 3u8, 0u8, 3u8, 2u8, 1u8]
+
+fn photos_test(state: [u8], rolls: [u8; 6], palette: [[u8; 3]; 6]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(162, 0u8)
+    for i: u64 in 0..54 {
+        let x = i % 3
+        let y = i % 9 / 3
+        for _: u64 in 0..rolls[i / 9].to_u64() {
+            let old = x
+            x = y
+            y = 2 - old
+        }
+        let c = palette[face_of(state[i])]
+        let j = (i / 9 * 9 + y * 3 + x) * 3
+        for k: u64 in 0..3 { out[j + k] = c[k] }
+    }
+    out
+}
+
+fn test_state(moves: [u8]) -> Vec<u8> {
+    let state: Vec<u8> = []
+    let m: Vec<u8> = []
+    state.push_bytes(cube.SOLVED)
+    m.push_bytes(moves)
+    cube.apply(state, m)
+}
+
+fn assert_rolls(actual: [u8; 6], expected: [u8; 6]) {
+    for i: u64 in 0..6 { assert actual[i] == expected[i] }
+}
+
+test "indistinguishable centers only produce drafts" {
+    let pairs: [[[u8; 3]; 2]; 3] = [[[245u8,85u8,154u8],[245u8,85u8,154u8]],[[255u8,0u8,5u8],[40u8,1u8,0u8]],[[245u8,245u8,245u8],[151u8,125u8,134u8]]]
+    for i: u64 in 0..3 {
+        let palette = COLORS
+        palette[1] = [139u8,34u8,210u8]
+        palette[0] = pairs[i][0]
+        palette[5] = pairs[i][1]
+        let scan = photos_test(cube.SOLVED, [0u8; 6], palette)
+        let a = assemble(scan.view_of(), b"BUUFUU")
+        assert a.alternatives == 0
+        assert text(a.uncertain) == "UB"
+    }
+}
+
+test "dark logo is not a neutral reference" {
+    let palette = COLORS
+    palette[0] = COLORS[3]
+    palette[3] = COLORS[0]
+    let scan = photos_test(cube.SOLVED, [0u8; 6], palette)
+    for k: u64 in 0..3 { scan[(3 * 9 + 4) * 3 + k] = 62u8 }
+    let a = assemble(scan.view_of(), b"BUUFUU")
+    assert a.alternatives == 0
+    assert text(a.uncertain) == "D"
+}
+
+test "symmetry and partial hints" {
+    let solved = photos_test(cube.SOLVED, TEST_ROLLS, COLORS)
+    assert assemble(solved.view_of(), b"??????").alternatives == 1
+    assert_rolls(assemble(solved.view_of(), b"RFULDL").rotations, TEST_ROLLS)
+    let state = test_state(b"R")
+    let scan = photos_test(state.view_of(), TEST_ROLLS, COLORS)
+    let a = assemble(scan.view_of(), b"??????")
+    assert a.alternatives == 2
+    assert text(a.loose) == "UFDB"
+    assert a.uncertain.len() == 0 && a.seam.len() == 2
+    assert cube.valid(a.state.view_of())
+    let b = assemble(scan.view_of(), b"R?????")
+    assert b.alternatives == 1 && json.same(b.state.view_of(), state.view_of())
+    assert b.uncertain.len() == 0
+}
+
+test "noisy scrambles" {
+    let moves: Vec<Vec<u8>> = [b"R U F2 L' B D' B2 R F U".to_vec(), b"U2 L B D R' F U B' D' R F2 D U2".to_vec(), b"B L F2 D2 U' R F2 R U".to_vec()]
+    for m: u64 in 0..moves.len() {
+        let state = test_state(moves[m].view_of())
+        let scan = photos_test(state.view_of(), TEST_ROLLS, COLORS)
+        for i: u64 in 0..54 {
+            let light = 0.6f32 + (i / 9).to_f32() * 0.07f32
+            for k: u64 in 0..3 { scan[i * 3 + k] = (scan[i * 3 + k].to_f32() * light).to_u8() }
+            scan[i * 3 + 1] = scan[i * 3 + 1] + ((i % 7) * 2).to_u8()
+        }
+        for h: u64 in 0..2 {
+            let hint = if h == 0 { b"??????" } else { b"RFULDL" }
+            let a = assemble(scan.view_of(), hint)
+            assert a.alternatives == 1 && json.same(a.state.view_of(), state.view_of())
+            assert_rolls(a.rotations, TEST_ROLLS)
+            assert a.uncertain.len() == 0
+        }
+    }
+}
+
+test "refuse wrong sizes" {
+    let a: Vec<u8> = Vec.filled(54 * 3, 0u8)
+    let b: Vec<u8> = Vec.filled(96 * 3, 0u8)
+    assert assemble_big.assemble_big(5, a.view_of(), b"??????").alternatives == 0
+    assert assemble_big.assemble_big(4, b.view_of(), b"??????").alternatives == 0
+}
+
+test "measured palettes in spatial order" {
+    let state = test_state(b"R U F2 L' B D' B2 R F U")
+    let palettes: [[[u8; 3]; 6]; 4] = [
+        [COLORS[0], [245u8,82u8,164u8], COLORS[2], COLORS[3], COLORS[4], COLORS[5]],
+        [COLORS[0], COLORS[1], COLORS[2], COLORS[3], [245u8,82u8,164u8], [139u8,34u8,210u8]],
+        [[139u8,34u8,210u8], COLORS[5], COLORS[4], [245u8,82u8,164u8], COLORS[2], COLORS[0]],
+        [COLORS[1], [245u8,157u8,157u8], [10u8,178u8,183u8], [139u8,34u8,210u8], COLORS[3], COLORS[5]]
+    ]
+    for p: u64 in 0..4 {
+        let scan = photos_test(state.view_of(), TEST_ROLLS, palettes[p])
+        for i: u64 in 0..54 {
+            let light = 0.6f32 + (i / 9).to_f32() * 0.07f32
+            for k: u64 in 0..3 { scan[i * 3 + k] = (scan[i * 3 + k].to_f32() * light).to_u8() }
+            scan[i * 3 + i % 3] = scan[i * 3 + i % 3] + (i % 7).to_u8()
+        }
+        let a = assemble(scan.view_of(), b"??????")
+        assert a.alternatives == 1 && json.same(a.state.view_of(), state.view_of())
+        assert_rolls(a.rotations, TEST_ROLLS)
+        assert a.uncertain.len() == 0
+    }
+}
+
+test "broad color uncertainty never forces a unique answer" {
+    let state = test_state(b"R U F2 L' B D' B2 R F U")
+    let scan = photos_test(state.view_of(), TEST_ROLLS, COLORS)
+    for i: u64 in 0..54 {
+        let red = scan[i * 3] == COLORS[1][0] && scan[i * 3 + 1] == COLORS[1][1] && scan[i * 3 + 2] == COLORS[1][2]
+        let orange = scan[i * 3] == COLORS[4][0] && scan[i * 3 + 1] == COLORS[4][1] && scan[i * 3 + 2] == COLORS[4][2]
+        if i % 9 != 4 && (red || orange) {
+            scan[i * 3] = 232u8; scan[i * 3 + 1] = 58u8; scan[i * 3 + 2] = 13u8
+        }
+    }
+    let a = assemble(scan.view_of(), b"??????")
+    assert a.alternatives != 1 && a.uncertain.len() > 0
+    for i: u64 in 0..54 {
+        if i % 9 != 4 { scan[i * 3] = 232u8; scan[i * 3 + 1] = 58u8; scan[i * 3 + 2] = 13u8 }
+    }
+    assert assemble(scan.view_of(), b"??????").alternatives == 0
+}
+
+test "invalid inputs only produce drafts" {
+    let scan = photos_test(cube.SOLVED, [0u8; 6], COLORS)
+    for k: u64 in 0..3 { let t = scan[7 * 3 + k]; scan[7 * 3 + k] = scan[19 * 3 + k]; scan[19 * 3 + k] = t }
+    let grey: Vec<u8> = Vec.filled(162, 240u8)
+    let black: Vec<u8> = Vec.filled(162, 0u8)
+    for i: u64 in 0..5 {
+        let pixels = if i == 0 { scan.view_of() } else if i == 1 { scan.view_of()[0..159] } else if i == 2 { scan.view_of()[0..0] } else if i == 3 { grey.view_of() } else { black.view_of() }
+        let a = assemble(pixels, b"??????")
+        assert a.state.len() == 54 && a.alternatives == 0 && a.uncertain.len() > 0
+    }
+    for k: u64 in 0..3 { let t = scan[7 * 3 + k]; scan[7 * 3 + k] = scan[19 * 3 + k]; scan[19 * 3 + k] = t }
+    scan[21 * 3] = 214u8; scan[21 * 3 + 1] = 0u8; scan[21 * 3 + 2] = 240u8
+    let a = assemble(scan.view_of(), b"??????")
+    assert a.alternatives == 0 && text(a.uncertain) == "F"
+    let state = test_state(b"R U F2 L' B D' B2 R F U")
+    let photos = photos_test(state.view_of(), TEST_ROLLS, COLORS)
+    for i: u64 in 0..2 {
+        let hint = if i == 0 { b"U?????" } else { b"B?????" }
+        let result = assemble(photos.view_of(), hint)
+        assert result.alternatives == 0
+        let has_u = false
+        for j: u64 in 0..result.uncertain.len() { if result.uncertain[j] == 85u8 { has_u = true } }
+        assert has_u
+    }
+}
+
+test "red orange swaps and real color ties" {
+    let state = test_state(b"R U F2 L' B D' B2 R F U")
+    let scan = photos_test(state.view_of(), TEST_ROLLS, COLORS)
+    for c: u64 in 0..2 {
+        let color = if c == 0 { COLORS[1] } else { COLORS[4] }
+        for i: u64 in 0..54 {
+            if i % 9 != 4 && scan[i * 3] == color[0] && scan[i * 3 + 1] == color[1] && scan[i * 3 + 2] == color[2] {
+                scan[i * 3] = 232u8
+                scan[i * 3 + 1] = if c == 0 { 63u8 } else { 54u8 }
+                scan[i * 3 + 2] = 13u8
+                break
+            }
+        }
+    }
+    let a = assemble(scan.view_of(), b"??????")
+    assert json.same(a.state.view_of(), state.view_of()) && a.alternatives == 1
+    assert_rolls(a.rotations, TEST_ROLLS)
+    let tied = photos_test(cube.SOLVED, [0u8; 6], COLORS)
+    let spots: [u64; 4] = [10, 37, 16, 43]
+    for k: u64 in 0..4 { let i = spots[k]; tied[i * 3] = 232u8; tied[i * 3 + 1] = 58u8; tied[i * 3 + 2] = 13u8 }
+    let b = assemble(tied.view_of(), b"BUUFUU")
+    assert b.alternatives == 2 && text(b.uncertain) == "RL"
+    assert b.seam.len() == 0 && b.loose.len() == 0
+}
+
+fn big_scramble_test(n: u64) -> Vec<u8> {
+    let cube_n = big.Big.new(n)
+    let moves: [u8] = if n == 5 { b"Uw2 L Lw' Fw2 D2 Rw' D2 Bw2 F2 R' Lw2 F Fw2 Rw' Uw' D2 F' Fw' Uw2 R Bw' B Fw R2 U'" } else { b"3Fw R' B Rw' R' 3Fw2 Lw L' D2 B Bw2 3Rw2 Rw2 Dw' 3Fw Bw' 3Fw Fw2 3Dw' 3Rw' B' 3Rw' Fw'" }
+    cube_n.apply_moves(cube_n.solved(), moves.to_vec()).unwrap_or([])
+}
+
+fn big_photos_test(n: u64, state: [u8], rolls: [u8; 6]) -> Vec<u8> {
+    let nn = n * n
+    let out: Vec<u8> = Vec.filled(6 * nn * 3, 0u8)
+    for i: u64 in 0..state.len() {
+        let x = i % n
+        let y = i % nn / n
+        for _: u64 in 0..rolls[i / nn].to_u64() { let old = x; x = y; y = n - 1 - old }
+        let j = (i / nn * nn + y * n + x) * 3
+        let color = COLORS[face_of(state[i])]
+        for k: u64 in 0..3 { out[j + k] = color[k] }
+    }
+    out
+}
+
+test "scrambled fives and sevens" {
+    for n in [5u64, 7u64] {
+        let state = big_scramble_test(n)
+        let scan = big_photos_test(n, state.view_of(), TEST_ROLLS)
+        for i: u64 in 0..6 * n * n {
+            let light = 0.62f32 + (i / (n * n)).to_f32() * 0.07f32
+            for k: u64 in 0..3 { scan[i * 3 + k] = (scan[i * 3 + k].to_f32() * light).to_u8() }
+            let j = i * 3 + i % 3
+            let v = scan[j].to_u64() + i % 7
+            scan[j] = (if v > 255 { 255 } else { v }).to_u8()
+        }
+        let a = assemble_big.assemble_big(n, scan.view_of(), b"??????")
+        assert a.alternatives == 1 && json.same(a.state.view_of(), state.view_of())
+        assert_rolls(a.rotations, TEST_ROLLS)
+        assert a.uncertain.len() == 0
+    }
+}
+
+test "orbit rules fix misread inner stickers" {
+    for n in [5u64, 7u64] {
+        let cube_n = big.Big.new(n)
+        let state = big_scramble_test(n)
+        let scan = big_photos_test(n, state.view_of(), [0u8; 6])
+        let center: u64 = 0
+        let wing: u64 = 0
+        for f: u64 in 0..6 { let i = cube_n.at(f, 1, 1); if state[i] == 82u8 || state[i] == 76u8 { center = i; break } }
+        for f: u64 in 0..6 { let i = cube_n.at(f, 0, 1); if state[i] == 82u8 || state[i] == 76u8 { wing = i; break } }
+        for i in [center, wing] { scan[i * 3] = 238u8; scan[i * 3 + 1] = 68u8; scan[i * 3 + 2] = 20u8 }
+        let a = assemble_big.assemble_big(n, scan.view_of(), b"??????")
+        assert json.same(a.state.view_of(), state.view_of())
+        let scan = big_photos_test(n, state.view_of(), [0u8; 6])
+        let i = cube_n.at(2, 1, 2)
+        let wrong = if state[i] != 82u8 { 1 } else { 2 }
+        for k: u64 in 0..3 { scan[i * 3 + k] = COLORS[wrong][k] }
+        let b = assemble_big.assemble_big(n, scan.view_of(), b"??????")
+        let has_f = false
+        for k: u64 in 0..b.uncertain.len() { if b.uncertain[k] == 70u8 { has_f = true } }
+        assert has_f
+    }
+}
+
+test "a striped cube needs its edges" {
+    let rows: Vec<Vec<u8>> = [b"RW GW RW GW RW GW RW".to_vec(), b"YR BR YR BR YR GO YR".to_vec(), b"GO WB GO YG GO YG GO".to_vec(), b"OY BY OY BY OY BY OY".to_vec(), b"WO BR WO GO WO GO WO".to_vec(), b"BR WB BR WB BR YG BR".to_vec()]
+    let turns: [u8; 6] = [1u8, 2u8, 0u8, 2u8, 0u8, 2u8]
+    let pictures: Vec<u8> = []
+    let truth: Vec<u8> = []
+    for f: u64 in 0..6 {
+        let face: Vec<u8> = []
+        for y: u64 in 0..7 {
+            for x: u64 in 0..7 {
+                let c = rows[f][y * 3 + x % 2]
+                let idx = if c == 87u8 { 0 } else if c == 82u8 { 1 } else if c == 71u8 { 2 } else if c == 89u8 { 3 } else if c == 79u8 { 4 } else { 5 }
+                face.push(cube.FACES[idx])
+                for k: u64 in 0..3 { pictures.push(COLORS[idx][k]) }
+            }
+        }
+        for _: u64 in 0..turns[f].to_u64() {
+            let next = face.clone()
+            for i: u64 in 0..49 { face[i] = next[(6 - i % 7) * 7 + i / 7] }
+        }
+        truth.push_bytes(face.view_of())
+    }
+    assert big.problems(truth.clone()).len() == 0
+    let up: Vec<u8> = b"??????".to_vec()
+    let a = assemble_big.assemble_big(7, pictures.view_of(), up.view_of())
+    assert a.alternatives > 10 && a.uncertain.len() == 0 && a.loose.len() > 2 && a.seam.len() == 2
+    let asked: Vec<Vec<u8>> = []
+    while a.alternatives > 1 {
+        for i: u64 in 0..asked.len() { assert !json.same(asked[i].view_of(), a.seam.view_of()) }
+        asked.push(a.seam.clone())
+        for i: u64 in 0..a.seam.len() {
+            let f = face_of(a.seam[i])
+            up[f] = AROUND[f][turns[f].to_u64()]
+        }
+        let next = assemble_big.assemble_big(7, pictures.view_of(), up.view_of())
+        assert next.alternatives < a.alternatives
+        a = move next
+    }
+    assert json.same(a.state.view_of(), truth.view_of())
+    let red: u64 = 0
+    for i: u64 in 0..pictures.len() / 3 {
+        if pictures[i * 3] == COLORS[1][0] && pictures[i * 3 + 1] == COLORS[1][1] && pictures[i * 3 + 2] == COLORS[1][2] { red = i + 2; break }
+    }
+    pictures[red * 3] = 238u8; pictures[red * 3 + 1] = 68u8; pictures[red * 3 + 2] = 20u8
+    assert assemble_big.assemble_big(7, pictures.view_of(), b"??????").alternatives > 1
+}

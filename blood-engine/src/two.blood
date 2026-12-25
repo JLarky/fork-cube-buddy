@@ -1,0 +1,397 @@
+/// The 2x2 solver and cube rotations.
+namespace two
+
+pub const HOME: [u8] = b"UUUURRRRFFFFDDDDLLLLBBBB"
+pub const SOLVED: [u8] = b"UUUURRRRFFFFDDDDLLLLBBBB"
+pub const FACES: [u8] = b"URFDLB"
+pub const SLOTS: [[u64; 3]; 8] = [
+    [3, 4, 9], [1, 20, 5], [0, 16, 21], [2, 8, 17],
+    [13, 11, 6], [15, 7, 22], [14, 23, 18], [12, 19, 10],
+]
+const STRIPS: [[[u64; 2]; 4]; 6] = [
+    [[8, 9], [16, 17], [20, 21], [4, 5]],
+    [[1, 3], [22, 20], [13, 15], [9, 11]],
+    [[2, 3], [4, 6], [13, 12], [19, 17]],
+    [[10, 11], [6, 7], [22, 23], [18, 19]],
+    [[0, 2], [8, 10], [12, 14], [23, 21]],
+    [[0, 1], [18, 16], [15, 14], [5, 7]],
+]
+const RING: [u64; 4] = [0, 1, 3, 2]
+const DBL: u64 = 6
+const FREE: [u64; 7] = [0, 1, 2, 3, 4, 5, 7]
+const PERMS: u64 = 5040
+const TWISTS: u64 = 729
+const STATES: u64 = 3674160
+const MOVE_NAMES: [[u8; 2]; 9] = [
+    [85u8, 0u8], [85u8, 50u8], [85u8, 39u8],
+    [82u8, 0u8], [82u8, 50u8], [82u8, 39u8],
+    [70u8, 0u8], [70u8, 50u8], [70u8, 39u8],
+]
+
+@derive(Copy)
+pub struct Cube { at: [u8; 24] }
+
+@derive(Copy)
+pub struct Cubies { perm: [u8; 8], twist: [u8; 8] }
+
+fn turn(mut cube: Cube, face: u64, steps: u64) {
+    let old = cube
+    for i in 0..4 {
+        let dest = (i + steps) % 4
+        cube.at[face * 4 + RING[dest]] = old.at[face * 4 + RING[i]]
+        cube.at[STRIPS[face][dest][0]] = old.at[STRIPS[face][i][0]]
+        cube.at[STRIPS[face][dest][1]] = old.at[STRIPS[face][i][1]]
+    }
+}
+
+fn parse(s: [u8]) -> Option<Cube> {
+    if s.len() != 24 { return .None }
+    let c = Cube { at: [0u8; 24] }
+    for i in 0..24 {
+        if s[i] > 127u8 { return .None }
+        c.at[i] = s[i]
+    }
+    .Some(c)
+}
+
+fn cube_bytes(cube: Cube) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..24 { out.push_byte(cube.at[i]) }
+    out
+}
+
+fn same(a: Cube, b: Cube) -> bool {
+    for i in 0..24 { if a.at[i] != b.at[i] { return false } }
+    true
+}
+
+fn face_index(name: u8) -> Option<u64> {
+    for i in 0..6 { if FACES[i] == name { return .Some(i) } }
+    .None
+}
+
+fn token(mut cube: Cube, mv: [u8]) {
+    let name: u8 = 0
+    let steps: u64 = 0
+    if mv.len() == 1 { name = mv[0]; steps = 1 }
+    else if mv.len() == 2 && mv[1] == 50u8 { name = mv[0]; steps = 2 }
+    else if mv.len() == 2 && mv[1] == 39u8 { name = mv[0]; steps = 3 }
+    else { return }
+    if name == 120u8 {
+        turn(mut cube, 1, steps)
+        turn(mut cube, 4, 4 - steps)
+    } else if name == 121u8 {
+        turn(mut cube, 0, steps)
+        turn(mut cube, 3, 4 - steps)
+    } else if name == 122u8 {
+        turn(mut cube, 2, steps)
+        turn(mut cube, 5, 4 - steps)
+    } else if face_index(name) is .Some(f) {
+        turn(mut cube, f, steps)
+    }
+}
+
+pub fn apply(state: [u8], moves: [u8]) -> Vec<u8> {
+    let .Some(held) = parse(state) else { return cube.copy_bytes(state) }
+    for mv in cube.split_ws(moves) { token(mut held, mv.view_of()) }
+    cube_bytes(held)
+}
+
+fn contains_cube(all: Vec<Cube>, next: Cube) -> bool {
+    for c in all { if same(c, next) { return true } }
+    false
+}
+
+fn contains_bytes(all: Vec<Vec<u8>>, next: [u8]) -> bool {
+    for c in all { if json.same(c.view_of(), next) { return true } }
+    false
+}
+
+pub fn rotations(state: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = [cube.copy_bytes(state)]
+    let i: u64 = 0
+    while i < out.len() {
+        let x = apply(out[i].view_of(), b"x")
+        if !contains_bytes(out, x.view_of()) { out.push(move x) }
+        let y = apply(out[i].view_of(), b"y")
+        if !contains_bytes(out, y.view_of()) { out.push(move y) }
+        i += 1
+    }
+    out
+}
+
+fn rotation_cubes(goal: Cube) -> Vec<Cube> {
+    let all: Vec<Cube> = [goal]
+    let i: u64 = 0
+    while i < all.len() {
+        let x = all[i]
+        turn(mut x, 1, 1)
+        turn(mut x, 4, 3)
+        if !contains_cube(all, x) { all.push(x) }
+        let y = all[i]
+        turn(mut y, 0, 1)
+        turn(mut y, 3, 3)
+        if !contains_cube(all, y) { all.push(y) }
+        i += 1
+    }
+    all
+}
+
+fn read(cube: Cube) -> Option<Cubies> {
+    let out = Cubies { perm: [0u8; 8], twist: [0u8; 8] }
+    let seen: u8 = 0
+    let sum: u64 = 0
+    for slot in 0..8 {
+        let t: u64 = 0
+        while t < 3 {
+            let c = cube.at[SLOTS[slot][t]]
+            if c == 85u8 || c == 68u8 { break }
+            t += 1
+        }
+        if t == 3 { return .None }
+        let piece: u64 = 8
+        for p in 0..8 {
+            let ok = true
+            for k in 0..3 {
+                if cube.at[SLOTS[slot][(t + k) % 3]] != HOME[SLOTS[p][k]] { ok = false }
+            }
+            if ok { piece = p; break }
+        }
+        if piece == 8 { return .None }
+        if seen & (1u8 << piece.to_u8()) != 0 { return .None }
+        seen = seen | (1u8 << piece.to_u8())
+        out.perm[slot] = piece.to_u8()
+        out.twist[slot] = t.to_u8()
+        sum += t
+    }
+    if sum % 3 != 0 { return .None }
+    .Some(out)
+}
+
+fn then(a: Cubies, m: Cubies) -> Cubies {
+    let out = a
+    for i in 0..8 {
+        let from = m.perm[i].to_u64()
+        out.perm[i] = a.perm[from]
+        out.twist[i] = (a.twist[from] + m.twist[i]) % 3u8
+    }
+    out
+}
+
+fn encode(c: Cubies) -> u64 {
+    let perm: u64 = 0
+    for i in 0..7 {
+        let smaller: u64 = 0
+        for j in (i + 1)..7 {
+            if c.perm[FREE[j]] < c.perm[FREE[i]] { smaller += 1 }
+        }
+        perm = perm * (7 - i) + smaller
+    }
+    let twist: u64 = 0
+    for i in 0..6 { twist = twist * 3 + c.twist[i].to_u64() }
+    perm * TWISTS + twist
+}
+
+fn decode(index: u64) -> Cubies {
+    let perm = index / TWISTS
+    let twist = index % TWISTS
+    let digits: [u64; 7] = [0u64; 7]
+    for n in 1..8 {
+        digits[7 - n] = perm % n
+        perm = perm / n
+    }
+    let c = Cubies { perm: [6u8; 8], twist: [0u8; 8] }
+    let used: [bool; 7] = [false; 7]
+    for i in 0..7 {
+        let skip = digits[i]
+        for p in 0..7 {
+            if used[p] { continue }
+            if skip == 0 {
+                used[p] = true
+                c.perm[FREE[i]] = FREE[p].to_u8()
+                break
+            }
+            skip -= 1
+        }
+    }
+    let sum: u64 = 0
+    for n in 1..7 {
+        c.twist[6 - n] = (twist % 3).to_u8()
+        sum += twist % 3
+        twist = twist / 3
+    }
+    c.twist[7] = ((3 - sum % 3) % 3).to_u8()
+    c
+}
+
+fn move_cubies() -> [Cubies; 9] {
+    let out: [Cubies; 9] = [Cubies { perm: [0u8; 8], twist: [0u8; 8] }; 9]
+    for m in 0..9 {
+        let c = Cube { at: [0u8; 24] }
+        for i in 0..24 { c.at[i] = HOME[i] }
+        turn(mut c, m / 3, m % 3 + 1)
+        let .Some(x) = read(c) else { assert false; return out }
+        out[m] = x
+    }
+    out
+}
+
+const TWO_HEADER: u64 = 16
+const TWO_READY: u8 = 1
+
+fn two_bytes() -> u64 {
+    TWO_HEADER + STATES + PERMS * 9 * 2 + TWISTS * 9 * 2
+}
+
+fn perm_off() -> u64 { TWO_HEADER + STATES }
+fn twist_off() -> u64 { perm_off() + PERMS * 9 * 2 }
+
+/// Build the distance table into the kept slot once.
+fn table(mut bytes: [u8]) -> [Cubies; 9] {
+    let moves = move_cubies()
+    if bytes[0] == TWO_READY { return moves }
+    for p in 0..PERMS {
+        let c = decode(p * TWISTS)
+        for m in 0..9 {
+            state.set_u16(mut bytes, perm_off() + (p * 9 + m) * 2, (encode(then(c, moves[m])) / TWISTS).to_u16())
+        }
+    }
+    for t in 0..TWISTS {
+        let c = decode(t)
+        for m in 0..9 {
+            state.set_u16(mut bytes, twist_off() + (t * 9 + m) * 2, (encode(then(c, moves[m])) % TWISTS).to_u16())
+        }
+    }
+    for i in 0..STATES { bytes[TWO_HEADER + i] = 255u8 }
+    bytes[TWO_HEADER] = 0u8
+    let depth: u8 = 0
+    let found = true
+    while found {
+        found = false
+        for i in 0..STATES {
+            if bytes[TWO_HEADER + i] != depth { continue }
+            let p = i / TWISTS
+            let t = i % TWISTS
+            for m in 0..9 {
+                let next = state.get_u16(bytes, perm_off() + (p * 9 + m) * 2).to_u64() * TWISTS
+                    + state.get_u16(bytes, twist_off() + (t * 9 + m) * 2).to_u64()
+                if bytes[TWO_HEADER + next] == 255u8 {
+                    bytes[TWO_HEADER + next] = depth + 1u8
+                    found = true
+                }
+            }
+        }
+        depth += 1u8
+    }
+    bytes[0] = TWO_READY
+    moves
+}
+
+fn id(cube: Cube, i: u64) -> [u8; 4] {
+    let out: [u8; 4] = [0u8; 4]
+    for s in 0..8 {
+        if SLOTS[s][0] == i || SLOTS[s][1] == i || SLOTS[s][2] == i {
+            let a = cube.at[SLOTS[s][0]]
+            let b = cube.at[SLOTS[s][1]]
+            let c = cube.at[SLOTS[s][2]]
+            if a > b { let x = a; a = b; b = x }
+            if b > c { let x = b; b = c; c = x }
+            if a > b { let x = a; a = b; b = x }
+            out = [a, b, c, cube.at[i]]
+        }
+    }
+    out
+}
+
+fn same4(a: [u8; 4], b: [u8; 4]) -> bool {
+    a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]
+}
+
+fn relabel(start: Cube, goal: Cube) -> Option<Cube> {
+    let out = Cube { at: [0u8; 24] }
+    for i in 0..24 {
+        let want = id(start, i)
+        let found: u64 = 0
+        for j in 0..24 {
+            if same4(id(goal, j), want) {
+                if found == 0 { out.at[i] = HOME[j] }
+                found += 1
+            }
+        }
+        if found != 1 { return .None }
+    }
+    .Some(out)
+}
+
+fn aligned(start: Cube, goal: Cube) -> Option<Cube> {
+    for g in rotation_cubes(goal) {
+        if g.at[14] == start.at[14] && g.at[23] == start.at[23] && g.at[18] == start.at[18] {
+            return .Some(g)
+        }
+    }
+    .None
+}
+
+fn cubies(start: [u8], goal: [u8]) -> Option<Cubies> {
+    let .Some(s) = parse(start) else { return .None }
+    let .Some(g) = parse(goal) else { return .None }
+    let .Some(held) = aligned(s, g) else { return .None }
+    let .Some(labels) = relabel(s, held) else { return .None }
+    read(labels)
+}
+
+pub fn valid(state: [u8], goal: [u8]) -> bool { cubies(state, goal).is_some() }
+
+fn push_move(mut out: Vec<u8>, m: u64) {
+    if out.len() > 0 { out.push_byte(32u8) }
+    out.push_byte(MOVE_NAMES[m][0])
+    if MOVE_NAMES[m][1] != 0 { out.push_byte(MOVE_NAMES[m][1]) }
+}
+
+fn solve_visit(mut bytes: [u8], mut halves: [u16], mut words: [u32], query: [u8], mut answer: [u8]) -> u64 {
+    let moves = table(mut bytes)
+    let .Some(c0) = cubies(query[0..24], query[24..48]) else { return 0 }
+    let c = c0
+    let out: Vec<u8> = []
+    loop {
+        let d = bytes[TWO_HEADER + encode(c)]
+        if d == 0 {
+            if out.len() > answer.len() { return 0 }
+            for i in 0..out.len() { answer[i] = out[i] }
+            return out.len() + 1
+        }
+        let found = false
+        let next = c
+        for m in 0..9 {
+            let n = then(c, moves[m])
+            if bytes[TWO_HEADER + encode(n)] < d {
+                push_move(mut out, m)
+                next = n
+                found = true
+                break
+            }
+        }
+        if !found { return 0 }
+        c = next
+    }
+}
+
+pub fn solve(start: [u8], goal: [u8]) -> Option<Vec<u8>> needs { state.Slots } {
+    if start.len() != 24 || goal.len() != 24 { return .None }
+    state.ensure(state.TWO, two_bytes())
+    let query: Vec<u8> = []
+    query.push_bytes(start)
+    query.push_bytes(goal)
+    let answer: Vec<u8> = Vec.filled(64, 0u8)
+    let got = state.Slots.lend(state.TWO.to_u32(), solve_visit, query.view_of(), mut answer)
+    if got == 0 { return .None }
+    let out: Vec<u8> = []
+    for i in 0..(got - 1) { out.push_byte(answer[i]) }
+    .Some(out)
+}
+
+test "two codes round trip" {
+    for i: u64 in [0u64, 1u64, 728u64, 729u64, 12345u64, 3674159u64] {
+        assert encode(decode(i)) == i
+    }
+}

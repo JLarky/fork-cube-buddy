@@ -1,0 +1,58 @@
+namespace json
+
+fn text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+test "writer literals and integers" {
+    let out: Vec<u8> = []
+    json.push_null(mut out)
+    out.push_byte(44u8)
+    json.push_bool(mut out, true)
+    out.push_byte(44u8)
+    json.push_bool(mut out, false)
+    out.push_byte(44u8)
+    json.push_u64(mut out, 21u64)
+    out.push_byte(44u8)
+    json.push_i64(mut out, 0i64 - 3i64)
+    assert text(out) == "null,true,false,21,-3"
+}
+
+test "writer escapes a string the way serde_json does" {
+    let out: Vec<u8> = []
+    let s: Vec<u8> = [34u8, 92u8, 10u8, 1u8, 65u8]
+    json.push_str(mut out, s.view_of())
+    assert text(out) == "\"\\\"\\\\\\n\\u0001A\""
+}
+
+test "floats use the std serde_json spelling" {
+    let a: Vec<u8> = []
+    json.push_f64(mut a, 1.0)
+    json.push_f64(mut a, 0.1)
+    json.push_f32(mut a, 0.1f32)
+    assert text(a) == "1.00.10.1"
+    let b: Vec<u8> = []
+    json.push_f64(mut b, 0.0 / 0.0)
+    assert text(b) == "null"
+}
+
+test "parser reads a command array and escapes" {
+    let args = json.parse_strings(b"[\"apply\", \"R U\", \"a\\\"b\\\\c\\n\\u0041\"]")
+    assert args.len() == 3
+    assert json.same(args[0].view_of(), b"apply")
+    assert json.same(args[1].view_of(), b"R U")
+    let want: Vec<u8> = [97u8, 34u8, 98u8, 92u8, 99u8, 10u8, 65u8]
+    assert json.same(args[2].view_of(), want.view_of())
+}
+
+test "parser accepts an empty array and surrounding space" {
+    let args = json.parse_strings(b"  [  ] ")
+    assert args.len() == 0
+}
+
+test "parser reads a surrogate pair" {
+    let args = json.parse_strings(b"[\"\\uD83D\\uDE00\"]")
+    assert args.len() == 1
+    let grin: Vec<u8> = [240u8, 159u8, 152u8, 128u8]
+    assert json.same(args[0].view_of(), grin.view_of())
+}

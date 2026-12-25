@@ -1,0 +1,248 @@
+/// Image regions that could be stickers.
+namespace lattice_regions
+
+pub struct Image {
+    pub n: u64
+    pub scale: f32
+    pub offset: lattice.V
+    pixels: Vec<[u8; 3]>
+}
+
+@derive(Copy)
+pub struct Patch {
+    pub c: lattice.V
+    xx: f32
+    xy: f32
+    yy: f32
+    det: f32
+    quality: f32
+}
+
+pub fn Patch.moments(p: Patch) -> (f32, f32, f32) { (p.xx, p.xy, p.yy) }
+
+pub fn Patch.axes(p: Patch) -> (lattice.V, lattice.V) {
+    let w = std.f32.sqrt(p.xx)
+    (lattice.V { x: w, y: p.xy / w }, lattice.V { x: 0.0f32, y: std.f32.sqrt(p.det) / w })
+}
+
+pub fn Patch.split(p: Patch) -> Option<[Patch; 2]> {
+    let tr = p.xx + p.yy
+    let disc = std.f32.sqrt(lattice_math.powi2(p.xx - p.yy) * 0.25f32 + p.xy * p.xy)
+    let long = tr * 0.5f32 + disc
+    let short = tr * 0.5f32 - disc
+    if short <= 0.0f32 || long / short < 2.5f32 || long / short >= 6.5f32 { return .None }
+    let angle = 0.5f32 * lattice_math.atan2f(2.0f32 * p.xy, p.xx - p.yy)
+    let axis = lattice.V { x: lattice_math.cosf(angle), y: lattice_math.sinf(angle) }
+    let half = std.f32.sqrt(long) * 0.25f32
+    let quarter = long * 0.25f32
+    let c = axis.x
+    let s2 = axis.y
+    let xx = quarter * c * c + short * s2 * s2
+    let yy = quarter * s2 * s2 + short * c * c
+    let xy = (quarter - short) * c * s2
+    let det = xx * yy - xy * xy
+    let quality = p.quality * 0.5f32
+    Option.Some([
+        Patch { c: lattice.add(p.c, lattice.mul(axis, half)), xx, xy, yy, det, quality },
+        Patch { c: lattice.sub(p.c, lattice.mul(axis, half)), xx, xy, yy, det, quality },
+    ])
+}
+
+pub fn Patch.distance2(p: Patch, d: lattice.V) -> f32 {
+    (p.yy * d.x * d.x + p.xx * d.y * d.y - 2.0f32 * p.xy * d.x * d.y) / p.det
+}
+
+@inline
+pub fn Patch.fits(p: Patch, g: lattice.Grid, uv: lattice.V) -> bool {
+    p.fits_tile(g, uv, lattice.V { x: 1.0f32, y: 1.0f32 })
+}
+
+@inline
+pub fn Patch.fits_tile(p: Patch, g: lattice.Grid, uv: lattice.V, size: lattice.V) -> bool {
+    let depth = 1.0f32 + uv.x * g.p + uv.y * g.q
+    let offset = lattice.sub(g.at(uv), g.c)
+    let a = lattice.mul(lattice.sub(g.a, lattice.mul(offset, g.p)), size.x / depth)
+    let b = lattice.mul(lattice.sub(g.b, lattice.mul(offset, g.q)), size.y / depth)
+    let trace = p.distance2(a) + p.distance2(b)
+    let det = lattice_math.powi2(lattice.cross(a, b)) / p.det
+    let largest = 0.5f32 * (trace + std.f32.sqrt(std.f32.max(trace * trace - 4.0f32 * det, 0.0f32)))
+    largest < 14.0f32 && det > largest * 0.58f32 && det < 49.0f32
+}
+
+pub fn vivid(rgb: [u8; 3]) -> bool {
+    let hi = lattice.peak(rgb).to_f32()
+    let lo = rgb[0]
+    if rgb[1] < lo { lo = rgb[1] }
+    if rgb[2] < lo { lo = rgb[2] }
+    let lof = lo.to_f32()
+    lof < hi * 0.55f32 || (lof > hi * 0.77f32 && hi > 96.0f32)
+}
+
+pub fn Image.new(rgba: [u8], size: u64) -> Image {
+    let side = size.to_f32()
+    let n = if size < 480 { size } else { 480 }
+    let scale = side / n.to_f32()
+    let offset = lattice.V {
+        x: (size.to_f32() - side + scale - 1.0f32) * 0.5f32
+        y: (size.to_f32() - side + scale - 1.0f32) * 0.5f32
+    }
+    Image { n, scale, offset, pixels: blur(pixels_raw(rgba, size, n, scale, offset), n) }
+}
+
+@overflow(wrap)
+priv fn pixels_raw(rgba: [u8], size: u64, n: u64, scale: f32, offset: lattice.V) -> Vec<[u8; 3]> {
+    let pixels: Vec<[u8; 3]> = Vec.with_capacity<[u8; 3]>(n * n)
+    for y in 0..n {
+        let start = (offset.y + scale * y.to_f32()).round().to_u64() * size
+        for x in 0..n {
+            let i = (start + (offset.x + scale * x.to_f32()).round().to_u64()) * 4
+            pixels.push([rgba[i], rgba[i + 1], rgba[i + 2]])
+        }
+    }
+    pixels
+}
+
+@overflow(wrap)
+priv fn blur_pass(src: [[u8; 3]], mut dst: [[u8; 3]], d: u64, end: u64) {
+    for i in d..end {
+        let a = src[i - d]
+        let b = src[i]
+        let c = src[i + d]
+        dst[i] = [
+            ((a[0].to_u16() + 2u16 * b[0].to_u16() + c[0].to_u16() + 2u16) / 4u16).to_u8(),
+            ((a[1].to_u16() + 2u16 * b[1].to_u16() + c[1].to_u16() + 2u16) / 4u16).to_u8(),
+            ((a[2].to_u16() + 2u16 * b[2].to_u16() + c[2].to_u16() + 2u16) / 4u16).to_u8(),
+        ]
+    }
+}
+
+@overflow(wrap)
+priv fn blur(move src: Vec<[u8; 3]>, n: u64) -> Vec<[u8; 3]> {
+    let pixels = src
+    let tmp = pixels.clone()
+    let len = n * n
+    blur_pass(pixels.view_of(), mut tmp.slice_mut(0, len), 1, len - 1)
+    blur_pass(tmp.view_of(), mut pixels.slice_mut(0, len), n, len - n)
+    pixels
+}
+
+@overflow(wrap)
+pub fn Image.at(image: Image, xy: lattice.V) -> [u8; 3] {
+    let x = (xy.x + 0.5f32).to_u64()
+    let y = (xy.y + 0.5f32).to_u64()
+    let xi = if x < image.n - 1 { x } else { image.n - 1 }
+    let yi = if y < image.n - 1 { y } else { image.n - 1 }
+    image.pixels[yi * image.n + xi]
+}
+
+pub fn Image.patches(image: Image) -> Vec<Patch> { image.patches_up_to(80) }
+
+@overflow(wrap)
+pub fn Image.patches_up_to(image: Image, limit: u64) -> Vec<Patch> {
+    let n = image.n
+    let edges: Vec<u8> = Vec.filled<u8>(n * n, 255u8)
+    for y in 2..(n - 2) {
+        for i in (y * n + 2)..((y + 1) * n - 2) {
+            let s2 = span(image.pixels, i, 2)
+            let sn = span(image.pixels, i, 2 * n)
+            edges[i] = if s2 > sn { s2 } else { sn }
+        }
+    }
+    let patches: Vec<Patch> = []
+    let mask: Vec<bool> = Vec.filled<bool>(n * n, false)
+    let stack: Vec<u64> = []
+    let thresholds: [u8; 4] = [5, 10, 23, 48]
+    for threshold in thresholds {
+        for i in 0..(n * n) { mask[i] = edges[i] < threshold }
+        if threshold <= 10 {
+            for i in n..(n * (n - 1)) {
+                let hi = edges[i - 1]
+                if edges[i + 1] > hi { hi = edges[i + 1] }
+                if edges[i - n] > hi { hi = edges[i - n] }
+                if edges[i + n] > hi { hi = edges[i + n] }
+                mask[i] = mask[i] && hi < threshold
+            }
+        }
+        for i in 0..(n * n) {
+            if !mask[i] { continue }
+            mask[i] = false
+            stack.push(i)
+            let count: u64 = 0
+            let sx: i64 = 0
+            let sy: i64 = 0
+            let xx: i64 = 0
+            let xy: i64 = 0
+            let yy: i64 = 0
+            while stack.len() > 0 {
+                let k = stack.pop() ?? 0
+                let x = (k % n).to_i64()
+                let y = (k / n).to_i64()
+                count = count + 1
+                sx = sx + x
+                sy = sy + y
+                xx = xx + x * x
+                yy = yy + y * y
+                xy = xy + x * y
+                let neigh: [u64; 4] = [k - 1, k + 1, k - n, k + n]
+                for j in neigh {
+                    if mask[j] {
+                        mask[j] = false
+                        stack.push(j)
+                    }
+                }
+            }
+            let min_count = n * n / 3000
+            let floor = if min_count > 18 { min_count } else { 18 }
+            if count < floor || count > n * n / 6 { continue }
+            let area = count.to_f32()
+            let c = lattice.V { x: sx.to_f32() / area, y: sy.to_f32() / area }
+            let xxm = moment(xx, sx, sx, count, area) + 1.0f32
+            let xym = moment(xy, sx, sy, count, area)
+            let yym = moment(yy, sy, sy, count, area) + 1.0f32
+            let det = xxm * yym - xym * xym
+            let compactness = area / std.f32.sqrt(det)
+            if compactness < 0.46f32 || det < 0.032f32 * lattice_math.powi2(xxm + yym) || lattice.peak(image.at(c)) < 22 { continue }
+            patches.push(Patch {
+                c
+                xx: xxm
+                xy: xym
+                yy: yym
+                det
+                quality: compactness * std.f32.sqrt(area) * (if lattice_regions.vivid(image.at(c)) { 2.0f32 } else { 1.0f32 })
+            })
+        }
+    }
+    lattice_sort.sort(mut patches, 28, { (a: Patch, b: Patch) -> bool => lattice_math.total_cmp(b.quality, a.quality) == Ordering.Less })
+    let unique: Vec<Patch> = []
+    for p in patches {
+        let close = false
+        for q in unique {
+            if q.distance2(lattice.sub(p.c, q.c)) < 0.12f32 && p.distance2(lattice.sub(p.c, q.c)) < 0.12f32 {
+                close = true
+            }
+        }
+        if !close {
+            unique.push(p)
+            if unique.len() == limit { break }
+        }
+    }
+    unique
+}
+
+@overflow(wrap)
+priv fn span(pixels: Vec<[u8; 3]>, i: u64, d: u64) -> u8 {
+    let a = pixels[i - d]
+    let b = pixels[i + d]
+    let c = pixels[i]
+    let hi = lattice.difference(a, b)
+    let d1 = lattice.difference(c, a)
+    let d2 = lattice.difference(c, b)
+    if d1 > hi { hi = d1 }
+    if d2 > hi { hi = d2 }
+    hi
+}
+
+@overflow(wrap)
+priv fn moment(s: i64, a: i64, b: i64, count: u64, area: f32) -> f32 {
+    12.0f32 * ((s * count.to_i64() - a * b).to_f32()) / (area * area)
+}

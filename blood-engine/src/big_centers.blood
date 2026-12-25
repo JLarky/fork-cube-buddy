@@ -1,0 +1,435 @@
+/// Phases 1 and 2 (centers.rs) and phase 3 (orient.rs).
+namespace big;
+
+@overflow(wrap) fn colours(slots: [u8; 24], axis: u64) -> u32 {
+    let mask: u64 = 0
+    for i: u64 in 0..24 { if slots[i].to_u64() % 3 == axis { mask = mask | (1u64 << i) } }
+    mask.to_u32()
+}
+@overflow(wrap) fn side_pair(axis: u64) -> u32 { ((0xfu64 << (4 * axis)) | (0xfu64 << (4 * axis + 12))).to_u32() }
+
+@derive(Copy)
+pub struct Two { x: u32, t: u32, odd: bool }
+
+pub const REACH: u64 = 6
+pub const SLOTS: u64 = 2097152
+
+pub struct First { mx: Vec<Mover>, mt: Vec<Mover>, vx: Vec<Mover>, vt: Vec<Mover>, near: Vec<u32> }
+
+@overflow(wrap) pub fn First.new(g: Geometry) -> First {
+    let p = First { mx: [], mt: [], vx: [], vt: [], near: Vec.filled(SLOTS, 0u32) }
+    for m in g.turns { p.mx.push(Mover.new(m.x)); p.mt.push(Mover.new(m.t)) }
+    for s in g.syms {
+        if s.faces[1] % 3u8 == 1u8 { p.vx.push(Mover.new(s.slots.x)); p.vt.push(Mover.new(s.slots.t)) }
+    }
+    let solved = (side_pair(1), side_pair(1))
+    let start = p.key(solved.0, solved.1)
+    put(mut p.near, start, 0)
+    let now: Vec<(u32, u32)> = [solved]
+    for depth: u64 in 1..=REACH {
+        let after: Vec<(u32, u32)> = []
+        for state in now {
+            for k: u64 in 0..36 {
+                let x = p.mx[k].go(state.0)
+                let t = p.mt[k].go(state.1)
+                let key = p.key(x, t)
+                if p.distance(key) > REACH {
+                    put(mut p.near, key, depth)
+                    if depth < REACH { after.push((x, t)) }
+                }
+            }
+        }
+        now = move after
+    }
+    p
+}
+
+/// The same for all views of a state that keep left and right in line.
+@inline
+@overflow(wrap) fn First.key(p: First, x: u32, t: u32) -> u64 {
+    let least: u64 = 0xffffffffffffffff
+    for i: u64 in 0..p.vx.len() {
+        let v = (p.vx[i].go(x).to_u64() << 24) | p.vt[i].go(t).to_u64()
+        if v < least { least = v }
+    }
+    let mixed = (least ^ (least >> 23)).wrapping_mul(0x9e3779b97f4a7c15)
+    (mixed ^ (mixed >> 32)) >> 4
+}
+
+@overflow(wrap) fn put(mut near: Vec<u32>, key: u64, depth: u64) {
+    let i = key % SLOTS
+    while near[i] != 0u32 { i = (i + 1) % SLOTS }
+    near[i] = ((((key >> 21) & 0xffffffff) >> 3 << 3) | (depth + 1)).to_u32()
+}
+
+@inline
+@overflow(wrap) fn First.distance(p: First, key: u64) -> u64 {
+    let i = key % SLOTS
+    let tag = (((key >> 21) & 0xffffffff) >> 3).to_u32()
+    loop {
+        let entry = p.near[i]
+        if entry == 0u32 { break REACH + 1 }
+        if (entry >> 3) == tag { break (entry & 7u32).to_u64() - 1 }
+        i = (i + 1) % SLOTS
+    }
+}
+
+@overflow(wrap) pub fn First.root(p: First, from: u64, c: Map) -> Root<Two> {
+    let node = Two { x: colours(c.x, 1), t: colours(c.t, 1), odd: false }
+    Root { from, far: p.distance(p.key(node.x, node.t)), node }
+}
+
+impl Phase<Two> for First {
+    @overflow(wrap) fn count(_p: First) -> u64 { 36 }
+    @overflow(wrap) fn code(_p: First, k: u64) -> u64 { k }
+    @inline
+    @overflow(wrap) fn step(p: First, node: Two, k: u64, left: u64) -> Result<Two, u64> {
+        let next = Two { x: p.mx[k].go(node.x), t: p.mt[k].go(node.t), odd: false }
+        let far = if left > REACH { 0 } else { p.distance(p.key(next.x, next.t)) }
+        if far > left { .Err(far - left) } else { .Ok(next) }
+    }
+}
+
+pub struct Second { turns: Vec<u64>, mx: Vec<Mover>, mt: Vec<Mover>, far_x: Vec<u8>, far_t: Vec<u8> }
+
+@inline
+@overflow(wrap) fn pack16(mask: u32) -> u64 {
+    let m = mask.to_u64()
+    (m & 0xf) | ((m >> 4) & 0xff0) | ((m >> 8) & 0xf000)
+}
+@inline
+@overflow(wrap) fn flips(turn: u64) -> bool { turn >= 18 && turn % 3 != 1 }
+@inline
+@overflow(wrap) fn parity(odd: bool) -> u64 { if odd { 65536 } else { 0 } }
+
+@overflow(wrap) fn odd_order(order: [u8; 24]) -> bool {
+    let sum: u64 = 0
+    for i: u64 in 0..24 { for j: u64 in (i + 1)..24 { if order[j] < order[i] { sum += 1 } } }
+    sum % 2 == 1
+}
+
+@overflow(wrap) fn far_table(turns: Vec<u64>, movers: Vec<Mover>) -> Vec<u8> {
+    let far: Vec<u8> = Vec.filled(131072, 255u8)
+    far[pack16(side_pair(0))] = 0u8
+    let queue: Vec<(u32, bool)> = [(side_pair(0), false)]
+    let i: u64 = 0
+    while i < queue.len() {
+        let mask = queue[i].0
+        let odd = queue[i].1
+        i += 1
+        let depth = far[pack16(mask) | parity(odd)]
+        for k: u64 in 0..turns.len() {
+            let to = movers[k].go(mask)
+            let now = odd != flips(turns[k])
+            let at = pack16(to) | parity(now)
+            if far[at] == 255u8 { far[at] = depth + 1u8; queue.push((to, now)) }
+        }
+    }
+    far
+}
+
+@overflow(wrap) pub fn Second.new(g: Geometry) -> Second {
+    let turns: Vec<u64> = []
+    let mx: Vec<Mover> = []
+    let mt: Vec<Mover> = []
+    for t: u64 in 0..36 {
+        let ok = if t % 9 / 3 == 1 { t >= 18 } else { t < 18 || t % 3 == 1 }
+        if ok { turns.push(t); mx.push(Mover.new(g.turns[t].x)); mt.push(Mover.new(g.turns[t].t)) }
+    }
+    let far_x = far_table(turns, mx)
+    let far_t = far_table(turns, mt)
+    Second { turns: move turns, mx: move mx, mt: move mt, far_x: move far_x, far_t: move far_t }
+}
+
+@inline
+@overflow(wrap) fn Second.distance(p: Second, n: Two) -> u64 {
+    let odd = parity(n.odd)
+    let a = p.far_x[pack16(n.x) | odd]
+    let b = p.far_t[pack16(n.t) | odd]
+    if a > b { a.to_u64() } else { b.to_u64() }
+}
+
+@overflow(wrap) pub fn Second.root(p: Second, from: u64, c: Map) -> Root<Two> {
+    let node = Two { x: colours(c.x, 0), t: colours(c.t, 0), odd: odd_order(c.w) }
+    Root { from, far: p.distance(node), node }
+}
+
+impl Phase<Two> for Second {
+    @overflow(wrap) fn count(p: Second) -> u64 { p.turns.len() }
+    @overflow(wrap) fn code(p: Second, k: u64) -> u64 { p.turns[k] }
+    @inline
+    @overflow(wrap) fn step(p: Second, node: Two, k: u64, left: u64) -> Result<Two, u64> {
+        let next = Two { x: p.mx[k].go(node.x), t: p.mt[k].go(node.t), odd: node.odd != flips(p.turns[k]) }
+        let far = p.distance(next)
+        if far > left { .Err(far - left) } else { .Ok(next) }
+    }
+}
+
+// ── phase 3 ────────────────────────────────────────────────────────────────
+
+pub const KNOWN: u64 = 8
+
+@derive(Copy)
+pub struct Orient { wings: u32, middles: u16, centers: u16, far: u8 }
+
+pub struct Third {
+    turns: Vec<u64>
+    movers: Vec<Mover>
+    rank: Rank
+    patterns: Vec<u32>
+    wings: Classes
+    middle_turn: Vec<u16>
+    middle_view: Vec<u16>
+    center_turn: Vec<u16>
+    center_far: Vec<u8>
+    edges: Table
+    kind: u64
+    seats: [u8; 12]
+    edge_of: [u8; 24]
+}
+
+@overflow(wrap) fn unpack(middles: u64, seats: [u8; 12], partner: [u8; 24]) -> u32 {
+    let bits = middles | ((middles.popcount() & 1) << 11)
+    let mask: u64 = 0
+    for e: u64 in 0..12 {
+        let seat = if bit(bits, e) { seats[e] } else { partner[seats[e].to_u64()] }
+        mask = mask | (1u64 << seat.to_u64())
+    }
+    mask.to_u32()
+}
+@overflow(wrap) fn pack11(mask: u64, seats: [u8; 12]) -> u16 {
+    let bits: u64 = 0
+    for e: u64 in 0..11 { bits = bits | (((mask >> seats[e].to_u64()) & 1) << e) }
+    bits.to_u16()
+}
+
+@overflow(wrap) fn odd_four(m: u64) -> bool { (m & 1) == 1 && m.popcount() == 4 }
+
+@overflow(wrap) fn center_part(mask: u8) -> u64 {
+    let m = if (mask & 1u8) == 1u8 { mask.to_u64() } else { 255 - mask.to_u64() }
+    let n: u64 = 0
+    for i: u64 in 0..m { if odd_four(i) { n += 1 } }
+    n
+}
+@overflow(wrap) fn center_number(s: [u8; 2]) -> u64 { center_part(s[0]) * 35 + center_part(s[1]) }
+
+@overflow(wrap) fn lr(i: u64) -> u64 { if i < 4 { i + 4 } else { i + 12 } }
+
+@overflow(wrap) fn lr_read(slots: [u8; 24]) -> u8 {
+    let mask: u64 = 0
+    for i: u64 in 0..8 { if slots[lr(i)] == 1u8 { mask = mask | (1u64 << i) } }
+    mask.to_u8()
+}
+@overflow(wrap) fn lr_go(to: [u8; 24], mask: u8) -> u8 {
+    let out: u64 = 0
+    for i: u64 in 0..8 {
+        if bit(mask.to_u64(), i) {
+            let s = to[lr(i)].to_u64()
+            out = out | (1u64 << (if s < 8 { s - 4 } else { s - 12 }))
+        }
+    }
+    out.to_u8()
+}
+@overflow(wrap) fn center_move(m: Map, s: [u8; 2]) -> [u8; 2] { [lr_go(m.x, s[0]), lr_go(m.t, s[1])] }
+
+@overflow(wrap) pub fn Third.new(g: Geometry, later: Vec<u64>, depth: u64) -> Third {
+    let turns: Vec<u64> = []
+    for t: u64 in 0..36 { if t < 18 || t % 3 == 1 { turns.push(t) } }
+    let kind32: u32 = 1
+    for _: u64 in 0..8 {
+        for t in turns {
+            if t < 18 && (t % 9 / 3 != 1 || t % 3 == 1) { kind32 = kind32 | Mover.new(g.turns[t].m).go(kind32) }
+        }
+    }
+    let kind = kind32.to_u64()
+    let seats: [u8; 12] = [0u8; 12]
+    let edge_of: [u8; 24] = [0u8; 24]
+    let e: u64 = 0
+    for i: u64 in 0..24 {
+        if bit(kind, i) {
+            seats[e] = i.to_u8()
+            edge_of[i] = e.to_u8()
+            edge_of[g.partner[i].to_u64()] = e.to_u8()
+            e += 1
+        }
+    }
+    let rank = Rank.new()
+    let codes: Vec<u64> = []
+    let place: [u64; 48] = [0u64; 48]
+    for s: u64 in 0..48 { if g.syms[s].faces[1] % 3u8 == 1u8 { place[s] = codes.len(); codes.push(s) } }
+    let inverse: Vec<u64> = []
+    for v: u64 in 0..32 { inverse.push(place[g.syms[codes[v % 16]].inverse.to_u64()] + v / 16 * 16) }
+    let patterns = subsets(12)
+    let views: Vec<Mover> = []
+    let mviews: Vec<Mover> = []
+    for s in codes { views.push(Mover.new(g.syms[s].slots.w)); mviews.push(Mover.new(g.syms[s].slots.m)) }
+    let wings = Classes.new(patterns.len(), inverse, { (i: u64, v: u64) -> u64 =>
+        let mask = views[v % 16].go(patterns[i])
+        rank.of(if v >= 16 { mask ^ 0xffffffu32 } else { mask })
+    })
+    let mturns: Vec<Mover> = []
+    let movers: Vec<Mover> = []
+    for t in turns { mturns.push(Mover.new(g.turns[t].m)); movers.push(Mover.new(g.turns[t].w)) }
+    let middle_turn: Vec<u16> = []
+    let middle_view: Vec<u16> = []
+    for i: u64 in 0..2048 {
+        let m = unpack(i, seats, g.partner)
+        for k: u64 in 0..24 { middle_turn.push(pack11(mturns[k].go(m).to_u64(), seats)) }
+        for v: u64 in 0..32 {
+            // In a mirror the kinds swap for the middle edges only.
+            let swap = (v >= 16) != (codes[v % 16] % 2 == 1)
+            let moved = mviews[v % 16].go(m)
+            middle_view.push(pack11((if swap { moved ^ 0xffffffu32 } else { moved }).to_u64(), seats))
+        }
+    }
+    let states: Vec<[u8; 2]> = Vec.filled(1225, [0u8; 2])
+    for x: u64 in 0..256 {
+        for t: u64 in 0..256 {
+            if odd_four(x) && odd_four(t) {
+                let s: [u8; 2] = [x.to_u8(), t.to_u8()]
+                states[center_number(s)] = s
+            }
+        }
+    }
+    let center_turn: Vec<u16> = []
+    for s in states { for t in turns { center_turn.push(center_number(center_move(g.turns[t], s)).to_u16()) } }
+    let reach: Vec<[u8; 2]> = [[0xfu8, 0xfu8]]
+    let known = Set.new<u64>()
+    known.insert(0xf0f)
+    let goals: Vec<u64> = []
+    let h: u64 = 0
+    while h < reach.len() {
+        let s = reach[h]
+        h += 1
+        goals.push(center_number(s))
+        for t in later {
+            let n = center_move(g.turns[t], s)
+            if known.insert(n[0].to_u64() * 256 + n[1].to_u64()) { reach.push(n) }
+        }
+    }
+    goals.sort()
+    goals.dedup()
+    let center_far: Vec<u8> = Vec.filled(1225 * 2048, 255u8)
+    // Each center state enters once; release the queue before building edges.
+    {
+        let queue: Vec<u32> = Vec.with_capacity<u32>(center_far.len())
+        for c in goals {
+            for i: u64 in 0..2 {
+                let at = (c << 11) | (i * 2047)
+                center_far[at] = 0u8
+                queue.push(at.to_u32())
+            }
+        }
+        let i: u64 = 0
+        while i < queue.len() {
+            let state = queue[i].to_u64()
+            i += 1
+            let depth = center_far[state] + 1u8
+            for k: u64 in 0..24 {
+                let next = (center_turn[(state >> 11) * 24 + k].to_u64() << 11) | middle_turn[(state & 2047) * 24 + k].to_u64()
+                if center_far[next] == 255u8 { center_far[next] = depth; queue.push(next.to_u32()) }
+            }
+        }
+    }
+    let p = Third {
+        turns: move turns, movers: move movers, rank: move rank, patterns: move patterns, wings: move wings
+        middle_turn: move middle_turn, middle_view: move middle_view, center_turn: move center_turn
+        center_far: move center_far, edges: Table.none(), kind, seats, edge_of
+    }
+    let starts: Vec<u64> = [p.index(kind.to_u32(), 2047), p.index((kind ^ 0xffffff).to_u32(), 0)]
+    let edges = Table.build(p, 0, p.wings.chosen.len() << 11, depth, starts)
+    p.edges = move edges
+    p
+}
+
+@inline
+@overflow(wrap) fn Third.index(p: Third, wings: u32, middles: u64) -> u64 {
+    let class = p.wings.of[p.rank.of(wings)].to_u64()
+    ((class >> 5) << 11) | p.middle_view[(middles << 5) | (class & 31)].to_u64()
+}
+
+impl Around for Third {
+    @overflow(wrap) fn around(p: Third, _which: u64, i: u64, mut out: Vec<u64>) {
+        let wings = p.patterns[p.wings.chosen[i >> 11].to_u64()]
+        let middles = i & 2047
+        for k: u64 in 0..24 {
+            let next = p.index(p.movers[k].go(wings), p.middle_turn[middles * 24 + k].to_u64())
+            let class = next >> 11
+            let m = (next & 2047) << 5
+            let rest = p.wings.still[class].to_u64()
+            while rest != 0 {
+                out.push((class << 11) | p.middle_view[m | rest.trailing_zeros()].to_u64())
+                rest = rest & (rest - 1)
+            }
+        }
+    }
+}
+
+@overflow(wrap) fn Third.measure(p: Third, node: Orient) -> u64 {
+    let wings = node.wings
+    let middles = node.middles.to_u64()
+    let code = p.edges.remainder(p.index(wings, middles))
+    if code == 3 { return p.edges.known + 1 }
+    let steps: u64 = 0
+    loop {
+        let want = (code + 2) % 3
+        let found = false
+        for k: u64 in 0..24 {
+            let w = p.movers[k].go(wings)
+            let m = p.middle_turn[middles * 24 + k].to_u64()
+            if p.edges.remainder(p.index(w, m)) == want { wings = w; middles = m; found = true; break }
+        }
+        if !found { break steps }
+        code = want
+        steps += 1
+    }
+}
+
+/// One start for each choice of which way round the edges go together.
+@overflow(wrap) pub fn Third.roots(p: Third, from: u64, c: Map, most: u64, mut out: Vec<Root<Orient>>) {
+    let centers = center_number([lr_read(c.x), lr_read(c.t)])
+    let flip_w: [u64; 12] = [0u64; 12]
+    let flip_m: [u64; 12] = [0u64; 12]
+    let wings: u64 = 0
+    let middles: u64 = 0
+    for i: u64 in 0..24 {
+        let w = c.w[i].to_u64()
+        let m = c.m[i].to_u64()
+        let ew = p.edge_of[w].to_u64()
+        let em = p.edge_of[m].to_u64()
+        flip_w[ew] = flip_w[ew] | (1u64 << i)
+        flip_m[em] = flip_m[em] | (1u64 << i)
+        wings = wings | (((p.kind >> w) & 1) << i)
+        middles = middles | (((p.kind >> m) & 1) << i)
+    }
+    for step: u64 in 0..1024 {
+        if step > 0 {
+            let e = step.trailing_zeros()
+            wings = wings ^ flip_w[e] ^ flip_w[10]
+            middles = middles ^ flip_m[e] ^ flip_m[10]
+        }
+        let node = Orient { wings: wings.to_u32(), middles: pack11(middles, p.seats), centers: centers.to_u16(), far: 0u8 }
+        let near = p.center_far[(centers << 11) | node.middles.to_u64()].to_u64()
+        if near > most { continue }
+        let far = p.measure(node)
+        if far <= most {
+            node.far = far.to_u8()
+            out.push(Root { from, far: if far > near { far } else { near }, node })
+        }
+    }
+}
+
+impl Phase<Orient> for Third {
+    @overflow(wrap) fn count(_p: Third) -> u64 { 24 }
+    @overflow(wrap) fn code(p: Third, k: u64) -> u64 { p.turns[k] }
+    @inline
+    @overflow(wrap) fn step(p: Third, node: Orient, k: u64, left: u64) -> Result<Orient, u64> {
+        let centers = p.center_turn[node.centers.to_u64() * 24 + k]
+        let middles = p.middle_turn[node.middles.to_u64() * 24 + k]
+        let near = p.center_far[(centers.to_u64() << 11) | middles.to_u64()].to_u64()
+        if near > left { return .Err(near - left) }
+        let wings = p.movers[k].go(node.wings)
+        let far = p.edges.step(p.index(wings, middles.to_u64()), node.far.to_u64())
+        if far > left { .Err(far - left) } else { .Ok(Orient { wings, middles, centers, far: far.to_u8() }) }
+    }
+}

@@ -1,0 +1,432 @@
+/// The maths functions Rust uses on WebAssembly. Blood's own ones differ in the
+/// last digit, which moves sticker samples.
+/// Based on FreeBSD's msun and Rust's libm, see THIRD-PARTY-NOTICES.md.
+namespace lattice_math
+
+priv fn f64_bits(bits: u64) -> f64 { std.f64.from_bits(bits) }
+priv fn f32_bits(bits: u32) -> f32 { std.f32.from_bits(bits) }
+
+priv fn k_sinf(x: f64) -> f32 {
+    let z = x * x
+    let w = z * z
+    let r = f64_bits(0xbf2a00f9e2cae774u64) + z * f64_bits(0x3ec6cd878c3b46a7u64)
+    let s = z * x
+    (x + s * (f64_bits(0xbfc5555554cbac77u64) + z * f64_bits(0x3f811110896efbb2u64)) + s * w * r).to_f32()
+}
+
+priv fn k_cosf(x: f64) -> f32 {
+    let z = x * x
+    let w = z * z
+    let r = f64_bits(0xbf56c087e80f1e27u64) + z * f64_bits(0x3ef99342e0ee5069u64)
+    ((1.0f64 + z * f64_bits(0xbfdffffffd0c5e81u64)) + w * f64_bits(0x3fa55553e1053a42u64) + (w * z) * r).to_f32()
+}
+
+priv fn scalbn(x: f64, n: i32) -> f64 {
+    let y = x
+    let k = n
+    if k > 1023i32 {
+        y = y * f64_bits(0x7fe0000000000000u64)
+        k = k - 1023i32
+        if k > 1023i32 {
+            y = y * f64_bits(0x7fe0000000000000u64)
+            k = k - 1023i32
+            if k > 1023i32 { k = 1023i32 }
+        }
+    } else if k < -1022i32 {
+        y = y * f64_bits(0x0010000000000000u64) * f64_bits(0x0170000000000000u64)
+        k = k + 1022i32 - 53i32
+        if k < -1022i32 {
+            y = y * f64_bits(0x0010000000000000u64) * f64_bits(0x0170000000000000u64)
+            k = k + 1022i32 - 53i32
+            if k < -1022i32 { k = -1022i32 }
+        }
+    }
+    y * std.f64.from_bits((0x3ffi32 + k).to_u64() << 52)
+}
+
+priv const IPIO2: [i32; 66] = [
+    0xA2F983, 0x6E4E44, 0x1529FC, 0x2757D1, 0xF534DD, 0xC0DB62, 0x95993C, 0x439041, 0xFE5163,
+    0xABDEBB, 0xC561B7, 0x246E3A, 0x424DD2, 0xE00649, 0x2EEA09, 0xD1921C, 0xFE1DEB, 0x1CB129,
+    0xA73EE8, 0x8235F5, 0x2EBB44, 0x84E99C, 0x7026B4, 0x5F7E41, 0x3991D6, 0x398353, 0x39F49C,
+    0x845F8B, 0xBDF928, 0x3B1FF8, 0x97FFDE, 0x05980F, 0xEF2F11, 0x8B5A0A, 0x6D1F6D, 0x367ECF,
+    0x27CB09, 0xB74F46, 0x3F669E, 0x5FEA2D, 0x7527BA, 0xC7EBE5, 0xF17B3D, 0x0739F7, 0x8A5292,
+    0xEA6BFB, 0x5FB11F, 0x8D5D08, 0x560330, 0x46FC7B, 0x6BABF0, 0xCFBC20, 0x9AF436, 0x1DA9E3,
+    0x91615E, 0xE61B08, 0x659985, 0x5F14A0, 0x68408D, 0xFFD880, 0x4D7327, 0x310606, 0x1556CA,
+    0x73A8C9, 0x60E27B, 0xC08C6B,
+]
+
+priv fn rem_pio2_large(x0: f64, e0: i32) -> (i32, f64) {
+    let x1p24 = f64_bits(0x4170000000000000u64)
+    let x1p_24 = f64_bits(0x3e70000000000000u64)
+    let pio2: [f64; 8] = [
+        f64_bits(0x3FF921FB40000000u64),
+        f64_bits(0x3E74442D00000000u64),
+        f64_bits(0x3CF8469880000000u64),
+        f64_bits(0x3B78CC5160000000u64),
+        f64_bits(0x39F01B8380000000u64),
+        f64_bits(0x387A252040000000u64),
+        f64_bits(0x36E3822280000000u64),
+        f64_bits(0x3569F31D00000000u64),
+    ]
+    let nx: i32 = 1
+    let jk: i32 = 3
+    let jp = jk
+    let jx = nx - 1
+    let jv = (e0 - 3i32) / 24i32
+    if jv < 0i32 { jv = 0i32 }
+    let q0 = e0 - 24i32 * (jv + 1i32)
+    let f: [f64; 20] = [0.0f64; 20]
+    let fq: [f64; 20] = [0.0f64; 20]
+    let q: [f64; 20] = [0.0f64; 20]
+    let iq: [i32; 20] = [0i32; 20]
+    let j = jv - jx
+    let m = jx + jk
+    for i in 0..=m {
+        f[i.to_u64()] = if j < 0i32 { 0.0f64 } else { IPIO2[j.to_u64()].to_f64() }
+        j = j + 1i32
+    }
+    for i in 0..=jk {
+        let fw = 0.0f64
+        for jj in 0..=jx {
+            fw = fw + x0 * f[(jx + i - jj).to_u64()]
+        }
+        q[i.to_u64()] = fw
+    }
+    let jz = jk
+    let n: i32 = 0
+    let ih: i32 = 0
+    let z = 0.0f64
+    loop {
+        let i: i32 = 0
+        z = q[jz.to_u64()]
+        let jj = jz
+        while jj >= 1i32 {
+            let fw = (x1p_24 * z).to_i32().to_f64()
+            iq[i.to_u64()] = (z - x1p24 * fw).to_i32()
+            z = q[(jj - 1i32).to_u64()] + fw
+            i = i + 1i32
+            jj = jj - 1i32
+        }
+        z = scalbn(z, q0)
+        z = z - 8.0f64 * std.f64.floor(z * 0.125f64)
+        n = z.to_i32()
+        z = z - n.to_f64()
+        ih = 0i32
+        if q0 > 0i32 {
+            i = iq[(jz - 1i32).to_u64()] >> (24i32 - q0)
+            n = n + i
+            iq[(jz - 1i32).to_u64()] = iq[(jz - 1i32).to_u64()] - (i << (24i32 - q0))
+            ih = iq[(jz - 1i32).to_u64()] >> (23i32 - q0)
+        } else if q0 == 0i32 {
+            ih = iq[(jz - 1i32).to_u64()] >> 23i32
+        } else if z >= 0.5f64 {
+            ih = 2i32
+        }
+        if ih > 0i32 {
+            n = n + 1i32
+            let carry: i32 = 0
+            for ii in 0..jz {
+                let jv0 = iq[ii.to_u64()]
+                if carry == 0i32 {
+                    if jv0 != 0i32 {
+                        carry = 1i32
+                        iq[ii.to_u64()] = 0x1000000 - jv0
+                    }
+                } else {
+                    iq[ii.to_u64()] = 0xffffff - jv0
+                }
+            }
+            if q0 > 0i32 {
+                if q0 == 1i32 { iq[(jz - 1i32).to_u64()] = iq[(jz - 1i32).to_u64()] & 0x7fffff }
+                else if q0 == 2i32 { iq[(jz - 1i32).to_u64()] = iq[(jz - 1i32).to_u64()] & 0x3fffff }
+            }
+            if ih == 2i32 {
+                z = 1.0f64 - z
+                if carry != 0i32 { z = z - scalbn(1.0f64, q0) }
+            }
+        }
+        if z == 0.0f64 {
+            let bits: i32 = 0
+            let ii = jz - 1i32
+            while ii >= jk {
+                bits = bits | iq[ii.to_u64()]
+                ii = ii - 1i32
+            }
+            if bits == 0i32 {
+                let k: i32 = 1
+                while iq[(jk - k).to_u64()] == 0i32 { k = k + 1i32 }
+                for iadd in (jz + 1i32)..=(jz + k) {
+                    f[(jx + iadd).to_u64()] = IPIO2[(jv + iadd).to_u64()].to_f64()
+                    let fw = 0.0f64
+                    for jj2 in 0..=jx {
+                        fw = fw + x0 * f[(jx + iadd - jj2).to_u64()]
+                    }
+                    q[iadd.to_u64()] = fw
+                }
+                jz = jz + k
+                continue
+            }
+        }
+        break
+    }
+    if z == 0.0f64 {
+        jz = jz - 1i32
+        q0 = q0 - 24i32
+        while iq[jz.to_u64()] == 0i32 {
+            jz = jz - 1i32
+            q0 = q0 - 24i32
+        }
+    } else {
+        z = scalbn(z, -q0)
+        if z >= x1p24 {
+            let fw = (x1p_24 * z).to_i32().to_f64()
+            iq[jz.to_u64()] = (z - x1p24 * fw).to_i32()
+            jz = jz + 1i32
+            q0 = q0 + 24i32
+            iq[jz.to_u64()] = fw.to_i32()
+        } else {
+            iq[jz.to_u64()] = z.to_i32()
+        }
+    }
+    let fw = scalbn(1.0f64, q0)
+    let ii = jz
+    while ii >= 0i32 {
+        q[ii.to_u64()] = fw * iq[ii.to_u64()].to_f64()
+        fw = fw * x1p_24
+        ii = ii - 1i32
+    }
+    ii = jz
+    while ii >= 0i32 {
+        fw = 0.0f64
+        let k: i32 = 0
+        while k <= jp && k <= jz - ii {
+            fw = fw + pio2[k.to_u64()] * q[(ii + k).to_u64()]
+            k = k + 1i32
+        }
+        fq[(jz - ii).to_u64()] = fw
+        ii = ii - 1i32
+    }
+    fw = 0.0f64
+    ii = jz
+    while ii >= 0i32 {
+        fw = fw + fq[ii.to_u64()]
+        ii = ii - 1i32
+    }
+    (n & 7i32, if ih == 0i32 { fw } else { -fw })
+}
+
+priv fn rem_pio2f(x: f32) -> (i32, f64) {
+    let x64 = x.to_f64()
+    let ix = x.to_bits() & 0x7fffffffu32
+    if ix < 0x4dc90fdbu32 {
+        let tmp = x64 * f64_bits(0x3fe45f306dc9c883u64) + f64_bits(0x4338000000000000u64)
+        let f_n = tmp - f64_bits(0x4338000000000000u64)
+        return (f_n.to_i32(), x64 - f_n * f64_bits(0x3ff921fb50000000u64) - f_n * f64_bits(0x3e5110b4611a6263u64))
+    }
+    if ix >= 0x7f800000u32 { return (0i32, x64 - x64) }
+    let sign = (x.to_bits() >> 31) != 0u32
+    let e0 = ((ix >> 23) - (0x7fu32 + 23u32)).to_i32()
+    let tx = std.f32.from_bits(ix - (e0.to_u32() << 23)).to_f64()
+    let (n, y) = rem_pio2_large(tx, e0)
+    if sign { (-n, -y) } else { (n, y) }
+}
+
+pub fn sinf(x: f32) -> f32 {
+    let x64 = x.to_f64()
+    let ix = x.to_bits()
+    let sign = (ix >> 31) != 0u32
+    ix = ix & 0x7fffffffu32
+    if ix <= 0x3f490fdau32 {
+        if ix < 0x39800000u32 { return x }
+        return k_sinf(x64)
+    }
+    if ix <= 0x407b53d1u32 {
+        if ix <= 0x4016cbe3u32 {
+            if sign { return -k_cosf(x64 + f64_bits(0x3ff921fb54442d18u64)) }
+            return k_cosf(x64 - f64_bits(0x3ff921fb54442d18u64))
+        }
+        return k_sinf(if sign { -(x64 + f64_bits(0x400921fb54442d18u64)) } else { -(x64 - f64_bits(0x400921fb54442d18u64)) })
+    }
+    if ix <= 0x40e231d5u32 {
+        if ix <= 0x40afeddfu32 {
+            if sign { return k_cosf(x64 + f64_bits(0x4012d97c7f3321d2u64)) }
+            return -k_cosf(x64 - f64_bits(0x4012d97c7f3321d2u64))
+        }
+        return k_sinf(if sign { x64 + f64_bits(0x401921fb54442d18u64) } else { x64 - f64_bits(0x401921fb54442d18u64) })
+    }
+    if ix >= 0x7f800000u32 { return x - x }
+    let (n, y) = rem_pio2f(x)
+    let q = n & 3i32
+    if q == 0i32 { k_sinf(y) }
+    else if q == 1i32 { k_cosf(y) }
+    else if q == 2i32 { k_sinf(-y) }
+    else { -k_cosf(y) }
+}
+
+pub fn cosf(x: f32) -> f32 {
+    let x64 = x.to_f64()
+    let ix = x.to_bits()
+    let sign = (ix >> 31) != 0u32
+    ix = ix & 0x7fffffffu32
+    if ix <= 0x3f490fdau32 {
+        if ix < 0x39800000u32 { return 1.0f32 }
+        return k_cosf(x64)
+    }
+    if ix <= 0x407b53d1u32 {
+        if ix > 0x4016cbe3u32 {
+            return -k_cosf(if sign { x64 + f64_bits(0x400921fb54442d18u64) } else { x64 - f64_bits(0x400921fb54442d18u64) })
+        } else if sign {
+            return k_sinf(x64 + f64_bits(0x3ff921fb54442d18u64))
+        } else {
+            return k_sinf(f64_bits(0x3ff921fb54442d18u64) - x64)
+        }
+    }
+    if ix <= 0x40e231d5u32 {
+        if ix > 0x40afeddfu32 {
+            return k_cosf(if sign { x64 + f64_bits(0x401921fb54442d18u64) } else { x64 - f64_bits(0x401921fb54442d18u64) })
+        } else if sign {
+            return k_sinf(-x64 - f64_bits(0x4012d97c7f3321d2u64))
+        } else {
+            return k_sinf(x64 - f64_bits(0x4012d97c7f3321d2u64))
+        }
+    }
+    if ix >= 0x7f800000u32 { return x - x }
+    let (n, y) = rem_pio2f(x)
+    let q = n & 3i32
+    if q == 0i32 { k_cosf(y) }
+    else if q == 1i32 { k_sinf(-y) }
+    else if q == 2i32 { -k_cosf(y) }
+    else { k_sinf(y) }
+}
+
+pub fn sincosf(x: f32) -> (f32, f32) { (sinf(x), cosf(x)) }
+
+pub fn atanf(x0: f32) -> f32 {
+    let x1p_120 = f32_bits(0x03800000u32)
+    let atan_hi: [f32; 4] = [f32_bits(0x3eed6338u32), f32_bits(0x3f490fdau32), f32_bits(0x3f7b985eu32), f32_bits(0x3fc90fdau32)]
+    let atan_lo: [f32; 4] = [f32_bits(0x31ac3769u32), f32_bits(0x33222168u32), f32_bits(0x33140fb4u32), f32_bits(0x33a22168u32)]
+    let a_t: [f32; 5] = [f32_bits(0x3eaaaaa9u32), f32_bits(0xbe4cca98u32), f32_bits(0x3e11f50du32), f32_bits(0xbdda1247u32), f32_bits(0x3d7cac25u32)]
+    let x = x0
+    let ix = x.to_bits()
+    let sign = (ix >> 31) != 0u32
+    ix = ix & 0x7fffffffu32
+    if ix >= 0x4c800000u32 {
+        if x != x { return x }
+        let z = atan_hi[3] + x1p_120
+        return if sign { -z } else { z }
+    }
+    let id: i32 = 0
+    if ix < 0x3ee00000u32 {
+        if ix < 0x39800000u32 { return x }
+        id = -1i32
+    } else {
+        x = std.f32.abs(x)
+        if ix < 0x3f980000u32 {
+            if ix < 0x3f300000u32 {
+                x = (2.0f32 * x - 1.0f32) / (2.0f32 + x)
+                id = 0i32
+            } else {
+                x = (x - 1.0f32) / (x + 1.0f32)
+                id = 1i32
+            }
+        } else if ix < 0x401c0000u32 {
+            x = (x - 1.5f32) / (1.0f32 + 1.5f32 * x)
+            id = 2i32
+        } else {
+            x = -1.0f32 / x
+            id = 3i32
+        }
+    }
+    let z = x * x
+    let w = z * z
+    let s1 = z * (a_t[0] + w * (a_t[2] + w * a_t[4]))
+    let s2 = w * (a_t[1] + w * a_t[3])
+    if id < 0i32 { return x - x * (s1 + s2) }
+    let zz = atan_hi[id.to_u64()] - ((x * (s1 + s2) - atan_lo[id.to_u64()]) - x)
+    if sign { -zz } else { zz }
+}
+
+pub fn atan2f(y: f32, x: f32) -> f32 {
+    if x != x || y != y { return x + y }
+    let ix = x.to_bits()
+    let iy = y.to_bits()
+    if ix == 0x3f800000u32 { return atanf(y) }
+    let m = ((iy >> 31) & 1u32) | ((ix >> 30) & 2u32)
+    ix = ix & 0x7fffffffu32
+    iy = iy & 0x7fffffffu32
+    let pi = f32_bits(0x40490fdbu32)
+    let pi_lo = f32_bits(0xb3bbbd2eu32)
+    if iy == 0u32 {
+        if m == 0u32 || m == 1u32 { return y }
+        if m == 2u32 { return pi }
+        return -pi
+    }
+    if ix == 0u32 { return if (m & 1u32) != 0u32 { -pi / 2.0f32 } else { pi / 2.0f32 } }
+    if ix == 0x7f800000u32 {
+        if iy == 0x7f800000u32 {
+            if m == 0u32 { return pi / 4.0f32 }
+            if m == 1u32 { return -pi / 4.0f32 }
+            if m == 2u32 { return 3.0f32 * pi / 4.0f32 }
+            return -3.0f32 * pi / 4.0f32
+        }
+        if m == 0u32 { return 0.0f32 }
+        if m == 1u32 { return -0.0f32 }
+        if m == 2u32 { return pi }
+        return -pi
+    }
+    if ix + (26u32 << 23) < iy || iy == 0x7f800000u32 {
+        return if (m & 1u32) != 0u32 { -pi / 2.0f32 } else { pi / 2.0f32 }
+    }
+    let z = if (m & 2u32) != 0u32 && iy + (26u32 << 23) < ix {
+        0.0f32
+    } else {
+        atanf(std.f32.abs(y / x))
+    }
+    if m == 0u32 { z }
+    else if m == 1u32 { -z }
+    else if m == 2u32 { pi - (z - pi_lo) }
+    else { (z - pi_lo) - pi }
+}
+
+pub fn hypotf(x0: f32, y0: f32) -> f32 {
+    let x1p90 = f32_bits(0x6c800000u32)
+    let x1p_90 = f32_bits(0x12800000u32)
+    let uxi = x0.to_bits() & 0x7fffffffu32
+    let uyi = y0.to_bits() & 0x7fffffffu32
+    if uxi < uyi {
+        let t = uxi
+        uxi = uyi
+        uyi = t
+    }
+    let x = std.f32.from_bits(uxi)
+    let y = std.f32.from_bits(uyi)
+    if uyi == 0xffu32 << 23 { return y }
+    if uxi >= 0xffu32 << 23 || uyi == 0u32 || uxi - uyi >= 25u32 << 23 { return x + y }
+    let z = 1.0f32
+    if uxi >= (0x7fu32 + 60u32) << 23 {
+        z = x1p90
+        x = x * x1p_90
+        y = y * x1p_90
+    } else if uyi < (0x7fu32 - 60u32) << 23 {
+        z = x1p_90
+        x = x * x1p90
+        y = y * x1p90
+    }
+    z * std.f32.sqrt((x.to_f64() * x.to_f64() + y.to_f64() * y.to_f64()).to_f32())
+}
+
+pub fn powi2(x: f32) -> f32 { x * x }
+
+pub fn powi5(x: f32) -> f32 {
+    let x2 = x * x
+    let x4 = x2 * x2
+    x * x4
+}
+
+pub fn total_cmp(a: f32, b: f32) -> Ordering {
+    // Finite values match both Rust total_cmp and Blood Ord. NaNs stay last.
+    if a < b { Ordering.Less } else if a > b { Ordering.Greater } else if a == b { Ordering.Equal }
+    else if a != a {
+        if b != b { Ordering.Equal } else { Ordering.Greater }
+    } else { Ordering.Less }
+}

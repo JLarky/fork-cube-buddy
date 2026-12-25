@@ -1,0 +1,84 @@
+/// Sticker colour scoring for scan assembly.
+namespace classify
+
+const NEUTRAL: f32 = 0.21f32
+
+@derive(Copy)
+pub struct Color {
+    pub hue: f32
+    pub saturation: f32
+    pub value: f32
+}
+
+priv fn peak(rgb: [u8; 3]) -> u8 {
+    let hi = rgb[0]
+    if rgb[1] > hi { hi = rgb[1] }
+    if rgb[2] > hi { hi = rgb[2] }
+    hi
+}
+
+pub fn Color.new(rgb: [u8; 3]) -> Color {
+    let r = rgb[0].to_f32()
+    let g = rgb[1].to_f32()
+    let b = rgb[2].to_f32()
+    let value = peak(rgb).to_f32()
+    let range = value - std.f32.min(std.f32.min(r, g), b)
+    let hue = (if range == 0.0f32 {
+        0.0f32
+    } else if value == r {
+        std.f32.rem_euclid((g - b) / range, 6.0f32)
+    } else if value == g {
+        (b - r) / range + 2.0f32
+    } else {
+        (r - g) / range + 4.0f32
+    }) * 60.0f32
+    Color {
+        hue
+        saturation: range / std.f32.max(value, 1.0f32)
+        value
+    }
+}
+
+// White balance can swing a neutral sticker through arbitrary hues.
+// Gradually trade circular hue for saturation as either color fades.
+priv fn Color.chroma_cost(c: Color, other: Color) -> f32 {
+    let weight = std.f32.clamp((std.f32.min(c.saturation, other.saturation) - NEUTRAL) * 2.5f32, 0.0f32, 1.0f32)
+    let dh = std.f32.abs(c.hue - other.hue)
+    let hue = std.f32.min(dh, 360.0f32 - dh) * weight
+    let sat = (c.saturation - other.saturation) * (65.0f32 - 25.0f32 * weight)
+    hue * hue + sat * sat
+}
+
+pub fn Color.cost(c: Color, other: Color) -> f32 {
+    let light = (c.value - other.value) * 0.035f32
+    c.chroma_cost(other) + light * light
+}
+
+/// Total order on f32 bits, matching Rust `f32::total_cmp`.
+pub fn total_cmp(a: f32, b: f32) -> Ordering {
+    let left0 = a.to_bits().to_i32()
+    let right0 = b.to_bits().to_i32()
+    let left = left0 ^ (((left0 >> 31).to_u32() >> 1).to_i32())
+    let right = right0 ^ (((right0 >> 31).to_u32() >> 1).to_i32())
+    left.cmp(right)
+}
+
+// The caller orders faces spatially, not by pigment. Exposure can change
+// between views, so brightness alone cannot distinguish two centers.
+pub fn suspect_centers(centers: [Color; 6]) -> u8 {
+    let suspect: u8 = 0
+    for i in 0..6 {
+        let a = centers[i]
+        // A dark logo or shadow must not become the neutral reference.
+        if a.saturation <= NEUTRAL && a.value < 85.0f32 {
+            suspect = suspect | (1u8 << i.to_u8())
+        }
+        for j in 0..i {
+            let b = centers[j]
+            if std.f32.max(a.saturation, b.saturation) <= NEUTRAL || a.chroma_cost(b) < 7.0f32 * 7.0f32 {
+                suspect = suspect | (1u8 << i.to_u8()) | (1u8 << j.to_u8())
+            }
+        }
+    }
+    suspect
+}

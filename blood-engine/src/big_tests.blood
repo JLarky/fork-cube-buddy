@@ -1,0 +1,195 @@
+namespace big
+
+fn text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+fn apply_ok(n: u64, state: Vec<u8>, moves: [u8]) -> Vec<u8> {
+    Big.new(n).apply_moves(state, moves.to_vec()).unwrap_or([])
+}
+
+test "three matches outer turns and wide moves" {
+    let big = Big.new(3)
+    let solved = big.solved()
+    assert text(solved) == "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+    assert text(apply_ok(3, solved.clone(), b"x")) == text(apply_ok(3, solved.clone(), b"R 2L' L'"))
+    assert text(apply_ok(3, solved.clone(), b"Rw")) == text(apply_ok(3, solved.clone(), b"R 2L'"))
+}
+
+test "moves undo and cycle" {
+    for n in [2u64, 4, 5, 7] {
+        let big = Big.new(n)
+        let solved = big.solved()
+        let moves: [u8] = if n < 4 { b"R U F' L2 D B' x y'" } else { b"Rw U 3Fw' L2 Dw B' 2R x y'" }
+        let back: [u8] = if n < 4 { b"y x' B D' L2 F U' R'" } else { b"y x' 2R' B Dw' L2 3Fw U' Rw'" }
+        let mixed = apply_ok(n, solved.clone(), moves)
+        assert text(mixed) != text(solved)
+        assert text(apply_ok(n, mixed, back)) == text(solved)
+        assert text(apply_ok(n, solved.clone(), b"R R R R Uw2 Uw2")) == text(solved)
+        assert text(apply_ok(n, solved.clone(), b"Rw")) == text(apply_ok(n, solved.clone(), b"R 2R"))
+    }
+    assert Big.new(5).apply_moves(Big.new(5).solved(), b"6Rw".to_vec()).is_none()
+    assert Big.new(5).apply_moves(Big.new(5).solved(), b"Q".to_vec()).is_none()
+}
+
+test "orbits and pieces of a seven" {
+    let big = Big.new(7)
+    let sizes: Vec<u64> = []
+    for o in big.orbits() { sizes.push(o.len()) }
+    sizes.sort()
+    assert sizes.len() == 18
+    for i: u64 in 0..6 { assert sizes[i] == 1 }
+    for i: u64 in 6..18 { assert sizes[i] == 24 }
+    let pieces = big.pieces()
+    let c3: u64 = 0
+    let c2: u64 = 0
+    let c1: u64 = 0
+    for p in pieces {
+        if p.len() == 3 { c3 += 1 }
+        if p.len() == 2 { c2 += 1 }
+        if p.len() == 1 { c1 += 1 }
+    }
+    assert c3 == 8
+    assert c2 == 60
+    assert c1 == 150
+    assert Big.new(5).orbits().len() == 12
+}
+
+test "problems of scrambles and mistakes" {
+    for n in [5u64, 7] {
+        let big = Big.new(n)
+        let state = apply_ok(n, big.solved(), b"Rw U2 Fw' L Dw B' 2R U")
+        assert problems(state.clone()).len() == 0
+        let s = state.clone()
+        let i = big.at(0, 0, 1)
+        let j = big.at(2, 0, 1)
+        if s[i] != s[j] {
+            let a = s[i]
+            s[i] = s[j]
+            s[j] = a
+            assert problems(s).len() != 0
+        }
+        let t = state.clone()
+        let x = big.at(2, 1, 1)
+        t[x] = if t[x] == 85 { 68 } else { 85 }
+        let p = problems(t)
+        assert p.len() == 1
+        assert text(p[0]) == "centers"
+    }
+    assert text(problems(b"UUU".to_vec())[0]) == "size"
+}
+
+test "skeleton follows outer turns" {
+    let big = Big.new(5)
+    let state = apply_ok(5, big.solved(), b"R U2 F' L D' B2 R' U")
+    let skeleton: Vec<u8> = []
+    for i in big.skeleton() { skeleton.push(state[i]) }
+    let three = apply_ok(3, Big.new(3).solved(), b"R U2 F' L D' B2 R' U")
+    assert text(skeleton) == text(three)
+    let inner = apply_ok(5, state, b"2R 2U' 2F2")
+    let unchanged: Vec<u8> = []
+    for i in big.skeleton() { unchanged.push(inner[i]) }
+    assert text(unchanged) == text(skeleton)
+}
+
+test "turn sets and names" {
+    let count = [0u64; 3]
+    for t: u64 in 0..36 {
+        if half(t) { count[0] += 1 }
+        if fourth(t) { count[1] += 1 }
+        if fifth(t) { count[2] += 1 }
+        if fifth(t) { assert half(t) }
+    }
+    assert count[0] == 24 && count[1] == 16 && count[2] == 14
+    let n = move_number(b"Rw'".to_vec())
+    assert n is .Some(v) && v == 23
+}
+
+fn codes_of(s: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for m in split_moves(s.to_vec()) {
+        let n = move_number(m)
+        if n is .Some(t) { out.push(t) }
+    }
+    out
+}
+
+test "turns merge where stages meet" {
+    let a: Vec<Vec<u8>> = [codes_of(b"Uw R L"), codes_of(b"R' F"), codes_of(b"F' L' Uw' D")]
+    tidy(mut a)
+    assert a[0].len() == 0 && a[1].len() == 0
+    assert a[2].len() == 1 && text(move_name(a[2][0].to_u64())) == "D"
+    let b: Vec<Vec<u8>> = [codes_of(b"U Rw"), codes_of(b"R L2 Rw"), codes_of(b"F")]
+    tidy(mut b)
+    assert b[0].len() == 2 && text(move_name(b[0][0].to_u64())) == "U" && text(move_name(b[0][1].to_u64())) == "Rw2"
+    assert b[1].len() == 2 && text(move_name(b[1][0].to_u64())) == "R" && text(move_name(b[1][1].to_u64())) == "L2"
+    assert b[2].len() == 1 && text(move_name(b[2][0].to_u64())) == "F"
+}
+
+test "bad solver input" {
+    let empty: Vec<u8> = []
+    let big = Big.new(5)
+    let solved = big.solved()
+    assert Solver.new(empty, rounds()).is_none()
+    assert Solver.new(b"U".to_vec(), rounds()).is_none()
+    assert Solver.new(Big.new(3).solved(), rounds()).is_none()
+    assert Solver.new(Big.new(7).solved(), rounds()).is_none()
+    let bad = solved.clone()
+    for i: u64 in 0..bad.len() { if bad[i] == 85 { bad[i] = 63 } }
+    assert Solver.new(bad, rounds()).is_none()
+}
+
+fn mixed5(seed: u64, count: u64) -> Vec<u8> {
+    let s = seed.wrapping_mul(0x9e3779b97f4a7c15)
+    let moves: Vec<u8> = []
+    for i: u64 in 0..count {
+        if i > 0 { moves.push(32) }
+        s = s ^ s << 13
+        s = s ^ s >> 7
+        s = s ^ s << 17
+        moves.append_copy(move_name((s >> 20) % 36))
+    }
+    Big.new(5).apply_moves(Big.new(5).solved(), moves).unwrap_or([])
+}
+
+test "phases keep their promises" {
+    provide { state.Slots } {
+        let s = Solver.new(mixed5(1, 20), quick_rounds())
+        assert s is .Some(_)
+        if s is .Some(solver) {
+            let _ = solver.advance()
+            for _: u64 in 1..=5 {
+                let _ = solver.advance()
+                assert solver.now.len() != 0
+            }
+        }
+    }
+}
+
+test "shortcut solves a single turn" {
+    provide { state.Slots } {
+        let big = Big.new(5)
+        let state = big.apply_moves(big.solved(), b"R".to_vec()).unwrap_or([])
+        let s = Solver.new(state, quick_rounds())
+        assert s is .Some(_)
+        if s is .Some(solver) {
+            assert !solver.advance()
+            let route = solver.route()
+            assert route is .Some(_)
+            if route is .Some(stages) {
+                assert stages.len() == 1
+                assert text(stages[0].kind) == "finish"
+                assert stages[0].moves.len() == 1
+                assert text(stages[0].moves[0]) == "R'"
+            }
+        }
+    }
+}
+
+test "operators bind like Rust's" {
+    let a: u64 = 6
+    assert a >> 1 & 1 == 1
+    assert 1u64 | 1u64 << 3 == 9
+    assert (5u64 ^ 3 - 1 << 1) == 1
+    assert rank_perm(perm(4321, 7), 7) == 4321
+}

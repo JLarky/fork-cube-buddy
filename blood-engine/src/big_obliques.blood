@@ -1,0 +1,358 @@
+namespace big_obliques;
+
+// The initial 72 colours must be kept between calls. All other fields are
+// derived from the seven's fixed geometry and can be rebuilt from those bytes.
+pub struct Trade { turns: Vec<u8>, loose: u64, moved: [[u8; 2]; 6], moved_len: u8 }
+pub struct Route { turns: Vec<u8>, wrong: u64 }
+pub struct Obliques {
+    start: [u8; 72]
+    turns: Vec<[u8; 72]>
+    beside: [u8; 48]
+    crossings: Vec<Trade>
+    bars: Vec<Trade>
+    count: [u8; 64]
+}
+
+pub fn save(o: Obliques) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i: u64 in 0..72 { out.push(o.start[i]) }
+    out
+}
+
+fn undo(t: u8) -> u8 { t / 3 * 3 + 2 - t % 3 }
+fn back(turns: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i = turns.len()
+    while i > 0 { i -= 1; out.push(undo(turns[i])) }
+    out
+}
+fn trade(turns: Vec<[u8; 72]>, a: [u8], b: [u8], loose: u64) -> Trade {
+    let path: Vec<u8> = []
+    for t in a { path.push(t) }
+    for t in b { path.push(t) }
+    path.append_copy(back(a))
+    path.append_copy(back(b))
+    let moved: [[u8; 2]; 6] = [[0u8; 2]; 6]
+    let moved_len: u8 = 0
+    for i: u64 in 0..72 {
+        let j = i.to_u8()
+        for t in path { j = turns[t.to_u64()][j.to_u64()] }
+        if i.to_u8() != j { moved[moved_len.to_u64()] = [i.to_u8(), j]; moved_len += 1 }
+    }
+    Trade { turns: move path, loose, moved, moved_len }
+}
+
+pub fn load(cube: big.Big, data: [u8]) -> Obliques {
+    assert data.len() == 72
+    let slots: [u64; 72] = [0u64; 72]
+    let n: u64 = 0
+    for kind: u64 in 0..2 {
+        for i: u64 in 0..cube.len() {
+            let (_, r, c) = cube.place(i)
+            let dr = if r > 3 { r - 3 } else { 3 - r }
+            let dc = if c > 3 { c - 3 } else { 3 - c }
+            if (kind == 0 && (dr == 1 && dc == 2 || dr == 2 && dc == 1)) || (kind == 1 && (dr == 0 && dc == 2 || dr == 2 && dc == 0)) {
+                slots[n] = i
+                n += 1
+            }
+        }
+    }
+    assert n == 72
+    let numbers: [u8; 294] = [0u8; 294]
+    for i: u64 in 0..72 { numbers[slots[i]] = i.to_u8() }
+    let turns: Vec<[u8; 72]> = []
+    for t: u64 in 0..90 {
+        let map: [u8; 72] = [0u8; 72]
+        let kind = t / 18
+        let lo = if kind < 3 { 0 } else { kind - 2 }
+        let hi = if kind < 3 { kind } else { kind - 2 }
+        for k: u64 in 0..72 {
+            let at = slots[k]
+            for _: u64 in 0..=(t % 3) {
+                for d: u64 in lo..=hi { at = cube.image(t % 18 / 3, d, at) }
+            }
+            map[k] = numbers[at]
+        }
+        turns.push(map)
+    }
+    let beside: [u8; 48] = [0u8; 48]
+    for i: u64 in 0..48 {
+        let (f, r, c) = cube.place(slots[i])
+        let dr = if r > 3 { r - 3 } else { 3 - r }
+        beside[i] = numbers[if dr == 1 { cube.at(f, 3, c) } else { cube.at(f, r, 3) }]
+    }
+    let crossings: Vec<Trade> = []
+    let bars: Vec<Trade> = []
+    for a: u8 in 72..90 {
+        for b: u8 in 54..72 {
+            if big_layers.axis(a) != big_layers.axis(b) {
+                crossings.push(trade(turns, [a], [b], 1))
+                crossings.push(trade(turns, [b], [a], 0))
+            }
+        }
+        for f: u8 in 0..18 {
+            if big_layers.axis(f) == big_layers.axis(a) || f % 3 == 1 { continue }
+            for b: u8 in 54..72 {
+                if big_layers.axis(b) == big_layers.axis(a) {
+                    bars.push(trade(turns, [a], [f, b, undo(f)], 3))
+                }
+            }
+        }
+    }
+    let start: [u8; 72] = [0u8; 72]
+    for i: u64 in 0..72 { start[i] = data[i] }
+    let count: [u8; 64] = [0u8; 64]
+    for i: u64 in 0..64 { count[i] = big_layers.fewest(0, [(i / 16).to_u8(), (i / 4 % 4).to_u8(), (i % 4).to_u8()]).len().to_u8() }
+    Obliques { start, turns: move turns, beside, crossings: move crossings, bars: move bars, count }
+}
+
+pub fn Obliques.new(cube: big.Big, state: [u8]) -> Obliques {
+    assert state.len() == 294
+    let data: Vec<u8> = []
+    for kind: u64 in 0..2 {
+        for i: u64 in 0..294 {
+            let (_, r, c) = cube.place(i)
+            let dr = if r > 3 { r - 3 } else { 3 - r }
+            let dc = if c > 3 { c - 3 } else { 3 - c }
+            if (kind == 0 && (dr == 1 && dc == 2 || dr == 2 && dc == 1)) || (kind == 1 && (dr == 0 && dc == 2 || dr == 2 && dc == 0)) { data.push(state[i]) }
+        }
+    }
+    load(cube, data.view_of())
+}
+
+// Turn indices are below 90 and slot indices are below 72.
+@inline
+@overflow(wrap) fn Obliques.turn(o: Obliques, slots: [u8; 72], t: u8) -> [u8; 72] {
+    let next = slots
+    for i: u64 in 0..72 { next[o.turns[t.to_u64()][i].to_u64()] = slots[i] }
+    next
+}
+fn Obliques.follow(o: Obliques, slots: [u8; 72], turns: [u8]) -> [u8; 72] {
+    let now = slots
+    for t in turns { now = o.turn(now, t) }
+    now
+}
+fn Obliques.route(o: Obliques, move turns: Vec<u8>) -> (Route, [u8; 72]) {
+    let slots = o.follow(o.start, turns.view_of())
+    let wrong: u64 = 0
+    for i: u64 in 0..48 { if slots[i] != slots[o.beside[i].to_u64()] { wrong += 1 } }
+    (Route { turns: move turns, wrong }, slots)
+}
+
+@derive(Copy)
+struct Change { wrong: u64, route: u64, gap: u64, setup: u64, kind: u8, index: u64 }
+
+fn longer(setups: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let out = setups.clone()
+    for s in setups {
+        for t: u8 in 0..72 {
+            if t >= 18 && t < 54 { continue }
+            let next = s.clone()
+            next.push(t)
+            out.push(move next)
+        }
+    }
+    out
+}
+
+// Pair indices refer only to the 72 slots.
+@inline
+@overflow(wrap) fn targets(slots: [u8; 72], pairs: [[u8; 2]; 48]) -> ([u8; 72], [u8; 72]) {
+    let want: [u8; 72] = [0u8; 72]
+    let right: [u8; 72] = [0u8; 72]
+    for i: u64 in 0..48 {
+        let a = pairs[i][0].to_u64()
+        let b = pairs[i][1].to_u64()
+        want[a] = slots[b]
+        if slots[a] == slots[b] { right[a] = 1 }
+    }
+    (want, right)
+}
+
+// Each crossing moves six slots and each bar moves three; gain is within -6..6.
+@inline
+@overflow(wrap) fn delta(m: [u8; 2], slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    let hit: i64 = if slots[m[0].to_u64()] == want[m[1].to_u64()] { 1 } else { 0 }
+    hit - right[m[1].to_u64()].to_i64()
+}
+@inline
+@overflow(wrap) fn gains3(t: Trade, slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    delta(t.moved[0], slots, want, right) + delta(t.moved[1], slots, want, right) + delta(t.moved[2], slots, want, right)
+}
+@inline
+@overflow(wrap) fn gains6(t: Trade, slots: [u8; 72], want: [u8; 72], right: [u8; 72]) -> i64 {
+    gains3(t, slots, want, right) + delta(t.moved[3], slots, want, right) + delta(t.moved[4], slots, want, right) + delta(t.moved[5], slots, want, right)
+}
+
+// There are 12 cost lists, each cut back to 50 after reaching 201 entries.
+@inline
+@overflow(wrap) fn offer(mut lists: Vec<Vec<Change>>, cost: u64, c: Change) {
+    let k = if cost < 12 { cost } else { 11 }
+    lists[k].push(c)
+    if lists[k].len() > 200 {
+        let rank: Vec<big_select.Ranked> = []
+        for i: u64 in 0..lists[k].len() { rank.push(big_select.Ranked { score: lists[k][i].wrong.to_u32(), id: i.to_u32() }) }
+        big_select.nth(mut rank.items.slice_mut(0, rank.len()), 50)
+        let next: Vec<Change> = []
+        for i: u64 in 0..50 { next.push(lists[k][rank[i].id.to_u64()]) }
+        lists[k] = move next
+    }
+}
+
+fn stable_changes(mut list: Vec<Change>) {
+    for i: u64 in 1..list.len() {
+        let j = i
+        while j > 0 && list[j].wrong < list[j - 1].wrong { list.swap(j, j - 1); j -= 1 }
+    }
+}
+
+fn Obliques.changed(o: Obliques, turns: [u8], c: Change, setup: [u8], done: bool) -> Vec<u8> {
+    let what: Vec<u8> = []
+    let loose: u64 = 0
+    if c.kind == 0 { what.push(c.index.to_u8()) }
+    else if c.kind == 1 { what = o.crossings[c.index].turns.clone(); loose = o.crossings[c.index].loose }
+    else { what = o.bars[c.index].turns.clone(); loose = o.bars[c.index].loose }
+    let route = turns[0..c.gap].to_vec()
+    big_layers.extend(mut route, setup)
+    if done {
+        big_layers.extend(mut route, what.view_of())
+        let reverse = back(setup)
+        big_layers.extend(mut route, reverse.view_of())
+    } else {
+        let trim = if c.gap == turns.len() { loose } else { 0 }
+        big_layers.extend(mut route, what.view_of()[0..(what.len() - trim)])
+    }
+    big_layers.extend(mut route, turns[c.gap..])
+    route
+}
+
+// Indices are bounded by the 72 slots, the route length, and the setup tables.
+@overflow(wrap) fn Obliques.changes(o: Obliques, routes: Vec<Route>, setups: Vec<Vec<u8>>, done: bool) -> Vec<Change> {
+    let lists: Vec<Vec<Change>> = []
+    for _: u64 in 0..12 { lists.push([]) }
+    for n: u64 in 0..routes.len() {
+        let route = routes[n]
+        let end = route.turns.len()
+        let before: Vec<[u8; 72]> = [o.start]
+        for t in route.turns { before.push(o.turn(before[before.len() - 1], t)) }
+        let source: [u8; 72] = [0u8; 72]
+        for i: u64 in 0..72 { source[i] = i.to_u8() }
+        let gap = end + 1
+        while gap > 0 {
+            gap -= 1
+            if gap < end {
+                let inv = o.turns[undo(route.turns[gap]).to_u64()]
+                for i: u64 in 0..72 { source[i] = inv[source[i].to_u64()] }
+            }
+            let slots = before[gap]
+            let pairs: [[u8; 2]; 48] = [[0u8; 2]; 48]
+            for i: u64 in 0..48 { pairs[i] = [source[i], source[o.beside[i].to_u64()]] }
+            if !done {
+                for t: u8 in 54..72 {
+                    if gap < end && big_layers.axis(route.turns[gap]) == big_layers.axis(t) { continue }
+                    let inv = o.turns[undo(t).to_u64()]
+                    let wrong: u64 = 0
+                    for i: u64 in 0..48 {
+                        if slots[inv[pairs[i][0].to_u64()].to_u64()] != slots[inv[pairs[i][1].to_u64()].to_u64()] { wrong += 1 }
+                    }
+                    let q = big_layers.ending(route.turns.view_of()[0..gap], big_layers.face(t))
+                    let base = q[0].to_u64() * 16 + q[2].to_u64()
+                    let old = o.count[base + q[1].to_u64() * 4].to_u64()
+                    let new = o.count[base + ((q[1].to_u64() + t.to_u64() % 3 + 1) % 4) * 4].to_u64()
+                    if wrong < route.wrong || wrong == route.wrong && new > old {
+                        offer(mut lists, 1 + new - old, Change { wrong, route: n, gap, setup: 0, kind: 0, index: t.to_u64() })
+                    }
+                }
+            }
+            if gap < end {
+                let (want, right) = targets(slots, pairs)
+                for k: u64 in 0..o.crossings.len() {
+                    let gain = gains6(o.crossings[k], slots, want, right)
+                    if gain > 0 { offer(mut lists, 5, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: 0, kind: 1, index: k }) }
+                }
+            } else {
+                for s: u64 in 0..setups.len() {
+                    let cur = o.follow(slots, setups[s].view_of())
+                    let (want, right) = targets(cur, pairs)
+                    for k: u64 in 0..o.crossings.len() {
+                        let gain = gains6(o.crossings[k], cur, want, right)
+                        if gain > 0 {
+                            let cost = if done { 4 + 2 * setups[s].len() } else { 4 - o.crossings[k].loose + setups[s].len() }
+                            offer(mut lists, 1 + cost, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: s, kind: 1, index: k })
+                        }
+                    }
+                    for k: u64 in 0..o.bars.len() {
+                        let gain = gains3(o.bars[k], cur, want, right)
+                        if gain > 0 {
+                            let cost = if done { 8 + 2 * setups[s].len() } else { 8 - o.bars[k].loose + setups[s].len() }
+                            offer(mut lists, 1 + cost, Change { wrong: route.wrong - gain.to_u64(), route: n, gap, setup: s, kind: 2, index: k })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let out: Vec<Change> = []
+    for i: u64 in 0..12 {
+        stable_changes(mut lists[i])
+        lists[i].truncate(50)
+        out.append_copy(lists[i])
+    }
+    out
+}
+
+fn add(mut lengths: Vec<Vec<Route>>, at: u64, move route: Route) {
+    while lengths.len() <= at { lengths.push([]) }
+    lengths[at].push(move route)
+}
+
+pub fn Obliques.pair(o: Obliques, routes: Vec<Vec<u8>>, done: bool) -> Vec<Vec<u8>> {
+    let lengths: Vec<Vec<Route>> = []
+    for turns in routes { let (r, _) = o.route(turns.clone()); add(mut lengths, turns.len(), move r) }
+    let seen = Set.new<Vec<u8>>()
+    let results: Vec<Vec<u8>> = []
+    let setups: Vec<Vec<u8>> = longer([[]])
+    let length: u64 = 0
+    while length < lengths.len() && lengths[length].len() == 0 { length += 1 }
+    if length == lengths.len() { length = 0 }
+    let last: u64 = 0xffffffffffffffff
+    let patience = length + 60
+    while length < lengths.len() && length <= last {
+        let now = lengths[length].clone()
+        lengths[length].clear()
+        for i: u64 in 1..now.len() {
+            let j = i
+            while j > 0 && now[j].wrong < now[j - 1].wrong { now.swap(j, j - 1); j -= 1 }
+        }
+        now.truncate(50)
+        let right: u64 = 0
+        while right < now.len() && now[right].wrong == 0 { results.push(now[right].turns.clone()); right += 1 }
+        if right > 0 {
+            if length + 1 < last { last = length + 1 }
+            now.drop_front(right)
+        }
+        let changes = o.changes(now, setups, done)
+        for c in changes {
+            let turns = o.changed(now[c.route].turns.view_of(), c, setups[c.setup].view_of(), done)
+            let (route, slots) = o.route(move turns)
+            let key: Vec<u8> = []
+            let size = route.turns.len()
+            for i: u64 in 0..8 { key.push((size >> (8 * i)).to_u8()) }
+            for i: u64 in 0..72 { key.push(slots[i]) }
+            if seen.insert(move key) { add(mut lengths, if size > length { size } else { length }, move route) }
+        }
+        if lengths[length].len() != 0 { continue }
+        length += 1
+        if results.len() == 0 && now.len() > 0 && (length == lengths.len() || length == patience) {
+            setups = longer(setups)
+            patience += 30
+            add(mut lengths, length, now[0].clone())
+        }
+    }
+    for i: u64 in 1..results.len() {
+        let j = i
+        while j > 0 && results[j].len() < results[j - 1].len() { results.swap(j, j - 1); j -= 1 }
+    }
+    results.truncate(100)
+    results
+}

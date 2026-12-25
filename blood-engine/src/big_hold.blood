@@ -1,0 +1,53 @@
+/// Keep a paused search in a Blood-owned box between WASM calls.
+namespace big;
+
+pub fn hold_start(move cube: Vec<u8>) -> bool needs { state.Slots, std.Unsafe } {
+    let old = state.Slots.handle_get(0)
+    let kind = state.Slots.handle_get(1)
+    if old != 0 {
+        if kind == 1 { assert std.hot.try_box_drop<Solver>(old) }
+        else { assert std.hot.try_box_drop<Seven>(old) }
+    }
+    state.Slots.handle_set(0, 0)
+    state.Slots.handle_set(1, 0)
+    if cube.len() == 294 {
+        let seven = Seven.new(cube)
+        if move seven is .Some(value) {
+            state.Slots.handle_set(0, std.hot.box_new<Seven>(move value))
+            state.Slots.handle_set(1, 2)
+            return true
+        }
+    } else {
+        let five = Solver.new(move cube, rounds())
+        if move five is .Some(value) {
+            state.Slots.handle_set(0, std.hot.box_new<Solver>(move value))
+            state.Slots.handle_set(1, 1)
+            return true
+        }
+    }
+    false
+}
+
+pub fn hold_step(mut out: Vec<u8>) needs { state.Slots, std.Unsafe } {
+    let handle = state.Slots.handle_get(0)
+    if handle == 0 { json.push_null(mut out); return }
+    let kind = state.Slots.handle_get(1)
+    let (more, progress, stages) = if kind == 1 {
+        std.hot.with_box_mut<Solver, (bool, f64, Option<Vec<Stage>>)>(handle) { mut solver =>
+            let more = solver.advance()
+            (more, solver.progress(), solver.route())
+        }
+    } else {
+        std.hot.with_box_mut<Seven, (bool, f64, Option<Vec<Stage>>)>(handle) { mut seven =>
+            let more = seven.advance()
+            (more, seven.progress(), seven.route())
+        }
+    }
+    out.push_bytes(b"{\"more\":")
+    json.push_bool(mut out, more)
+    out.push_bytes(b",\"progress\":")
+    json.push_f64(mut out, if more { progress } else { 1.0 })
+    out.push_bytes(b",\"stages\":")
+    push_stages(mut out, move stages)
+    out.push(125)
+}

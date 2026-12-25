@@ -1,0 +1,56 @@
+namespace vision
+
+test "scan rejects pictures smaller than 96" {
+    let rgba: Vec<u8> = Vec.filled<u8>(64 * 64 * 4, 0)
+    let out: Vec<u8> = []
+    vision.scan_all(rgba.view_of(), 64, false, mut out)
+    assert json.same(out.view_of(), b"[]")
+    assert vision.scan_tile(rgba.view_of(), 64) == 0.0f32
+}
+
+test "blank 256 picture has no cube and no tiles" {
+    let rgba: Vec<u8> = Vec.filled<u8>(256 * 256 * 4, 200)
+    let out: Vec<u8> = []
+    vision.scan_all(rgba.view_of(), 256, false, mut out)
+    assert json.same(out.view_of(), b"[]")
+    assert vision.scan_tile(rgba.view_of(), 256) == 0.0f32
+}
+
+test "repeating tiles are not faces" {
+    let n: u64 = 360
+    let rgba: Vec<u8> = Vec.with_capacity<u8>(n * n * 4)
+    let palette: [[u8; 3]; 6] = [[239, 239, 231], [211, 25, 31], [15, 188, 89], [246, 209, 29], [247, 105, 14], [19, 82, 219]]
+    for y in 0..n {
+        for x in 0..n {
+            let color = if x % 45 < 4 || y % 45 < 4 { [27u8, 27u8, 27u8] } else { palette[((x / 45 + y / 45) % 6)] }
+            rgba.push_byte(color[0])
+            rgba.push_byte(color[1])
+            rgba.push_byte(color[2])
+            rgba.push_byte(255u8)
+        }
+    }
+    let out: Vec<u8> = []
+    vision.scan_all(rgba.view_of(), n, false, mut out)
+    assert json.same(out.view_of(), b"[]")
+}
+
+test "ipnsort sorts a run longer than the insertion cutoff" {
+    let xs: Vec<f32> = []
+    let i: u64 = 40
+    while i > 0 {
+        i = i - 1
+        xs.push(i.to_f32())
+    }
+    lattice_sort.sort(mut xs, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+    for k in 0..40 { assert xs[k] == k.to_f32() }
+}
+
+test "ipnsort keeps rust tie order on a short equal run" {
+    let xs: Vec<f32> = [3.0f32, 1.0f32, 1.0f32, 2.0f32, 1.0f32]
+    lattice_sort.sort(mut xs, 4, { (a: f32, b: f32) -> bool => lattice_math.total_cmp(a, b) == Ordering.Less })
+    assert xs[0] == 1.0f32
+    assert xs[1] == 1.0f32
+    assert xs[2] == 1.0f32
+    assert xs[3] == 2.0f32
+    assert xs[4] == 3.0f32
+}

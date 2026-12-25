@@ -1,0 +1,47 @@
+namespace classify
+
+test "Color.new of solved white, red wrap, and green" {
+    let white = classify.Color.new([247u8, 241u8, 238u8])
+    assert white.value == 247.0f32
+    assert white.hue.to_bits() == 1101004800u32
+    assert white.saturation.to_bits() == 1024802617u32
+    let red = classify.Color.new([225u8, 21u8, 28u8])
+    assert red.hue.to_bits() == 1135802489u32
+    assert red.saturation.to_bits() == 1063787343u32
+    let red = classify.Color.new([225u8, 21u8, 28u8])
+    assert red.value == 225.0f32
+    let green = classify.Color.new([5u8, 194u8, 110u8])
+    assert green.value == 194.0f32
+    let grey = classify.Color.new([80u8, 80u8, 80u8])
+    assert grey.hue == 0.0f32
+    assert grey.saturation == 0.0f32
+}
+
+test "cost is zero for identical colours and grows with hue" {
+    let a = classify.Color.new([225u8, 21u8, 28u8])
+    let b = classify.Color.new([251u8, 114u8, 13u8])
+    assert a.cost(a) == 0.0f32
+    assert a.cost(b) > 0.0f32
+}
+
+test "suspect_centers flags a dark low-saturation centre" {
+    let vivid: [classify.Color; 6] = [
+        classify.Color.new([247u8, 241u8, 238u8]),
+        classify.Color.new([225u8, 21u8, 28u8]),
+        classify.Color.new([5u8, 194u8, 110u8]),
+        classify.Color.new([252u8, 216u8, 39u8]),
+        classify.Color.new([251u8, 114u8, 13u8]),
+        classify.Color.new([22u8, 101u8, 236u8]),
+    ]
+    assert classify.suspect_centers(vivid) == 0u8
+    let dark = vivid
+    dark[0] = classify.Color.new([40u8, 40u8, 40u8])
+    assert classify.suspect_centers(dark) & 1u8 == 1u8
+}
+
+test "total order puts negative numbers first" {
+    assert total_cmp(-2.0f32, -1.0f32) == Ordering.Less
+    assert total_cmp(-1.0f32, 0.5f32) == Ordering.Less
+    assert total_cmp(3.0f32, -3.0f32) == Ordering.Greater
+    assert total_cmp(-0.0f32, 0.0f32) == Ordering.Less
+}

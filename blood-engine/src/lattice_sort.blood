@@ -1,0 +1,496 @@
+/// Sorting that keeps ties in the order of Rust's slice::sort_unstable: equal
+/// patch qualities and supports change later fits.
+/// Based on the Rust standard library, see THIRD-PARTY-NOTICES.md.
+namespace lattice_sort
+
+pub fn sort<T: std.Clone>(mut xs: Vec<T>, elem_size: u64, less: (T, T) -> bool from { less }) {
+    let n = xs.len()
+    if n < 2 { return }
+    if n <= 20 {
+        insertion(mut xs, 0, n, 1, less)
+        return
+    }
+    let (run, reversed) = existing_run(xs, less)
+    if run == n {
+        if reversed { reverse(mut xs, 0, n) }
+        return
+    }
+    let limit = 2 * ilog2(n | 1u64)
+    quicksort(mut xs, 0, n, .None, limit, elem_size, less)
+}
+
+priv fn ilog2(n: u64) -> u64 {
+    let x = n
+    let r: u64 = 0
+    while x > 1 {
+        x = x / 2
+        r = r + 1
+    }
+    r
+}
+
+priv fn swap<T: std.Clone>(mut xs: Vec<T>, i: u64, j: u64) {
+    if i == j { return }
+    let t = xs[i].clone()
+    xs[i] = xs[j].clone()
+    xs[j] = t
+}
+
+priv fn reverse<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64) {
+    if hi <= lo { return }
+    let i = lo
+    let j = hi - 1
+    while i < j {
+        swap(mut xs, i, j)
+        i = i + 1
+        j = j - 1
+    }
+}
+
+priv fn existing_run<T: std.Clone>(xs: Vec<T>, less: (T, T) -> bool from { less }) -> (u64, bool) {
+    let n = xs.len()
+    if n < 2 { return (n, false) }
+    let descending = less(xs[1], xs[0])
+    let run: u64 = 2
+    if descending {
+        while run < n && less(xs[run], xs[run - 1]) { run = run + 1 }
+    } else {
+        while run < n && !less(xs[run], xs[run - 1]) { run = run + 1 }
+    }
+    (run, descending)
+}
+
+priv fn insertion<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, offset: u64, less: (T, T) -> bool from { less }) {
+    let tail = lo + offset
+    while tail < hi {
+        insert_tail(mut xs, lo, tail, less)
+        tail = tail + 1
+    }
+}
+
+priv fn insert_tail<T: std.Clone>(mut xs: Vec<T>, begin: u64, tail: u64, less: (T, T) -> bool from { less }) {
+    let sift = tail - 1
+    if !less(xs[tail], xs[sift]) { return }
+    let tmp = xs[tail].clone()
+    let gap = tail
+    loop {
+        xs[gap] = xs[sift].clone()
+        gap = sift
+        if sift == begin { break }
+        sift = sift - 1
+        if !less(tmp, xs[sift]) { break }
+    }
+    xs[gap] = tmp
+}
+
+priv fn swap_if_less<T: std.Clone>(mut xs: Vec<T>, a: u64, b: u64, less: (T, T) -> bool from { less }) {
+    if less(xs[b], xs[a]) { swap(mut xs, a, b) }
+}
+
+priv fn sort9<T: std.Clone>(mut xs: Vec<T>, lo: u64, less: (T, T) -> bool from { less }) {
+    swap_if_less(mut xs, lo + 0, lo + 3, less)
+    swap_if_less(mut xs, lo + 1, lo + 7, less)
+    swap_if_less(mut xs, lo + 2, lo + 5, less)
+    swap_if_less(mut xs, lo + 4, lo + 8, less)
+    swap_if_less(mut xs, lo + 0, lo + 7, less)
+    swap_if_less(mut xs, lo + 2, lo + 4, less)
+    swap_if_less(mut xs, lo + 3, lo + 8, less)
+    swap_if_less(mut xs, lo + 5, lo + 6, less)
+    swap_if_less(mut xs, lo + 0, lo + 2, less)
+    swap_if_less(mut xs, lo + 1, lo + 3, less)
+    swap_if_less(mut xs, lo + 4, lo + 5, less)
+    swap_if_less(mut xs, lo + 7, lo + 8, less)
+    swap_if_less(mut xs, lo + 1, lo + 4, less)
+    swap_if_less(mut xs, lo + 3, lo + 6, less)
+    swap_if_less(mut xs, lo + 5, lo + 7, less)
+    swap_if_less(mut xs, lo + 0, lo + 1, less)
+    swap_if_less(mut xs, lo + 2, lo + 4, less)
+    swap_if_less(mut xs, lo + 3, lo + 5, less)
+    swap_if_less(mut xs, lo + 6, lo + 8, less)
+    swap_if_less(mut xs, lo + 2, lo + 3, less)
+    swap_if_less(mut xs, lo + 4, lo + 5, less)
+    swap_if_less(mut xs, lo + 6, lo + 7, less)
+    swap_if_less(mut xs, lo + 1, lo + 2, less)
+    swap_if_less(mut xs, lo + 3, lo + 4, less)
+    swap_if_less(mut xs, lo + 5, lo + 6, less)
+}
+
+priv fn sort13<T: std.Clone>(mut xs: Vec<T>, lo: u64, less: (T, T) -> bool from { less }) {
+    swap_if_less(mut xs, lo + 0, lo + 12, less)
+    swap_if_less(mut xs, lo + 1, lo + 10, less)
+    swap_if_less(mut xs, lo + 2, lo + 9, less)
+    swap_if_less(mut xs, lo + 3, lo + 7, less)
+    swap_if_less(mut xs, lo + 5, lo + 11, less)
+    swap_if_less(mut xs, lo + 6, lo + 8, less)
+    swap_if_less(mut xs, lo + 1, lo + 6, less)
+    swap_if_less(mut xs, lo + 2, lo + 3, less)
+    swap_if_less(mut xs, lo + 4, lo + 11, less)
+    swap_if_less(mut xs, lo + 7, lo + 9, less)
+    swap_if_less(mut xs, lo + 8, lo + 10, less)
+    swap_if_less(mut xs, lo + 0, lo + 4, less)
+    swap_if_less(mut xs, lo + 1, lo + 2, less)
+    swap_if_less(mut xs, lo + 3, lo + 6, less)
+    swap_if_less(mut xs, lo + 7, lo + 8, less)
+    swap_if_less(mut xs, lo + 9, lo + 10, less)
+    swap_if_less(mut xs, lo + 11, lo + 12, less)
+    swap_if_less(mut xs, lo + 4, lo + 6, less)
+    swap_if_less(mut xs, lo + 5, lo + 9, less)
+    swap_if_less(mut xs, lo + 8, lo + 11, less)
+    swap_if_less(mut xs, lo + 10, lo + 12, less)
+    swap_if_less(mut xs, lo + 0, lo + 5, less)
+    swap_if_less(mut xs, lo + 3, lo + 8, less)
+    swap_if_less(mut xs, lo + 4, lo + 7, less)
+    swap_if_less(mut xs, lo + 6, lo + 11, less)
+    swap_if_less(mut xs, lo + 9, lo + 10, less)
+    swap_if_less(mut xs, lo + 0, lo + 1, less)
+    swap_if_less(mut xs, lo + 2, lo + 5, less)
+    swap_if_less(mut xs, lo + 6, lo + 9, less)
+    swap_if_less(mut xs, lo + 7, lo + 8, less)
+    swap_if_less(mut xs, lo + 10, lo + 11, less)
+    swap_if_less(mut xs, lo + 1, lo + 3, less)
+    swap_if_less(mut xs, lo + 2, lo + 4, less)
+    swap_if_less(mut xs, lo + 5, lo + 6, less)
+    swap_if_less(mut xs, lo + 9, lo + 10, less)
+    swap_if_less(mut xs, lo + 1, lo + 2, less)
+    swap_if_less(mut xs, lo + 3, lo + 4, less)
+    swap_if_less(mut xs, lo + 5, lo + 7, less)
+    swap_if_less(mut xs, lo + 6, lo + 8, less)
+    swap_if_less(mut xs, lo + 2, lo + 3, less)
+    swap_if_less(mut xs, lo + 4, lo + 5, less)
+    swap_if_less(mut xs, lo + 6, lo + 7, less)
+    swap_if_less(mut xs, lo + 8, lo + 9, less)
+    swap_if_less(mut xs, lo + 3, lo + 4, less)
+    swap_if_less(mut xs, lo + 5, lo + 6, less)
+}
+
+priv fn sort4_stable<T: std.Clone>(xs: Vec<T>, src: u64, less: (T, T) -> bool from { less }) -> [T; 4] {
+    let c1 = less(xs[src + 1], xs[src])
+    let c2 = less(xs[src + 3], xs[src + 2])
+    let a = if c1 { xs[src + 1].clone() } else { xs[src].clone() }
+    let b = if c1 { xs[src].clone() } else { xs[src + 1].clone() }
+    let c = if c2 { xs[src + 3].clone() } else { xs[src + 2].clone() }
+    let d = if c2 { xs[src + 2].clone() } else { xs[src + 3].clone() }
+    let c3 = less(c, a)
+    let c4 = less(d, b)
+    let min = if c3 { c.clone() } else { a.clone() }
+    let max = if c4 { b.clone() } else { d.clone() }
+    let unknown_left = if c3 { a.clone() } else if c4 { c.clone() } else { b.clone() }
+    let unknown_right = if c4 { d.clone() } else if c3 { b.clone() } else { c.clone() }
+    let c5 = less(unknown_right, unknown_left)
+    let lo = if c5 { unknown_right.clone() } else { unknown_left.clone() }
+    let hi = if c5 { unknown_left.clone() } else { unknown_right.clone() }
+    [min, lo, hi, max]
+}
+
+priv fn merge_up<T: std.Clone>(left: Vec<T>, right: Vec<T>, li: u64, ri: u64, less: (T, T) -> bool from { less }) -> (T, u64, u64) {
+    let take_left = !less(right[ri], left[li])
+    if take_left { (left[li].clone(), li + 1, ri) } else { (right[ri].clone(), li, ri + 1) }
+}
+
+priv fn bidirectional_merge<T: std.Clone>(src: Vec<T>, less: (T, T) -> bool from { less }) -> Vec<T> {
+    let len = src.len()
+    let half = len / 2
+    let dst: Vec<T> = Vec.filled<T>(len, src[0].clone())
+    let li: u64 = 0
+    let ri = half
+    let di: u64 = 0
+    let lr = (half - 1).to_i64()
+    let rr = (len - 1).to_i64()
+    let dr = len - 1
+    for _ in 0..half {
+        let up = merge_up(src, src, li, ri, less)
+        dst[di] = up.0
+        li = up.1
+        ri = up.2
+        di = di + 1
+        if !less(src[rr.to_u64()], src[lr.to_u64()]) {
+            dst[dr] = src[rr.to_u64()].clone()
+            rr = rr - 1
+        } else {
+            dst[dr] = src[lr.to_u64()].clone()
+            lr = lr - 1
+        }
+        dr = dr - 1
+    }
+    if len % 2 != 0 {
+        let left_end = (lr + 1).to_u64()
+        let left_nonempty = li < left_end
+        dst[di] = if left_nonempty { src[li].clone() } else { src[ri].clone() }
+    }
+    dst
+}
+
+priv fn small_network<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, less: (T, T) -> bool from { less }) {
+    let len = hi - lo
+    if len < 2 { return }
+    let half = len / 2
+    let no_merge = len < 18
+    let rlo = lo
+    let rhi = if no_merge { hi } else { lo + half }
+    loop {
+        let rlen = rhi - rlo
+        let presorted: u64 = 1
+        if rlen >= 13 {
+            sort13(mut xs, rlo, less)
+            presorted = 13
+        } else if rlen >= 9 {
+            sort9(mut xs, rlo, less)
+            presorted = 9
+        }
+        insertion(mut xs, rlo, rhi, presorted, less)
+        if no_merge { return }
+        if rlo != lo { break }
+        rlo = lo + half
+        rhi = hi
+    }
+    let chunk: Vec<T> = []
+    for i in lo..hi { chunk.push(xs[i].clone()) }
+    let merged = bidirectional_merge(chunk, less)
+    for i in 0..len { xs[lo + i] = merged[i].clone() }
+}
+
+priv fn small_general<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, elem_size: u64, less: (T, T) -> bool from { less }) {
+    let len = hi - lo
+    if len < 2 { return }
+    let half = len / 2
+    let scratch: Vec<T> = Vec.filled<T>(len, xs[lo].clone())
+    let presorted: u64 = 1
+    if elem_size <= 16 && len >= 16 {
+        let s0 = sort4_stable(xs, lo, less)
+        let s1 = sort4_stable(xs, lo + 4, less)
+        let left8: Vec<T> = [s0[0].clone(), s0[1].clone(), s0[2].clone(), s0[3].clone(), s1[0].clone(), s1[1].clone(), s1[2].clone(), s1[3].clone()]
+        let m0 = bidirectional_merge(left8, less)
+        for i in 0..8 { scratch[i] = m0[i].clone() }
+        let t0 = sort4_stable(xs, lo + half, less)
+        let t1 = sort4_stable(xs, lo + half + 4, less)
+        let right8: Vec<T> = [t0[0].clone(), t0[1].clone(), t0[2].clone(), t0[3].clone(), t1[0].clone(), t1[1].clone(), t1[2].clone(), t1[3].clone()]
+        let m1 = bidirectional_merge(right8, less)
+        for i in 0..8 { scratch[half + i] = m1[i].clone() }
+        presorted = 8
+    } else if len >= 8 {
+        let s0 = sort4_stable(xs, lo, less)
+        for i in 0..4 { scratch[i] = s0[i].clone() }
+        let s1 = sort4_stable(xs, lo + half, less)
+        for i in 0..4 { scratch[half + i] = s1[i].clone() }
+        presorted = 4
+    } else {
+        scratch[0] = xs[lo].clone()
+        scratch[half] = xs[lo + half].clone()
+        presorted = 1
+    }
+    let offsets: [u64; 2] = [0, half]
+    for offset in offsets {
+        let desired = if offset == 0 { half } else { len - half }
+        for i in presorted..desired {
+            scratch[offset + i] = xs[lo + offset + i].clone()
+            insert_tail(mut scratch, offset, offset + i, less)
+        }
+    }
+    let merged = bidirectional_merge(scratch, less)
+    for i in 0..len { xs[lo + i] = merged[i].clone() }
+}
+
+priv fn small_sort<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, elem_size: u64, less: (T, T) -> bool from { less }) {
+    if elem_size <= 8 {
+        small_network(mut xs, lo, hi, less)
+    } else {
+        small_general(mut xs, lo, hi, elem_size, less)
+    }
+}
+
+priv fn median3_index<T: std.Clone>(xs: Vec<T>, a: u64, b: u64, c: u64, less: (T, T) -> bool from { less }) -> u64 {
+    let x = less(xs[a], xs[b])
+    let y = less(xs[a], xs[c])
+    if x == y {
+        let z = less(xs[b], xs[c])
+        if z != x { c } else { b }
+    } else { a }
+}
+
+priv fn median3_rec<T: std.Clone>(xs: Vec<T>, a: u64, b: u64, c: u64, n: u64, less: (T, T) -> bool from { less }) -> u64 {
+    let aa = a
+    let bb = b
+    let cc = c
+    if n * 8 >= 64 {
+        let n8 = n / 8
+        aa = median3_rec(xs, a, a + n8 * 4, a + n8 * 7, n8, less)
+        bb = median3_rec(xs, b, b + n8 * 4, b + n8 * 7, n8, less)
+        cc = median3_rec(xs, c, c + n8 * 4, c + n8 * 7, n8, less)
+    }
+    median3_index(xs, aa, bb, cc, less)
+}
+
+priv fn choose_pivot<T: std.Clone>(xs: Vec<T>, lo: u64, hi: u64, less: (T, T) -> bool from { less }) -> u64 {
+    let len = hi - lo
+    let len_div_8 = len / 8
+    let a = lo
+    let b = lo + len_div_8 * 4
+    let c = lo + len_div_8 * 7
+    if len < 64 {
+        median3_index(xs, a, b, c, less)
+    } else {
+        median3_rec(xs, a, b, c, len_div_8, less)
+    }
+}
+
+priv fn partition_lomuto<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, pivot_pos: u64, elem_size: u64, less: (T, T) -> bool from { less }) -> u64 {
+    swap(mut xs, lo, pivot_pos)
+    let pivot = xs[lo].clone()
+    let base = lo + 1
+    let len = hi - base
+    if len == 0 { return 0 }
+    let gap_value = xs[base].clone()
+    let num_lt: u64 = 0
+    let right = base + 1
+    let gap = base
+    let unroll = if elem_size <= 16 { 2 } else { 1 }
+    let unroll_end = hi - (unroll - 1)
+    while right < unroll_end {
+        if unroll == 2 {
+            let right_is_lt = less(xs[right], pivot)
+            let left = base + num_lt
+            xs[gap] = xs[left].clone()
+            xs[left] = xs[right].clone()
+            gap = right
+            if right_is_lt { num_lt = num_lt + 1 }
+            right = right + 1
+            right_is_lt = less(xs[right], pivot)
+            left = base + num_lt
+            xs[gap] = xs[left].clone()
+            xs[left] = xs[right].clone()
+            gap = right
+            if right_is_lt { num_lt = num_lt + 1 }
+            right = right + 1
+        } else {
+            let right_is_lt = less(xs[right], pivot)
+            let left = base + num_lt
+            xs[gap] = xs[left].clone()
+            xs[left] = xs[right].clone()
+            gap = right
+            if right_is_lt { num_lt = num_lt + 1 }
+            right = right + 1
+        }
+    }
+    loop {
+        let done = right == hi
+        let cur = if done { gap_value.clone() } else { xs[right].clone() }
+        let right_is_lt = less(cur, pivot)
+        let left = base + num_lt
+        xs[gap] = xs[left].clone()
+        xs[left] = cur
+        if done {
+            gap = left
+            if right_is_lt { num_lt = num_lt + 1 }
+            break
+        }
+        gap = right
+        if right_is_lt { num_lt = num_lt + 1 }
+        right = right + 1
+    }
+    swap(mut xs, lo, lo + num_lt)
+    num_lt
+}
+
+priv fn sift_down<T: std.Clone>(mut xs: Vec<T>, lo: u64, len: u64, node0: u64, less: (T, T) -> bool from { less }) {
+    let node = node0
+    loop {
+        let child = 2 * node + 1
+        if child >= len { break }
+        if child + 1 < len && less(xs[lo + child], xs[lo + child + 1]) { child = child + 1 }
+        if !less(xs[lo + node], xs[lo + child]) { break }
+        swap(mut xs, lo + node, lo + child)
+        node = child
+    }
+}
+
+priv fn heapsort<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, less: (T, T) -> bool from { less }) {
+    let len = hi - lo
+    let i = len + len / 2
+    while i > 0 {
+        i = i - 1
+        let sift_idx = 0
+        if i >= len {
+            sift_idx = i - len
+        } else {
+            swap(mut xs, lo, lo + i)
+            sift_idx = 0
+        }
+        let cap = if i < len { i } else { len }
+        sift_down(mut xs, lo, cap, sift_idx, less)
+    }
+}
+
+priv fn quicksort<T: std.Clone>(mut xs: Vec<T>, lo0: u64, hi0: u64, ancestor0: Option<T>, limit0: u64, elem_size: u64, less: (T, T) -> bool from { less }) {
+    let lo = lo0
+    let hi = hi0
+    let ancestor = ancestor0.clone()
+    let limit = limit0
+    loop {
+        let len = hi - lo
+        if len <= 32 {
+            small_sort(mut xs, lo, hi, elem_size, less)
+            return
+        }
+        if limit == 0 {
+            heapsort(mut xs, lo, hi, less)
+            return
+        }
+        limit = limit - 1
+        let pivot_pos = choose_pivot(xs, lo, hi, less)
+        if ancestor is .Some(p) {
+            if !less(p, xs[pivot_pos]) {
+                let num_lt = partition_lomuto_ge(mut xs, lo, hi, pivot_pos, elem_size, less)
+                lo = lo + num_lt + 1
+                ancestor = .None
+                continue
+            }
+        }
+        let num_lt = partition_lomuto(mut xs, lo, hi, pivot_pos, elem_size, less)
+        quicksort(mut xs, lo, lo + num_lt, ancestor, limit, elem_size, less)
+        ancestor = Option.Some(xs[lo + num_lt].clone())
+        lo = lo + num_lt + 1
+    }
+}
+
+priv fn partition_lomuto_ge<T: std.Clone>(mut xs: Vec<T>, lo: u64, hi: u64, pivot_pos: u64, elem_size: u64, less: (T, T) -> bool from { less }) -> u64 {
+    swap(mut xs, lo, pivot_pos)
+    let pivot = xs[lo].clone()
+    let base = lo + 1
+    let len = hi - base
+    if len == 0 { return 0 }
+    let gap_value = xs[base].clone()
+    let num_lt: u64 = 0
+    let right = base + 1
+    let gap = base
+    let unroll = if elem_size <= 16 { 2 } else { 1 }
+    let unroll_end = hi - (unroll - 1)
+    while right < unroll_end {
+        let steps = unroll
+        for _ in 0..steps {
+            let right_is_lt = !less(pivot, xs[right])
+            let left = base + num_lt
+            xs[gap] = xs[left].clone()
+            xs[left] = xs[right].clone()
+            gap = right
+            if right_is_lt { num_lt = num_lt + 1 }
+            right = right + 1
+        }
+    }
+    loop {
+        let done = right == hi
+        let cur = if done { gap_value.clone() } else { xs[right].clone() }
+        let right_is_lt = !less(pivot, cur)
+        let left = base + num_lt
+        xs[gap] = xs[left].clone()
+        xs[left] = cur
+        if done {
+            if right_is_lt { num_lt = num_lt + 1 }
+            break
+        }
+        gap = right
+        if right_is_lt { num_lt = num_lt + 1 }
+        right = right + 1
+    }
+    swap(mut xs, lo, lo + num_lt)
+    num_lt
+}

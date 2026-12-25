@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "voices": "uv run scripts/voices.py",
-    "wasm": "cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown && cp engine/target/wasm32-unknown-unknown/release/cube_buddy.wasm src/engine.wasm",
-    "dev": "npm run wasm && vite",
+    "wasm": "node scripts/engine.mjs build",
+    "dev": "node scripts/engine.mjs build --keep && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
-    "test": "cargo test --release --manifest-path engine/Cargo.toml && npm run wasm && node --test tests/*.test.mjs"
+    "test": "node scripts/engine.mjs test && npm run wasm && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/chivo": "5.3.1",

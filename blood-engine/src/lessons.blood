@@ -1,0 +1,357 @@
+/// The seven beginner lesson stages.
+namespace lessons
+
+pub struct Lesson {
+    pub stage: u8
+    pub goal: Vec<u8>
+    pub moves: Vec<u8>
+    pub piece: Vec<u8>
+}
+
+struct Guide {
+    cube: cube.Cube
+    lessons: Vec<Lesson>
+}
+
+const DOWN: [[u8; 2]; 4] = [[0u8, 0u8], [68u8, 0u8], [68u8, 50u8], [68u8, 39u8]]
+const SIDES: [u8; 4] = [70u8, 82u8, 66u8, 76u8]
+
+fn down_bytes(i: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if DOWN[i][0] != 0 {
+        out.push_byte(DOWN[i][0])
+        if DOWN[i][1] != 0 { out.push_byte(DOWN[i][1]) }
+    }
+    out
+}
+
+fn algorithm(setup: u64, slot: u64, moves: [u8]) -> Vec<u8> {
+    let result = down_bytes(setup)
+    if setup != 0 && moves.len() > 0 { result.push_byte(32u8) }
+    for i in 0..moves.len() {
+        let c = moves[i]
+        let mapped = c
+        for s in 0..4 {
+            if SIDES[s] == c { mapped = SIDES[(s + slot) % 4]; break }
+        }
+        result.push_byte(mapped)
+    }
+    result
+}
+
+fn piece_of(slot: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..slot.len() { out.push_byte(cube.HOME[slot[i]]) }
+    out
+}
+
+fn teach(mut guide: Guide, stage: u8, goal: [u8], moves: Vec<u8>, piece: [u64]) {
+    guide.cube = cube.after(guide.cube, moves.view_of())
+    guide.lessons.push(Lesson {
+        stage,
+        goal: cube.copy_bytes(goal),
+        moves: moves.clone(),
+        piece: piece_of(piece),
+    })
+}
+
+fn cross_mask(c: cube.Cube) -> u8 {
+    let mask: u8 = 0
+    for i in 0..4 {
+        if cube.solved_slot2(c, cube.EDGES[i]) { mask = mask | (1u8 << i.to_u8()) }
+    }
+    mask
+}
+
+const INSERT_MOVES: [[u8; 2]; 18] = [
+    [70u8, 0u8], [70u8, 39u8], [70u8, 50u8],
+    [82u8, 0u8], [82u8, 39u8], [82u8, 50u8],
+    [76u8, 0u8], [76u8, 39u8], [76u8, 50u8],
+    [66u8, 0u8], [66u8, 39u8], [66u8, 50u8],
+    [68u8, 0u8], [68u8, 39u8], [68u8, 50u8],
+    [85u8, 0u8], [85u8, 39u8], [85u8, 50u8],
+]
+
+fn move_bytes(i: u64) -> Vec<u8> {
+    let out: Vec<u8> = [INSERT_MOVES[i][0]]
+    if INSERT_MOVES[i][1] != 0 { out.push_byte(INSERT_MOVES[i][1]) }
+    out
+}
+
+struct Insertion { added: u8, moves: Vec<u8> }
+
+fn insert_steps(mv: u64) -> u64 {
+    if INSERT_MOVES[mv][1] == 50u8 { 2 } else if INSERT_MOVES[mv][1] == 39u8 { 3 } else { 1 }
+}
+
+fn insert_edge(c: cube.Cube, fixed: u8, depth: u8, mut path: Vec<u64>, mut best: Insertion) {
+    if depth == 0 {
+        let solved = cross_mask(c)
+        let added = solved & (fixed ^ 255u8)
+        if solved & fixed == fixed && added.popcount() > best.added.popcount() {
+            best.added = added
+            let parts: Vec<Vec<u8>> = []
+            for m in path { parts.push(move_bytes(m)) }
+            best.moves = cube.join_ws(parts)
+        }
+        return
+    }
+    for mv in 0..18 {
+        if path.len() > 0 && INSERT_MOVES[path[path.len() - 1]][0] == INSERT_MOVES[mv][0] { continue }
+        let next = c
+        let .Some(f) = cube.face_index(INSERT_MOVES[mv][0]) else { continue }
+        cube.turn_steps(mut next, f, insert_steps(mv))
+        path.push(mv)
+        insert_edge(next, fixed, depth - 1u8, mut path, mut best)
+        path.truncate(path.len() - 1)
+        if best.added | fixed == 15u8 { break }
+    }
+}
+
+fn white_cross(mut guide: Guide) {
+    loop {
+        let fixed = cross_mask(guide.cube)
+        if fixed == 15u8 { break }
+        let best = Insertion { added: 0u8, moves: [] }
+        for depth in 1..=4 {
+            let path: Vec<u64> = []
+            insert_edge(guide.cube, fixed, depth.to_u8(), mut path, mut best)
+            if best.added != 0 { break }
+        }
+        assert best.added != 0
+        let edge = best.added.trailing_zeros().to_u64()
+        teach(mut guide, 0u8, b"white_edge", best.moves.clone(), cube.EDGES[edge])
+    }
+}
+
+fn white_corners(mut guide: Guide) {
+    loop {
+        let stuck: u64 = 4
+        for i in 0..4 {
+            if !cube.solved_slot3(guide.cube, cube.CORNERS[i]) { stuck = i; break }
+        }
+        if stuck == 4 { break }
+        let from: u64 = 4
+        for i in 0..4 {
+            let slot = cube.CORNERS[4 + i]
+            if guide.cube.at[slot[0]] == 85u8 || guide.cube.at[slot[1]] == 85u8 || guide.cube.at[slot[2]] == 85u8 {
+                from = i
+                break
+            }
+        }
+        if from != 4 {
+            let slot = cube.CORNERS[4 + from]
+            let to: u64 = 4
+            for i in 0..4 {
+                if cube.contains3(guide.cube, slot, cube.CORNERS[i]) { to = i; break }
+            }
+            assert to != 4
+            let a = guide.cube.at[slot[0]]
+            let b = guide.cube.at[slot[1]]
+            let insert: [u8] = b"R' D' R"
+            if a == 85u8 { insert = b"R' D2 R D R' D' R" }
+            else if b == 85u8 { insert = b"F D F'" }
+            teach(mut guide, 1u8, b"white_corner", algorithm((to + 4 - from) % 4, to, insert), cube.CORNERS[to])
+        } else {
+            let piece: u64 = 4
+            for i in 0..4 {
+                if cube.contains3(guide.cube, cube.CORNERS[stuck], cube.CORNERS[i]) { piece = i; break }
+            }
+            assert piece != 4
+                teach(mut guide, 1u8, b"free_corner", algorithm(0, stuck, b"R' D' R"), cube.CORNERS[piece])
+        }
+    }
+}
+
+fn middle_edges(mut guide: Guide) {
+    loop {
+        let stuck: u64 = 4
+        for i in 0..4 {
+            if !cube.solved_slot2(guide.cube, cube.EDGES[8 + i]) { stuck = i; break }
+        }
+        if stuck == 4 { break }
+        let from: u64 = 4
+        for i in 0..4 {
+            let slot = cube.EDGES[4 + i]
+            if guide.cube.at[slot[0]] != 68u8 && guide.cube.at[slot[1]] != 68u8 { from = i; break }
+        }
+        if from != 4 {
+            let slot = cube.EDGES[4 + from]
+            let to: u64 = 4
+            for i in 0..4 {
+                if cube.contains2(guide.cube, slot, cube.EDGES[8 + i]) { to = i; break }
+            }
+            assert to != 4
+            let side: u64 = 4
+            for s in 0..4 {
+                if SIDES[s] == guide.cube.at[slot[1]] { side = s; break }
+            }
+            assert side != 4
+            let offset: u64 = 1
+            let insert: [u8] = b"F D' F' D' R' D R"
+            if side == to { offset = 3; insert = b"R' D R D F D' F'" }
+            teach(mut guide, 2u8, b"middle_edge", algorithm((side + 4 + offset - from) % 4, to, insert), cube.EDGES[8 + to])
+        } else {
+            let piece: u64 = 4
+            for i in 0..4 {
+                if cube.contains2(guide.cube, cube.EDGES[8 + stuck], cube.EDGES[8 + i]) { piece = i; break }
+            }
+            assert piece != 4
+            teach(mut guide, 2u8, b"free_middle", algorithm(3, stuck, b"R' D R D F D' F'"), cube.EDGES[8 + piece])
+        }
+    }
+}
+
+fn yellow_count(c: cube.Cube) -> u64 {
+    let n: u64 = 0
+    for i in 0..4 {
+        if c.at[cube.EDGES[4 + i][0]] == 68u8 { n += 1 }
+    }
+    n
+}
+
+fn yellow_cross(mut guide: Guide) {
+    while yellow_count(guide.cube) < 4 {
+        let found = false
+        let moves: Vec<u8> = []
+        for i in 0..4 {
+            let a = algorithm(0, i, b"F L D L' D' F'")
+            if yellow_count(cube.after(guide.cube, a.view_of())) > yellow_count(guide.cube) {
+                moves = a
+                found = true
+                break
+            }
+            let b = algorithm(0, i, b"F D L D' L' F'")
+            if yellow_count(cube.after(guide.cube, b.view_of())) > yellow_count(guide.cube) {
+                moves = b
+                found = true
+                break
+            }
+        }
+        assert found
+        let empty: [u64] = []
+        teach(mut guide, 3u8, b"yellow_cross", moves, empty)
+    }
+}
+
+fn yellow_edges_done(c: cube.Cube) -> bool {
+    for i in 0..4 { if !cube.solved_slot2(c, cube.EDGES[4 + i]) { return false } }
+    true
+}
+
+fn yellow_positions_done(c: cube.Cube) -> bool {
+    for i in 0..4 { if !cube.contains3(c, cube.CORNERS[4 + i], cube.CORNERS[4 + i]) { return false } }
+    true
+}
+
+fn find_finish(c: cube.Cube, moves: Vec<Vec<u8>>, kind: u8) -> Option<Vec<u8>> {
+    for m in moves {
+        let next = cube.after(c, m.view_of())
+        let done = if kind == 4 { yellow_edges_done(next) } else { yellow_positions_done(next) }
+        if done { return .Some(m.clone()) }
+    }
+    .None
+}
+
+fn position(mut guide: Guide, stage: u8, goal: [u8], moves: Vec<Vec<u8>>) {
+    let done = if stage == 4 { yellow_edges_done(guide.cube) } else { yellow_positions_done(guide.cube) }
+    if done { return }
+    if find_finish(guide.cube, moves, stage).is_none() {
+        let found = false
+        let first: Vec<u8> = []
+        for m in moves {
+            if find_finish(cube.after(guide.cube, m.view_of()), moves, stage).is_some() {
+                first = m.clone()
+                found = true
+                break
+            }
+        }
+        assert found
+        let empty: [u64] = []
+        teach(mut guide, stage, goal, first, empty)
+    }
+    let .Some(last) = find_finish(guide.cube, moves, stage) else { assert false; return }
+    let empty: [u64] = []
+    teach(mut guide, stage, goal, last, empty)
+}
+
+fn yellow_edges(mut guide: Guide) {
+    let moves: Vec<Vec<u8>> = []
+    for i in 1..4 { moves.push(down_bytes(i)) }
+    for setup in 0..4 {
+        for i in 0..4 { moves.push(algorithm(setup, i, b"L D L' D L D2 L' D")) }
+    }
+    position(mut guide, 4u8, b"yellow_edges", moves)
+}
+
+fn yellow_positions(mut guide: Guide) {
+    let moves: Vec<Vec<u8>> = []
+    for i in 0..4 {
+        moves.push(algorithm(0, i, b"D L D' R' D L' D' R"))
+        moves.push(algorithm(0, i, b"R' D L D' R D L' D'"))
+    }
+    position(mut guide, 5u8, b"yellow_positions", moves)
+}
+
+fn yellow_twists(mut guide: Guide) {
+    let work = cube.CORNERS[7]
+    loop {
+        let setup: u64 = 4
+        for i in 0..4 {
+            if cube.after(guide.cube, down_bytes(i).view_of()).at[work[0]] != 68u8 { setup = i; break }
+        }
+        if setup == 4 { break }
+        let ready = cube.after(guide.cube, down_bytes(setup).view_of())
+        let piece: u64 = 8
+        for i in 4..8 {
+            if cube.contains3(ready, work, cube.CORNERS[i]) { piece = i; break }
+        }
+        assert piece != 8
+        let moves = algorithm(setup, 0, b"L' U' L U L' U' L U")
+        if cube.after(ready, b"L' U' L U L' U' L U").at[work[0]] != 68u8 {
+            moves.push_byte(32u8)
+            moves.push_bytes(b"L' U' L U L' U' L U")
+        }
+        teach(mut guide, 6u8, b"yellow_twist", moves, cube.CORNERS[piece])
+    }
+    let align: u64 = 4
+    for i in 0..4 {
+        if cube.solved_slot2(cube.after(guide.cube, down_bytes(i).view_of()), cube.EDGES[4]) { align = i; break }
+    }
+    assert align != 4
+    if align != 0 {
+        let empty: [u64] = []
+        teach(mut guide, 6u8, b"finish", down_bytes(align), empty)
+    }
+}
+
+pub fn solve(state: [u8]) -> Vec<Lesson> {
+    let .Some(c) = cube.parse(state) else { assert false; return [] }
+    let guide = Guide { cube: c, lessons: [] }
+    white_cross(mut guide)
+    white_corners(mut guide)
+    middle_edges(mut guide)
+    yellow_cross(mut guide)
+    yellow_edges(mut guide)
+    yellow_positions(mut guide)
+    yellow_twists(mut guide)
+    guide.lessons
+}
+
+pub fn push_json(lessons: Vec<Lesson>, mut out: Vec<u8>) {
+    out.push_byte(91u8)
+    for i in 0..lessons.len() {
+        if i > 0 { out.push_byte(44u8) }
+        let l = lessons[i]
+        out.push_bytes(b"{\"stage\":")
+        json.push_u64(mut out, l.stage.to_u64())
+        out.push_bytes(b",\"goal\":")
+        json.push_str(mut out, l.goal.view_of())
+        out.push_bytes(b",\"moves\":")
+        json.push_str(mut out, l.moves.view_of())
+        out.push_bytes(b",\"piece\":")
+        json.push_str(mut out, l.piece.view_of())
+        out.push_byte(125u8)
+    }
+    out.push_byte(93u8)
+}

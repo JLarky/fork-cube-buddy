@@ -1,0 +1,1343 @@
+// Port of min2phase 0.2.4 (src/lib.rs). Random-cube helpers are omitted:
+// fast.rs never calls them.
+//
+// MIT License
+//
+// Copyright (c) 2024 Chen Shuang
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+namespace min2phase
+
+@derive(Copy)
+struct Cubie { ca: [u8; 8], ea: [u8; 12] }
+
+@derive(Copy)
+struct Coord { twst: u16, tsym: u16, flip: u16, fsym: u16, slice: u16, prun: i8 }
+
+@derive(Copy)
+struct Coord2 { edge: u16, esym: u16, corn: u16, csym: u16, mid: u16 }
+
+struct Solution {
+    depth1: i8
+    verbose: u8
+    urf_idx: u8
+    premv_len: i8
+    length: i8
+    moves: [u8; 31]
+}
+
+const MAX_PREMV_LEN: i8 = 20
+const MIN_P1PRE_LEN: i8 = 7
+
+const N_FLIP: u64 = 2048
+const N_FLIP_SYM: u64 = 336
+const N_TWST: u64 = 2187
+const N_TWST_SYM: u64 = 324
+const N_SLICE: u64 = 495
+const N_PERM: u64 = 40320
+const N_PERM_SYM: u64 = 2768
+const N_MPERM: u64 = 24
+const N_CCOMB: u64 = 70
+
+const N_MOVES_P1: u64 = 18
+const N_MOVES_P2: u64 = 10
+const MAX_DEPTH2: u64 = 13
+
+const MOVE2STR: [str; 18] = ["U ", "U2", "U'", "R ", "R2", "R'", "F ", "F2", "F'", "D ", "D2", "D'", "L ", "L2", "L'", "B ", "B2", "B'"]
+const URF_MOVE: [[u8; 18]; 6] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+    [6, 7, 8, 0, 1, 2, 3, 4, 5, 15, 16, 17, 9, 10, 11, 12, 13, 14],
+    [3, 4, 5, 6, 7, 8, 0, 1, 2, 12, 13, 14, 15, 16, 17, 9, 10, 11],
+    [2, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 14, 13, 12, 17, 16, 15],
+    [8, 7, 6, 2, 1, 0, 5, 4, 3, 17, 16, 15, 11, 10, 9, 14, 13, 12],
+    [5, 4, 3, 8, 7, 6, 2, 1, 0, 14, 13, 12, 17, 16, 15, 11, 10, 9],
+]
+
+const FACE_U: u8 = 0
+const FACE_R: u8 = 9
+const FACE_F: u8 = 18
+const FACE_D: u8 = 27
+const FACE_L: u8 = 36
+const FACE_B: u8 = 45
+
+const CORNER_FACELET: [[u8; 3]; 8] = [
+    [FACE_U + 8, FACE_R + 0, FACE_F + 2], [FACE_U + 6, FACE_F + 0, FACE_L + 2], [FACE_U + 0, FACE_L + 0, FACE_B + 2], [FACE_U + 2, FACE_B + 0, FACE_R + 2],
+    [FACE_D + 2, FACE_F + 8, FACE_R + 6], [FACE_D + 0, FACE_L + 8, FACE_F + 6], [FACE_D + 6, FACE_B + 8, FACE_L + 6], [FACE_D + 8, FACE_R + 8, FACE_B + 6],
+]
+
+const EDGE_FACELET: [[u8; 2]; 12] = [
+    [FACE_U + 5, FACE_R + 1], [FACE_U + 7, FACE_F + 1], [FACE_U + 3, FACE_L + 1], [FACE_U + 1, FACE_B + 1], [FACE_D + 5, FACE_R + 7], [FACE_D + 1, FACE_F + 7],
+    [FACE_D + 3, FACE_L + 7], [FACE_D + 7, FACE_B + 7], [FACE_F + 5, FACE_R + 3], [FACE_F + 3, FACE_L + 5], [FACE_B + 5, FACE_L + 3], [FACE_B + 3, FACE_R + 5],
+]
+
+const P2MOVES: [u8; 18] = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16, 3, 5, 6, 8, 12, 14, 15, 17]
+
+fn Cubie.new() -> Cubie {
+    let cc = Cubie { ca: [0u8; 8], ea: [0u8; 12] }
+    cc.reset()
+    cc
+}
+
+fn Cubie.reset(mut cc: Cubie) {
+    for i: u64 in 0..8 { cc.ca[i] = i.to_u8() }
+    for i: u64 in 0..12 { cc.ea[i] = (i * 2).to_u8() }
+}
+
+fn Cubie.cmp(cc: Cubie, other: Cubie) -> i8 {
+    for i: u64 in 0..8 {
+        if cc.ca[i] != other.ca[i] { return cc.ca[i].to_i8() - other.ca[i].to_i8() }
+    }
+    for i: u64 in 0..12 {
+        if cc.ea[i] != other.ea[i] { return cc.ea[i].to_i8() - other.ea[i].to_i8() }
+    }
+    0
+}
+
+fn Cubie.corn_mult(a: Cubie, b: Cubie, mut prod: Cubie) {
+    for cn: u64 in 0..8 {
+        let ori_a = (a.ca[(b.ca[cn] & 0x7).to_u64()] >> 3)
+        let ori_b = b.ca[cn] >> 3
+        let ori = ori_a + if ori_a < 3 { ori_b } else { 6 - ori_b }
+        ori = ori % 3 + if (ori_a < 3) == (ori_b < 3) { 0u8 } else { 3u8 }
+        prod.ca[cn] = (a.ca[(b.ca[cn] & 0x7).to_u64()] & 0x7) | (ori << 3)
+    }
+}
+
+fn Cubie.edge_mult(a: Cubie, b: Cubie, mut prod: Cubie) {
+    for ed: u64 in 0..12 {
+        prod.ea[ed] = a.ea[(b.ea[ed] >> 1).to_u64()] ^ (b.ea[ed] & 1)
+    }
+}
+
+fn Cubie.inv(src: Cubie, mut inv: Cubie) {
+    for ed: u64 in 0..12 {
+        inv.ea[(src.ea[ed] >> 1).to_u64()] = ((ed * 2).to_u8()) | (src.ea[ed] & 0x1)
+    }
+    for cn: u64 in 0..8 {
+        inv.ca[(src.ca[cn] & 0x7).to_u64()] = cn.to_u8() | (((0x20u8 >> (src.ca[cn] >> 3)) & 0x18))
+    }
+}
+
+@overflow(wrap)
+fn get_nparity(idx: i32, n: i32) -> i32 {
+    let p = 0
+    let i = n - 2
+    let idx = idx
+    while i >= 0 {
+        p ^= idx % (n - i)
+        idx /= n - i
+        i -= 1
+    }
+    p & 1
+}
+
+@overflow(wrap)
+fn get_nperm(arr: [u8], n: i32) -> i32 {
+    let idx = 0
+    let val: u32 = 0x76543210
+    let i = 0
+    while i < n - 1 {
+        let v = arr[i.to_u64()].to_u32() << 2
+        idx = (n - i) * idx + ((val >> v) & 0xf).to_i32()
+        val -= 0x11111110 << v
+        i += 1
+    }
+    idx
+}
+
+@overflow(wrap)
+fn set_nperm(mut arr: [u8], idx: u16, n: u16) {
+    let extract: u32 = 0
+    let val: u32 = 0x76543210
+    let idx = idx
+    let i: u16 = 2
+    while i <= n {
+        extract = (extract << 4) | (idx % i).to_u32()
+        idx /= i
+        i += 1
+    }
+    let i = 0
+    while i < (n - 1).to_i32() {
+        let v = (extract & 0xf) << 2
+        extract >>= 4
+        arr[i.to_u64()] = ((val >> v) & 0xf).to_u8()
+        let m = (1u32 << v) - 1
+        val = (val & m) | ((val >> 4) & (m ^ 0xffffffff))
+        i += 1
+    }
+    arr[(n - 1).to_u64()] = (val & 0xf).to_u8()
+}
+
+@overflow(wrap)
+fn get_comb(arr: [u8], n: i32, mask: i32) -> i32 {
+    let idx_c: i32 = 0
+    let r: i32 = 4
+    let cnk: i32 = if n == 12 { 330 } else { 35 }
+    let i: i32 = n - 1
+    while i >= 0 {
+        if (arr[i.to_u64()] & 0xc).to_i32() == mask {
+            idx_c += cnk
+            cnk = cnk * r / std.num.max(1, i - r + 1)
+            r -= 1
+        }
+        cnk = cnk * (i - r) / std.num.max(1, i)
+        i -= 1
+    }
+    idx_c
+}
+
+@overflow(wrap)
+fn set_comb(mut arr: [u8], idx_c: i32, n: i32, mask: i32) {
+    let r: i32 = 4
+    let fill: i32 = n - 1
+    let cnk: i32 = if n == 12 { 330 } else { 35 }
+    let idx_c = idx_c
+    let i: i32 = n - 1
+    while i >= 0 {
+        if idx_c >= cnk {
+            idx_c -= cnk
+            cnk = cnk * r / std.num.max(1, i - r + 1)
+            r -= 1
+            arr[i.to_u64()] = (r | mask).to_u8()
+        } else {
+            if (fill & 0xc) == mask { fill -= 4 }
+            arr[i.to_u64()] = fill.to_u8()
+            fill -= 1
+        }
+        cnk = cnk * (i - r) / std.num.max(1, i)
+        i -= 1
+    }
+}
+
+fn Cubie.get_flip(cc: Cubie) -> i32 {
+    let idx = 0
+    for i: u64 in 0..11 { idx = (idx << 1) | (cc.ea[i] & 1).to_i32() }
+    idx
+}
+
+fn Cubie.set_flip(mut cc: Cubie, idx: u16) {
+    let parity: u16 = 0
+    let idx = idx
+    let i: u64 = 11
+    while i > 0 {
+        i -= 1
+        let val = idx & 1
+        idx >>= 1
+        parity ^= val
+        cc.ea[i] = (cc.ea[i] & 0xfeu8) | val.to_u8()
+    }
+    cc.ea[11] = (cc.ea[11] & 0xfeu8) | parity.to_u8()
+}
+
+fn Cubie.get_twst(cc: Cubie) -> i32 {
+    let idx = 0
+    for i: u64 in 0..7 { idx += (idx << 1) + (cc.ca[i] >> 3).to_i32() }
+    idx
+}
+
+fn Cubie.set_twst(mut cc: Cubie, idx: u16) {
+    let twst: u16 = 15
+    let idx = idx
+    let i: u64 = 7
+    while i > 0 {
+        i -= 1
+        let val = idx % 3
+        idx /= 3
+        twst -= val
+        cc.ca[i] = (cc.ca[i] & 0x7) | (val << 3).to_u8()
+    }
+    cc.ca[7] = (cc.ca[7] & 0x7) | ((twst % 3) << 3).to_u8()
+}
+
+fn Cubie.get_slice(cc: Cubie) -> u16 {
+    let arr: [u8; 12] = [0u8; 12]
+    for i: u64 in 0..12 { arr[i] = cc.ea[i] >> 1 }
+    494 - get_comb(arr, 12, 8).to_u16()
+}
+
+fn Cubie.set_slice(mut cc: Cubie, idx: i32) {
+    let arr: [u8; 12] = [0u8; 12]
+    set_comb(mut arr, 494 - idx, 12, 8)
+    for i: u64 in 0..12 { cc.ea[i] = (cc.ea[i] & 1) | (arr[i] << 1) }
+}
+
+fn Cubie.get_cperm(cc: Cubie) -> i32 {
+    let arr: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 { arr[i] = cc.ca[i] & 0x7 }
+    get_nperm(arr, 8)
+}
+
+fn Cubie.set_cperm(mut cc: Cubie, idx: u16) {
+    let arr: [u8; 8] = [0u8; 8]
+    set_nperm(mut arr, idx, 8)
+    for i: u64 in 0..8 { cc.ca[i] = (cc.ca[i] & 0xf8u8) | arr[i] }
+}
+
+fn Cubie.get_eperm(cc: Cubie) -> i32 {
+    let arr: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 { arr[i] = cc.ea[i] >> 1 }
+    get_nperm(arr, 8)
+}
+
+fn Cubie.set_eperm(mut cc: Cubie, idx: u16) {
+    let arr: [u8; 8] = [0u8; 8]
+    set_nperm(mut arr, idx, 8)
+    for i: u64 in 0..8 { cc.ea[i] = (cc.ea[i] & 1) | (arr[i] << 1) }
+}
+
+fn Cubie.get_mperm(cc: Cubie) -> i32 {
+    let arr: [u8; 4] = [0u8; 4]
+    for i: u64 in 8..12 { arr[i - 8] = (cc.ea[i] >> 1) & 0x3 }
+    get_nperm(arr, 4)
+}
+
+fn Cubie.set_mperm(mut cc: Cubie, idx: u16) {
+    let arr: [u8; 4] = [0u8; 4]
+    set_nperm(mut arr, idx, 4)
+    for i: u64 in 8..12 { cc.ea[i] = (cc.ea[i] & 1) | ((arr[i - 8] + 8) << 1) }
+}
+
+fn Cubie.get_ccomb(cc: Cubie) -> i32 {
+    let arr: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 { arr[i] = cc.ca[i] & 0x7 }
+    get_comb(arr, 8, 0)
+}
+
+fn Cubie.set_ccomb(mut cc: Cubie, idx: i32) {
+    let arr: [u8; 8] = [0u8; 8]
+    set_comb(mut arr, idx, 8, 0)
+    for i: u64 in 0..8 { cc.ca[i] = (cc.ca[i] & 0xf8u8) | arr[i] }
+}
+
+@overflow(wrap)
+fn esym2csym(esym: u16) -> u16 {
+    esym ^ ((0x00dddd00u32 >> ((esym & 0xf) << 1).to_u32() & 3).to_u16())
+}
+
+struct StaticContext {
+    movecube: [Cubie; 18]
+    symcube: [Cubie; 16]
+    symmult: [[u8; 16]; 16]
+    symmuli: [[u8; 16]; 16]
+    symmove: [[u8; 8]; 18]
+    symmove2: [[u8; 16]; 18]
+    canon_masks2: [u16; 11]
+    symurf: Cubie
+    symurfi: Cubie
+}
+
+fn StaticContext.new() -> StaticContext {
+    let sctx = StaticContext {
+        movecube: [Cubie.new(); 18]
+        symcube: [Cubie.new(); 16]
+        symmult: [[0u8; 16]; 16]
+        symmuli: [[0u8; 16]; 16]
+        symmove: [[0u8; 8]; 18]
+        symmove2: [[0u8; 16]; 18]
+        canon_masks2: [0u16; 11]
+        symurf: Cubie.new()
+        symurfi: Cubie.new()
+    }
+    sctx.init()
+    sctx
+}
+
+fn StaticContext.init(mut sctx: StaticContext) {
+    let movebase: [Cubie; 6] = [
+        Cubie { ca: [3, 0, 1, 2, 4, 5, 6, 7], ea: [6, 0, 2, 4, 8, 10, 12, 14, 16, 18, 20, 22] },
+        Cubie { ca: [20, 1, 2, 8, 15, 5, 6, 19], ea: [16, 2, 4, 6, 22, 10, 12, 14, 8, 18, 20, 0] },
+        Cubie { ca: [9, 21, 2, 3, 16, 12, 6, 7], ea: [0, 19, 4, 6, 8, 17, 12, 14, 3, 11, 20, 22] },
+        Cubie { ca: [0, 1, 2, 3, 5, 6, 7, 4], ea: [0, 2, 4, 6, 10, 12, 14, 8, 16, 18, 20, 22] },
+        Cubie { ca: [0, 10, 22, 3, 4, 17, 13, 7], ea: [0, 2, 20, 6, 8, 10, 18, 14, 16, 4, 12, 22] },
+        Cubie { ca: [0, 1, 11, 23, 4, 5, 18, 14], ea: [0, 2, 4, 23, 8, 10, 12, 21, 16, 18, 7, 15] },
+    ]
+    for i: u64 in 0..18 {
+        if i % 3 == 0 {
+            sctx.movecube[i] = movebase[i / 3]
+        } else {
+            let cc = Cubie.new()
+            Cubie.corn_mult(sctx.movecube[i - 1], movebase[i / 3], mut cc)
+            Cubie.edge_mult(sctx.movecube[i - 1], movebase[i / 3], mut cc)
+            sctx.movecube[i] = cc
+        }
+    }
+
+    let u4 = Cubie {
+        ca: [3, 0, 1, 2, 7, 4, 5, 6]
+        ea: [6, 0, 2, 4, 14, 8, 10, 12, 23, 17, 19, 21]
+    }
+    let lr2 = Cubie {
+        ca: [25, 24, 27, 26, 29, 28, 31, 30]
+        ea: [4, 2, 0, 6, 12, 10, 8, 14, 18, 16, 22, 20]
+    }
+    let f2 = Cubie {
+        ca: [5, 4, 7, 6, 1, 0, 3, 2]
+        ea: [12, 10, 8, 14, 4, 2, 0, 6, 18, 16, 22, 20]
+    }
+
+    let cc = Cubie.new()
+    let cd = Cubie.new()
+
+    for i: u64 in 0..16 {
+        sctx.symcube[i] = cc
+        Cubie.corn_mult(cc, u4, mut cd)
+        Cubie.edge_mult(cc, u4, mut cd)
+        cc = cd
+        if i % 4 == 3 {
+            Cubie.corn_mult(cc, lr2, mut cd)
+            Cubie.edge_mult(cc, lr2, mut cd)
+            cc = cd
+        }
+        if i % 8 == 7 {
+            Cubie.corn_mult(cc, f2, mut cd)
+            Cubie.edge_mult(cc, f2, mut cd)
+            cc = cd
+        }
+    }
+
+    sctx.symurf = Cubie { ca: [8, 20, 13, 17, 19, 15, 22, 10], ea: [3, 16, 11, 18, 7, 22, 15, 20, 1, 9, 13, 5] }
+    Cubie.corn_mult(sctx.symurf, sctx.symurf, mut sctx.symurfi)
+    Cubie.edge_mult(sctx.symurf, sctx.symurf, mut sctx.symurfi)
+
+    for i: u64 in 0..16 {
+        for j: u64 in 0..16 {
+            Cubie.corn_mult(sctx.symcube[i], sctx.symcube[j], mut cc)
+            Cubie.edge_mult(sctx.symcube[i], sctx.symcube[j], mut cc)
+            for k: u64 in 0..16 {
+                if Cubie.cmp(cc, sctx.symcube[k]) == 0 {
+                    sctx.symmult[i][j] = k.to_u8()
+                    sctx.symmuli[k][j] = i.to_u8()
+                }
+            }
+        }
+    }
+
+    let p2moves_imap: [u64; 18] = [0u64; 18]
+    for i: u64 in 0..18 { p2moves_imap[P2MOVES[i].to_u64()] = i }
+
+    for i: u64 in 0..18 {
+        for j: u64 in 0..16 {
+            Cubie.corn_mult(sctx.symcube[j], sctx.movecube[i], mut cc)
+            Cubie.corn_mult(cc, sctx.symcube[sctx.symmuli[0][j].to_u64()], mut cd)
+            Cubie.edge_mult(sctx.symcube[j], sctx.movecube[i], mut cc)
+            Cubie.edge_mult(cc, sctx.symcube[sctx.symmuli[0][j].to_u64()], mut cd)
+            for k: u64 in 0..18 {
+                if Cubie.cmp(sctx.movecube[k], cd) == 0 {
+                    sctx.symmove2[p2moves_imap[i]][j] = p2moves_imap[k].to_u8()
+                    if j % 2 == 0 { sctx.symmove[i][j / 2] = k.to_u8() }
+                    break
+                }
+            }
+        }
+    }
+
+    for i: u64 in 0..10 {
+        let ix = P2MOVES[i].to_u64() / 3
+        sctx.canon_masks2[i] = 0
+        for j: u64 in 0..10 {
+            let jx = P2MOVES[j].to_u64() / 3
+            sctx.canon_masks2[i] |= if (ix == jx) || ((ix % 3 == jx % 3) && (ix >= jx)) { 1u16 } else { 0u16 } << j.to_u16()
+        }
+    }
+    sctx.canon_masks2[10] = 0
+}
+
+fn init_sym2raw(
+    sctx: StaticContext, n_raw: u64, coord: u64,
+    mut sym2raw: Vec<u16>, mut raw2sym: Vec<u16>, mut selfsym: Vec<u16>,
+) -> u64 {
+    let c = Cubie.new()
+    let e = Cubie.new()
+    let d = Cubie.new()
+    let sym_inc: u64 = if coord >= 2 { 1 } else { 2 }
+    let sym_shift: u64 = if coord >= 2 { 0 } else { 1 }
+    for i: u64 in 0..n_raw { raw2sym[i] = 0 }
+    let count: u64 = 0
+    for i: u64 in 0..n_raw {
+        if raw2sym[i] != 0 { continue }
+        if coord == 0 { c.set_flip(i.to_u16()) }
+        else if coord == 1 { c.set_twst(i.to_u16()) }
+        else { c.set_eperm(i.to_u16()) }
+        let s: u64 = 0
+        while s < 16 {
+            if coord == 1 {
+                Cubie.corn_mult(sctx.symcube[sctx.symmuli[0][s].to_u64()], c, mut e)
+                Cubie.corn_mult(e, sctx.symcube[s], mut d)
+            } else {
+                Cubie.edge_mult(sctx.symcube[sctx.symmuli[0][s].to_u64()], c, mut e)
+                Cubie.edge_mult(e, sctx.symcube[s], mut d)
+            }
+            let idx = if coord == 0 { d.get_flip() } else if coord == 1 { d.get_twst() } else { d.get_eperm() }
+            if idx == i.to_i32() {
+                selfsym[count] |= 1u16 << (s >> sym_shift).to_u16()
+            }
+            raw2sym[idx.to_u64()] = (((count << 4) | s) >> sym_shift).to_u16()
+            s += sym_inc
+        }
+        sym2raw[count] = i.to_u16()
+        count += 1
+    }
+    count
+}
+
+struct StaticTables {
+    perm_sym_inv: Vec<u16>
+    cperm2comb: Vec<u8>
+    flip_sym2raw: Vec<u16>
+    flip_raw2sym: Vec<u16>
+    flip_selfsym: Vec<u16>
+    twst_sym2raw: Vec<u16>
+    twst_raw2sym: Vec<u16>
+    twst_selfsym: Vec<u16>
+    eperm_sym2raw: Vec<u16>
+    eperm_raw2sym: Vec<u16>
+    eperm_selfsym: Vec<u16>
+    flip_move: Vec<u16>
+    twst_move: Vec<u16>
+    slice_move: Vec<u16>
+    slice_conj: Vec<u16>
+    cperm_move: Vec<u16>
+    eperm_move: Vec<u16>
+    mperm_move: Vec<u16>
+    mperm_conj: Vec<u16>
+    ccomb_move: Vec<u16>
+    ccomb_conj: Vec<u16>
+    slice_flip_prun: Vec<u32>
+    slice_twst_prun: Vec<u32>
+    ccomb_eperm_prun: Vec<u32>
+    mperm_cperm_prun: Vec<u32>
+}
+
+fn StaticTables.empty() -> StaticTables {
+    StaticTables {
+        perm_sym_inv: Vec.filled(N_PERM_SYM, 0u16)
+        cperm2comb: Vec.filled(N_PERM_SYM, 0u8)
+        flip_sym2raw: Vec.filled(N_FLIP_SYM, 0u16)
+        flip_raw2sym: Vec.filled(N_FLIP, 0u16)
+        flip_selfsym: Vec.filled(N_FLIP_SYM, 0u16)
+        twst_sym2raw: Vec.filled(N_TWST_SYM, 0u16)
+        twst_raw2sym: Vec.filled(N_TWST, 0u16)
+        twst_selfsym: Vec.filled(N_TWST_SYM, 0u16)
+        eperm_sym2raw: Vec.filled(N_PERM_SYM, 0u16)
+        eperm_raw2sym: Vec.filled(N_PERM, 0u16)
+        eperm_selfsym: Vec.filled(N_PERM_SYM, 0u16)
+        flip_move: Vec.filled(N_FLIP_SYM * N_MOVES_P1, 0u16)
+        twst_move: Vec.filled(N_TWST_SYM * N_MOVES_P1, 0u16)
+        slice_move: Vec.filled(N_SLICE * N_MOVES_P1, 0u16)
+        slice_conj: Vec.filled(N_SLICE * 8, 0u16)
+        cperm_move: Vec.filled(N_PERM_SYM * N_MOVES_P2, 0u16)
+        eperm_move: Vec.filled(N_PERM_SYM * N_MOVES_P2, 0u16)
+        mperm_move: Vec.filled(N_MPERM * N_MOVES_P2, 0u16)
+        mperm_conj: Vec.filled(N_MPERM * 16, 0u16)
+        ccomb_move: Vec.filled(N_CCOMB * N_MOVES_P2, 0u16)
+        ccomb_conj: Vec.filled(N_CCOMB * 16, 0u16)
+        slice_flip_prun: Vec.filled(N_SLICE * N_FLIP_SYM / 8 + 1, 0u32)
+        slice_twst_prun: Vec.filled(N_SLICE * N_TWST_SYM / 8 + 1, 0u32)
+        ccomb_eperm_prun: Vec.filled(N_CCOMB * N_PERM_SYM / 8 + 1, 0u32)
+        mperm_cperm_prun: Vec.filled(N_MPERM * N_PERM_SYM / 8 + 1, 0u32)
+    }
+}
+
+fn init_move_tables(sctx: StaticContext, mut stbl: StaticTables) {
+    let c = Cubie.new()
+    c.reset()
+
+    for i: u64 in 0..N_FLIP_SYM {
+        c.set_flip(stbl.flip_sym2raw[i])
+        for j: u64 in 0..N_MOVES_P1 {
+            let d = Cubie.new()
+            Cubie.edge_mult(c, sctx.movecube[j], mut d)
+            stbl.flip_move[i * N_MOVES_P1 + j] = stbl.flip_raw2sym[d.get_flip().to_u64()]
+        }
+    }
+
+    for i: u64 in 0..N_TWST_SYM {
+        c.set_twst(stbl.twst_sym2raw[i])
+        for j: u64 in 0..N_MOVES_P1 {
+            let d = Cubie.new()
+            Cubie.corn_mult(c, sctx.movecube[j], mut d)
+            stbl.twst_move[i * N_MOVES_P1 + j] = stbl.twst_raw2sym[d.get_twst().to_u64()]
+        }
+    }
+
+    for i: u64 in 0..N_SLICE {
+        c.set_slice(i.to_i32())
+        for j: u64 in 0..N_MOVES_P1 {
+            let d = Cubie.new()
+            Cubie.edge_mult(c, sctx.movecube[j], mut d)
+            stbl.slice_move[i * N_MOVES_P1 + j] = d.get_slice()
+        }
+        for j: u64 in 0..8 {
+            let e = Cubie.new()
+            let d = Cubie.new()
+            Cubie.edge_mult(sctx.symcube[j << 1], c, mut e)
+            Cubie.edge_mult(e, sctx.symcube[j << 1], mut d)
+            stbl.slice_conj[i * 8 + j] = d.get_slice()
+        }
+    }
+
+    c.reset()
+    for i: u64 in 0..N_PERM_SYM {
+        c.set_cperm(stbl.eperm_sym2raw[i])
+        c.set_eperm(stbl.eperm_sym2raw[i])
+        for j: u64 in 0..N_MOVES_P2 {
+            let d = Cubie.new()
+            Cubie.corn_mult(c, sctx.movecube[P2MOVES[j].to_u64()], mut d)
+            Cubie.edge_mult(c, sctx.movecube[P2MOVES[j].to_u64()], mut d)
+            stbl.cperm_move[i * N_MOVES_P2 + j] = esym2csym(stbl.eperm_raw2sym[d.get_cperm().to_u64()])
+            stbl.eperm_move[i * N_MOVES_P2 + j] = stbl.eperm_raw2sym[d.get_eperm().to_u64()]
+        }
+        let d = Cubie.new()
+        Cubie.inv(c, mut d)
+        stbl.perm_sym_inv[i] = stbl.eperm_raw2sym[d.get_eperm().to_u64()]
+        stbl.cperm2comb[i] = c.get_ccomb().to_u8()
+    }
+
+    for i: u64 in 0..N_MPERM {
+        c.set_mperm(i.to_u16())
+        for j: u64 in 0..N_MOVES_P2 {
+            let d = Cubie.new()
+            Cubie.edge_mult(c, sctx.movecube[P2MOVES[j].to_u64()], mut d)
+            stbl.mperm_move[i * N_MOVES_P2 + j] = d.get_mperm().to_u16()
+        }
+        for j: u64 in 0..16 {
+            let e = Cubie.new()
+            let d = Cubie.new()
+            Cubie.edge_mult(sctx.symcube[j], c, mut e)
+            Cubie.edge_mult(e, sctx.symcube[sctx.symmuli[0][j].to_u64()], mut d)
+            stbl.mperm_conj[i * 16 + j] = d.get_mperm().to_u16()
+        }
+    }
+
+    for i: u64 in 0..N_CCOMB {
+        c.set_ccomb(i.to_i32())
+        for j: u64 in 0..N_MOVES_P2 {
+            let d = Cubie.new()
+            Cubie.corn_mult(c, sctx.movecube[P2MOVES[j].to_u64()], mut d)
+            stbl.ccomb_move[i * N_MOVES_P2 + j] = d.get_ccomb().to_u16()
+        }
+        for j: u64 in 0..16 {
+            let e = Cubie.new()
+            let d = Cubie.new()
+            Cubie.corn_mult(sctx.symcube[j], c, mut e)
+            Cubie.corn_mult(e, sctx.symcube[sctx.symmuli[0][j].to_u64()], mut d)
+            stbl.ccomb_conj[i * 16 + j] = d.get_ccomb().to_u16()
+        }
+    }
+}
+
+@overflow(wrap)
+fn set_pruning(mut table: Vec<u32>, index: u64, value: u32) {
+    table[index >> 3] ^= value << ((index & 7) << 2).to_u32()
+}
+
+fn get_pruning(table: Vec<u32>, index: u64) -> u32 {
+    (table[index >> 3] >> ((index & 7) << 2).to_u32()) & 0xf
+}
+
+@overflow(wrap)
+fn init_raw_sym_prun(
+    mut prun_table: Vec<u32>,
+    raw_move: Vec<u16>,
+    raw_conj: Vec<u16>,
+    sym_move: Vec<u16>,
+    sym_selfsym: Vec<u16>,
+    n_raw: u64,
+    n_sym: u64,
+    prun_flag: u64,
+) {
+    let sym_shift = prun_flag & 0xf
+    let sym_e2c_magic: u64 = if (prun_flag >> 4) & 1 == 1 { 0x00DDDD00 } else { 0 }
+    let is_phase2: u64 = if (prun_flag >> 5) & 1 == 1 { 1 } else { 0 }
+    let inv_depth = (prun_flag >> 8) & 0xf
+    let max_depth = (prun_flag >> 12) & 0xf
+
+    let sym_mask = (1u64 << sym_shift) - 1
+    let n_entries = n_raw * n_sym
+    let n_moves = if is_phase2 != 0 { N_MOVES_P2 } else { N_MOVES_P1 }
+
+    let depth: u64 = 0
+    let done: u64 = 1
+
+    for i: u64 in 0..(n_entries / 8 + 1) { prun_table[i] = 0xffffffff }
+    set_pruning(mut prun_table, 0, 0xf)
+
+    while depth < max_depth {
+        let inv = depth > inv_depth
+        let select = (if inv { 0xf } else { depth }).to_u32()
+        let check = (if inv { depth } else { 0xf }).to_u32()
+        depth += 1
+        let xor_val = (depth ^ 0xf).to_u32()
+        let val: u32 = 0
+        let i: u64 = 0
+        while i < n_entries {
+            if (i & 7) == 0 {
+                val = prun_table[i >> 3]
+                if !inv && val == 0xffffffff {
+                    i += 8
+                    continue
+                }
+            }
+
+            if (val & 0xf) != select {
+                i += 1
+                val >>= 4
+                continue
+            }
+
+            let raw = i % n_raw
+            let sym = i / n_raw
+
+            for m: u64 in 0..n_moves {
+                let symx = sym_move[sym * n_moves + m].to_u64()
+                let rawx = raw_conj[(raw_move[raw * n_moves + m].to_u64() << sym_shift) | (symx & sym_mask)].to_u64()
+                let symx = symx >> sym_shift
+                let idx = symx * n_raw + rawx
+                let prun = get_pruning(prun_table, idx)
+
+                if prun != check { continue }
+
+                done += 1
+                if inv {
+                    set_pruning(mut prun_table, i, xor_val)
+                    break
+                }
+
+                set_pruning(mut prun_table, idx, xor_val)
+                let idx = idx - rawx
+
+                for j: u64 in 1..=15 {
+                    let ssmask = sym_selfsym[symx]
+                    if (ssmask.to_u64() >> j) & 1 == 0 { continue }
+                    let idxx = idx + raw_conj[((rawx << sym_shift) | (j ^ (sym_e2c_magic >> (j << 1) & 3)))].to_u64()
+                    if get_pruning(prun_table, idxx) == check {
+                        set_pruning(mut prun_table, idxx, xor_val)
+                        done += 1
+                    }
+                }
+            }
+            i += 1
+            val >>= 4
+        }
+    }
+}
+
+fn StaticTables.build(sctx: StaticContext) -> StaticTables {
+    let stbl = StaticTables.empty()
+    stbl.init(sctx)
+    stbl
+}
+
+fn StaticTables.init(mut stbl: StaticTables, sctx: StaticContext) {
+    init_sym2raw(sctx, N_FLIP, 0, mut stbl.flip_sym2raw, mut stbl.flip_raw2sym, mut stbl.flip_selfsym)
+    init_sym2raw(sctx, N_TWST, 1, mut stbl.twst_sym2raw, mut stbl.twst_raw2sym, mut stbl.twst_selfsym)
+    init_sym2raw(sctx, N_PERM, 2, mut stbl.eperm_sym2raw, mut stbl.eperm_raw2sym, mut stbl.eperm_selfsym)
+    init_move_tables(sctx, mut stbl)
+    init_raw_sym_prun(mut stbl.slice_twst_prun, stbl.slice_move, stbl.slice_conj, stbl.twst_move, stbl.twst_selfsym, N_SLICE, N_TWST_SYM, 0x69603)
+    init_raw_sym_prun(mut stbl.slice_flip_prun, stbl.slice_move, stbl.slice_conj, stbl.flip_move, stbl.flip_selfsym, N_SLICE, N_FLIP_SYM, 0x69603)
+    init_raw_sym_prun(mut stbl.ccomb_eperm_prun, stbl.ccomb_move, stbl.ccomb_conj, stbl.eperm_move, stbl.eperm_selfsym, N_CCOMB, N_PERM_SYM, 0x7c824)
+    init_raw_sym_prun(mut stbl.mperm_cperm_prun, stbl.mperm_move, stbl.mperm_conj, stbl.cperm_move, stbl.eperm_selfsym, N_MPERM, N_PERM_SYM, 0x8ea34)
+}
+
+
+fn get_perm_sym_inv(sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], idx: u16, sym: u16, is_corner: i32) -> u16 {
+    let idxi = halves[I_PERM_SYM_INV + idx.to_u64()]
+    let result = if is_corner != 0 { esym2csym(idxi) } else { idxi }
+    (result & 0xfff0) | sctx.symmult[result.to_u64() & 0xf][sym.to_u64()].to_u16()
+}
+
+fn Coord.new() -> Coord {
+    Coord { twst: 0, tsym: 0, flip: 0, fsym: 0, slice: 0, prun: 0 }
+}
+
+fn Coord.from_cubie(mut node: Coord, bytes: [u8], halves: [u16], words: [u32], src: Cubie) -> i8 {
+    node.slice = src.get_slice()
+    node.flip = halves[I_FLIP_RAW2SYM + src.get_flip().to_u64()]
+    node.fsym = node.flip & 7
+    node.flip >>= 3
+    node.twst = halves[I_TWST_RAW2SYM + src.get_twst().to_u64()]
+    node.tsym = node.twst & 7
+    node.twst >>= 3
+    node.prun = std.num.max(
+        pruning(words, I_SLICE_TWST_PRUN, node.twst.to_u64() * N_SLICE + halves[I_SLICE_CONJ + (node.slice * 8 + node.tsym).to_u64()].to_u64()),
+        pruning(words, I_SLICE_FLIP_PRUN, node.flip.to_u64() * N_SLICE + halves[I_SLICE_CONJ + (node.slice * 8 + node.fsym).to_u64()].to_u64()),
+    ).to_i8()
+    node.prun
+}
+
+@overflow(wrap)
+fn Coord.move_prun(mut node: Coord, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], src: Coord, mv: u64) -> i8 {
+    node.slice = halves[I_SLICE_MOVE + src.slice.to_u64() * N_MOVES_P1 + mv]
+    node.flip = halves[I_FLIP_MOVE + src.flip.to_u64() * N_MOVES_P1 + sctx.symmove[mv][src.fsym.to_u64()].to_u64()]
+    node.fsym = (node.flip & 7) ^ src.fsym
+    node.flip >>= 3
+    node.twst = halves[I_TWST_MOVE + src.twst.to_u64() * N_MOVES_P1 + sctx.symmove[mv][src.tsym.to_u64()].to_u64()]
+    node.tsym = (node.twst & 7) ^ src.tsym
+    node.twst >>= 3
+    node.prun = std.num.max(
+        pruning(words, I_SLICE_TWST_PRUN, node.twst.to_u64() * N_SLICE + halves[I_SLICE_CONJ + (node.slice * 8 + node.tsym).to_u64()].to_u64()),
+        pruning(words, I_SLICE_FLIP_PRUN, node.flip.to_u64() * N_SLICE + halves[I_SLICE_CONJ + (node.slice * 8 + node.fsym).to_u64()].to_u64()),
+    ).to_i8()
+    node.prun
+}
+
+fn Coord2.new() -> Coord2 {
+    Coord2 { edge: 0, esym: 0, corn: 0, csym: 0, mid: 0 }
+}
+
+fn Coord2.from_cubie(mut node: Coord2, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], src: Cubie) -> i8 {
+    node.corn = esym2csym(halves[I_EPERM_RAW2SYM + src.get_cperm().to_u64()])
+    node.csym = node.corn & 0xf
+    node.corn = node.corn >> 4
+    node.edge = halves[I_EPERM_RAW2SYM + src.get_eperm().to_u64()]
+    node.esym = node.edge & 0xf
+    node.edge = node.edge >> 4
+    node.mid = src.get_mperm().to_u16()
+    let edgei = get_perm_sym_inv(sctx, bytes, halves, words, node.edge, node.esym, 0)
+    let corni = get_perm_sym_inv(sctx, bytes, halves, words, node.corn, node.csym, 1)
+    std.num.max(
+        pruning(words, I_CCOMB_EPERM_PRUN, (edgei >> 4).to_u64() * N_CCOMB + halves[I_CCOMB_CONJ + bytes[CPERM2COMB + (corni.to_u64() >> 4)].to_u64() * 16 + sctx.symmuli[edgei.to_u64() & 0xf][corni.to_u64() & 0xf].to_u64()].to_u64()),
+        std.num.max(
+            pruning(words, I_CCOMB_EPERM_PRUN, node.edge.to_u64() * N_CCOMB + halves[I_CCOMB_CONJ + bytes[CPERM2COMB + node.corn.to_u64()].to_u64() * 16 + sctx.symmuli[node.esym.to_u64()][node.csym.to_u64()].to_u64()].to_u64()),
+            pruning(words, I_MPERM_CPERM_PRUN, node.corn.to_u64() * N_MPERM + halves[I_MPERM_CONJ + node.mid.to_u64() * 16 + node.csym.to_u64()].to_u64()),
+        ),
+    ).to_i8()
+}
+
+struct IdaContext {
+    mv: [u8; 30]
+    allow_shorter: bool
+    depth1: i8
+    length1: i8
+    valid1: i8
+    urf_idx: u8
+    p1_cubies: [Cubie; 20]
+    urf_cubies: [Cubie; 6]
+    premv: [u8; 15]
+    premv_len: i8
+    max_depth2: i8
+    target_length: i8
+    probes: u64
+    min_probes: u64
+    solution: Solution
+}
+
+fn IdaContext.new() -> IdaContext {
+    IdaContext {
+        mv: [0u8; 30]
+        allow_shorter: false
+        depth1: 0
+        length1: 0
+        valid1: 0
+        urf_idx: 0
+        p1_cubies: [Cubie.new(); 20]
+        urf_cubies: [Cubie.new(); 6]
+        premv: [0u8; 15]
+        premv_len: 0
+        max_depth2: 0
+        target_length: 0
+        probes: 0
+        min_probes: 0
+        solution: Solution { depth1: 0, verbose: 0, urf_idx: 0, premv_len: 0, length: 0, moves: [0u8; 31] }
+    }
+}
+
+@overflow(wrap)
+fn Solution.append_move(mut sol: Solution, cur_move: u8) {
+    if sol.length == 0 {
+        sol.moves[sol.length.to_u64()] = cur_move
+        sol.length += 1
+        return
+    }
+
+    let cur_axis = cur_move / 3
+    let last_axis = sol.moves[(sol.length - 1).to_u64()] / 3
+
+    if cur_axis == last_axis {
+        let pow = (cur_move % 3 + sol.moves[(sol.length - 1).to_u64()] % 3 + 1) % 4
+        if pow == 3 {
+            sol.length -= 1
+        } else {
+            sol.moves[(sol.length - 1).to_u64()] = cur_axis * 3 + pow
+        }
+        return
+    }
+
+    if sol.length > 1
+        && cur_axis % 3 == last_axis % 3
+        && cur_axis == sol.moves[(sol.length - 2).to_u64()] / 3
+    {
+        let pow = (cur_move % 3 + sol.moves[(sol.length - 2).to_u64()] % 3 + 1) % 4
+        if pow == 3 {
+            sol.moves[(sol.length - 2).to_u64()] = sol.moves[(sol.length - 1).to_u64()]
+            sol.length -= 1
+        } else {
+            sol.moves[(sol.length - 2).to_u64()] = cur_axis * 3 + pow
+        }
+        return
+    }
+
+    sol.moves[sol.length.to_u64()] = cur_move
+    sol.length += 1
+}
+
+fn Solution.to_string(sol: Solution) -> str {
+    let buf = ""
+    let urf = sol.urf_idx
+    if urf < 3 {
+        let s: i8 = 0
+        while s < sol.length {
+            buf.push(MOVE2STR[URF_MOVE[urf.to_u64()][sol.moves[s.to_u64()].to_u64()].to_u64()])
+            buf.push(" ")
+            s += 1
+        }
+    } else {
+        let s = sol.length
+        while s > 0 {
+            s -= 1
+            buf.push(MOVE2STR[URF_MOVE[urf.to_u64()][sol.moves[s.to_u64()].to_u64()].to_u64()])
+            buf.push(" ")
+        }
+    }
+    buf
+}
+
+fn IdaContext.solve_cubie(mut ctx: IdaContext, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], cc: Cubie, target_length: i8) -> str {
+    let cc1 = cc
+    let cc2 = Cubie.new()
+    ctx.target_length = target_length + 1
+    ctx.probes = 0
+    for i: u64 in 0..6 {
+        ctx.urf_cubies[i] = cc1
+        Cubie.corn_mult(sctx.symurfi, cc1, mut cc2)
+        Cubie.edge_mult(sctx.symurfi, cc1, mut cc2)
+        Cubie.corn_mult(cc2, sctx.symurf, mut cc1)
+        Cubie.edge_mult(cc2, sctx.symurf, mut cc1)
+        if i == 2 {
+            Cubie.inv(cc1, mut cc2)
+            cc1 = cc2
+        }
+    }
+    let length1: i8 = 0
+    while length1 < 21 {
+        ctx.length1 = length1
+        ctx.max_depth2 = std.num.min(MAX_DEPTH2.to_i8(), ctx.target_length - ctx.length1 - 1)
+        ctx.depth1 = ctx.length1 - ctx.premv_len
+        ctx.allow_shorter = false
+        let urf_idx: u8 = 0
+        while urf_idx < 6 {
+            ctx.urf_idx = urf_idx
+            let cc = ctx.urf_cubies[ctx.urf_idx.to_u64()]
+            let ret = ctx.phase1_pre_moves(sctx, bytes, halves, words, MAX_PREMV_LEN, -30, cc, 0)
+            if ret == 0 { return ctx.solution.to_string() }
+            urf_idx += 1
+        }
+        length1 += 1
+    }
+    "Error 8"
+}
+
+@overflow(wrap)
+fn IdaContext.phase1_pre_moves(mut ctx: IdaContext, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], maxl: i8, lm: i8, cc: Cubie, _ssym: i32) -> i32 {
+    ctx.premv_len = MAX_PREMV_LEN - maxl
+    if ctx.premv_len == 0 || ((0o667667 >> lm.to_i32()) & 1) == 0 {
+        ctx.depth1 = ctx.length1 - ctx.premv_len
+        ctx.allow_shorter = ctx.depth1 == MIN_P1PRE_LEN && ctx.premv_len != 0
+        ctx.p1_cubies[0] = cc
+        let node = Coord.new()
+        if node.from_cubie(bytes, halves, words, ctx.p1_cubies[0]) <= ctx.depth1 {
+            let ret = ctx.phase1(sctx, bytes, halves, words, node, 0, ctx.depth1, -1)
+            if ret == 0 { return 0 }
+        }
+    }
+    if maxl == 0 || ctx.premv_len + MIN_P1PRE_LEN >= ctx.length1 { return 1 }
+    let skip_moves = if maxl == 1 || ctx.premv_len + 1 + MIN_P1PRE_LEN >= ctx.length1 { 0o227227 } else { 0 }
+    let cd = Cubie.new()
+    let lm = lm / 3
+    let m: i8 = 0
+    while m < 18 {
+        if m / 3 == lm || m / 3 == lm - 3 || m / 3 == lm + 3 {
+            m += 1
+            continue
+        }
+        if (skip_moves & (1 << m.to_i32())) != 0 {
+            m += 1
+            continue
+        }
+        Cubie.corn_mult(sctx.movecube[m.to_u64()], cc, mut cd)
+        Cubie.edge_mult(sctx.movecube[m.to_u64()], cc, mut cd)
+        ctx.premv[(MAX_PREMV_LEN - maxl).to_u64()] = m.to_u8()
+        let ret = ctx.phase1_pre_moves(sctx, bytes, halves, words, maxl - 1, m, cd, 0)
+        if ret == 0 { return 0 }
+        m += 1
+    }
+    1
+}
+
+@overflow(wrap)
+fn IdaContext.phase1(mut ctx: IdaContext, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], node: Coord, _ssym: i32, maxl: i8, lm: i8) -> i8 {
+    let next_node = Coord.new()
+    if node.prun == 0 && maxl < 5 {
+        if ctx.allow_shorter || maxl == 0 {
+            ctx.depth1 -= maxl
+            let ret = ctx.init_phase2(sctx, bytes, halves, words)
+            ctx.depth1 += maxl
+            return ret
+        } else {
+            return 1
+        }
+    }
+    let axis: i8 = 0
+    while axis < N_MOVES_P1.to_i8() {
+        if axis == lm || axis == lm - 9 {
+            axis += 3
+            continue
+        }
+        let power: i8 = 0
+        while power < 3 {
+            let m = axis + power
+            let prun = next_node.move_prun(sctx, bytes, halves, words, node, m.to_u64())
+            if prun > maxl {
+                break
+            } else if prun == maxl {
+                power += 1
+                continue
+            }
+            ctx.mv[(ctx.depth1 - maxl).to_u64()] = m.to_u8()
+            ctx.valid1 = std.num.min(ctx.valid1, ctx.depth1 - maxl)
+            let ret = ctx.phase1(sctx, bytes, halves, words, next_node, 0, maxl - 1, axis)
+            if ret == 0 {
+                return 0
+            } else if ret >= 2 {
+                break
+            }
+            power += 1
+        }
+        axis += 3
+    }
+    1
+}
+
+fn IdaContext.init_phase2(mut ctx: IdaContext, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32]) -> i8 {
+    ctx.probes += 1
+    let cc = if ctx.depth1 == 0 { ctx.p1_cubies[0] } else { Cubie.new() }
+    let i = ctx.valid1.to_u64()
+    while i < ctx.depth1.to_u64() {
+        Cubie.corn_mult(ctx.p1_cubies[i], sctx.movecube[ctx.mv[i].to_u64()], mut cc)
+        Cubie.edge_mult(ctx.p1_cubies[i], sctx.movecube[ctx.mv[i].to_u64()], mut cc)
+        ctx.p1_cubies[i + 1] = cc
+        i += 1
+    }
+    ctx.valid1 = ctx.depth1
+    let node1 = Coord2.new()
+    let prun = node1.from_cubie(sctx, bytes, halves, words, cc)
+    let node2 = Coord2.new()
+    if ctx.premv_len > 0 {
+        let m = ctx.premv[(ctx.premv_len - 1).to_u64()].to_u64() / 3 * 3 + 1
+        let cd = Cubie.new()
+        Cubie.corn_mult(sctx.movecube[m], cc, mut cd)
+        Cubie.edge_mult(sctx.movecube[m], cc, mut cd)
+        prun = std.num.min(prun, node2.from_cubie(sctx, bytes, halves, words, cd))
+    }
+    if prun > ctx.max_depth2 { return prun - ctx.max_depth2 }
+    let depth2 = ctx.max_depth2
+    while depth2 >= prun {
+        let sol_src: i32 = 0
+        let ret: i8 = ctx.phase2(sctx, bytes, halves, words, node1, depth2, ctx.depth1, 10)
+        if ret < 0 && ctx.premv_len > 0 {
+            sol_src = 1
+            ret = ctx.phase2(sctx, bytes, halves, words, node2, depth2, ctx.depth1, 10)
+        }
+        if ret < 0 { break }
+        depth2 -= ret
+        ctx.target_length = 0
+        ctx.solution.length = 0
+        ctx.solution.urf_idx = ctx.urf_idx
+        ctx.solution.depth1 = ctx.depth1
+        ctx.solution.premv_len = ctx.premv_len
+        let i: i8 = 0
+        while i < ctx.depth1 + depth2 {
+            ctx.solution.append_move(ctx.mv[i.to_u64()])
+            i += 1
+        }
+        if sol_src == 1 {
+            ctx.solution.append_move(ctx.premv[(ctx.premv_len - 1).to_u64()] / 3 * 3 + 1)
+        }
+        let i = ctx.premv_len
+        while i > 0 {
+            i -= 1
+            ctx.solution.append_move(ctx.premv[i.to_u64()])
+        }
+        ctx.target_length = ctx.solution.length
+        depth2 -= 1
+    }
+
+    if depth2 != ctx.max_depth2 {
+        ctx.max_depth2 = std.num.min(MAX_DEPTH2.to_i8(), ctx.target_length - ctx.length1 - 1)
+        return if ctx.probes >= ctx.min_probes { 0 } else { 1 }
+    }
+    1
+}
+
+@overflow(wrap)
+fn IdaContext.phase2(mut ctx: IdaContext, sctx: StaticContext, bytes: [u8], halves: [u16], words: [u32], node: Coord2, maxl: i8, depth: i8, lm: i8) -> i8 {
+    if node.edge == 0 && node.corn == 0 && node.mid == 0 { return maxl }
+    let move_mask = sctx.canon_masks2[lm.to_u64()]
+    let nodex = Coord2.new()
+    for m: u64 in 0..N_MOVES_P2 {
+        if (move_mask.to_u64() >> m) & 1 != 0 { continue }
+        nodex.mid = halves[I_MPERM_MOVE + node.mid.to_u64() * N_MOVES_P2 + m]
+        nodex.corn = halves[I_CPERM_MOVE + node.corn.to_u64() * N_MOVES_P2 + sctx.symmove2[m][node.csym.to_u64()].to_u64()]
+        nodex.csym = sctx.symmult[nodex.corn.to_u64() & 0xf][node.csym.to_u64()].to_u16()
+        nodex.corn = nodex.corn >> 4
+        nodex.edge = halves[I_EPERM_MOVE + node.edge.to_u64() * N_MOVES_P2 + sctx.symmove2[m][node.esym.to_u64()].to_u64()]
+        nodex.esym = sctx.symmult[nodex.edge.to_u64() & 0xf][node.esym.to_u64()].to_u16()
+        nodex.edge = nodex.edge >> 4
+        let edgei = get_perm_sym_inv(sctx, bytes, halves, words, nodex.edge, nodex.esym, 0).to_u64()
+        let corni = get_perm_sym_inv(sctx, bytes, halves, words, nodex.corn, nodex.csym, 1).to_u64()
+        let prun = pruning(words, I_CCOMB_EPERM_PRUN, (edgei >> 4) * N_CCOMB +
+            halves[I_CCOMB_CONJ + bytes[CPERM2COMB + (corni >> 4)].to_u64() * 16 + sctx.symmuli[edgei & 0xf][corni & 0xf].to_u64()].to_u64()).to_i8()
+        if prun > maxl + 1 {
+            return maxl - prun + 1
+        } else if prun >= maxl {
+            continue
+        }
+        let prun = std.num.max(
+            pruning(words, I_MPERM_CPERM_PRUN, nodex.corn.to_u64() * N_MPERM + halves[I_MPERM_CONJ + nodex.mid.to_u64() * 16 + nodex.csym.to_u64()].to_u64()),
+            pruning(words, I_CCOMB_EPERM_PRUN, nodex.edge.to_u64() * N_CCOMB + halves[I_CCOMB_CONJ + bytes[CPERM2COMB + nodex.corn.to_u64()].to_u64() * 16 + sctx.symmuli[nodex.esym.to_u64()][nodex.csym.to_u64()].to_u64()].to_u64()),
+        ).to_i8()
+        if prun >= maxl { continue }
+        let ret = ctx.phase2(sctx, bytes, halves, words, nodex, maxl - 1, depth + 1, m.to_i8())
+        if ret >= 0 {
+            ctx.mv[depth.to_u64()] = P2MOVES[m]
+            return ret
+        } else if ret < -2 {
+            break
+        }
+    }
+    -1
+}
+
+fn Cubie.verify(cc: Cubie) -> i32 {
+    let sum = 0
+    let edge_mask = 0
+    for e: u64 in 0..12 {
+        edge_mask |= 1 << (cc.ea[e] >> 1).to_u64()
+        sum ^= (cc.ea[e] & 1).to_i32()
+    }
+    if edge_mask != 0xfff {
+        return -2
+    } else if sum != 0 {
+        return -3
+    }
+    let corn_mask = 0
+    for c: u64 in 0..8 {
+        corn_mask |= 1 << (cc.ca[c] & 7).to_u64()
+        sum += (cc.ca[c] >> 3).to_i32()
+    }
+    if corn_mask != 0xff {
+        return -4
+    } else if sum % 3 != 0 {
+        return -5
+    }
+    let parity = get_nparity(cc.get_cperm(), 8)
+    let ea = cc.ea
+    for i: u64 in 0..12 {
+        while (ea[i].to_u64() >> 1) != i {
+            let j = (ea[i].to_u64() >> 1)
+            let tmp = ea[i]
+            ea[i] = ea[j]
+            ea[j] = tmp
+            parity ^= 1
+        }
+    }
+    if parity != 0 { return -6 }
+    0
+}
+
+fn Cubie.from_facelet(mut cc: Cubie, facelet: [u8]) -> i32 {
+    if facelet.len() < 54 { return -1 }
+    let f: [u8; 54] = [0u8; 54]
+    let colors: [u8; 6] = [facelet[4], facelet[13], facelet[22], facelet[31], facelet[40], facelet[49]]
+    let count: i32 = 0
+    for i: u64 in 0..54 {
+        let found = false
+        let fidx: u64 = 0
+        while fidx < 6 {
+            if colors[fidx] == facelet[i] {
+                f[i] = fidx.to_u8()
+                count += 1i32 << (fidx * 4).to_i32()
+                found = true
+                break
+            }
+            fidx += 1
+        }
+        if !found { return -1 }
+    }
+    if count != 0x999999 { return -1 }
+    cc.reset()
+    for i: u64 in 0..8 {
+        let ori: u64 = 0
+        while ori < 3 {
+            if f[CORNER_FACELET[i][ori].to_u64()] == 0 || f[CORNER_FACELET[i][ori].to_u64()] == 3 { break }
+            ori += 1
+        }
+        let col1 = f[CORNER_FACELET[i][(ori + 1) % 3].to_u64()]
+        let col2 = f[CORNER_FACELET[i][(ori + 2) % 3].to_u64()]
+        for j: u64 in 0..8 {
+            if col1 == CORNER_FACELET[j][1] / 9 && col2 == CORNER_FACELET[j][2] / 9 {
+                cc.ca[i] = ((ori.to_u8() % 3) << 3) | j.to_u8()
+                break
+            }
+        }
+    }
+    for i: u64 in 0..12 {
+        for j: u64 in 0..12 {
+            if f[EDGE_FACELET[i][0].to_u64()] == EDGE_FACELET[j][0] / 9
+                && f[EDGE_FACELET[i][1].to_u64()] == EDGE_FACELET[j][1] / 9
+            {
+                cc.ea[i] = j.to_u8() << 1
+                break
+            }
+            if f[EDGE_FACELET[i][0].to_u64()] == EDGE_FACELET[j][1] / 9
+                && f[EDGE_FACELET[i][1].to_u64()] == EDGE_FACELET[j][0] / 9
+            {
+                cc.ea[i] = (j.to_u8() << 1) | 1
+                break
+            }
+        }
+    }
+    0
+}
+
+
+const N8: u64 = 2769
+const N16: u64 = 136733
+const N32: u64 = 73365
+const READY: u8 = 1
+const CPERM2COMB: u64 = 1
+const I_PERM_SYM_INV: u64 = 0
+const I_FLIP_SYM2RAW: u64 = 2768
+const I_FLIP_RAW2SYM: u64 = 3104
+const I_FLIP_SELFSYM: u64 = 5152
+const I_TWST_SYM2RAW: u64 = 5488
+const I_TWST_RAW2SYM: u64 = 5812
+const I_TWST_SELFSYM: u64 = 7999
+const I_EPERM_SYM2RAW: u64 = 8323
+const I_EPERM_RAW2SYM: u64 = 11091
+const I_EPERM_SELFSYM: u64 = 51411
+const I_FLIP_MOVE: u64 = 54179
+const I_TWST_MOVE: u64 = 60227
+const I_SLICE_MOVE: u64 = 66059
+const I_SLICE_CONJ: u64 = 74969
+const I_CPERM_MOVE: u64 = 78929
+const I_EPERM_MOVE: u64 = 106609
+const I_MPERM_MOVE: u64 = 134289
+const I_MPERM_CONJ: u64 = 134529
+const I_CCOMB_MOVE: u64 = 134913
+const I_CCOMB_CONJ: u64 = 135613
+const I_SLICE_FLIP_PRUN: u64 = 0
+const I_SLICE_TWST_PRUN: u64 = 20791
+const I_CCOMB_EPERM_PRUN: u64 = 40839
+const I_MPERM_CPERM_PRUN: u64 = 65060
+
+@inline(always)
+fn pruning(words: [u32], off: u64, index: u64) -> u32 {
+    (words[off + (index >> 3)] >> ((index & 7) << 2).to_u32()) & 0xf
+}
+
+fn pack_tables(mut bytes: [u8], mut halves: [u16], mut words: [u32], stbl: StaticTables) {
+    bytes[0] = READY
+    for i: u64 in 0..stbl.cperm2comb.len() { bytes[CPERM2COMB + i] = stbl.cperm2comb[i] }
+    for i: u64 in 0..stbl.perm_sym_inv.len() { halves[I_PERM_SYM_INV + i] = stbl.perm_sym_inv[i] }
+    for i: u64 in 0..stbl.flip_sym2raw.len() { halves[I_FLIP_SYM2RAW + i] = stbl.flip_sym2raw[i] }
+    for i: u64 in 0..stbl.flip_raw2sym.len() { halves[I_FLIP_RAW2SYM + i] = stbl.flip_raw2sym[i] }
+    for i: u64 in 0..stbl.flip_selfsym.len() { halves[I_FLIP_SELFSYM + i] = stbl.flip_selfsym[i] }
+    for i: u64 in 0..stbl.twst_sym2raw.len() { halves[I_TWST_SYM2RAW + i] = stbl.twst_sym2raw[i] }
+    for i: u64 in 0..stbl.twst_raw2sym.len() { halves[I_TWST_RAW2SYM + i] = stbl.twst_raw2sym[i] }
+    for i: u64 in 0..stbl.twst_selfsym.len() { halves[I_TWST_SELFSYM + i] = stbl.twst_selfsym[i] }
+    for i: u64 in 0..stbl.eperm_sym2raw.len() { halves[I_EPERM_SYM2RAW + i] = stbl.eperm_sym2raw[i] }
+    for i: u64 in 0..stbl.eperm_raw2sym.len() { halves[I_EPERM_RAW2SYM + i] = stbl.eperm_raw2sym[i] }
+    for i: u64 in 0..stbl.eperm_selfsym.len() { halves[I_EPERM_SELFSYM + i] = stbl.eperm_selfsym[i] }
+    for i: u64 in 0..stbl.flip_move.len() { halves[I_FLIP_MOVE + i] = stbl.flip_move[i] }
+    for i: u64 in 0..stbl.twst_move.len() { halves[I_TWST_MOVE + i] = stbl.twst_move[i] }
+    for i: u64 in 0..stbl.slice_move.len() { halves[I_SLICE_MOVE + i] = stbl.slice_move[i] }
+    for i: u64 in 0..stbl.slice_conj.len() { halves[I_SLICE_CONJ + i] = stbl.slice_conj[i] }
+    for i: u64 in 0..stbl.cperm_move.len() { halves[I_CPERM_MOVE + i] = stbl.cperm_move[i] }
+    for i: u64 in 0..stbl.eperm_move.len() { halves[I_EPERM_MOVE + i] = stbl.eperm_move[i] }
+    for i: u64 in 0..stbl.mperm_move.len() { halves[I_MPERM_MOVE + i] = stbl.mperm_move[i] }
+    for i: u64 in 0..stbl.mperm_conj.len() { halves[I_MPERM_CONJ + i] = stbl.mperm_conj[i] }
+    for i: u64 in 0..stbl.ccomb_move.len() { halves[I_CCOMB_MOVE + i] = stbl.ccomb_move[i] }
+    for i: u64 in 0..stbl.ccomb_conj.len() { halves[I_CCOMB_CONJ + i] = stbl.ccomb_conj[i] }
+    for i: u64 in 0..stbl.slice_flip_prun.len() { words[I_SLICE_FLIP_PRUN + i] = stbl.slice_flip_prun[i] }
+    for i: u64 in 0..stbl.slice_twst_prun.len() { words[I_SLICE_TWST_PRUN + i] = stbl.slice_twst_prun[i] }
+    for i: u64 in 0..stbl.ccomb_eperm_prun.len() { words[I_CCOMB_EPERM_PRUN + i] = stbl.ccomb_eperm_prun[i] }
+    for i: u64 in 0..stbl.mperm_cperm_prun.len() { words[I_MPERM_CPERM_PRUN + i] = stbl.mperm_cperm_prun[i] }
+}
+
+/// Solve a 54-letter URFDLB facelet string. Returns the move string, or "Error N".
+fn solve_visit(mut bytes: [u8], mut halves: [u16], mut words: [u32], query: [u8], mut answer: [u8]) -> u64 {
+    if bytes[0] != READY {
+        let sctx = StaticContext.new()
+        let stbl = StaticTables.build(sctx)
+        pack_tables(mut bytes, mut halves, mut words, stbl)
+    }
+    let maxl = if query.len() > 54 { query[54] } else { 21u8 }
+    let facelet = query[0..54]
+    let cc = Cubie.new()
+    let msg = if cc.from_facelet(facelet) < 0 {
+        "Error 1"
+    } else {
+        let verify = cc.verify()
+        if verify < 0 {
+            let s = "Error "
+            s.push_u64((-verify).to_u64())
+            s
+        } else {
+            let sctx = StaticContext.new()
+            let ctx = IdaContext.new()
+            ctx.solve_cubie(sctx, bytes, halves, words, cc, std.num.min(25u8, maxl).to_i8())
+        }
+    }
+    let raw: [u8] = msg
+    let n = raw.len()
+    if n > answer.len() { return 0 }
+    for i: u64 in 0..n { answer[i] = raw[i] }
+    n
+}
+
+/// Solve a 54-letter URFDLB facelet string. Returns the move string, or "Error N".
+pub fn solve(facelet: [u8], maxl: u8) -> str needs { state.Slots } {
+    state.ensure3(state.KOCIEMBA, N8, N16, N32)
+    let query: Vec<u8> = Vec.filled(55, 0u8)
+    let n = if facelet.len() < 54 { facelet.len() } else { 54 }
+    for i: u64 in 0..n { query[i] = facelet[i] }
+    query[54] = maxl
+    let answer: Vec<u8> = Vec.filled(128, 0u8)
+    let got = state.Slots.lend(state.KOCIEMBA.to_u32(), solve_visit, query.view_of(), mut answer)
+    std.text.from_utf8_slice(answer.view_of()[0..got]) ?? "Error 1"
+}
+
+test "solved cube from_facelet and verify" {
+    let cc = Cubie.new()
+    let solved: [u8] = b"UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB"
+    assert cc.from_facelet(solved) == 0
+    assert cc.verify() == 0
+}

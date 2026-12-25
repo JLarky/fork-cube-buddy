@@ -1,0 +1,11 @@
+Package {
+    name: "engine"
+    src: "src"
+    entry: "engine.input"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["*"]
+        common: Link { c_sources: ["store.c"] }
+    }
+}

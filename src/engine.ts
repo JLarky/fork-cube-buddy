@@ -62,6 +62,8 @@ export async function createEngine() {
   const decoder = new TextDecoder(),
     encoder = new TextEncoder()
   function write(bytes: Uint8Array | Uint8ClampedArray) {
+    // The engine's input buffer holds 1 MiB, a 512×512 picture.
+    if (bytes.length > 1024 * 1024) throw Error('Input too large')
     const ptr = wasm.input()
     new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes)
   }

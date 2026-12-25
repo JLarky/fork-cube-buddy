@@ -1,0 +1,123 @@
+/// Short paths between arbitrary reachable states, in the same fixed frame
+/// as the teaching solver.
+namespace fast
+
+fn same_piece(colors: cube.Cube, goal: cube.Cube, from: [u64], to: [u64]) -> bool {
+    for i in from {
+        let found = false
+        for j in to { if colors.at[i] == goal.at[j] { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+fn relabel2(mut colors: cube.Cube, goal: cube.Cube) {
+    for s in 0..12 {
+        let from = cube.EDGES[s]
+        let dest: u64 = 12
+        for t in 0..12 {
+            if same_piece(colors, goal, from, cube.EDGES[t]) { dest = t; break }
+        }
+        if dest == 12 { return }
+        for i in 0..2 {
+            let j: u64 = 2
+            for k in 0..2 {
+                if goal.at[cube.EDGES[dest][k]] == colors.at[from[i]] { j = k; break }
+            }
+            colors.at[from[i]] = cube.HOME[cube.EDGES[dest][j]]
+        }
+    }
+}
+
+fn relabel3(mut colors: cube.Cube, goal: cube.Cube) {
+    for s in 0..8 {
+        let from = cube.CORNERS[s]
+        let dest: u64 = 8
+        for t in 0..8 {
+            if same_piece(colors, goal, from, cube.CORNERS[t]) { dest = t; break }
+        }
+        if dest == 8 { return }
+        for i in 0..3 {
+            let j: u64 = 3
+            for k in 0..3 {
+                if goal.at[cube.CORNERS[dest][k]] == colors.at[from[i]] { j = k; break }
+            }
+            colors.at[from[i]] = cube.HOME[cube.CORNERS[dest][j]]
+        }
+    }
+}
+
+/// Relabel `start` so a solution carries it to `goal`. Shared with optimal.
+pub fn relative(start: [u8], goal: [u8]) -> Option<cube.Cube> {
+    if !cube.valid(start) || !cube.valid(goal) { return .None }
+    let .Some(parsed) = cube.parse(start) else { return .None }
+    let colors = parsed
+    if !cube.same_bytes(goal, cube.SOLVED) {
+        let .Some(target) = cube.parse(goal) else { return .None }
+        relabel3(mut colors, target)
+        relabel2(mut colors, target)
+    }
+    .Some(colors)
+}
+
+fn split_join(answer: str) -> Vec<u8> {
+    let bytes: [u8] = answer
+    cube.join_ws(cube.split_ws(bytes))
+}
+
+/// The two-phase search returns the first route within the requested budget,
+/// not a proof of optimality. Check against our own face turns before use.
+/// Callable from the big solver: this lends the kociemba slot itself.
+pub fn solve(state: Vec<u8>, goal: Vec<u8>, limit: u8) -> Option<Vec<u8>> needs { state.Slots } {
+    let .Some(rel) = relative(state.view_of(), goal.view_of()) else { return .None }
+    if cube.same_bytes(state.view_of(), goal.view_of()) { return .Some([]) }
+    let answer = min2phase.solve(rel.at, limit)
+    let moves = split_join(answer)
+    let applied = cube.apply(state.clone(), moves.clone())
+    if cube.same_bytes(applied.view_of(), goal.view_of()) { .Some(moves) } else { .None }
+}
+
+fn parse_limit(s: [u8]) -> u8 {
+    if s.len() == 0 { return 21u8 }
+    let n: u64 = 0
+    for b in s {
+        if b < 48u8 || b > 57u8 { return 21u8 }
+        n = n * 10 + (b - 48u8).to_u64()
+        if n > 255 { return 21u8 }
+    }
+    n.to_u8()
+}
+
+fn arg(args: Vec<Vec<u8>>, i: u64) -> Vec<u8> {
+    if i < args.len() { args[i].clone() } else { [] }
+}
+
+pub fn fast_command(args: Vec<Vec<u8>>, mut out: Vec<u8>) needs { state.Slots } {
+    let start = arg(args, 1)
+    let goal = arg(args, 2)
+    let limit = if args.len() > 3 { parse_limit(args[3].view_of()) } else { 21u8 }
+    let answer = solve(start, goal, limit)
+    if answer is .Some(moves) { json.push_str(mut out, moves.view_of()) }
+    else { json.push_null(mut out) }
+}
+
+test "fast rejects bad states and accepts solved" {
+    provide { state.Slots } {
+        assert solve(cube.copy_bytes(b"invalid"), cube.copy_bytes(cube.SOLVED), 22).is_none()
+        assert solve(cube.copy_bytes(cube.SOLVED), cube.copy_bytes(b"invalid"), 22).is_none()
+        let empty = solve(cube.copy_bytes(cube.SOLVED), cube.copy_bytes(cube.SOLVED), 22)
+        assert empty is .Some(_)
+        if empty is .Some(m) { assert m.len() == 0 }
+    }
+}
+
+test "one face turn from solved" {
+    provide { state.Slots } {
+        let start = cube.apply(cube.copy_bytes(cube.SOLVED), cube.copy_bytes(b"R"))
+        let path = solve(start.clone(), cube.copy_bytes(cube.SOLVED), 22)
+        assert path is .Some(_)
+        if path is .Some(moves) {
+            assert cube.same_bytes(cube.apply(start, moves).view_of(), cube.SOLVED)
+        }
+    }
+}

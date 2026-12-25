@@ -1,0 +1,206 @@
+/// Tricks for the first layers.
+namespace tricks_first
+
+const WHITE_UP: [[u8; 2]; 4] = [[85u8, 70u8], [85u8, 82u8], [85u8, 66u8], [85u8, 76u8]]
+const UP: [[u8; 2]; 4] = [[0u8, 0u8], [85u8, 0u8], [85u8, 50u8], [85u8, 39u8]]
+const DOWN: [[u8; 2]; 4] = [[0u8, 0u8], [68u8, 0u8], [68u8, 50u8], [68u8, 39u8]]
+const HOLD: [[u8; 2]; 4] = [[68u8, 70u8], [68u8, 82u8], [68u8, 66u8], [68u8, 76u8]]
+
+fn hold_bytes(h: [u8; 2]) -> Vec<u8> { [h[0], h[1]] }
+
+fn turn_bytes(t: [u8; 2]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if t[0] != 0 {
+        out.push_byte(t[0])
+        if t[1] != 0 { out.push_byte(t[1]) }
+    }
+    out
+}
+
+fn piece2(slot: [u64; 2]) -> Vec<u8> {
+    [cube.HOME[slot[0]], cube.HOME[slot[1]]]
+}
+
+fn piece3(slot: [u64; 3]) -> Vec<u8> {
+    [cube.HOME[slot[0]], cube.HOME[slot[1]], cube.HOME[slot[2]]]
+}
+
+fn cross_count(c: cube.Cube) -> u64 {
+    let n: u64 = 0
+    for i in 0..4 { if cube.solved_slot2(c, cube.EDGES[i]) { n += 1 } }
+    n
+}
+
+fn offer(mut choices: Vec<tricks.Trick>, id: [u8], front: u64, setup: [u8], moves: [u8], target: [u64; 2]) {
+    let goal: [u8] = b"white_edge"
+    if json.same(id, b"free_edge") { goal = b"free_edge" }
+    let pieces: Vec<Vec<u8>> = [piece2(target)]
+    choices.push(tricks.trick_new(id, 0u8, goal, hold_bytes(WHITE_UP[front]).view_of(), setup, moves, pieces))
+}
+
+fn cross(c: cube.Cube, fixed: u64) -> Vec<tricks.Trick> {
+    let choices: Vec<tricks.Trick> = []
+    for to in 0..4 {
+        let target = cube.EDGES[to]
+        if cube.solved_slot2(c, target) { continue }
+        let slot: u64 = 12
+        for s in 0..12 {
+            if cube.contains2(c, cube.EDGES[s], target) { slot = s; break }
+        }
+        assert slot != 12
+        let from = slot % 4
+        let first_white = c.at[cube.EDGES[slot][0]] == 85u8
+        let turn = (to + 4 - from) % 4
+        if slot <= 3 && first_white && fixed == 0 {
+            offer(mut choices, b"line_up", to, b"", turn_bytes(UP[(4 - turn) % 4]).view_of(), target)
+        } else if slot <= 3 {
+            let offset: u64 = 4
+            for i in 0..4 {
+                let edge = cube.EDGES[4 + (from + 4 - i) % 4]
+                if c.at[edge[0]] != 85u8 && c.at[edge[1]] != 85u8 { offset = i; break }
+            }
+            assert offset != 4
+            offer(mut choices, b"free_edge", from, turn_bytes(DOWN[offset]).view_of(), b"F2", target)
+        } else if slot <= 7 && first_white {
+            offer(mut choices, b"lift", to, turn_bytes(DOWN[turn]).view_of(), b"F2", target)
+        } else if slot <= 7 {
+            offer(mut choices, b"crane", to, turn_bytes(DOWN[(turn + 1) % 4]).view_of(), b"R F' R'", target)
+        } else {
+            let other = cube.EDGES[slot][if first_white { 1 } else { 0 }]
+            let front = from
+            let lift: [u8] = b"F'"
+            if cube.HOME[other] != WHITE_UP[from][1] {
+                front = (from + 1) % 4
+                lift = b"F"
+            }
+            if front == to {
+                offer(mut choices, b"lift", front, b"", lift, target)
+            } else {
+                let setup = turn_bytes(UP[(to + 4 - front) % 4])
+                let undo = turn_bytes(UP[(front + 4 - to) % 4])
+                let moves: Vec<u8> = []
+                moves.push_bytes(lift)
+                moves.push_byte(32u8)
+                moves.push_bytes(undo.view_of())
+                offer(mut choices, b"make_room", front, setup.view_of(), moves.view_of(), target)
+            }
+        }
+    }
+    choices.sort_by_key({ t =>
+        let seq = tricks.sequence(t)
+        let n = cube.split_ws(seq.view_of()).len()
+        (4 - cross_count(cube.after(c, seq.view_of()))) * 100 + n
+    })
+    choices
+}
+
+fn align(from: u64, to: u64) -> Vec<u8> { turn_bytes(UP[(to + 4 - from) % 4]) }
+
+fn yellow(c: cube.Cube, corners: bool, to: u64) -> u64 {
+    for k in 0..4 {
+        let i = (k + to) % 4
+        if corners {
+            let slot = cube.CORNERS[4 + i]
+            if c.at[slot[0]] == 68u8 || c.at[slot[1]] == 68u8 || c.at[slot[2]] == 68u8 { return i }
+        } else {
+            let slot = cube.EDGES[4 + i]
+            if c.at[slot[0]] == 68u8 || c.at[slot[1]] == 68u8 { return i }
+        }
+    }
+    assert false
+    0
+}
+
+fn corners(c: cube.Cube) -> Vec<tricks.Trick> {
+    let choices: Vec<tricks.Trick> = []
+    for to in 0..4 {
+        let target = cube.CORNERS[to]
+        if cube.solved_slot3(c, target) { continue }
+        let right = (to + 1) % 4
+        let from: u64 = 4
+        for i in 0..4 {
+            if cube.contains3(c, cube.CORNERS[4 + i], target) { from = i; break }
+        }
+        if from != 4 {
+            let stickers = [
+                c.at[cube.CORNERS[4 + from][0]],
+                c.at[cube.CORNERS[4 + from][1]],
+                c.at[cube.CORNERS[4 + from][2]],
+            ]
+            let setup = align(from, to)
+            if stickers[0] == 85u8 {
+                choices.push(tricks.trick_new(b"burger_triple", 1u8, b"white_corner", hold_bytes(HOLD[right]).view_of(), setup.view_of(), b"R U R' U' R U R' U' R U R'", [piece3(target)]))
+                choices.push(tricks.trick_new(b"tip_corner", 1u8, b"white_corner", hold_bytes(HOLD[to]).view_of(), setup.view_of(), b"L' U2 L U L' U' L", [piece3(target)]))
+            } else if stickers[1] == 85u8 {
+                choices.push(tricks.trick_new(b"burger_right", 1u8, b"white_corner", hold_bytes(HOLD[right]).view_of(), setup.view_of(), b"R U R'", [piece3(target)]))
+            } else {
+                choices.push(tricks.trick_new(b"burger_left", 1u8, b"white_corner", hold_bytes(HOLD[to]).view_of(), setup.view_of(), b"L' U' L", [piece3(target)]))
+            }
+        } else {
+            let stuck: u64 = 4
+            for i in 0..4 {
+                if cube.contains3(c, cube.CORNERS[i], target) { stuck = i; break }
+            }
+            assert stuck != 4
+            let from_y = yellow(c, true, stuck)
+            let setup = align(from_y, stuck)
+            choices.push(tricks.trick_new(b"free_corner", 1u8, b"free_corner", hold_bytes(HOLD[stuck]).view_of(), setup.view_of(), b"L' U' L", [piece3(target)]))
+        }
+    }
+    choices.sort_by_key({ t =>
+        let free = if json.same(t.goal.view_of(), b"free_corner") { 1u64 } else { 0u64 }
+        let hard = if !json.same(t.moves.view_of(), b"L' U' L") && !json.same(t.moves.view_of(), b"R U R'") { 1u64 } else { 0u64 }
+        let setup = if t.setup.len() > 0 { 1u64 } else { 0u64 }
+        free * 4 + hard * 2 + setup
+    })
+    choices
+}
+
+fn middle(c: cube.Cube) -> Vec<tricks.Trick> {
+    let choices: Vec<tricks.Trick> = []
+    for to in 0..4 {
+        let target = cube.EDGES[8 + to]
+        if cube.solved_slot2(c, target) { continue }
+        let from: u64 = 4
+        for i in 0..4 {
+            if cube.contains2(c, cube.EDGES[4 + i], target) { from = i; break }
+        }
+        if from != 4 {
+            let outward = c.at[cube.EDGES[4 + from][1]]
+            let id: [u8] = b"car_right"
+            let front = (to + 1) % 4
+            let moves: [u8] = b"U R U' R' U' F' U F"
+            if outward == HOLD[to][1] {
+                id = b"car_left"
+                front = to
+                moves = b"U' L' U L U F U' F'"
+            }
+            let setup = align(from, front)
+            choices.push(tricks.trick_new(id, 2u8, b"middle_edge", hold_bytes(HOLD[front]).view_of(), setup.view_of(), moves, [piece2(target)]))
+        } else {
+            let stuck: u64 = 4
+            for i in 0..4 {
+                if cube.contains2(c, cube.EDGES[8 + i], target) { stuck = i; break }
+            }
+            assert stuck != 4
+            let from_y = yellow(c, false, stuck)
+            let setup = align(from_y, stuck)
+            choices.push(tricks.trick_new(b"free_middle", 2u8, b"free_middle", hold_bytes(HOLD[stuck]).view_of(), setup.view_of(), b"U' L' U L U F U' F'", [piece2(target)]))
+        }
+    }
+    choices.sort_by_key({ t =>
+        let free = if json.same(t.goal.view_of(), b"free_middle") { 1u64 } else { 0u64 }
+        let setup = if t.setup.len() > 0 { 1u64 } else { 0u64 }
+        free * 2 + setup
+    })
+    choices
+}
+
+pub fn options(c: cube.Cube) -> Vec<tricks.Trick> {
+    let fixed = cross_count(c)
+    if fixed != 4 { return cross(c, fixed) }
+    for i in 0..4 {
+        if !cube.solved_slot3(c, cube.CORNERS[i]) { return corners(c) }
+    }
+    middle(c)
+}

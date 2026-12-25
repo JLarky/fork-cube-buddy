@@ -1,0 +1,69 @@
+namespace big_select
+
+// The generator wraps at 32 bits, independently of input size.
+@overflow(wrap) fn selection_case(seed: u32, n: u64, shape: u64, index: u64) {
+    let v: Vec<Ranked> = []
+    let x = seed
+    for i: u64 in 0..n {
+        x = x * 1664525u32 + 1013904223u32
+        let score = if shape == 0 { x % 7u32 } else if shape == 1 { x } else if shape == 2 { i.to_u32() } else if shape == 3 { (n - i).to_u32() } else if shape == 4 { 0u32 } else { (if i < n / 2 { i } else { n - i }).to_u32() }
+        v.push(Ranked { score, id: i.to_u32() })
+    }
+    nth(mut v, index)
+    let seen: Vec<u8> = []
+    for i: u64 in 0..n { seen.push(0u8) }
+    let key = v[index].score
+    for i: u64 in 0..n {
+        if i < index { assert v[i].score <= key }
+        if i > index { assert v[i].score >= key }
+        let id = v[i].id.to_u64()
+        assert id < n
+        assert seen[id] == 0
+        seen[id] = 1
+    }
+}
+
+test "selection preserves partition and elements" {
+    for i: u64 in 0..30 {
+        let n = if i == 29 { 20000 } else { 2 + i * i * 7 }
+        selection_case(i.to_u32() + 1u32, n, i % 6, (i * 37) % n)
+    }
+}
+
+@overflow(wrap) fn order_hash(case: u64, n: u64, index: u64) -> u64 {
+    let v: Vec<Ranked> = []
+    let x = case.to_u32() + 1u32
+    for i: u64 in 0..n {
+        x = x * 1664525u32 + 1013904223u32
+        let shape = case % 6
+        let score = if shape == 0 { x % 7u32 } else if shape == 1 { x } else if shape == 2 { i.to_u32() } else if shape == 3 { (n - i).to_u32() } else if shape == 4 { 0u32 } else { (if i < n / 2 { i } else { n - i }).to_u32() }
+        v.push(Ranked { score, id: i.to_u32() })
+    }
+    nth(mut v, index)
+    let hash: u64 = 14695981039346656037u64
+    for i: u64 in 0..n { hash = (hash ^ v[i].id.to_u64()) * 1099511628211u64 }
+    hash
+}
+
+test "Rust selection order" {
+    assert order_hash(0u64, 2u64, 0u64) == 589727492704079044u64
+    assert order_hash(1u64, 7921u64, 193u64) == 3329415065545566177u64
+    assert order_hash(2u64, 15840u64, 386u64) == 11802596473595090871u64
+    assert order_hash(26u64, 5896u64, 5018u64) == 3138505521677162601u64
+    assert order_hash(27u64, 13815u64, 5211u64) == 6688466879791872206u64
+    assert order_hash(51u64, 3871u64, 2101u64) == 12927531935225396582u64
+    assert order_hash(52u64, 11790u64, 10036u64) == 1928347258745767746u64
+    assert order_hash(53u64, 19709u64, 10229u64) == 5655770780801103021u64
+    assert order_hash(76u64, 1846u64, 1746u64) == 3983964472273914306u64
+    assert order_hash(77u64, 9765u64, 5096u64) == 13693000708722516057u64
+    assert order_hash(78u64, 17684u64, 15054u64) == 10891810619711446713u64
+    assert order_hash(102u64, 7740u64, 4206u64) == 14217114809104493857u64
+    assert order_hash(103u64, 15659u64, 4220u64) == 16051083540966724134u64
+    assert order_hash(127u64, 5715u64, 1651u64) == 12027390198755384010u64
+    assert order_hash(128u64, 13634u64, 11070u64) == 1174847302133295614u64
+    assert order_hash(152u64, 3690u64, 3506u64) == 11880643836086039910u64
+    assert order_hash(153u64, 11609u64, 6311u64) == 7003281769871595193u64
+    assert order_hash(154u64, 19528u64, 10194u64) == 13076544710956130095u64
+    assert order_hash(177u64, 1665u64, 861u64) == 17594441446389651601u64
+    assert order_hash(178u64, 9584u64, 5602u64) == 13307182260772278815u64
+}

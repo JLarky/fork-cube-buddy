@@ -1,0 +1,641 @@
+/// Phases 4 and 5 join edges (pairs.rs).
+namespace big;
+
+pub const WAYS: u64 = 1680
+pub const PLACED: u64 = 117600
+pub const ALL: u64 = 4900
+
+@overflow(wrap) fn near_of(face: u64, p: u64) -> u64 { if p < 4 { face * 4 + p } else { face * 4 + 8 + p } }
+
+@derive(Copy)
+pub struct Seats { middle: [u8; 8], a: [u8; 8], b: [u8; 8] }
+
+@overflow(wrap) fn place_of(g: Geometry, face: u64, slot: u8) -> u8 {
+    let p: u64 = 0
+    while near_of(face, p) != slot.to_u64() && g.partner[near_of(face, p)] != slot { p += 1 }
+    p.to_u8()
+}
+
+@overflow(wrap) fn Seats.new(g: Geometry, face: u64, map: Map) -> Seats {
+    let s = Seats { middle: [0u8; 8], a: [0u8; 8], b: [0u8; 8] }
+    for p: u64 in 0..8 {
+        let n = near_of(face, p)
+        s.middle[p] = place_of(g, face, map.m[n])
+        s.a[p] = place_of(g, face, map.w[n])
+        s.b[p] = place_of(g, face, map.w[g.partner[n].to_u64()])
+    }
+    s
+}
+
+pub struct Fours { masks: Vec<u8>, number: [u8; 256] }
+
+@overflow(wrap) fn Fours.new() -> Fours {
+    let masks: Vec<u8> = []
+    let number: [u8; 256] = [0u8; 256]
+    for m: u64 in 0..256 {
+        if m.popcount() == 4 { number[m] = masks.len().to_u8(); masks.push(m.to_u8()) }
+    }
+    Fours { masks: move masks, number }
+}
+
+@overflow(wrap) fn side_bits(slots: [u8; 24], face: u64) -> u8 {
+    let mask: u64 = 0
+    for i: u64 in 0..8 { if slots[near_of(face, i)].to_u64() == face { mask = mask | (1u64 << i) } }
+    mask.to_u8()
+}
+@overflow(wrap) fn side_read(p: Map, face: u64) -> [u8; 2] { [side_bits(p.x, face), side_bits(p.t, face)] }
+
+@overflow(wrap) fn carry_one(to: [u8; 24], face: u64, mask: u8, swap: bool) -> u8 {
+    let out: u64 = 0
+    for i: u64 in 0..8 {
+        if bit(mask.to_u64(), i) {
+            let slot = to[near_of(face, i)].to_u64()
+            let p: u64 = 0
+            while near_of(face, p) != slot { p += 1 }
+            out = out | (1u64 << p)
+        }
+    }
+    (if swap { out ^ 255 } else { out }).to_u8()
+}
+@overflow(wrap) fn carry(map: Map, face: u64, s: [u8; 2], swap: bool) -> [u8; 2] {
+    [carry_one(map.x, face, s[0], swap), carry_one(map.t, face, s[1], swap)]
+}
+
+@overflow(wrap) fn key2(s: [u8; 2]) -> u64 { s[0].to_u64() * 256 + s[1].to_u64() }
+
+pub struct Sides { face: u64, size: u64, number: Vec<u16>, turn: Vec<u16>, look: Vec<u16> }
+
+@overflow(wrap) fn Sides.new(g: Geometry, face: u64, states: Vec<[u8; 2]>, turns: Vec<u64>, views: Vec<u64>) -> Sides {
+    let number: Vec<u16> = Vec.filled(65536, 65535u16)
+    for i: u64 in 0..states.len() { number[key2(states[i])] = i.to_u16() }
+    let turn: Vec<u16> = Vec.with_capacity<u16>(states.len() * turns.len())
+    let look: Vec<u16> = Vec.with_capacity<u16>(states.len() * views.len())
+    for s in states {
+        for t in turns { turn.push(number[key2(carry(g.turns[t], face, s, false))]) }
+        for v in views { look.push(number[key2(carry(g.syms[v].slots, face, s, g.syms[v].faces[face].to_u64() != face))]) }
+    }
+    Sides { face, size: states.len(), number: move number, turn: move turn, look: move look }
+}
+
+@overflow(wrap) fn Sides.of(s: Sides, p: Map) -> u64 { s.number[key2(side_read(p, s.face))].to_u64() }
+
+@overflow(wrap) fn all_sides(f: Fours) -> Vec<[u8; 2]> {
+    let out: Vec<[u8; 2]> = []
+    for x in f.masks { for t in f.masks { out.push([x, t]) } }
+    out
+}
+
+/// Every pattern of the top/bottom and right/left centres that `turns` make.
+@overflow(wrap) fn bar_patterns(g: Geometry, turns: Vec<u64>) -> Vec<[u8; 4]> {
+    let out: Vec<[u8; 4]> = [[0xfu8, 0xfu8, 0xfu8, 0xfu8]]
+    let seen = Set.new<u64>()
+    seen.insert(0x0f0f0f0f)
+    let i: u64 = 0
+    while i < out.len() {
+        let s = out[i]
+        i += 1
+        for t in turns {
+            let a = carry(g.turns[t], 0, [s[0], s[1]], false)
+            let b = carry(g.turns[t], 1, [s[2], s[3]], false)
+            if seen.insert(key2(a) * 65536 + key2(b)) { out.push([a[0], a[1], b[0], b[1]]) }
+        }
+    }
+    out
+}
+
+/// Rotations that keep `axes`; 4 of them (all axes) or 8 (front and back).
+@overflow(wrap) fn rotations(g: Geometry, all: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for s: u64 in 0..48 {
+        let f = g.syms[s].faces
+        let ok = if all { f[0] % 3u8 == 0u8 && f[1] % 3u8 == 1u8 } else { f[2] % 3u8 == 2u8 }
+        if s % 2 == 0 && ok { out.push(s) }
+    }
+    out
+}
+@overflow(wrap) fn undoing(g: Geometry, views: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for s in views {
+        for i: u64 in 0..views.len() { if views[i] == g.syms[s].inverse.to_u64() { out.push(i) } }
+    }
+    out
+}
+@overflow(wrap) fn in_mirror(g: Geometry, turns: Vec<u64>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for t in turns {
+        for i: u64 in 0..turns.len() { if turns[i] == g.syms[1].turns[t].to_u64() { out.push(i.to_u8()) } }
+    }
+    out
+}
+
+pub struct Fourth {
+    turns: Vec<u64>
+    partner: [u8; 24]
+    fours: Fours
+    ud: Sides
+    rl: Sides
+    a: Classes
+    a_turn: Vec<u32>
+    b_turn: Vec<u16>
+    b_view: Vec<u16>
+    b_mirror: Vec<u32>
+    mirrored: Vec<u8>
+    sides: Vec<u8>
+    edges: Table
+    with_ud: Table
+    with_rl: Table
+}
+
+@derive(Copy)
+pub struct Four { a: u32, b: u16, c: u32, ud: u16, rl: u16, far: [u8; 5] }
+
+@overflow(wrap) fn bits_of(mask: u8) -> [u8; 4] {
+    let out: [u8; 4] = [0u8; 4]
+    let rest = mask.to_u64()
+    for i: u64 in 0..4 { out[i] = rest.trailing_zeros().to_u8(); rest = rest & (rest - 1) }
+    out
+}
+
+/// Number four middle edges and the wings that go with them.
+@overflow(wrap) fn place(f: Fours, m: [u8; 4], w: [u8; 4]) -> u64 {
+    let mm = m
+    let ww = w
+    for i: u64 in 1..4 {
+        let j = i
+        while j > 0 {
+            if mm[j - 1] <= mm[j] { break }
+            let a = mm[j]; mm[j] = mm[j - 1]; mm[j - 1] = a
+            let b = ww[j]; ww[j] = ww[j - 1]; ww[j - 1] = b
+            j -= 1
+        }
+    }
+    let middles: u64 = 0
+    let wings: u64 = 0
+    for i: u64 in 0..4 {
+        middles = middles | (1u64 << mm[i].to_u64())
+        wings = wings | (1u64 << ww[i].to_u64())
+    }
+    // The wings are distinct, so ranking them ranks their order.
+    f.number[middles].to_u64() * WAYS + f.number[wings].to_u64() * 24 + rank_perm([ww[0], ww[1], ww[2], ww[3], 0u8, 0u8, 0u8, 0u8], 4)
+}
+
+/// Move the middle edges one way and their wings another.
+@overflow(wrap) fn shift(f: Fours, placed: u64, middle: [u8; 8], wing: [u8; 8]) -> u64 {
+    let ways = placed % WAYS
+    let middles = bits_of(f.masks[placed / WAYS])
+    let wings = bits_of(f.masks[ways / 24])
+    let order = perm(ways % 24, 4)
+    let m: [u8; 4] = [0u8; 4]
+    let w: [u8; 4] = [0u8; 4]
+    for i: u64 in 0..4 {
+        m[i] = middle[middles[i].to_u64()]
+        w[i] = wing[wings[order[i].to_u64()].to_u64()]
+    }
+    place(f, m, w)
+}
+
+@overflow(wrap) pub fn Fourth.new(g: Geometry, turns: Vec<u64>, later: Vec<u64>, deep: [u64; 3]) -> Fourth {
+    let fours = Fours.new()
+    let maps: Vec<Seats> = []
+    for t in turns { maps.push(Seats.new(g, 0, g.turns[t])) }
+    let views = rotations(g, true)
+    let inverse = undoing(g, views)
+    let seats: Vec<Seats> = []
+    for v in views { seats.push(Seats.new(g, 0, g.syms[v].slots)) }
+    let mirror = Seats.new(g, 0, g.syms[1].slots)
+    let a = Classes.new(PLACED, inverse, { (i: u64, v: u64) -> u64 => shift(fours, i, seats[v].middle, seats[v].a) })
+    let n = turns.len()
+    let a_turn: Vec<u32> = Vec.with_capacity<u32>(PLACED * n)
+    let b_turn: Vec<u16> = Vec.with_capacity<u16>(PLACED * n)
+    let b_view: Vec<u16> = Vec.with_capacity<u16>(PLACED * 4)
+    let b_mirror: Vec<u32> = Vec.with_capacity<u32>(PLACED)
+    for i: u64 in 0..PLACED {
+        for m in maps {
+            a_turn.push(shift(fours, i, m.middle, m.a).to_u32())
+            b_turn.push((shift(fours, i, m.middle, m.b) % WAYS).to_u16())
+        }
+        for m in seats { b_view.push((shift(fours, i, m.middle, m.b) % WAYS).to_u16()) }
+        b_mirror.push(shift(fours, i, mirror.middle, mirror.b).to_u32())
+    }
+    views.push(1)
+    let ud = Sides.new(g, 0, all_sides(fours), turns, views)
+    let half: Vec<[u8; 2]> = [[0xfu8, 0xfu8]]
+    let seen = Set.new<u64>()
+    seen.insert(0xf0f)
+    let h: u64 = 0
+    while h < half.len() {
+        let s = half[h]
+        h += 1
+        for t in turns {
+            let next = carry(g.turns[t], 1, s, false)
+            if seen.insert(key2(next)) { half.push(next) }
+        }
+    }
+    let rl = Sides.new(g, 1, half, turns, views)
+    // Solved: the four are joined in the four places off front and back.
+    let free: [u8; 4] = [0u8; 4]
+    let count: u64 = 0
+    for p: u64 in 0..8 {
+        let s = near_of(0, p)
+        if s / 4 % 3 != 2 && g.partner[s].to_u64() / 4 % 3 != 2 { free[count] = p.to_u8(); count += 1 }
+    }
+    let goal = place(fours, free, free)
+    let far: Vec<u8> = Vec.filled(ALL * rl.size, 255u8)
+    let queue: Vec<u64> = []
+    let goal_ud: Vec<u64> = []
+    let goal_rl: Vec<u64> = []
+    for c in bar_patterns(g, later) {
+        let u = ud.number[key2([c[0], c[1]])].to_u64()
+        let r = rl.number[key2([c[2], c[3]])].to_u64()
+        goal_ud.push(u)
+        goal_rl.push(r)
+        far[u * rl.size + r] = 0u8
+        queue.push(u * rl.size + r)
+    }
+    let i: u64 = 0
+    while i < queue.len() {
+        let state = queue[i]
+        i += 1
+        let depth = far[state] + 1u8
+        for k: u64 in 0..n {
+            let next = ud.turn[state / rl.size * n + k].to_u64() * rl.size + rl.turn[state % rl.size * n + k].to_u64()
+            if far[next] == 255u8 { far[next] = depth; queue.push(next) }
+        }
+    }
+    let p = Fourth {
+        turns: turns.clone(), partner: g.partner, fours: move fours, ud: move ud, rl: move rl, a: move a
+        a_turn: move a_turn, b_turn: move b_turn, b_view: move b_view, b_mirror: move b_mirror
+        mirrored: in_mirror(g, turns), sides: move far
+        edges: Table.none(), with_ud: Table.none(), with_rl: Table.none()
+    }
+    // The goal may look different from another side; list each view.
+    let goals_ud = p.starts(goal, p.ud.size, goal_ud, p.ud.look, 5, 0)
+    let goals_rl = p.starts(goal, p.rl.size, goal_rl, p.rl.look, 5, 0)
+    let goals = p.starts(goal, WAYS, [goal % WAYS], p.b_view, 4, goal / WAYS * WAYS)
+    let with_rl = Table.build(p, 1, p.a.chosen.len() * p.rl.size, deep[0], goals_rl)
+    let with_ud = Table.build(p, 2, p.a.chosen.len() * ALL, deep[1], goals_ud)
+    let edges = Table.build(p, 0, p.a.chosen.len() * WAYS, deep[2], goals)
+    p.with_rl = move with_rl
+    p.with_ud = move with_ud
+    p.edges = move edges
+    p
+}
+
+@overflow(wrap) fn Fourth.starts(p: Fourth, goal: u64, size: u64, seconds: Vec<u64>, look: Vec<u16>, width: u64, base: u64) -> Vec<u64> {
+    let class = p.a.of[goal].to_u64()
+    let out: Vec<u64> = []
+    for s in seconds {
+        let second = look[(base + s) * width + (class & 31)].to_u64()
+        let rest = p.a.still[class >> 5].to_u64()
+        while rest != 0 {
+            out.push((class >> 5) * size + look[(base + second) * width + rest.trailing_zeros()].to_u64())
+            rest = rest & (rest - 1)
+        }
+    }
+    out.sort()
+    out.dedup()
+    out
+}
+
+@inline
+@overflow(wrap) fn Fourth.at_sides(p: Fourth, s: Sides, a: u64, side: u64) -> u64 {
+    let class = p.a.of[a].to_u64()
+    (class >> 5) * s.size + s.look[side * 5 + (class & 31)].to_u64()
+}
+@inline
+@overflow(wrap) fn Fourth.at_edges(p: Fourth, a: u64, b: u64) -> u64 {
+    let class = p.a.of[a].to_u64()
+    (class >> 5) * WAYS + p.b_view[(a / WAYS * WAYS + b) * 4 + (class & 31)].to_u64()
+}
+
+@overflow(wrap) fn Fourth.around_sides(p: Fourth, s: Sides, i: u64, mut out: Vec<u64>) {
+    let n = p.turns.len()
+    let a = p.a.chosen[i / s.size].to_u64()
+    let side = i % s.size
+    for k: u64 in 0..n {
+        let of = p.a.of[p.a_turn[a * n + k].to_u64()].to_u64()
+        let class = of >> 5
+        let now = s.look[s.turn[side * n + k].to_u64() * 5 + (of & 31)].to_u64()
+        let rest = p.a.still[class].to_u64()
+        while rest != 0 {
+            out.push(class * s.size + s.look[now * 5 + rest.trailing_zeros()].to_u64())
+            rest = rest & (rest - 1)
+        }
+    }
+}
+
+impl Around for Fourth {
+    @overflow(wrap) fn around(p: Fourth, which: u64, i: u64, mut out: Vec<u64>) {
+        if which == 1 { p.around_sides(p.rl, i, mut out); return }
+        if which == 2 { p.around_sides(p.ud, i, mut out); return }
+        let n = p.turns.len()
+        let a = p.a.chosen[i / WAYS].to_u64()
+        let b = a / WAYS * WAYS + i % WAYS
+        for k: u64 in 0..n {
+            let next = p.at_edges(p.a_turn[a * n + k].to_u64(), p.b_turn[b * n + k].to_u64())
+            let class = next / WAYS
+            let base = p.a.chosen[class].to_u64() / WAYS * WAYS + next % WAYS
+            let rest = p.a.still[class].to_u64()
+            while rest != 0 {
+                out.push(class * WAYS + p.b_view[base * 4 + rest.trailing_zeros()].to_u64())
+                rest = rest & (rest - 1)
+            }
+        }
+    }
+}
+
+@overflow(wrap) fn edge_id(partner: [u8; 24], h: u8) -> u8 {
+    let o = partner[h.to_u64()]
+    if o < h { o } else { h }
+}
+
+/// The edges that have no piece off the top and bottom.
+@overflow(wrap) pub fn Fourth.free(p: Fourth, c: Map) -> Vec<u8> {
+    let stuck: [bool; 24] = [false; 24]
+    for i: u64 in 0..24 {
+        let j = p.partner[i].to_u64()
+        // Top and bottom are the slots 0..4 and 12..16.
+        if i / 4 % 3 != 0 && j / 4 % 3 != 0 {
+            stuck[edge_id(p.partner, c.w[i]).to_u64()] = true
+            stuck[edge_id(p.partner, c.m[i]).to_u64()] = true
+        }
+    }
+    let out: Vec<u8> = []
+    for h: u64 in 0..24 {
+        if edge_id(p.partner, h.to_u8()).to_u64() == h && !stuck[h] { out.push(h.to_u8()) }
+    }
+    out
+}
+
+@overflow(wrap) fn Fourth.find(p: Fourth, slots: [u8; 24], across: bool, e: u8) -> u8 {
+    let i: u64 = 0
+    loop {
+        let n = near_of(0, i)
+        let at = if across { p.partner[n].to_u64() } else { n }
+        if edge_id(p.partner, slots[at]) == e { break i.to_u8() }
+        i += 1
+    }
+}
+
+@inline
+@overflow(wrap) fn Fourth.places(p: Fourth, n: Four) -> [u64; 5] {
+    let a = n.a.to_u64()
+    let c = n.c.to_u64()
+    let ud = n.ud.to_u64()
+    let rl = n.rl.to_u64()
+    [
+        p.at_edges(a, n.b.to_u64()),
+        p.at_sides(p.rl, a, rl),
+        p.at_sides(p.rl, c, p.rl.look[rl * 5 + 4].to_u64()),
+        p.at_sides(p.ud, a, ud),
+        p.at_sides(p.ud, c, p.ud.look[ud * 5 + 4].to_u64()),
+    ]
+}
+
+@overflow(wrap) pub fn Fourth.roots(p: Fourth, from: u64, c: Map, mut out: Vec<Root<Four>>) {
+    let free = p.free(c)
+    let spots: Vec<[u8; 3]> = []
+    for e in free { spots.push([p.find(c.m, false, e), p.find(c.w, false, e), p.find(c.w, true, e)]) }
+    let ud = p.ud.of(c)
+    let rl = p.rl.of(c)
+    for mask: u64 in 0..(1u64 << free.len()) {
+        if mask.popcount() != 4 { continue }
+        let m: [u8; 4] = [0u8; 4]
+        let w: [u8; 4] = [0u8; 4]
+        let x: [u8; 4] = [0u8; 4]
+        let rest = mask
+        for i: u64 in 0..4 {
+            let s = spots[rest.trailing_zeros()]
+            rest = rest & (rest - 1)
+            m[i] = s[0]
+            w[i] = s[1]
+            x[i] = s[2]
+        }
+        let b = place(p.fours, m, x)
+        let node = Four {
+            a: place(p.fours, m, w).to_u32(), b: (b % WAYS).to_u16(), c: p.b_mirror[b]
+            ud: ud.to_u16(), rl: rl.to_u16(), far: [0u8; 5]
+        }
+        let at = p.places(node)
+        let far = p.sides[ud * p.rl.size + rl].to_u64()
+        for i: u64 in 0..5 {
+            let one = if i == 0 { p.edges.far(p, 0, at[i]) } else { if i < 3 { p.with_rl.far(p, 1, at[i]) } else { p.with_ud.far(p, 2, at[i]) } }
+            node.far[i] = one.to_u8()
+            if one > far { far = one }
+        }
+        out.push(Root { from, far, node })
+    }
+}
+
+impl Phase<Four> for Fourth {
+    @overflow(wrap) fn count(p: Fourth) -> u64 { p.turns.len() }
+    @overflow(wrap) fn code(p: Fourth, k: u64) -> u64 { p.turns[k] }
+    @inline
+    @overflow(wrap) fn step(p: Fourth, node: Four, k: u64, left: u64) -> Result<Four, u64> {
+        let n = p.turns.len()
+        let ud = p.ud.turn[node.ud.to_u64() * n + k]
+        let rl = p.rl.turn[node.rl.to_u64() * n + k]
+        let far = p.sides[ud.to_u64() * p.rl.size + rl.to_u64()].to_u64()
+        if far > left { return .Err(far - left) }
+        let a = node.a.to_u64()
+        let next = Four {
+            a: p.a_turn[a * n + k]
+            b: p.b_turn[(a / WAYS * WAYS + node.b.to_u64()) * n + k]
+            c: p.a_turn[node.c.to_u64() * n + p.mirrored[k].to_u64()]
+            ud, rl, far: [0u8; 5]
+        }
+        let at = p.places(next)
+        for i: u64 in 0..5 {
+            let near = node.far[i].to_u64()
+            let one = if i == 0 { p.edges.step(at[i], near) } else { if i < 3 { p.with_rl.step(at[i], near) } else { p.with_ud.step(at[i], near) } }
+            if one > left { return .Err(one - left) }
+            next.far[i] = one.to_u8()
+        }
+        .Ok(next)
+    }
+}
+
+impl Guide<Four> for Fourth {
+    @overflow(wrap) fn far(p: Fourth, node: Four) -> u64 {
+        let far = p.sides[node.ud.to_u64() * p.rl.size + node.rl.to_u64()].to_u64()
+        for x in node.far { if x.to_u64() > far { far = x.to_u64() } }
+        far
+    }
+    @overflow(wrap) fn score(p: Fourth, node: Four) -> u64 {
+        let total = p.sides[node.ud.to_u64() * p.rl.size + node.rl.to_u64()].to_u64()
+        for x in node.far { total += x.to_u64() }
+        total
+    }
+    @overflow(wrap) fn key(p: Fourth, node: Four) -> u64 {
+        let key = node.a.to_u64()
+        key = key << 11 | node.b.to_u64()
+        key = key << 17 | node.c.to_u64()
+        key = key << 13 | node.ud.to_u64()
+        key << 6 | node.rl.to_u64()
+    }
+}
+
+// ── phase 5 ────────────────────────────────────────────────────────────────
+
+pub struct Fifth {
+    turns: Vec<u64>
+    partner: [u8; 24]
+    fb: Sides
+    bars: Vec<[u8; 4]>
+    bars_turn: Vec<u8>
+    sides: Vec<u8>
+    a: Classes
+    a_turn: Vec<u16>
+    b_mirror: Vec<u16>
+    mirrored: Vec<u8>
+    with_fb: Table
+}
+
+@derive(Copy)
+pub struct Eight { a: u16, c: u16, fb: u16, bars: u8, far: [u8; 2] }
+
+@overflow(wrap) fn relabel(order: u64, middle: [u8; 8], wing: [u8; 8]) -> u64 {
+    let p = perm(order, 8)
+    let q: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 { q[wing[i].to_u64()] = middle[p[i].to_u64()] }
+    rank_perm(q, 8)
+}
+
+@overflow(wrap) fn bars_at(bars: Vec<[u8; 4]>, a: [u8; 2], b: [u8; 2]) -> u64 {
+    let i: u64 = 0
+    while bars[i][0] != a[0] || bars[i][1] != a[1] || bars[i][2] != b[0] || bars[i][3] != b[1] { i += 1 }
+    i
+}
+
+@overflow(wrap) pub fn Fifth.new(g: Geometry, turns: Vec<u64>, deep: u64) -> Fifth {
+    let n = turns.len()
+    let maps: Vec<Seats> = []
+    for t in turns { maps.push(Seats.new(g, 2, g.turns[t])) }
+    let views = rotations(g, false)
+    let inverse = undoing(g, views)
+    let seats: Vec<Seats> = []
+    for v in views { seats.push(Seats.new(g, 2, g.syms[v].slots)) }
+    let mirror = Seats.new(g, 2, g.syms[1].slots)
+    views.push(1)
+    let fb = Sides.new(g, 2, all_sides(Fours.new()), turns, views)
+    let bars = bar_patterns(g, turns)
+    let bars_turn: Vec<u8> = []
+    for b in bars {
+        for t in turns {
+            bars_turn.push(bars_at(bars, carry(g.turns[t], 0, [b[0], b[1]], false), carry(g.turns[t], 1, [b[2], b[3]], false)).to_u8())
+        }
+    }
+    let start = fb.number[0xf0f].to_u64()
+    let sides: Vec<u8> = Vec.filled(bars.len() * ALL, 255u8)
+    // The solved bars come first.
+    let queue: Vec<u64> = [start]
+    sides[start] = 0u8
+    let i: u64 = 0
+    while i < queue.len() {
+        let state = queue[i]
+        i += 1
+        let depth = sides[state] + 1u8
+        for k: u64 in 0..n {
+            let next = bars_turn[state / ALL * n + k].to_u64() * ALL + fb.turn[state % ALL * n + k].to_u64()
+            if sides[next] == 255u8 { sides[next] = depth; queue.push(next) }
+        }
+    }
+    let a = Classes.new(40320, inverse, { (i: u64, v: u64) -> u64 => relabel(i, seats[v].middle, seats[v].a) })
+    let a_turn: Vec<u16> = Vec.with_capacity<u16>(40320 * n)
+    let b_mirror: Vec<u16> = Vec.with_capacity<u16>(40320)
+    for i: u64 in 0..40320 {
+        for m in maps { a_turn.push(relabel(i, m.middle, m.a).to_u16()) }
+        b_mirror.push(relabel(i, mirror.middle, mirror.b).to_u16())
+    }
+    let p = Fifth {
+        turns: turns.clone(), partner: g.partner, fb: move fb, bars: move bars, bars_turn: move bars_turn, sides: move sides
+        a: move a, a_turn: move a_turn, b_mirror: move b_mirror, mirrored: in_mirror(g, turns), with_fb: Table.none()
+    }
+    let table = Table.build(p, 0, p.a.chosen.len() * ALL, deep, [p.at(0, start)])
+    p.with_fb = move table
+    p
+}
+
+@inline
+@overflow(wrap) fn Fifth.at(p: Fifth, a: u64, fb: u64) -> u64 {
+    let class = p.a.of[a].to_u64()
+    (class >> 5) * ALL + p.fb.look[fb * 9 + (class & 31)].to_u64()
+}
+
+impl Around for Fifth {
+    @overflow(wrap) fn around(p: Fifth, _which: u64, i: u64, mut out: Vec<u64>) {
+        let n = p.turns.len()
+        let a = p.a.chosen[i / ALL].to_u64()
+        let fb = i % ALL
+        for k: u64 in 0..n {
+            let of = p.a.of[p.a_turn[a * n + k].to_u64()].to_u64()
+            let class = of >> 5
+            let now = p.fb.look[p.fb.turn[fb * n + k].to_u64() * 9 + (of & 31)].to_u64()
+            let rest = p.a.still[class].to_u64()
+            while rest != 0 {
+                out.push(class * ALL + p.fb.look[now * 9 + rest.trailing_zeros()].to_u64())
+                rest = rest & (rest - 1)
+            }
+        }
+    }
+}
+
+@overflow(wrap) fn Fifth.order(p: Fifth, c: Map, across: bool) -> u64 {
+    let q: [u8; 8] = [0u8; 8]
+    for i: u64 in 0..8 {
+        let n = near_of(2, i)
+        let w = c.w[if across { p.partner[n].to_u64() } else { n }]
+        for j: u64 in 0..8 {
+            let m = near_of(2, j)
+            if c.m[if across { p.partner[m].to_u64() } else { m }] == w { q[i] = j.to_u8() }
+        }
+    }
+    rank_perm(q, 8)
+}
+
+@overflow(wrap) pub fn Fifth.root(p: Fifth, from: u64, m: Map) -> Root<Eight> {
+    let a = p.order(m, false)
+    let c = p.b_mirror[p.order(m, true)].to_u64()
+    let fb = p.fb.of(m)
+    let bars = bars_at(p.bars, side_read(m, 0), side_read(m, 1))
+    let one = p.with_fb.far(p, 0, p.at(a, fb))
+    let two = p.with_fb.far(p, 0, p.at(c, p.fb.look[fb * 9 + 8].to_u64()))
+    let far = p.sides[bars * ALL + fb].to_u64()
+    if one > far { far = one }
+    if two > far { far = two }
+    Root { from, far, node: Eight { a: a.to_u16(), c: c.to_u16(), fb: fb.to_u16(), bars: bars.to_u8(), far: [one.to_u8(), two.to_u8()] } }
+}
+
+impl Phase<Eight> for Fifth {
+    @overflow(wrap) fn count(p: Fifth) -> u64 { p.turns.len() }
+    @overflow(wrap) fn code(p: Fifth, k: u64) -> u64 { p.turns[k] }
+    @inline
+    @overflow(wrap) fn step(p: Fifth, node: Eight, k: u64, left: u64) -> Result<Eight, u64> {
+        let n = p.turns.len()
+        let bars = p.bars_turn[node.bars.to_u64() * n + k]
+        let fb = p.fb.turn[node.fb.to_u64() * n + k]
+        let far = p.sides[bars.to_u64() * ALL + fb.to_u64()].to_u64()
+        if far > left { return .Err(far - left) }
+        let a = p.a_turn[node.a.to_u64() * n + k]
+        let one = p.with_fb.step(p.at(a.to_u64(), fb.to_u64()), node.far[0].to_u64())
+        if one > left { return .Err(one - left) }
+        let c = p.a_turn[node.c.to_u64() * n + p.mirrored[k].to_u64()]
+        let two = p.with_fb.step(p.at(c.to_u64(), p.fb.look[fb.to_u64() * 9 + 8].to_u64()), node.far[1].to_u64())
+        if two > left { return .Err(two - left) }
+        .Ok(Eight { a, c, fb, bars, far: [one.to_u8(), two.to_u8()] })
+    }
+}
+
+impl Guide<Eight> for Fifth {
+    @overflow(wrap) fn far(p: Fifth, node: Eight) -> u64 {
+        let far = p.sides[node.bars.to_u64() * ALL + node.fb.to_u64()].to_u64()
+        for x in node.far { if x.to_u64() > far { far = x.to_u64() } }
+        far
+    }
+    @overflow(wrap) fn score(p: Fifth, node: Eight) -> u64 {
+        p.sides[node.bars.to_u64() * ALL + node.fb.to_u64()].to_u64() + node.far[0].to_u64() + node.far[1].to_u64()
+    }
+    @overflow(wrap) fn key(p: Fifth, node: Eight) -> u64 {
+        node.a.to_u64() << 48 | node.c.to_u64() << 32 | node.fb.to_u64() << 16 | node.bars.to_u64()
+    }
+}

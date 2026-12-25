@@ -1,0 +1,54 @@
+/// Values that live between WASM calls. C owns the bytes; Blood borrows slices.
+/// The lend call must name a local `fn` or write a closure literal. A `run`
+/// parameter cannot be forwarded: C callbacks capture nothing.
+/// One block is split into disjoint aligned regions: u8, then u16, then u32.
+namespace state
+
+pub const KOCIEMBA: u64 = 0
+pub const TWO: u64 = 1
+pub const BIG: u64 = 2
+pub const OPTIMAL: u64 = 3
+
+pub extern service Slots {
+    fn ensure_bytes(slot: u32, len: u32) = "engine_slot_ensure"
+    fn ensure_typed(slot: u32, n8: u32, n16: u32, n32: u32) = "engine_slot_ensure3"
+    fn replace_slot(slot: u32, len: u32) = "engine_slot_replace"
+    fn ptr_of(slot: u32) -> u32 = "engine_slot_ptr"
+    fn len_of(slot: u32) -> u32 = "engine_slot_len"
+    fn handle_get(index: u32) -> u64 = "engine_handle_get"
+    fn handle_set(index: u32, handle: u64) = "engine_handle_set"
+    fn lend(
+        slot: u32,
+        visit: fn(mut [u8], mut [u16], mut [u32], [u8], mut [u8]) -> u64,
+        query: [u8],
+        mut answer: [u8],
+    ) -> u64 = "engine_slot_run"
+}
+
+/// First call allocates `len` zero bytes. Later calls keep that block if `len` matches.
+pub fn ensure(slot: u64, len: u64) needs { Slots } {
+    Slots.ensure_bytes(slot.to_u32(), len.to_u32())
+}
+
+pub fn ensure3(slot: u64, n8: u64, n16: u64, n32: u64) needs { Slots } {
+    Slots.ensure_typed(slot.to_u32(), n8.to_u32(), n16.to_u32(), n32.to_u32())
+}
+
+/// Drop the old block and allocate `len` fresh zero bytes.
+pub fn replace(slot: u64, len: u64) needs { Slots } {
+    Slots.replace_slot(slot.to_u32(), len.to_u32())
+}
+
+pub fn ptr(slot: u64) -> u32 needs { Slots } { Slots.ptr_of(slot.to_u32()) }
+
+pub fn len(slot: u64) -> u64 needs { Slots } { Slots.len_of(slot.to_u32()).to_u64() }
+
+@inline(always)
+pub fn get_u16(bytes: [u8], i: u64) -> u16 {
+    bytes[i].to_u16() | (bytes[i + 1].to_u16() << 8)
+}
+
+pub fn set_u16(mut bytes: [u8], i: u64, v: u16) {
+    bytes[i] = v.to_u8()
+    bytes[i + 1] = (v >> 8).to_u8()
+}
