@@ -29,16 +29,21 @@ export class Hands {
   private shown = false
   private since?: number
   private learned = false // where their eyes are
+  private accepted?: number // a timer
+  private aligned = true // as far as we know
 
   constructor(
     private video: HTMLVideoElement,
     private palette = defaultPalette,
     private held: () => void,
-    private sample: (at: number, stickers: [number, RGB][]) => void,
+    private sample: (at: number, stickers: [number, RGB][]) => void = () => {},
+    private n = 3,
+    [caption, ...sides] = ['In your hands', 'Your side', 'Far side'],
   ) {
     this.figure.className = 'hands'
-    this.figure.innerHTML = '<figcaption>In your hands</figcaption>' + pairMarkup
+    this.figure.innerHTML = `<figcaption>${caption}</figcaption>` + pairMarkup
     this.pair = this.figure.querySelector('.pose-pair')!
+    this.pair.querySelectorAll('span').forEach((span, i) => (span.firstChild!.textContent = sides[i]))
     const near = this.pair.querySelector('canvas')!
     near.width = near.height = 640
     video.addEventListener('playing', this.start)
@@ -50,28 +55,30 @@ export class Hands {
     this.view = new View(isRear(track))
     this.stop = watch(
       this.video,
-      3,
+      this.n,
       ([row], at) => {
         if (!row?.q || row.dim) this.unsure()
-        display(this.pair, 3, row, this.view, this.colors, this.around)
+        display(this.pair, this.n, row, this.view, this.colors, this.around)
         if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
       },
       [tracker],
       this.palette,
       () => this.centersOnly ? undefined : { state: this.state, wide: this.wide },
+      // Another reader follows the turns of a big cube, and needs its time.
+      () => this.n > 3 && !this.asked,
     )
   }
 
   // Does the hold fit the big cube? Undefined if we can't tell.
   get right() {
-    return this.guide && performance.now() - this.seen < 400 ? this.guide.right : undefined
+    return this.guide && this.aligned && performance.now() - this.seen < 400 ? this.guide.right : undefined
   }
 
   private unsure() {
     this.seen = -Infinity
     this.since = this.steady = undefined
     this.shown = false
-    this.figure.classList.remove('right')
+    if (!this.accepted) this.figure.classList.remove('right')
   }
 
   private around = (near: Quaternion) => {
@@ -81,7 +88,8 @@ export class Hands {
     const arrow = guide.update(near)
     this.seen = now
     this.near = near.clone()
-    this.figure.classList.toggle('right', guide.right)
+    if (!this.aligned) return
+    this.figure.classList.toggle('right', guide.right || !!this.accepted)
     if (!arrow) {
       this.steady = undefined
       this.shown = false
@@ -114,7 +122,21 @@ export class Hands {
     if (asked) this.since = undefined // each such screen takes its own look
     container.classList.toggle('holding', asked)
     container.append(this.figure)
-    if (!this.stop) display(this.pair, 3, undefined, this.view, this.colors, this.around)
+    if (!this.stop) display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+  }
+
+  // Another reader has seen that the hold is right: show it for a moment. It
+  // may have looked at the front from the camera's side. We know where their
+  // eyes are only if we saw the cube then, too. Until then say nothing.
+  accept(hold: string) {
+    this.aligned = performance.now() - this.seen < 400
+    if (this.aligned) this.lineUp(hold)
+    clearTimeout(this.accepted)
+    this.figure.classList.add('right')
+    this.accepted = window.setTimeout(() => {
+      this.accepted = undefined
+      if (!this.right) this.figure.classList.remove('right')
+    }, 1200)
   }
 
   lineUp(hold: string) {
@@ -131,10 +153,12 @@ export class Hands {
     this.stop?.()
     this.stop = undefined
     this.learned = false
+    this.aligned = true
     this.unsure()
-    display(this.pair, 3, undefined, this.view, this.colors, this.around)
+    display(this.pair, this.n, undefined, this.view, this.colors, this.around)
   }
   dispose() {
+    clearTimeout(this.accepted)
     this.video.removeEventListener('playing', this.start)
     this.reset()
     this.figure.remove()

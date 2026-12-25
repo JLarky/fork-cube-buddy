@@ -22,7 +22,7 @@ before(async () => {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
   })
   page = await browser.newPage({ locale: 'en-US' })
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(30000) // Live tracks the cube, too, and all of it without a GPU
   page.on('pageerror', error => errors.push(error))
 })
 after(async () => {
@@ -191,6 +191,9 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-feed video')
     await page.waitForTimeout(850)
     assert.ok(page.url().endsWith('/hold'), 'upside down')
+    // The card from the 3×3 shows the wanted hold beside the cube as we see it.
+    assert.equal(await page.locator('.big-cubes.holding .hands canvas').first().isVisible(), true)
+    assert.match(await page.locator('.hands').innerText(), n === 5 ? /In your hands/ : /^/)
     await click('learn-record')
     await page.waitForSelector('.record.on')
     await show(states[0], 'F')
@@ -247,7 +250,8 @@ for (const n of [5, 7]) {
         continue
       }
       const { show: color } = new BigFollow({ state, hold, move: moves[k], phase: 'turn' }).prompt()
-      const face = [...faces].find((_, j) => state[j * n * n + (n * n >> 1)] === color)
+      // More than half of the layers carry the middles along.
+      const face = [...faces].find((_, j) => states[k + 1][j * n * n + (n * n >> 1)] === color)
       assert.ok(face, `no visible side for turn ${k}`)
       lastFace = face
       if (k === moves.length - 1) break

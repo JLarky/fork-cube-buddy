@@ -92,7 +92,12 @@ for (const n of [5, 7]) {
           joins++
           if (side === 2) front++
         }
-        if (slide === 1) assert.equal(steps[i + 1].slide, 2)
+        if (slide === 1) {
+          assert.equal(steps[i + 1].slide, 2)
+          const layer = s => Math.floor(s % (n * n) / n) + 1
+          const [deep, keep] = moves.slice(i, i + 2).map(m => m[1] === 'w' ? 2 : Number(m[0]) || 1)
+          assert.ok(focus.every(s => s >= n * n && layer(s) <= deep && layer(s) > keep), 'only marks pieces that slide')
+        }
         if (slide === 2) assert.equal(after.slice(0, n * n), states[i - 1].slice(0, n * n), 'a slide leaves the top alone')
         if (goal === 'insert') {
           assert.ok(column.every(white(after)))

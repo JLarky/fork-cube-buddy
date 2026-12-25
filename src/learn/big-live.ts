@@ -1,11 +1,14 @@
+import type { Quaternion } from 'three'
 import { keepAwake } from '../awake'
 import { Camera } from '../camera'
 import type { RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
 import { colorName, mirrorTool, t, tool } from '../ui'
+import { Hands } from './hands'
 import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follow'
-import { centerOf } from './big-visibility'
+import { centerOf, holdOf } from './big-visibility'
+import { regrip } from './grips'
 import { CameraCheck } from './camera-check'
 import { canRecord, download, Recording } from './record'
 import { inverseOf, turnBig } from '../big-moves'
@@ -29,6 +32,7 @@ export class BigLive {
   private failed = false
   private check: CameraCheck
   private sleep = keepAwake()
+  private hands?: Hands
 
   constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}) {
     this.panel.className = 'live-panel big'
@@ -64,6 +68,7 @@ export class BigLive {
   private visibility = () => {
     if (document.hidden) {
       this.recording?.stop()
+      this.hands?.reset()
       this.camera.dispose()
     } else if (!this.failed) void this.camera.start()
   }
@@ -89,6 +94,27 @@ export class BigLive {
     if (!before) return t(`Show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`, `Zeig ${top} oben und ${front} vorne.`)
     return t(`Turn the whole cube. Then show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`,
       `Dreh den ganzen Würfel. Zeig dann ${top} oben und ${front} vorne.`)
+  }
+
+  // The card "In your hands", as on the 3x3. `half` is the way the big cube
+  // turns over on a screen about the hold.
+  showHands(container: Element, half?: Quaternion) {
+    const { state, phase, move = '' } = this.here!.screen
+    this.hands ??= new Hands(this.panel.querySelector('video')!, this.palette, () => this.held(), undefined, this.n,
+      [t('In your hands', 'In deinen Händen'), t('Your side', 'Deine Seite'), t('Far side', 'Andere Seite')])
+    // Its tracker goes by the middles, wherever wide turns have taken them.
+    this.hands.wide = move.includes('w')
+    this.hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state), phase === 'grasp', half)
+  }
+
+  // It sees the cube held right for a while, maybe before the side reader does.
+  private held() {
+    const screen = this.coach?.screen
+    if (screen?.phase !== 'grasp' || document.hidden || this.failed) return
+    this.hands!.accept(holdOf(screen.state))
+    this.recording?.add({ held: holdOf(screen.state) })
+    this.check.pass()
+    this.advance(1)
   }
 
   // Without a screen the camera stays on, but nothing counts.
@@ -145,6 +171,7 @@ export class BigLive {
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.advance) {
       this.check.pass()
+      if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
     } else {
@@ -180,6 +207,7 @@ export class BigLive {
 
   flip() {
     this.recording?.stop()
+    this.hands?.reset()
     this.failed = false
     void this.camera.flip()
   }
@@ -189,6 +217,7 @@ export class BigLive {
     this.recording?.stop()
     this.sleep()
     this.check.dispose()
+    this.hands?.dispose()
     this.coach = undefined
     this.camera.dispose()
   }

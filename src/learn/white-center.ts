@@ -235,7 +235,11 @@ export function whiteCenter(start: string, n: Big) {
       moves.push(...turn.moves)
       states.push(...traceBig(states.at(-1)!, turn.moves).slice(1))
       if (turn.moves.length === 1) steps.push(step)
-      else steps.push({ ...step, slide: 1 }, { ...step, slide: 2, pieces: undefined, focus: step.focus.map(s => goes(n, turn.moves[0])[s]) })
+      else {
+        // Only mark what comes along, not the line it goes to.
+        const [over, net] = [goes(n, turn.moves[0]), goes(n, ...turn.moves)], focus = step.focus.filter(s => net[s] !== s)
+        steps.push({ ...step, focus, slide: 1 }, { ...step, focus: focus.map(s => over[s]), slide: 2, pieces: undefined })
+      }
     }
   }
   // Slides may have carried the middles around.
