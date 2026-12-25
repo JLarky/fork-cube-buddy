@@ -1,0 +1,103 @@
+/* Turns of a 5x5 or 7x7: the letters, the cube after and before, and Live.
+   The camera has a place of its own. Turning Live on, a new turn or a hint
+   may change what is in there, but never move the cube, title or buttons. */
+.solve .lesson-copy .turn-letters { grid-row:3; align-self:end; color:var(--accent); background:none; padding:0; font:700 24px/1 'Space Mono',monospace }
+.solve .lesson-copy .fix { grid-row:5; align-self:start; margin:0; color:#eac091; font-size:17px; line-height:1.2; font-weight:700; text-wrap:balance }
+.after-turn,.before-turn { margin:0; min-width:0; text-align:center }
+:is(.after-turn,.before-turn) canvas { display:block; width:100%; aspect-ratio:1; background:radial-gradient(closest-side,#232220 91%,transparent 92%) }
+:is(.after-turn,.before-turn) figcaption { margin-top:4px; color:var(--text); font-size:15px; font-weight:700; white-space:nowrap }
+main:has(.turn-views) { justify-content:start }
+.turn-views { position:relative; display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; align-items:center; width:100% }
+.turn-views .stage { justify-self:end }
+.split:has(.turn-views) .transcript { grid-column:1/-1; height:320px; max-width:650px; justify-self:center }
+/* The lessons: after and before in one column, the other views in the next. */
+.small-views.with-after { grid-template-rows:repeat(2,auto); grid-auto-flow:column }
+.with-after figcaption { font-size:13px }
+
+/* The letters stay on one line, around the current turn. */
+.work.white-line .plan { min-height:1lh; margin:0; max-width:100%; font-size:17px; white-space:nowrap; overflow:hidden; padding-inline:12px; mask:linear-gradient(90deg,#0000,#000 10px calc(100% - 10px),#0000) }
+
+/* The panel fills its place. What it says gets a fixed part of it. */
+.big-cubes .live-panel.big,.rest-views .live-panel.big { min-height:0; max-width:none }
+.live-panel.big .live-window { flex:1; min-height:0; aspect-ratio:auto }
+.live-panel.big .live-tools { flex:none; padding:4px 8px; gap:4px; flex-wrap:nowrap }
+.live-panel.big .live-tools .tool { flex:none; width:34px; height:34px; min-height:34px }
+.live-panel.big :is(.live-status,.camera-check:not([hidden])) { flex:none; height:86px; min-height:0; padding:4px 10px; font-size:15px; line-height:1.18; overflow:hidden; text-align:center }
+.live-panel.big .check-extra { display:none }
+.live-panel.big .camera-check svg { max-height:70px }
+
+@media (min-width:1001px) {
+  .work.solve:has(.turn-views) { width:min(100%,1180px) }
+  .solve .split:has(.turn-views) { grid-template-columns:minmax(0,1.95fr) minmax(0,1fr); gap:32px }
+  .rest-views { height:67svh; display:grid; gap:12px; align-content:center; justify-items:center }
+  .rest-views figure { width:min(100%,28svh) }
+  .rest-views:has(.live-panel) { grid-template:minmax(0,1fr) 148px / 1fr 1fr; gap:10px; align-content:stretch }
+  .rest-views .live-panel { order:-1; grid-column:1/-1; height:100% }
+  .rest-views:has(.live-panel) figure { width:min(100%,124px) }
+  .rest-views:has(.live-panel) figcaption { font-size:13px }
+
+  .work.white-line { width:min(100%,1180px) }
+  .learn .small-views.with-after,.big-cubes .small-views { width:min(39.5svh,420px,50% - min(41svh,460px)/2 - 14px); gap:6px 12px }
+  .big-cubes .small-views:not(.with-after) { grid-template-rows:repeat(2,auto) }
+  .big-cubes .small-views:not(.with-after) figure { grid-column:2 }
+  .big-cubes .live-panel.big { position:absolute; bottom:0; right:calc(50% + min(41svh,460px)/2 + 18px); width:min(300px,50% - min(41svh,460px)/2 - 18px); height:43svh }
+  body:has(.white-line) main { padding-bottom:4px }
+  .work.learn.white-line { gap:7px }
+  .white-line h2 { max-width:none; font-size:36px; min-height:1lh }
+  .white-line .words { min-height:2lh; display:grid; align-content:center; margin:0 }
+  .white-line > small { min-height:23px }
+}
+
+/* On a phone the camera takes the place of the small cubes. Its message and
+   tools go below, side by side, across the whole width. */
+@media (max-width:1000px) {
+  .turn-views,.learn .big-cubes.big-cubes { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:8px; padding:0 0 68px; max-width:calc(52svh + 8px); margin-inline:auto }
+  .solve .turn-views .stage { width:100%; margin:0 }
+  .rest-views { display:grid }
+  .rest-views .before-turn,.rest-views:has(.live-panel) figure { display:none }
+  .after-turn figcaption { font-size:12px; margin-top:2px }
+
+  .learn .big-cubes.big-cubes { display:grid; align-items:center; grid-template-rows:minmax(0,1fr) auto; width:100% }
+  .learn .big-cubes.big-cubes .stage { width:100%; max-width:none; grid-area:1/1/3/2 }
+  .learn .big-cubes.big-cubes .small-views { position:static; display:grid; grid-template-columns:1fr; grid-auto-flow:row; gap:4px; width:100%; grid-area:1/2/3/3; align-self:center; justify-items:center }
+  .big-cubes.big-cubes .small-views figure { width:61% }
+  .big-cubes.big-cubes .small-views figcaption { font-size:11px }
+  .big-cubes.big-cubes .small-views canvas { max-width:none }
+  .big-cubes .with-after :is(.behind,.before-turn) { display:none }
+  .learn .big-cubes.big-cubes:has(.live-panel) .small-views { grid-area:2/2 }
+  .big-cubes.big-cubes:has(.live-panel) .small-views :is(.behind,.after-turn,.before-turn) { display:none }
+  .big-cubes.big-cubes:has(.live-panel) .small-views figure { width:58% }
+
+  .turn-views .live-panel.big,.learn .big-cubes .live-panel.big { container-type:normal; position:static; width:100%; border:0; background:none; overflow:visible; display:block; order:0 }
+  .learn .big-cubes .live-panel.big { grid-area:1/2; align-self:stretch }
+  .live-panel.big .live-window { border-radius:6px }
+  .turn-views .live-panel.big .live-window { aspect-ratio:1 }
+  .big-cubes .live-panel.big .live-window { height:100%; min-height:90px }
+  .live-panel.big :is(.live-status,.camera-check:not([hidden])) { position:absolute; left:0; bottom:0; right:136px; height:62px; font-size:13px; line-height:1.12; padding:2px 6px; border-radius:6px; align-content:center }
+  .live-panel.big .camera-check:not([hidden]) { grid-template-columns:52px minmax(0,1fr); gap:0 4px; padding:0 4px; align-items:center }
+  .checking .camera-check { display:grid }
+  .live-panel.big .check-drawing { grid-row:1; margin:0 }
+  .live-panel.big .check-hint { font-size:12px; line-height:1.03 }
+  .live-panel.big .check-ticks { font-size:10px; gap:0 4px; padding:2px 0; flex-wrap:wrap }
+  .live-panel.big .live-tools.live-tools { position:absolute; right:0; bottom:0; width:132px; height:62px; padding:0; gap:2px; justify-content:flex-end; align-items:center }
+  .live-panel.big .live-tools.live-tools .tool { width:32px; height:44px; min-height:0 }
+  .live-panel.big .live-tools.live-tools [data-action=learn-log] { margin:0; font-size:11px; line-height:1.1; white-space:normal; padding:0; width:min-content; min-height:44px }
+
+  .work.learn.white-line.white-line h2 { font-size:21px; min-height:2lh; display:grid; align-content:center }
+  .work.learn.white-line .words.words { min-height:3lh; font-size:16px; line-height:1.25; display:grid; align-content:center; margin:0 }
+  .white-line > small { min-height:23px; font-size:14px }
+  .work.learn.white-line.white-line { gap:8px }
+}
+@media (max-width:540px) {
+  .solve:has(.turn-views) .lesson-copy { min-height:clamp(250px,64vw,300px) }
+}
+
+/* The main button of every shuffle, solution and lesson: always at the bottom,
+   in the middle. Only the way back to the last turn is next to it. */
+.dock.dock { position:fixed; z-index:6; inset:auto 0 0; width:auto; display:grid; grid-template-columns:54px minmax(0,280px) 54px; justify-content:center; align-items:center; gap:10px; padding:16px 5% calc(16px + env(safe-area-inset-bottom)); background:linear-gradient(#0f0f1000,var(--bg) 16px) }
+.dock .primary { grid-column:2; height:60px; min-height:0; padding:0 8px; font-size:19px }
+.dock .tool.tool { width:54px; height:54px }
+body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-bottom)) }
+.solve .ways .btn { min-height:54px; font-size:17px; padding:0 16px }
+@media (max-width:760px) { .solve:has(.ways) .lesson-copy { min-height:200px } }
+@media (max-width:760px) { .work.solve:has(.dock):has(.split > .live-panel) .lesson-copy { min-height:270px } }

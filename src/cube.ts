@@ -10,8 +10,6 @@ export type Mark = { piece: string; tone?: 'piece' | 'arm' | 'place' }
 export type CubeOptions = {
   move?: string
   reverseHalf?: boolean
-  still?: boolean
-  once?: boolean // show the move one time, then rest before it
   twice?: boolean // a half turn in two steps
   duration?: number // a single timed move instead of a repeating lesson preview
   piece?: string
@@ -26,7 +24,7 @@ export type CubeOptions = {
   look?: [pitch: number, yaw: number] // resting camera, relative to the usual front-right view
   glide?: boolean // swing over from the previous look or grip instead of jumping
   onTap?: (piece: string) => void // every piece reports a tap, and none is outlined
-  carry?: string // the grip we come from: show the whole cube turning from it, once
+  carry?: string // the grip we come from: show the whole cube turning from it, again and again
   steady?: boolean // one size and one center, whatever happens to the cube
   only?: string[] // the pieces that keep their colors, all others turn gray
   progress?: HTMLCanvasElement
@@ -36,6 +34,8 @@ export type CubeOptions = {
   yellowEdges?: boolean
   yellowCross?: boolean
   tilted?: HTMLCanvasElement
+  heads?: boolean // the arrow ends in one head for a quarter turn, in two for a half turn
+  after?: { state: string; canvas: HTMLCanvasElement; before: HTMLCanvasElement } // big cubes: point out the turning layers, and draw the cube after and before the turn here
   behind?: HTMLCanvasElement // also draw the cube here, always from the opposite corner
 }
 // From the front right and above to the back left and below. Together the two
@@ -218,7 +218,7 @@ function cubieGeometry(style: CubeStyle, n: number) {
 
 function body(style: CubeStyle, { n, pieces }: Size, material = plastic(style)) {
   const geometry = cubieGeometry(style, n)
-  for (const name of ['border', 'tone'])
+  for (const name of ['border', 'tone', 'fade'])
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length), 1))
   for (const name of ['home', 'paintX', 'paintY', 'paintZ']) {
     geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(pieces.length * 3), 3))
@@ -238,13 +238,14 @@ function plastic(style: CubeStyle) {
         varying float tile, depth;
       #endif
       attribute vec3 side, home, paintX, paintY, paintZ;
-      attribute float border, tone;
+      attribute float border, tone, fade;
       uniform float extra;
       varying vec3 paint, N, eye, sticker;
       varying vec2 wider;
-      varying float ao, ink;
+      varying float ao, ink, faded;
       void main() {
         ink = tone;
+        faded = fade;
         paint = abs(side.x) * paintX + abs(side.y) * paintY + abs(side.z) * paintZ;
         float exposure = dot(home, normal);
         vec3 p = position;
@@ -291,7 +292,7 @@ function plastic(style: CubeStyle) {
       #endif
       varying vec3 paint, N, eye, sticker;
       varying vec2 wider;
-      varying float ao, ink;
+      varying float ao, ink, faded;
       uniform float shine;
       void main() {
         vec3 n = normalize(N), v = normalize(eye);
@@ -334,6 +335,12 @@ function plastic(style: CubeStyle) {
           #endif
         #endif
         color *= mix(.21, 1., ao);
+        // Layers that stay put step back, but keep their hue. Marks are drawn
+        // after this, at full strength.
+        if (faded > 0.) {
+          vec3 seen = pow(clamp(color, 0., 1.), vec3(1. / 2.2));
+          color = pow(mix(seen, vec3(.11), .33 * faded), vec3(2.2));
+        }
         // Each sticker has its own UV square. Trace a rounded rectangle in
         // that space so the ink stays on the plastic throughout a turn.
         float width = sticker.z;
@@ -387,27 +394,45 @@ function core() {
 
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
-function arrow(whole = false) {
+// `heads` is for the arrow that counts quarter turns, with a bolder edge.
+// `flat` is for an axis that points at us: a ribbon would show only its edge.
+function arrow(whole = false, heads = 0, flat = false) {
+  const double = heads === 2
   const group = new T.Group()
   // Around one layer, or a longer and wider band around the entire cube.
-  const { radius, height, from, length, band, head, tip } = whole
-    ? { radius: 2.26, height: 0, from: -1.15, length: 1.85, band: 0.15, head: 0.34, tip: 0.36 }
-    : { radius: 2.19, height: 1, from: -0.5, length: 0.79, band: 0.074, head: 0.22, tip: 0.22 }
+  // A quarter turn of the cube stays inside its outline: about one side long.
+  const { radius, height, from, length, band, head, tip, gap } = whole
+    ? double
+      ? { radius: 2.26, height: 0, from: -1.25, length: 1.64, band: 0.15, head: 0.34, tip: 0.36, gap: 0.12 }
+      : { radius: 2.26, height: 0, from: -0.65, length: 1.08, band: 0.09, head: 0.21, tip: 0.22, gap: 0.12 }
+    : { radius: 2.19, height: 1, from: double ? -0.7 : -0.5, length: double ? 0.99 : 0.79, band: 0.074, head: 0.22, tip: 0.22, gap: 0.13 }
+  // Two heads need a shorter shaft: the last one stays at the tip.
+  const shaft = double ? length - tip - gap : length
   for (const outline of [true, false]) {
     const geometry = new T.BufferGeometry()
     const vertices: number[] = [],
       indices: number[] = []
-    function strip(t: number, width: number) {
+    function strip(t: number, width: number, joined = true) {
       const x = Math.sin(t) * radius,
         z = Math.cos(t) * radius
       const i = vertices.length / 3
-      vertices.push(x, height - width, z, x, height + width, z)
-      if (i) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
+      if (flat) for (const r of [1 + width / radius, 1 - width / radius]) vertices.push(x * r * 0.75, 0, z * r * 0.75)
+      else vertices.push(x, height - width, z, x, height + width, z)
+      if (i && joined) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
     }
-    const pad = outline ? 0.04 : 0
-    for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * length) / 24, band + pad)
-    strip(from + length - pad / 2, head + 1.5 * pad)
-    strip(from + length + tip + pad, 0)
+    const pad = outline ? (heads && !whole ? 0.055 : 0.04) : 0
+    for (let i = 0; i <= 24; i++) strip(from - pad / 2 + (i * shaft) / 24, band + pad)
+    if (heads) {
+      // Bend these heads with the ribbon, or a flat one hides its own edge
+      // when we see it from the side.
+      for (const end of double ? [shaft, length] : [length]) {
+        const base = from + end - pad / 2, reach = tip + 1.7 * pad
+        for (let i = 0; i <= 8; i++) strip(base + (i * reach) / 8, (head + 1.6 * pad) * (1 - i / 8), i > 0 || end === shaft)
+      }
+    } else {
+      strip(from + length - pad / 2, head + 1.5 * pad)
+      strip(from + length + tip + pad, 0)
+    }
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geometry.setIndex(indices)
     const mesh = new T.Mesh(
@@ -421,6 +446,23 @@ function arrow(whole = false) {
     mesh.renderOrder = outline ? 1 : 2
     group.add(mesh)
   }
+  return group
+}
+
+// A yellow line around the block of layers that turns: one bar with a dark
+// keyline for each edge of the block. Which of them show depends on the view.
+function blockOutline() {
+  const group = new T.Group()
+  for (const dark of [true, false]) {
+    const radius = dark ? 0.031 : 0.017
+    const material = new T.MeshBasicMaterial({ color: dark ? '#0b0c10' : '#ffe270', depthWrite: false })
+    for (let i = 0; i < 12; i++) {
+      const bar = new T.Mesh(new T.CapsuleGeometry(radius, 1, 6, 12), material)
+      bar.renderOrder = dark ? 0.3 : 0.6
+      group.add(bar)
+    }
+  }
+  group.visible = false
   return group
 }
 
@@ -475,8 +517,29 @@ function held(orientation: string, view = 'F') {
 
 // The way the big cube turns over between two holds, halfway through.
 export function halfway(from: string, to: string) {
-  const start = held(from)
-  return start.clone().slerp(held(to), 0.5).multiply(start.invert())
+  const start = held(from), end = held(to)
+  const [turn, second] = wholeTurns(start, end)
+  if (turn && !second) return new T.Quaternion().setFromAxisAngle(turn.axis, (turn.quarters * Math.PI) / 4)
+  return start.clone().slerp(end, 0.5).multiply(start.invert())
+}
+
+// The turns of the whole cube from one hold to another, as we look at it: one
+// around an axis of the cube, one that turns it over and brings a side to the
+// front at once, or two, first the top and then the front.
+function wholeTurns(from: T.Quaternion, to: T.Quaternion) {
+  const turn = to.clone().multiply(from.clone().invert())
+  const some = (axes: string) => [...axes].flatMap((f) => [1, 2].map((quarters) => ({ axis: normal[f], quarters })))
+  const by = ({ axis, quarters }: { axis: T.Vector3; quarters: number }) =>
+    new T.Quaternion().setFromAxisAngle(axis, (quarters * Math.PI) / 2)
+  const same = (q: T.Quaternion) => q.angleTo(turn) < 0.01
+  const one = some('RLUDFB').find((a) => same(by(a)))
+  if (one) return [one]
+  const over = [normal.R, normal.L].map(side => ({ axis: normal.F.clone().add(side).normalize(), quarters: 2 })).find(a => same(by(a)))
+  if (over) return [over]
+  return some('RLFB')
+    .flatMap((a) => some('UD').map((b) => [a, b]))
+    .filter(([a, b]) => same(by(b).multiply(by(a))))
+    .sort((a, b) => a[0].quarters + a[1].quarters - b[0].quarters - b[1].quarters)[0] ?? []
 }
 
 // Keep a stationary set of pieces apart from the lesson's moving layers and
@@ -602,14 +665,22 @@ export class Cube {
   private blocks: ReturnType<typeof body>
   private hub = mechanism()
   private core = core()
-  private guide = arrow()
-  private whole = arrow(true)
+  private plain = arrow()
+  private single = arrow(false, 1)
+  private double = arrow(false, 2)
+  private guide = this.plain
+  private room = 1 // a canvas wider than its place, so that no arrow is cut off
+  private wholes = [arrow(true, 1), arrow(true, 2), arrow(true, 2, true)] // a quarter turn, a half turn, one around our line of sight
+  private whole = this.wholes[0]
   private air = new T.Group() // turns with the camera, not with the cube
-  private carried?: T.Quaternion // where a turn of the whole cube starts
+  private carried?: { from: T.Quaternion; turns: ReturnType<typeof wholeTurns> } // how the whole cube turns
   private steady = false
   private progress?: CrossProgress
   private tilted?: HTMLCanvasElement
   private behind?: HTMLCanvasElement
+  private outline = blockOutline()
+  private block?: { min: T.Vector3; max: T.Vector3; open: Set<string> } // open: faces that show on the cube
+  private rests: { canvas: HTMLCanvasElement; blocks: ReturnType<typeof body>; key: string }[] = []
   private place = placeMarker()
   private placeHome?: T.Vector3
   private placeRides = false // the spot travels with its layer instead of waiting for a piece
@@ -622,8 +693,6 @@ export class Cube {
   private wake = 0
   private last = 0
   private turn?: { axis: T.Vector3; angle: number; layers?: number[]; duration?: number }
-  private still = false
-  private once = false
   private twice = false
   private interactive = false
   private picker?: {
@@ -645,8 +714,8 @@ export class Cube {
     container.append(el)
     this.camera.position.z = 13
     this.configureHub(style)
-    this.pivot.add(this.blocks, this.hub, this.core, this.guide, this.place)
-    this.air.add(this.whole)
+    this.pivot.add(this.blocks, this.hub, this.core, this.plain, this.single, this.double, this.outline, this.place)
+    this.air.add(...this.wholes)
     this.scene.add(this.pivot, this.air)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(container)
@@ -662,9 +731,7 @@ export class Cube {
     {
       move,
       duration,
-      once = false,
       reverseHalf = false,
-      still = false,
       twice = false,
       piece,
       view = 'F',
@@ -683,6 +750,8 @@ export class Cube {
       only,
       tilted,
       behind,
+      heads = false,
+      after,
       progress,
       progressPieces,
       yellowCross, yellowEdges, yellowCorners, twisting,
@@ -709,13 +778,11 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
-    this.still = still
-    this.once = once
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + [orientation[1], orientation[0]].find(f => !'UD'.includes(f)) : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
     this.twice = twice
     this.orientation = held(orientation, view)
-    this.carried = carry ? held(carry, view) : undefined
-    if (this.carried) this.aimWhole(this.carried)
+    const grip = carry ? held(carry, view) : undefined
+    this.carried = grip && { from: grip, turns: wholeTurns(grip, this.orientation) }
     // A change of top color needs a whole-cube flip, not a yaw. Interpolate
     // the grip separately from the learner's camera angle and any face turn.
     this.regrip = from && from.angleTo(this.orientation) > 0.001 ? from : undefined
@@ -771,7 +838,16 @@ export class Cube {
       tile.position.copy(home).addScaledVector(out, 0.525)
       tile.quaternion.setFromUnitVectors(normal.F, out)
     })
+    this.plain.visible = this.single.visible = this.double.visible = false
+    this.guide = !heads ? this.plain : move && /2'?$/.test(move) ? this.double : this.single
+    this.room = heads ? 1.12 : 1
+    this.canvas.style.width = this.canvas.style.height = `${100 * this.room}%`
+    this.canvas.style.margin = `${50 * (1 - this.room)}%`
     this.turn = undefined
+    this.block = undefined
+    const fades = this.blocks.geometry.attributes.fade
+    pieces.forEach((_, i) => fades.setX(i, 0))
+    fades.needsUpdate = true
     const big = move && n > 3 ? parse(move, n) : undefined
     if (big) {
       const { face, depths, quarters } = big
@@ -784,6 +860,20 @@ export class Cube {
       if (depths.length < n) this.guide.position.copy(normal[face]).multiplyScalar(middle * scale - 1)
       const layers = depths.length < n ? depths : undefined
       this.turn = { axis: normal[face], layers, duration, angle: (sign * Math.PI) / (quarters === 2 ? 1 : 2) }
+      if (after && layers) {
+        pieces.forEach(({ at }, i) => fades.setX(i, layers.includes(depthOf(at, normal[face], n)) ? 0 : 1))
+        const top = seam(depths[0]) * scale, bottom = seam(depths.at(-1)! + 1) * scale
+        const min = new T.Vector3(-1.5, -1.5, -1.5), max = new T.Vector3(1.5, 1.5, 1.5)
+        const axis = normal[face].x ? 'x' : normal[face].y ? 'y' : 'z'
+        const flip = normal[face][axis] < 0
+        max[axis] = flip ? -bottom : top
+        min[axis] = flip ? -top : bottom
+        const open = new Set([...faces].filter((f) => {
+          const k = normal[f].x ? 'x' : normal[f].y ? 'y' : 'z'
+          return Math.abs((normal[f][k] > 0 ? max : min)[k]) > 1.49
+        }))
+        this.block = { min, max, open }
+      }
     } else if (n <= 3 && move && /^[URFDLBurfdlbMESxyz]['2]?$/.test(move)) {
       // Slices turn like L, D and F. A small letter takes the slice next to
       // its face along, and x/y/z rotate all layers like R/U/F.
@@ -797,18 +887,106 @@ export class Cube {
       this.turn = { axis, layers, duration, angle: sign * (move.endsWith('2') ? Math.PI : Math.PI / 2) }
       this.aim(axis, sign)
     }
+    this.showRests(state, after)
     this.start = performance.now()
     this.resize()
   }
 
+  // The cube at rest, before and after the turn: more sets of pieces that share
+  // the material and are only visible while their small picture is drawn.
+  private showRests(state: string, after: CubeOptions['after']) {
+    for (const { blocks } of this.rests) {
+      this.pivot.remove(blocks)
+      blocks.geometry.dispose()
+      blocks.dispose()
+    }
+    this.rests = after ? [this.rest(after.canvas, after.state), this.rest(after.before, state)] : []
+  }
+
+  private rest(canvas: HTMLCanvasElement, state: string) {
+    const blocks = body(this.style, this.size, this.blocks.material)
+    const { paintX, paintY, paintZ, home: homes } = blocks.geometry.attributes
+    const paints = [paintX, paintY, paintZ]
+    this.size.pieces.forEach(({ home, center, stickers }, i) => {
+      homes.setXYZ(i, home.x, home.y, home.z)
+      blocks.setMatrixAt(i, new T.Matrix4().makeTranslation(center))
+      for (const { axis, index } of stickers) {
+        const color = new T.Color(COLORS[state[index]])
+        paints[axis].setXYZ(i, color.r, color.g, color.b)
+      }
+    })
+    blocks.geometry.attributes.fade.array.set(this.blocks.geometry.attributes.fade.array)
+    blocks.scale.setScalar(this.size.scale)
+    blocks.frustumCulled = false
+    blocks.visible = false
+    this.pivot.add(blocks)
+    return { canvas, blocks, key: '' }
+  }
+
+  private drawRest(rest: Cube['rests'][number], grip: T.Quaternion) {
+    const { canvas, blocks, key } = rest
+    const now = [canvas.clientWidth, this.canvas.width, this.pitch, this.yaw, ...grip.toArray()].join()
+    if (now === key) return
+    rest.key = now
+    this.blocks.visible = false
+    this.outline.visible = !!this.block
+    this.outline.rotation.set(0, 0, 0)
+    blocks.visible = true
+    this.drawSmall(canvas, grip, [this.look[0] + this.pitch, this.look[1] + this.yaw])
+    blocks.visible = false
+    this.blocks.visible = true
+  }
+
+  // Lay the bars along the edges of the block that outline it from here. An
+  // edge between two sides we both see is inside the outline: leave it out.
+  private trace(rotation: T.Matrix4) {
+    this.outline.visible = !!this.block
+    if (!this.block) return
+    const { min, max, open } = this.block
+    this.outline.setRotationFromMatrix(rotation)
+    this.pivot.updateMatrixWorld()
+    const eye = this.outline.worldToLocal(this.camera.position.clone())
+    const sees = (f: string) => {
+      const out = normal[f]
+      return eye.dot(out) > (out.x + out.y + out.z > 0 ? max : min).dot(out)
+    }
+    const axes = ['x', 'y', 'z'] as const
+    const sides = ['LR', 'DU', 'BF']
+    let i = 0
+    for (const [a, along] of axes.entries()) {
+      const b = (a + 1) % 3, c = (a + 2) % 3
+      for (const p of [0, 1]) for (const q of [0, 1]) {
+        const one = sides[b][p], two = sides[c][q]
+        const shown = sees(one) || sees(two)
+        const inside = sees(one) && sees(two) && open.has(one) && open.has(two)
+        for (const bar of [this.outline.children[i], this.outline.children[i + 12]]) {
+          bar.visible = shown && !inside
+          bar.position[along] = (min[along] + max[along]) / 2
+          bar.position[axes[b]] = (p ? max : min)[axes[b]]
+          bar.position[axes[c]] = (q ? max : min)[axes[c]]
+          bar.quaternion.setFromUnitVectors(normal.U, normal['RUF'[a]])
+        }
+        const length = max[along] - min[along]
+        for (const bar of [this.outline.children[i], this.outline.children[i + 12]] as T.Mesh[]) {
+          if (bar.userData.length === length) continue
+          bar.geometry.dispose()
+          bar.geometry = new T.CapsuleGeometry(i + 12 === this.outline.children.indexOf(bar) ? 0.017 : 0.031, length, 6, 12)
+          bar.userData.length = length
+        }
+        i++
+      }
+    }
+  }
+
   // The arrow for turning the whole cube. It stays put while the cube turns.
-  private aimWhole(from: T.Quaternion) {
-    const turn = this.orientation.clone().multiply(from.clone().invert())
-    if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w)
-    const axis = new T.Vector3(turn.x, turn.y, turn.z).normalize()
-    this.orient(0, 0)
-    const near = normal.F.clone()
-      .applyQuaternion(this.air.quaternion.clone().invert())
+  private aimWhole({ axis, quarters }: { axis: T.Vector3; quarters: number }) {
+    const eye = normal.F.clone().applyQuaternion(this.air.quaternion.clone().invert())
+    const flat = quarters === 2 && Math.abs(eye.dot(axis)) > 0.8
+    this.whole = this.wholes[flat ? 2 : quarters - 1]
+    // Around two sides at once, the cube's corners swing out past the arrow.
+    const diagonal = Math.max(...axis.toArray().map(Math.abs)) < 0.9
+    for (const part of this.whole.children as T.Mesh<T.BufferGeometry, T.Material>[]) part.material.depthTest = !diagonal
+    const near = (flat ? normal.U.clone() : eye)
       .projectOnPlane(axis)
       .normalize()
     this.whole.setRotationFromMatrix(new T.Matrix4().makeBasis(axis.clone().cross(near), axis, near))
@@ -859,6 +1037,7 @@ export class Cube {
     const { clientWidth: w, clientHeight: h } = this.canvas
     if (!w || !h) return
     const ratio = Math.min(window.devicePixelRatio, 2.5)
+    for (const rest of this.rests) rest.key = ''
     if (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio)) {
       this.renderer.setDrawingBufferSize(w, h, ratio)
     }
@@ -887,13 +1066,28 @@ export class Cube {
       else this.request()
     }
     this.last = now
-    let grip = this.orientation
+    let grip = this.orientation, turning = false
     if (this.carried) {
-      // Show the old grip for a moment, then turn the cube over slowly.
-      const fraction = this.still ? 0 : T.MathUtils.smoothstep(now - this.start, 900, 3300)
-      grip = this.carried.clone().slerp(this.orientation, fraction)
-      if (fraction === 1) this.carried = undefined
-      if (!this.still) this.request()
+      // Show the old grip for a moment, turn the cube over slowly, and leave
+      // time to read the new grip before it starts again.
+      const { from, turns } = this.carried
+      const leg = 2900, moving = 2400
+      const over = 900 + turns.length * leg - (leg - moving)
+      const at = Math.max(0, now - this.start) % (over + 3000)
+      grip = from.clone()
+      let next = over + 3000 // when something moves again
+      turns.forEach(({ axis, quarters }, i) => {
+        const begin = 900 + i * leg
+        const fraction = T.MathUtils.smoothstep(at, begin, begin + moving)
+        grip.premultiply(new T.Quaternion().setFromAxisAngle(axis, (fraction * quarters * Math.PI) / 2))
+        if (fraction === 1 || turning) return
+        turning = true
+        this.orient(0, 0)
+        this.aimWhole({ axis, quarters })
+        next = Math.max(at, begin)
+      })
+      if (next === at) this.request()
+      else if (!this.frame) this.wake = window.setTimeout(this.request, next - at)
     } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)
@@ -905,7 +1099,7 @@ export class Cube {
     // to swing out when dragging or showing a move.
     const away = Math.min(1, (Math.abs(this.pitch) + Math.abs(this.yaw)) * 2)
     const offset = this.steady ? 1 : away
-    this.whole.visible = !!this.carried && away < 0.3
+    for (const arrow of this.wholes) arrow.visible = turning && away < 0.3 && arrow === this.whole
     this.guide.visible = !!this.turn && !this.turn.duration && away < 0.3
     const matrix = new T.Matrix4()
     const rotation = new T.Matrix4()
@@ -914,15 +1108,14 @@ export class Cube {
       const duration = this.turn.duration ?? (Math.abs(this.turn.angle) > 2 ? 1900 : 1250)
       const delay = this.turn.duration ? 0 : 900
       const elapsed = Math.max(0, now - this.start)
-      const over = this.once && delay > 0 && (this.still || elapsed >= duration + 2 * delay)
-      const t = over ? 0 : delay ? elapsed % (duration + 2 * delay) : elapsed
+      const t = delay ? elapsed % (duration + 2 * delay) : elapsed
       const part = (from: number, to: number) =>
         T.MathUtils.smoothstep(t, delay + from * duration, delay + to * duration)
       const fraction = this.twice ? (part(0, 0.42) + part(0.58, 1)) / 2 : part(0, 1)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
       progress = fraction
       if (t >= delay && t < duration + delay) this.request()
-      else if (delay && !over && !this.frame)
+      else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }
     const { n, pieces } = this.size
@@ -943,9 +1136,12 @@ export class Cube {
     const fade = Math.min(1, Math.min(progress, 1 - progress) / 0.06)
     const tile = this.place.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
     tile.material.uniforms.opacity.value = within && !this.placeRides ? 1 - fade : 1
+    for (const rest of this.rests) this.drawRest(rest, grip)
+    this.trace(rotation) // the view from behind turns it to its own angle
     if (this.behind) this.drawSmall(this.behind, grip, opposite)
     if (this.tilted) this.drawSmall(this.tilted, grip, [-0.88, 0])
-    this.zoom(this.camera.aspect, this.turn ? 5.34 : 4.93 + 0.41 * offset, 0.195 * (1 - offset))
+    this.trace(rotation)
+    this.zoom(this.camera.aspect, this.room * (this.turn ? 5.34 : 4.93 + 0.41 * offset), 0.195 * (1 - offset))
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -972,6 +1168,7 @@ export class Cube {
     shine.value = glare(pitch)
     this.guide.visible = this.whole.visible = false
     this.zoom(1, 5.34, 0)
+    if (this.outline.visible) this.trace(new T.Matrix4().makeRotationFromEuler(this.outline.rotation))
     this.renderer.setViewport(0, 0, size / ratio, size / ratio)
     this.renderer.render(this.scene, this.camera)
     const pen = canvas.getContext('2d')!
@@ -1004,6 +1201,14 @@ export class Cube {
       if (attribute instanceof T.InstancedBufferAttribute) next.setAttribute(name, attribute)
     }
     this.blocks.geometry = next
+    for (const rest of this.rests) {
+      const own = cubieGeometry(style, this.size.n), old = rest.blocks.geometry
+      for (const [name, attribute] of Object.entries(old.attributes))
+        if (attribute instanceof T.InstancedBufferAttribute) own.setAttribute(name, attribute)
+      rest.blocks.geometry = own
+      rest.key = ''
+      old.dispose()
+    }
     this.blocks.boundingSphere = null
     geometry.dispose()
     material.defines = { [style.toUpperCase()]: 1 }

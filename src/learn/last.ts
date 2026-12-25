@@ -106,14 +106,17 @@ export function twistPlan(at: Places, from: string) {
   const last = corners.every(c => at[c][0] === 'D')
   const steps = []
   if (shape === 'bottom') {
-    // Group consecutive turns so Live can see them together.
-    const waiting = corners.filter(c => at[c][0] !== 'D')
+    // One turn brings the next twisted corner, or the finished layer, into
+    // place. Count the quarters the way D' goes.
     const target = key(at[piece])
-    let positions = last ? [at[piece]] : waiting.map(c => at[c])
+    let positions = last ? [at[piece]] : corners.filter(c => at[c][0] !== 'D').map(c => at[c])
+    let quarters = 0
     do {
-      steps.push({ letter: "D'", move: "D'" })
+      quarters++
       positions = positions.map(p => turn(p, "D'"))
-    } while (steps.length < 4 && (last ? positions[0] !== piece : !positions.some(p => key(p) === target)))
+    } while (quarters < 4 && (last ? positions[0] !== piece : !positions.some(p => key(p) === target)))
+    const move = ["D'", 'D2', 'D'][quarters - 1]
+    steps.push({ letter: move, move })
   } else {
     const trick = shape === 'front' ? "U R U' R'" : "R U R' U'"
     for (const letter of (trick + ' ' + trick).split(' ')) steps.push({ letter, move: byCenter(hold, letter) })

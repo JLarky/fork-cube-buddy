@@ -4,6 +4,7 @@ import { Tracker, rotate, ring, type Tracked } from './tracker'
 import { faces, solved, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { matchingStep, rotatedFace } from './recovery'
 import { COLORS, colorCue, difference, measuredPalette, missingColor, painted, usePalette } from './palette'
+import { useChoice, type Choice } from './live-choice'
 import { search } from './search'
 import { mix3, mixCard, randomTurns } from './shuffle'
 import { $, back, btn, colorName, dot, grid, icon, next, t, tool } from './ui'
@@ -44,6 +45,7 @@ export type Draft = Painting & {
   retaking: boolean
   lowConfidence: boolean
   tracker?: Tracked
+  camera?: boolean // was it scanned with the camera? Unknown for a cube we already had
 }
 
 export class Setup {
@@ -63,6 +65,8 @@ export class Setup {
   private centers?: RGB[]
   private retaking = false
   private lowConfidence = false
+  private live?: Choice // of a new cube
+  private photos = false
   private solution?: { state: string; turns: number | null } // null if none was found
   private cancelSearch?: () => void
 
@@ -83,6 +87,7 @@ export class Setup {
     private use?: string, // the only thing to do with the cube, instead of solving it
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
+    if (source === 'manual') this.live = { on: false }
     if (check?.palette) this.tracker = new Tracker(check.palette)
   }
   get page() {
@@ -107,6 +112,8 @@ export class Setup {
       lowConfidence: this.lowConfidence,
       retaking: this.retaking,
       solution: this.solution,
+      live: this.live,
+      photos: this.photos,
     })
   }
   save(): Draft {
@@ -117,9 +124,12 @@ export class Setup {
       ...{ source, mode, face, state, paint, editing, history, beforeRandom },
       ...{ samples, centers, lowConfidence, retaking },
       tracker: scanning ? this.tracker.save() : undefined,
+      camera: this.live?.on ?? (this.photos ? false : undefined),
     }
   }
-  restore({ tracker, history, samples, ...draft }: Draft) {
+  restore({ tracker, history, samples, camera, ...draft }: Draft) {
+    this.live = camera === undefined || draft.mode === 'scan' && !draft.retaking ? undefined : { on: camera }
+    this.photos = camera === false
     Object.assign(this, draft, { history: [...history], samples: { ...samples } })
     this.tracker = new Tracker(draft.retaking ? draft.centers : undefined)
     if (!tracker) return
@@ -128,7 +138,7 @@ export class Setup {
   }
   // Review a cube we already know.
   open(state: string, centers?: RGB[]) {
-    Object.assign(this, { mode: 'review', state, centers })
+    Object.assign(this, { mode: 'review', state, centers, live: undefined })
     return this
   }
   dispose() {
@@ -225,6 +235,7 @@ export class Setup {
     })
   }
   private observe(views: Detection[], snapshot: boolean) {
+    this.photos ||= !!this.scanner?.photos
     this.tracker.update(views, snapshot, !!this.draft?.uncertain)
     const tracked = this.tracker.samples
     if (this.retaking) {
@@ -300,6 +311,7 @@ export class Setup {
     } else this.state = result.state
     this.centers = measuredPalette(this.state, this.samples)
     this.lowConfidence = result.alternatives !== 1
+    if (!this.retaking) this.live = { on: !this.photos }
     this.draft = undefined
     this.retaking = false
     this.mode = 'review'
@@ -564,6 +576,7 @@ export class Setup {
       }
       this.centers = undefined
       this.samples = {}
+      this.live = { on: false }
       this.face = 'F'
       this.mode = 'paint'
       this.render()
@@ -572,6 +585,7 @@ export class Setup {
       const { state, face, paint, history } = this
       this.beforeRandom ??= { state, face, paint, history }
       this.state = randomCube(this.engine)
+      this.live = { on: false }
       this.mode = 'review'
       return this.render()
     }
@@ -629,7 +643,11 @@ export class Setup {
       if (a === 'shuffle' && !this.engine.valid(this.state)) return
       this.stopSearch()
       const step = this.matchedStep()
-      if (step !== undefined) return this.cb.jump(step, this.centers)
+      if (step !== undefined) {
+        if (this.live?.on) useChoice(this.live)
+        return this.cb.jump(step, this.centers)
+      }
+      if (this.live) useChoice(this.live)
       this.cb.begin(this.state, this.check?.palette ?? this.centers, a)
     }
   }

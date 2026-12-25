@@ -571,8 +571,6 @@ body {
   .mix-card .row { gap:10px }
   .mix-card .btn { padding-inline:10px; font-size:14px; min-height:48px }
 }
-.step-buttons:has([data-action=learn-mixed]) { display:flex; flex-wrap:wrap; justify-content:center }
-.step-buttons:has([data-action=learn-mixed]) .btn { flex:1 1 200px; white-space:nowrap }
 .big-review .faces { gap:14px }
 .big-review .faces .grid { width:min(21svh,26vw,135px) }
 .big-alone { width:min(100%,440px) }

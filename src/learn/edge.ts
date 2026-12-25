@@ -1,9 +1,10 @@
 import type { CubeOptions } from '../cube'
+import { didIt, dock, turnedBack } from '../turn-view'
 import { btn, colorName, next } from '../ui'
-import { byCenter, local, placeOf, sides } from './method'
+import { byCenter, local, placeOf, sides, turn } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
 import { frontCorners } from './last'
-import { expected, type Here } from './track'
+import { expected, wanted, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
 const words: Record<string, [layer: string, way: string, back: string]> = {
@@ -28,12 +29,15 @@ type Scene = {
   preview?: ReturnType<typeof preview>
   solved?: boolean
   correction?: boolean
+  undo?: boolean // this turn takes one back
   plan?: string
   title: string
   text?: string
   move?: string // in this hold
   centerMove?: string
   nextMoves?: string[] // by center, within this plan only
+  halves?: string[] // either half of the last of those, if it is a half turn
+  middle?: { hold: string; move: string } // turn only the middle layer back, seen from this hold
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
@@ -46,6 +50,12 @@ const crossDone: Scene = {
   text: 'All four edges match their centers.',
   placed: sides.map((c) => 'U' + c),
 }
+
+const opposite: Record<string, string> = { U: 'D', D: 'U', R: 'L', L: 'R', F: 'B', B: 'F' }
+const back = (move: string) => move.endsWith('2') ? move : move.endsWith("'") ? move[0] : move + "'"
+// The middle layer next to a side, turned the way that side turns.
+const slice = (move: string) => 'LDF'.includes(move[0]) ? 'MES'['LDF'.indexOf(move[0])] + move.slice(1)
+  : 'MES'['RUB'.indexOf(move[0])] + back('_' + move.slice(1)).slice(1)
 
 function where(hold: string, location: string) {
   const faces = [...location].map(f => placeOf(hold, f))
@@ -61,7 +71,21 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   if (undo) {
     const move = local(hold, undo.move)
     const pair = active?.plan.part === 'last' ? yellow : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
-    return { pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
+    const next = wanted(undo)
+    const live = {
+      undo: true, pair, move, centerMove: undo.move, nextMoves: next ? [next] : [],
+      halves: next?.endsWith('2') ? [next[0], next[0] + "'"] : [],
+    }
+    // Two layers turned together look like a turn of the opposite side. The
+    // middle one took the centers along, so the cube is held differently now.
+    const made = back(undo.move), { plan, step } = undo.resume.active ?? {}
+    const wide = plan?.part === 'last' && plan.steps[step!].letter.startsWith('f')
+    if (next && !wide && opposite[next[0]] + next.slice(1) === made) return {
+      ...live, middle: { hold: [...hold].map(f => turn(next[0] + f, back(next))[1]).join(''), move: slice(made) },
+      title: 'Turn only the middle layer back',
+      text: `You turned two layers together. Only the ${words[placeOf(hold, next[0])][0]} should turn.`,
+    }
+    return { ...live, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
   if (screen === 'layers') return {
     title: 'The first two layers are done!', text: 'Next: the yellow cross on top.', next: true, pair: {},
@@ -135,8 +159,9 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
       pair: yellow, plan: planLine(plan, step), title: title + letter(move), move, centerMove,
       nextMoves: steps.slice(step + 1).map(s => s.move),
       text: 'last' in plan && shape === 'bottom'
-        ? 'Use your right ring finger. Keep turning only the bottom until ' +
-          (plan.last ? 'the cube is solved.' : 'the next twisted corner is at the front right.')
+        ? (active!.half ? 'One more quarter turn in the same direction. '
+          : move === "D'" ? 'Use your right ring finger. ' : 'Turn only the bottom. ' + (move === 'D2' ? 'Either direction is fine. ' : '')) +
+          (plan.last ? 'This solves the cube.' : 'This brings the next twisted corner to the front right.')
         : shape === 'align' ? 'Turn the top until two edges match their centers.' : move === 'f' ? 'Two layers this time: the front and the middle one.' : undefined,
     }
   }
@@ -193,7 +218,7 @@ export function preview(active: NonNullable<Here['active']>, hold: string) {
 
 export function correctionScene(move: string, undo: boolean): Scene {
   return {
-    correction: true, move, pair: {},
+    correction: true, undo, move, pair: {},
     title: say(move) + letter(move),
     text: undo ? 'Undo this turn to go back on your cube.' : 'Make this turn to catch up with the lesson.',
   }
@@ -201,46 +226,19 @@ export function correctionScene(move: string, undo: boolean): Scene {
 
 export class PlaceEdge {
   readonly back = 'edge-back'
-  doing = false
-  private timer?: number
-  private replay = false
 
   constructor(
     readonly scene: Scene,
     private hold: string,
-    private act: { redraw: () => void; did: (move: string) => void; back: () => void; next: () => void },
+    private act: { did: (...moves: string[]) => void; back: () => void; next: () => void },
   ) {}
 
   action(action: string) {
-    const { move } = this.scene
-    // Going on during the animation finishes the turn right away.
-    if (this.doing) {
-      if (action === 'edge-did') return this.finish()
-      if (action === 'edge-back') {
-        clearTimeout(this.timer)
-        this.doing = false
-        this.act.redraw()
-      }
-      return
-    }
-    if (action === 'edge-again') {
-      this.replay = true
-      this.act.redraw()
-    }
+    const { move, centerMove } = this.scene
     if (action === 'edge-back') this.act.back()
     if (action === 'edge-next') this.act.next()
-    if (action === 'edge-did' && move) {
-      this.doing = true
-      this.act.redraw()
-      this.timer = window.setTimeout(() => this.finish(), this.duration + 100)
-    }
-  }
-  private finish() {
-    clearTimeout(this.timer)
-    this.act.did(this.scene.centerMove ?? byCenter(this.hold, this.scene.move!))
-  }
-  private get duration() {
-    return this.scene.move?.endsWith('2') ? 1300 : 700
+    if (action === 'edge-did' && this.scene.middle) this.act.did(centerMove!, ...this.scene.nextMoves!)
+    else if (action === 'edge-did' && move) this.act.did(centerMove ?? byCenter(this.hold, move))
   }
 
   render(above: string, live = false) {
@@ -252,12 +250,11 @@ export class PlaceEdge {
       ${text ? `<p>${text}</p>` : ''}
       ${!live && this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
-      ${move ? `<div class="row">${btn('edge-again', 'Show me again', 'RotateCcw')}${next('edge-did', 'I did it')}</div>` : ''}
       ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
-      ${more ? next('edge-next') : ''}`
+      ${move ? dock(next('edge-did', this.scene.undo ? turnedBack() : didIt())) : more ? dock(next('edge-next')) : ''}`
   }
   options(live = false): CubeOptions {
-    const { edge, placed = [] } = this.scene
+    const { edge, placed = [], middle } = this.scene
     const preview = live ? this.scene.preview : undefined
     const move = preview && !preview.target
       ? preview.wide ? 'f' : local(this.hold, preview.move)
@@ -265,11 +262,9 @@ export class PlaceEdge {
     return {
       steady: true,
       ...(preview?.target && { orientation: preview.target, carry: this.hold }),
-      move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
+      ...(middle && { orientation: middle.hold }),
+      move: middle ? middle.move : move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
       reverseHalf: move === 'L2',
-      duration: this.doing ? this.duration : undefined,
-      once: true,
-      still: !!preview || !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches,
       twice: move === 'U2', // the top goes step by step, until it fits
       ...smallViews(),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),

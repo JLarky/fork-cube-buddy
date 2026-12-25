@@ -2,8 +2,12 @@ import type { CubeOptions } from '../cube'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
+import { keepLive, liveOn, setLive } from '../live-choice'
 import { usePalette } from '../palette'
 import type { Big } from '../size'
+import { turnBig } from '../big-moves'
+import type { BigScreen } from './big-follow'
+import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
 import { centerOf } from './big-visibility'
@@ -53,8 +57,8 @@ function aim({ first, n, states }: CenterPlan, { goal, focus, side }: WhiteStep,
 // layers or, before every center after white, of the whole cube.
 // The deterministic plan and all its pictures are shared across snapshots.
 export class BigLearn {
-  private replay = false
   private live?: BigLive
+  private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
 
   constructor(
     private plan: CenterPlan,
@@ -91,6 +95,9 @@ export class BigLearn {
     const color = colorName(isCenter(step) ? step.center : 'U')
     return t(`${color.toLowerCase()} center`, `Mitte in ${color}`)
   }
+  get start() {
+    return this.plan.start
+  }
   get cube() {
     return this.plan.states[Math.max(0, this.index)]
   }
@@ -111,7 +118,6 @@ export class BigLearn {
   restoreLive(saved: BigLearn) {
     if (!this.live || saved.plan !== this.plan) return false
     this.index = saved.index
-    this.replay = false
     this.redraw()
     return true
   }
@@ -124,14 +130,11 @@ export class BigLearn {
   action(action: string) {
     if (action === 'learn-log') return this.live?.save()
     if (action === 'learn-record') return this.live?.record()
+    if (action === 'learn-undone') return this.live?.undone()
     if (action === 'learn-flip') return this.live?.flip()
     if (action === 'learn-live') {
+      setLive(!this.live)
       if (this.live) this.dispose()
-      else this.live = new BigLive(this.plan.n, this.palette, count => {
-        this.index += count
-        this.replay = false
-        this.redraw()
-      })
       return this.redraw()
     }
     if (action === 'line-back') {
@@ -142,8 +145,7 @@ export class BigLearn {
       this.index++
     } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
     else if (action === 'line-restart') this.index = -1
-    else if (action !== 'line-again') return
-    this.replay = action === 'line-again'
+    else return
     this.redraw()
   }
 
@@ -154,13 +156,23 @@ export class BigLearn {
     const first = this.index < 0, done = this.index === moves.length
     const index = Math.max(0, this.index)
     const step = steps[this.index]
+    keepLive(key(n), this.plan.start)
+    // The camera isn't needed at the end.
+    if (done) this.dispose()
+    else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+      this.index += count
+      this.redraw()
+    }, undefined, () => this.redraw())
     const center = isCenter(step) ? step : undefined, white = isCenter(step) ? undefined : step
     const grip = center?.goal === 'grip' ? center : undefined
     const holding = first || !!grip
     // On a whole-cube turn, show where it leads.
-    const state = states[grip ? index + 1 : index]
+    const planned = states[grip ? index + 1 : index]
+    // Live saw another turn: show the way back from there.
+    const fix = !holding && !done && this.screen?.index === this.index ? this.live?.fix : undefined
+    const state = fix?.state ?? planned
     const top = centerOf(state, 'U'), facing = centerOf(state, 'F')
-    const move = holding ? undefined : moves[this.index]
+    const move = holding ? undefined : fix?.move ?? moves[this.index]
     const remaining = steps.slice(index).filter(s => s.goal === 'insert').length
     const number = center ? center.part : !white || white.goal === 'first' ? 1 : (n - 2) - remaining + 1
     const middle = (n * n - 1) / 2
@@ -173,17 +185,14 @@ export class BigLearn {
         `The middle of each side is fixed. Find the white middle and bring it to the top with ${front.toLowerCase()} facing you. Don’t turn any layers.`,
         `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`,
       ),
-      label: t('White is on top', 'Weiß ist oben'),
     } : done ? {
       title: all ? t('All six centers are done!', 'Alle sechs Mitten sind fertig!') : t('The white center is done!', 'Die weiße Mitte ist fertig!'),
       text: !moves.length ? all ? t('Your centers are already complete.', 'Deine Mitten sind schon fertig.') : t('Your white center is already complete.', 'Deine weiße Mitte ist schon fertig.')
         : all ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')
         : t(`All ${(n - 2) ** 2} white center pieces are on top.`, `Alle ${(n - 2) ** 2} weißen Mittelsteine sind oben.`),
-      label: t('Solve the rest', 'Den Rest lösen'),
     } : {
       title: instruction(move as Move | LayerMove),
-      text: center ? centerWords(this.plan, index, center) : aim(this.plan, white!, index),
-      label: t('I did it', 'Geschafft'),
+      text: fix ? fixWords(fix.kind) : center ? centerWords(this.plan, index, center) : aim(this.plan, white!, index),
     }
     // The turns of this line, or of the last two centers.
     const together = (s: CenterPlan['steps'][number]) => center
@@ -192,12 +201,11 @@ export class BigLearn {
     const begin = steps.findIndex(together)
     const turns = moves.map((m, i) => together(steps[i])
       ? `${i > begin && 'first' in steps[i] && steps[i].first ? '· ' : ''}<span ${i === index ? 'aria-current="step"' : i < index ? 'class="past"' : ''}>${m.replace("'", '′')}</span>` : '').filter(Boolean).join(' ')
-    const replay = btn('line-again', t('Show me again', 'Nochmal zeigen'), 'RotateCcw')
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
         ${this.live ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
-        <button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>
+        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
       </div>
       <div class="line-steps"><b>${size}</b>
         <span ${move ? '' : 'aria-current="step"'}>${done ? icon('Check', 17) : dot(center?.center ?? 'U') + (center?.partner ? dot(center.partner) : '')}${
@@ -205,37 +213,42 @@ export class BigLearn {
           : center ? t(`${colorName(center.center)} center`, `Mitte in ${colorName(center.center)}`) : t('White center', 'Weiße Mitte')}</span>
         ${move ? `<span aria-current="step">${center?.partner ? t('Round', 'Runde') : t('Line', 'Linie')} ${number}/${center?.parts ?? n - 2}</span>` : ''}
       </div>
-      ${move ? `<p class="plan">${turns}</p>` : ''}
-      <h2>${words.title}</h2><p>${words.text}</p>
-      ${holding ? '' : `<small>${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}</small>`}
-      ${this.live && !done ? `<small class="match">${t('Show the requested side, then return to this grip.', 'Zeig die gewünschte Seite und halte den Würfel dann wieder wie hier.')}</small>` : ''}
-      <div class="cubes">
+      <p class="plan">${move ? turns : ''}</p>
+      <h2>${words.title}</h2><p class="words">${words.text}</p>
+      <small>${holding ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
+      <div class="cubes big-cubes">
         <div class="stage"><div id="model"></div></div>
-        <div class="small-views">
+        <div class="small-views${move ? ' with-after' : ''}">
+          ${move ? restViews() : ''}
           <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure>
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
       </div>
-      <div class="row">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine') : replay}${next('line-next', words.label)}</div>
-      ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}
+      <div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}
+        ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}</div>
+      ${dock((fix && fixButton(fix.kind)) || next('line-next', done ? t('Solve the rest', 'Den Rest lösen') : holding ? ready() : didIt()))}
     </section>`
-    this.live?.show($('.white-line .cubes'), {
+    centerCurrent($('.plan'))
+    if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: holding ? 'grasp' : done ? 'done' : 'turn',
-      state, before: grip && states[index], hold: top + facing, move,
+      state: planned, before: grip && states[index], hold: top + facing, move,
       nextMoves: move && !(isCenter(steps[index + 1]) && steps[index + 1].goal === 'grip') ? moves.slice(index + 1, index + 2) : undefined,
-    }, this.page)
+    } }
+    this.live?.show($('.white-line .cubes'), this.screen.screen, this.page)
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : (center ?? white)!.target
     for (const s of targets) tiles[s].classList.add('target')
-    const reduced = !this.replay && matchMedia('(prefers-reduced-motion: reduce)').matches
     // The sides that were on top and in front, as we hold the cube now.
     const from = grip && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(states[index], f))).join('')
     show(state, {
-      steady: true, move, carry: holding && !reduced ? from ?? 'BU' : undefined,
-      markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : step.focus,
+      steady: true, heads: true, move, carry: holding ? from ?? 'BU' : undefined,
+      markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix
+        // The marked pieces went along with the wrong turn.
+        ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), fix.made)].flatMap((c, i) => c === '1' ? i : [])
+        : step.focus,
+      after: move ? { state: turnBig(state, move), ...restCanvases() } : undefined,
       behind: $<HTMLCanvasElement>('.behind canvas'),
-      once: true, still: reduced,
     })
   }
 }

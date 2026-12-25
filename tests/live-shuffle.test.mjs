@@ -109,6 +109,11 @@ for (const n of sizes)
     await show(start)
     await position(1)
 
+    const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap((s) => {
+      const { x, y } = document.querySelector(s).getBoundingClientRect()
+      return [x, y].map(Math.round)
+    }))
+    const before = await places()
     // From a solved cube, U looks like D' on any one side. Two sides tell.
     await show(states[1], 'F')
     await page.waitForTimeout(900)
@@ -120,7 +125,15 @@ for (const n of sizes)
       await show(wrong)
       await page.waitForSelector('.live-panel[data-phase=slip]')
       assert.match(await text('.live-status'), /wrong way/)
+      // The big cube shows the way back. Space says it's done, and the turn is back.
+      assert.equal(await text('.turn-letters'), moves[1].replace("'", '′'))
+      assert.match(await text('.fix'), /back first/)
+      assert.deepEqual(await places(), before)
       await shot('slip')
+    }
+    if (n !== 3) {
+      await page.keyboard.press('Space')
+      await position(2)
     }
     await show(states[2])
     await position(3)
@@ -184,7 +197,8 @@ for (const n of sizes)
     await page.reload()
     await page.locator('[data-action=resume]').click()
     await held()
-    await page.locator('.lesson-options [data-action=live]').click()
+    // The same shuffle still has Live on, after a reload too. Another cube came in between on the 5x5.
+    if (n === 5) await page.locator('.lesson-options [data-action=live]').click()
     assert.match(await text('.live-status'), /Weiß oben und Grün vorne/)
     for (let i = 0; i <= moves.length; i++) {
       await page.locator('.live-panel').waitFor()
@@ -192,15 +206,22 @@ for (const n of sizes)
       await page.keyboard.press(i % 2 ? 'ArrowRight' : 'Space')
     }
     await page.waitForFunction(() => /gemischt/i.test(document.querySelector('.lesson-copy h2')?.textContent))
+    assert.equal(await live(), 'ended')
+    // Back from the end, Live goes on by itself.
     await page.keyboard.press('ArrowLeft')
-    await page.locator('.lesson-options [data-action=live]').click()
     await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live')
     await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { get: () => true })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
       document.dispatchEvent(new Event('visibilitychange'))
     })
     assert.equal(await live(), 'ended')
     assert.equal(await page.locator('.live-panel').count(), 0)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.locator('.live-panel').waitFor()
+    await page.waitForFunction(() => window.tracks.at(-1).readyState === 'live')
     assert.deepEqual(errors, [])
     await page.close()
   })

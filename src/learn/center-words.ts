@@ -16,7 +16,6 @@ export function gripWords({ states, steps }: CenterPlan, index: number, { center
       (partner
         ? t(`Only ${list(center + partner).toLowerCase()} are left. Solve them together, with ${front.toLowerCase()} facing you.`, `Jetzt fehlen nur noch ${list(center + partner)}. Löse beide zusammen, mit ${front} nach vorn.`)
         : t(`Next is ${color.toLowerCase()}, with ${front.toLowerCase()} facing you. Don’t turn any layers.`, `Als Nächstes kommt ${color}, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`)),
-    label: t(`${color} is on top`, `${color} ist oben`),
   }
 }
 

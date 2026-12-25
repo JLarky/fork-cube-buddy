@@ -278,8 +278,8 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
   await click('play')
   assert.match(await goal(), /make it a 3×3/i)
   assert.equal(await position(), 'Turn 1 of 22')
-  // The camera can't follow a big cube.
-  assert.equal(await page.locator('[data-action=live]').count(), 0)
+  // The camera can follow a big cube too, if asked.
+  assert.equal(await page.locator('[data-action=live]').count(), 1)
   await click('notation')
   assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), solution)
   assert.equal(await page.locator('.transcript strong').count(), 2)
@@ -291,7 +291,7 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
       await click('play')
       assert.equal(await position(), 'Turn 1 of 4')
     }
-    assert.equal(await page.locator('.goal code').innerText(), move)
+    assert.equal(await page.locator('.turn-letters').innerText(), move.replace("'", '′'))
     const text = await title()
     assert.equal(/two (rows|layers)/.test(text), move.includes('w'), `${move}: ${text}`)
     assert.equal(/twice/.test(text), move.endsWith('2'), `${move}: ${text}`)
@@ -311,8 +311,9 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
   await click('jump-4')
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone')
-  const controls = await page.locator('.step-buttons').boundingBox()
-  assert.ok(controls.y + controls.height < 844, 'the cube and the next step share the first screen')
+  // The button is always at the bottom of the screen, below the whole cube.
+  const [cube, next] = await Promise.all(['.stage', '[data-action=advance]'].map((s) => page.locator(s).boundingBox()))
+  assert.ok(cube.y + cube.height <= next.y && next.y + next.height < 844, 'the cube and the next step share the first screen')
   await page.setViewportSize({ width: 1000, height: 900 })
 })
 

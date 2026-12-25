@@ -1,11 +1,10 @@
 import type { Engine } from '../engine'
 import { COLORS } from '../palette'
 import { colorName, icon } from '../ui'
-import { crossHold } from './hold'
 import { home, pairs, type LessonPlan as Plan } from './pairs'
 import { holds, sides } from './method'
 import type { Cube } from './store'
-import { history, turnHold, type Here } from './track'
+import { bestStart, firstHold, history, turnHold, type Here } from './track'
 
 // Addresses keep the same names regardless of which edge comes first.
 const names: Record<string, string> = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
@@ -49,7 +48,9 @@ export function afterTurns(engine: Engine, cube: Cube, made: string[], wish?: st
   // Back from a completed cross returns to its last turn, even when
   // the preceding edge's result shares that position.
   const step = !did && wish === 'cross' && active ? stepOf(active.plan) : choose(here, newShape ? undefined : wish)
-  const hold = active?.plan.part === 'last' && step === active.plan.center && !here.undo ? turnHold(active)
+  // At the start they already turned the cube to the hold that comes first.
+  const hold = !made.length && holds.includes(cube.hold) ? cube.hold
+    : active?.plan.part === 'last' && step === active.plan.center && !here.undo ? turnHold(active)
     : step.endsWith('twist-corners') || step.includes('yellow-') || cube.step.includes('yellow-') ? here.hold : cube.hold
   return { made, step, hold, ...(did ? { real: made, grip: hold } : {}) }
 }
@@ -71,7 +72,7 @@ export function settle(engine: Engine, cube: Cube): Cube {
   const here = history(engine, cube).at(-1)!
   const step = choose(here, cube.step)
   // At the start of an edge the address says whether we already regrasped.
-  const starting = here.active && !here.active.step && !here.active.half && !here.undo && step === stepOf(here.active.plan)
+  const starting = !cube.made.length || here.active && !here.active.step && !here.active.half && !here.undo && step === stepOf(here.active.plan)
   const twist = step.endsWith('twist-corners') && here.corners && here.active
   const hold = twist && [here.hold, 'U' + here.hold[1], twist.plan.hold].includes(cube.hold)
     ? cube.hold : starting && holds.includes(cube.hold) ? cube.hold : here.hold
@@ -121,11 +122,23 @@ export function jump(engine: Engine, cube: Cube, step: string): Partial<Cube> {
   if (start < 0) return {}
   const result = step === 'layers' || step === 'cross' || (step === 'yellow-corners' && path[start].corners && path[start].active) || (step === 'yellow-cross' && path[start].yellow) ||
     (step === 'yellow-edges' && path[start].edges && path[start].active)
-  return { step: result ? step : nextStep(path[start]), hold: path[start].hold, made: made.slice(0, start) }
+  return { step: result ? step : nextStep(path[start]), hold: start ? path[start].hold : firstHold(engine, cube), made: made.slice(0, start) }
+}
+
+// The first screen for a cube. Only the last corners are twisted with white on
+// top, as after the scan: then the cube doesn't turn over at all.
+export function opening(engine: Engine, cube: Cube): Pick<Cube, 'step' | 'hold' | 'startHold'> {
+  const startHold = bestStart(engine, cube)
+  const twist = !startHold && history(engine, { ...cube, made: [] })[0].active
+  return { step: twist ? 'find-twist-corners' : 'yellow', hold: 'UF', startHold }
 }
 
 export function restart(engine: Engine, cube: Cube): Partial<Cube> {
-  return { made: [], hold: cube.startHold ?? crossHold, previous: undefined, reached: undefined, step: edgeStep(engine, { ...cube, made: [] }) }
+  const first = opening(engine, cube)
+  const startHold = cube.startHold ?? first.startHold
+  const fresh = { made: [], startHold, previous: undefined, reached: undefined }
+  if (!startHold) return { ...fresh, step: first.step, hold: first.hold }
+  return { ...fresh, hold: firstHold(engine, { ...cube, startHold }), step: edgeStep(engine, { ...cube, ...fresh }) }
 }
 
 export function stepBar(engine: Engine, cube: Cube) {

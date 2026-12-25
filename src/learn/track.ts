@@ -1,7 +1,7 @@
 import { corners, twistPlan, yellowCorners, yellowEdges, yellowPlan } from './last'
 import { pieceLocation } from '../cube'
 import type { Engine } from '../engine'
-import { holds, plan, sides, turn, type Places } from './method'
+import { compare, holds, plan, sides, turn, type Places } from './method'
 import { home, members, pairs, pairPlan, type LessonPlan as Plan } from './pairs'
 import { now, type Cube } from './store'
 
@@ -77,11 +77,25 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
       }
     } else if (active && expected(active) === move[0] + '2') {
       path.push({ at, hold, active: { ...active, half: move } })
+    } else if (active && active.plan.part === 'last' && active.plan.shape === 'bottom' && expected(active) === 'D' && move === "D'") {
+      // The long way around gets there, too. Older addresses always went this way.
+      path.push({ at, hold, active: { plan: twistPlan(at, hold)!, step: 0 } })
     } else {
       path.push({ at, hold, active, undo: { move: inverse(move), resume: prev } })
     }
   }
   return path
+}
+
+// The turn that the plan still wants once the wrong one is undone.
+export const wanted = ({ resume }: NonNullable<Here['undo']>) => resume.active && expected(resume.active)
+
+// Undoing a wrong turn and going on at once leaves no trace of the wrong turn.
+export function addTurns(engine: Engine, cube: Cube, moves: string[]) {
+  const path = history(engine, cube)
+  if (moves.length < 2 || moves[0] !== path.at(-1)!.undo?.move) return [...cube.made, ...moves]
+  const right = path.length - 1 - [...path].reverse().findIndex(h => !h.undo)
+  return [...cube.made.slice(0, right), ...moves.slice(1)]
 }
 
 export function history(engine: Engine, cube: Cube) {
@@ -91,4 +105,37 @@ export function history(engine: Engine, cube: Cube) {
   for (const c of sides) start['D' + c] = pieceLocation(state, 'D' + c)
   for (const c of corners) start[c] = pieceLocation(state, c)
   return follow(start, cube.made, cube.startHold)
+}
+
+const first = (engine: Engine, cube: Cube) => history(engine, { ...cube, made: [] })[0]
+
+// Where the first turn of the whole cube goes: straight to the hold that the
+// first plan needs. The plan itself still follows from `startHold`, so that
+// every address replays as it always did.
+export function firstHold(engine: Engine, cube: Cube) {
+  const { active, hold } = first(engine, cube)
+  return active && active.plan.center !== 'twist-corners' ? turnHold(active) : hold
+}
+
+// The best front to plan from: the fewest turns and new holds until this stage
+// is done, then the first hold that is easiest to reach from the scan.
+// Undefined if there is nothing to do with yellow on top.
+export function bestStart(engine: Engine, cube: Cube): string | undefined {
+  const stage = ({ part, center }: Plan) => part === 'last' ? center : part === 'pair' ? part : 'cross'
+  const ease = ['DF', 'DB', 'DR', 'DL']
+  const options = ease.flatMap(start => {
+    let here = first(engine, { ...cube, startHold: start })
+    const plan = here.active?.plan
+    if (!plan || plan.center === 'twist-corners') return []
+    let turns = 0, held = plan.hold
+    while (here.active && stage(here.active.plan) === stage(plan)) {
+      const { steps, hold, center } = here.active.plan
+      turns += steps.length + Number(hold !== held)
+      held = hold
+      const at = Object.fromEntries(Object.entries(here.at).map(([c, place]) => [c, steps.reduce((p, s) => turn(p, s.move), place)]))
+      here = begin(at, hold, center)
+    }
+    return { start, rank: [turns, ease.indexOf(plan.hold), Number(plan.hold !== start)] }
+  })
+  return options.sort((a, b) => compare(a.rank, b.rank))[0]?.start
 }

@@ -66,10 +66,12 @@ import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
-import { sizeOf } from './big-moves'
+import { sizeOf, turnBig } from './big-moves'
+import { didIt, fixButton, fixWords, ready, restCanvases, restViews, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
+import { keepLive, liveChoice, liveOn, loadLive, setLive, useChoice } from './live-choice'
 import { LiveBig } from './live-big'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
@@ -80,6 +82,7 @@ import { centers } from './learn/centers'
 import { Learn, learnCube } from './learn/learn'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
+import './turn-view.css'
 
 const main = $('main')
 const holder = document.createElement('div')
@@ -117,6 +120,9 @@ let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: (Cue | LayerMove)[] = []
 let live: Live | Live2 | LiveBig | undefined
+let passing: number | undefined // the timer of a screen that goes on by itself
+let passedAt = -Infinity
+let arrived = -1 // the turn after which we came to a finished stage
 let returned = false // back on the hold screen: Live must not leave it again
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
@@ -156,6 +162,7 @@ function closeSection() {
   section = undefined
 }
 function leavePage(withinGuide = false) {
+  arrived = -1
   closeSection()
   pllSetup = undefined
   if (withinGuide) live?.reset()
@@ -192,6 +199,7 @@ function openAnchor(name: string) {
   if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
   if (place === 'learn' && bigSize()) {
     const n = bigSize()!
+    loadLive(`learn${n}`, path[2] ?? '')
     section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length === 4)
   } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
@@ -214,7 +222,10 @@ const bigStart = (n: Big, invalid = false) =>
       setup = learnBig(n, manual)
       render()
     },
-    open: openLesson,
+    open: (lesson) => {
+      loadLive(`learn${n}`, lesson.start)
+      openLesson(lesson)
+    },
     redraw: render,
     exits: lessonExits(n, true),
   }, invalid)
@@ -298,6 +309,7 @@ function rememberPage() {
   // Share the immutable plan, not the current playhead. Visiting a past
   // screen doesn't edit the saved solve: only a new decision or turn does.
   const cube = size()
+  const choice = liveChoice()
   const saved = {
     view,
     detail,
@@ -324,6 +336,7 @@ function rememberPage() {
         session.progress.start === saved.session.progress.start,
     )
     setSize(cube)
+    useChoice(choice)
     ;({
       view,
       detail,
@@ -379,6 +392,7 @@ const resumable = (): Resume => {
 }
 function resume() {
   const progress: Progress = JSON.parse(localStorage.progress)
+  loadLive('solve', progress.start)
   return start(progress)
 }
 // Turn the whole 2x2 on screen to match the cube in the person's hands, and
@@ -505,6 +519,8 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
+const startLive = () =>
+  bigSize() ? new LiveBig(render, liveAdvance) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
   live = undefined
@@ -603,7 +619,7 @@ function huntTap(piece: string) {
 }
 function advance() {
   const { turns, progress } = session!
-  const now = ++progress.index
+  const now = arrived = ++progress.index
   const built = explanation === 'teacher' && turns[now - 1].trick ? lessonNow() : undefined
   if (built) {
     lesson = { ...lesson!, frame: lesson!.frame + 1, answer: undefined, wrong: undefined, tried: false }
@@ -778,7 +794,17 @@ function lessonToggle(action: string, on: boolean, symbol: Icon, label: string, 
     ${icon(symbol, 19)}<span>${label}</span><b>${short}</b><i></i></button>`
 }
 
+// A finished stage of a big cube goes on after a look at it.
+function passMilestone() {
+  passing = window.setTimeout(() => {
+    if (document.hidden) return passMilestone()
+    passedAt = performance.now()
+    go('turn')
+  }, 2000)
+}
+
 function render() {
+  clearTimeout(passing)
   if (section instanceof Speed) section.dispose()
   const active = !setup && !searching && !choices && !section ? session : undefined
   const taught = active ? syncLesson() : undefined
@@ -787,6 +813,10 @@ function render() {
     guide ||
     (active && active.progress.practice !== 'demo' &&
       (view === 'turn' || (liveThroughout() && (view === 'hold' || view === 'milestone'))))
+  if (active && liveThroughout()) {
+    keepLive('solve', active.progress.start)
+    if (canLive && liveOn() && !document.hidden) live ??= startLive()
+  }
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else if (view === 'hold' && liveThroughout() && !returned) live?.hold(active)
@@ -901,7 +931,8 @@ function render() {
       <div class="split">${body}</div></section>`
     const split = $('.solve .split')
     if (notation && canShowTranscript) transcript.show(split, turns, index, previousScroll)
-    live?.show(split)
+    // A big cube's screens keep a place for the camera, so that nothing moves.
+    live?.show(main.querySelector<HTMLElement>('.rest-views') ?? split)
   }
   if (detail === 'example' && shown) {
     const start = pickerState ? state : timeline[index - turns[index].step + 1]
@@ -1055,7 +1086,7 @@ function render() {
         ? `<div class="row regrip">${btn('regrip-y', t('Turn sideways', 'Seitlich drehen'), 'RotateCw', 'link')}${btn('regrip-x', t('Tip forward', 'Nach vorne kippen'), 'RotateCcw', 'link')}</div>`
         : holdLabel(hold)
     content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${grip}`
-    forward = next('play', t('I’m ready!', 'Bin bereit!'))
+    forward = next('play', liveThroughout() ? ready() : t('I’m ready!', 'Bin bereit!'))
     const changeMode = state.length === 24 || big
       ? ''
       : route
@@ -1095,6 +1126,7 @@ function render() {
         : [beginning ? 'prepare' : 'hold', colorCue('top', hold[0]), colorCue('front', hold[1])]
     if (pattern) words.unshift(pattern as Cue)
   } else if (view === 'milestone') {
+    if (big && arrived === index) passMilestone()
     const title = t('Great work!', 'Gut gemacht!')
     const [last, following] = [turns[index - 1], turns[index]]
     const note = milestone(last.stage)
@@ -1116,11 +1148,10 @@ function render() {
     const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
-    forward =
-      btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen') +
-      next('fast', t('Solve it', 'Lösen'))
+    forward = next('fast', t('Solve it', 'Lösen'))
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
-    if (big) footer = `<div class="row">${recordButton('record-shuffled')}</div>${footer}`
+    const teach = btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')
+    footer = `<div class="row ways">${teach}${big ? recordButton('record-shuffled') : ''}</div>${footer}`
     words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
@@ -1143,19 +1174,20 @@ function render() {
   } else {
     const turn = turns[index]
     const stage = pllLabel ?? stageName(turn.stage, turn.goal)
-    const title = turnWords(instruction(turn.local))
+    const fix = live instanceof LiveBig && detail === 'play' ? live.fix : undefined
+    const title = turnWords(instruction((fix?.move ?? turn.local) as Move | LayerMove))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
     const stageTurns = turns.filter((t) => t.stage === turn.stage && !t.trick)
     const number = stageTurns.indexOf(turn) + 1
     const newStage = number === 1
-    const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation ? `<code>${turn.local}</code>` : ''}</div>`
+    const goal = `<div class="goal">${route ? icon(symbol) : turn.piece ? [...turn.piece].map(dot).join('') : dot('D')} ${stage}${notation && !big ? `<code>${turn.local}</code>` : ''}</div>`
     const beat = explanation !== 'none' ? turn.beat : undefined
     const goalLink = btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link')
     const after = detail === 'result',
       thinking = detail === 'why'
-    forward = next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
+    forward = next('advance', demo ? t('Next turn', 'Weiter') : didIt())
     if (live?.observed) {
       const half = live.phase === 'half'
       display = engine.apply(state, live.observed)
@@ -1200,6 +1232,12 @@ function render() {
     } else {
       move = after ? undefined : turn.move
       if (after) display = timeline[index + 1]
+      if (fix) {
+        display = fix.state
+        move = fix.move as Move
+        const button = fixButton(fix.kind)
+        if (button) forward = button.startsWith('<') ? button : next('advance', button)
+      }
       piece = thinking || (beat && !after) ? turn.piece : undefined
       const cue = beat && !thinking && !after ? coachCue(beat, turn.step, newStage) : undefined
       const note = after
@@ -1216,14 +1254,15 @@ function render() {
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${activeTrick(turn)}<h2>${title}</h2>
+        ${big ? turnLetters(fix?.move ?? turn.move) : activeTrick(turn)}<h2>${title}</h2>
+        ${fix ? `<p class="fix">${fixWords(fix.kind)}</p>` : ''}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
           ${beat ? goalLink : ''}
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
-      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [turn.move]
+      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [(fix?.move as LayerMove | undefined) ?? turn.move]
       if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
@@ -1254,18 +1293,25 @@ function render() {
           (guide && index && (view === 'done' || view === 'milestone' || view === 'hold'))
         ? tool('prev', t('Previous turn', 'Vorige Drehung'), 'ArrowLeft')
         : ''
+  // On a big cube, say which layers turn and show where the turn leads.
+  const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
+  const roomy = big && view !== 'done'
   solve(
-    `<div class="stage"><div id="model"></div>
-      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>
+    `${roomy ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
+      ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${roomy ? `<div class="rest-views">${ahead ? restViews() : ''}</div></div>` : ''}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
-        <div class="step-buttons">${previous}${forward}</div>
+        <div class="step-buttons${liveThroughout() ? ' dock' : ''}">${previous}${forward}</div>
         <div class="lesson-footer">${footer}</div>
       </div>`,
     guide && view === 'hold' ? 'entry' : '',
     action,
   )
-  show(display, { move, piece, orientation: hold, glide: guide && view === 'hold' })
+  show(display, {
+    move, piece, orientation: hold, glide: guide && view === 'hold',
+    heads: big || (shuffling && state.length === 54),
+    after: ahead ? { state: ahead, ...restCanvases() } : undefined,
+  })
   if (!document.hidden) speak(words)
 }
 
@@ -1297,10 +1343,14 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (section instanceof Learn || section instanceof BigLearn || section instanceof BigStart) {
-    // Every screen has one way forward. The camera or review pages don't.
+    // In the editor the arrows on a color or a square aren't meant for the page.
+    if (target.closest('.board, .palette, .paint-tools .tool')) return
+    // Every screen has one way forward. The scanner takes a picture, unless
+    // it has seen enough to go on.
     const button = main.querySelector<HTMLButtonElement>(
-      e.key === 'ArrowLeft' ? '.learn > .back, .hero > .back' : '.learn .primary, .hero .primary',
-    )
+      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : '[data-action=review-scan]',
+    ) ?? (e.key === 'ArrowLeft' ? null : main.querySelector<HTMLButtonElement>(
+      '[data-action=take], :is(.learn, .hero, .work) .primary:not(:disabled)'))
     if (!button) return
     e.preventDefault()
     if (!e.repeat) button.click()
@@ -1309,6 +1359,8 @@ document.addEventListener('keydown', (e) => {
 
   // Follow the visible controls, including the return action in a preview.
   const prev = leaving || e.key === 'ArrowLeft'
+  // This press was meant for the screen that has just gone on by itself.
+  if (!prev && performance.now() - passedAt < 700) return e.preventDefault()
   const shuffling = !!session?.progress.route?.shuffle
   const selector = big && !setup && view === 'home'
     ? prev ? '.welcome .back' : '[data-action=solver]'
@@ -1328,7 +1380,9 @@ document.addEventListener('keydown', (e) => {
         : prev
           ? '.step-buttons .tool, .picker-tools .tool'
           : '.step-buttons .primary, .step-buttons .secondary, .picker-tools .primary, [data-action=outcome].primary'
-      : `[data-action="${prev ? 'prev' : view === 'turn' ? 'advance' : 'play'}"]`
+      : big && view === 'turn' && !prev
+        ? '.step-buttons .primary'
+        : `[data-action="${prev ? 'prev' : view === 'turn' ? 'advance' : 'play'}"]`
   const button = main.querySelector<HTMLButtonElement>(selector)
   if (!button) return
   e.preventDefault()
@@ -1346,6 +1400,12 @@ document.addEventListener('change', (e) => {
     render()
   }
 })
+// Painting with the keyboard draws the squares anew. Stay on the same one, or
+// the next Space would leave the page.
+function refocus(e: MouseEvent, action: string) {
+  if (e.detail || !/^(big-cell|big-paint|square|paint-[URFDLB]|fill|roll|undo)/.test(action)) return
+  main.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus()
+}
 document.addEventListener('click', (e) => {
   const control = (e.target as Element).closest<HTMLElement>('[data-action]')
   const action = control?.dataset.action
@@ -1371,7 +1431,10 @@ document.addEventListener('click', (e) => {
     setup = learnBig(bigSize()!, false, () => openLesson(lesson))
     return render()
   }
-  if (section) return section.action(action)
+  if (section) {
+    section.action(action)
+    return refocus(e, action)
+  }
   if (pllSetup && (action === 'pll-practice' || action === 'pll-cancel'))
     return returnToSpeed(action === 'pll-practice')
   if (action === 'stop-search') {
@@ -1388,7 +1451,10 @@ document.addEventListener('click', (e) => {
     else if (action.startsWith('pattern-')) return pickPattern(action.slice(8))
     return render()
   }
-  if (setup instanceof BigSetup) return setup.action(action)
+  if (setup instanceof BigSetup) {
+    setup.action(action)
+    return refocus(e, action)
+  }
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
@@ -1429,9 +1495,9 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'live' || action === 'live-retry') {
+    setLive(!live || action === 'live-retry')
     if (live && action === 'live') stopLive()
-    else if (bigSize()) live = new LiveBig(liveAdvance)
-    else live = small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
+    else live = startLive()
     returned = false
     return render()
   }
@@ -1619,7 +1685,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && live) {
     stopLive()
     render()
-  }
+  } else if (!document.hidden && !live && liveOn() && !setup && !searching && !choices &&
+    (section ? section instanceof Learn || section instanceof BigLearn : liveThroughout())) render()
 })
 window.addEventListener('pagehide', () => {
   if (!(section instanceof Library)) section?.dispose()
