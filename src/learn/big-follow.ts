@@ -153,10 +153,10 @@ export class BigFollow {
     this.states = [state]
     this.rivals = []
     if (move) {
-      for (const expected of [move, nextMoves?.[0]]) {
-        if (!expected) break
+      for (const expected of [move, ...nextMoves ?? []]) {
         const before = this.states.at(-1)!
-        this.rivals.push(rivals(n, before, expected))
+        // A later turn on its own is another one that must not count.
+        this.rivals.push([...rivals(n, before, expected), ...(this.states.length > 1 ? [turnBig(state, expected)] : [])])
         this.states.push(turnBig(before, expected))
       }
       // Rw twice can also be this step and the next: then never call it wrong.
@@ -212,11 +212,11 @@ export class BigFollow {
   // How many turns these sides show for sure, if any.
   private turned(views: View[]) {
     const scores = this.states.map(s => score(s, views))
-    // Prefer a single turn if the second could be out of sight. To
-    // skip ahead we must also rule out doing the second turn alone.
+    // Prefer fewer turns if a later one could be out of sight. To skip
+    // ahead we must also rule out doing a later turn alone.
     for (let i = 1; i < scores.length; i++) {
       if (scores[i] > 1 || scores[0] <= 1 || scores[0] - scores[i] < 2) continue
-      if (i === 2 && scores[1] <= 1) continue
+      if (scores.slice(1, i).some(s => s <= 1)) continue
       if (this.rivals.slice(0, i).some(group => group.some(s => score(s, views) < scores[i] + 2))) continue
       return i
     }

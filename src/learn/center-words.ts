@@ -2,7 +2,72 @@ import { colorName, german, t } from '../ui'
 import { centerOf } from './big-visibility'
 import type { CenterPlan, CenterStep } from './centers'
 
-export const isCenter = (step: CenterPlan['steps'][number] | undefined): step is CenterStep => !!step && 'center' in step
+type Step = CenterPlan['steps'][number]
+export const isCenter = (step: Step | undefined): step is CenterStep => !!step && 'center' in step
+export const isFind = (step: Step | undefined): step is CenterStep => step?.goal === 'find'
+export const isGrip = (step: Step | undefined) => step?.goal === 'grip'
+
+const lower = (face: string) => colorName(face).toLowerCase()
+// "2 in front and 1 on the right"
+function where(slots: number[], n: number) {
+  const names: Record<string, string> = {
+    U: t('on top', 'oben'), F: t('in front', 'vorne'), R: t('on the right', 'rechts'),
+    L: t('on the left', 'links'), B: t('at the back', 'hinten'), D: t('on the bottom', 'unten'),
+  }
+  const parts = [...'UFRLBD'].flatMap(f => {
+    const many = slots.filter(s => Math.floor(s / (n * n)) === 'URFDLB'.indexOf(f)).length
+    const count = [t('one', 'einen'), t('two', 'zwei'), t('three', 'drei'), t('four', 'vier'), t('five', 'fünf')][many - 1]
+    return many ? [`${count} ${names[f]}`] : []
+  })
+  return { parts, text: new Intl.ListFormat(t('en', 'de')).format(parts) }
+}
+
+// Before a line: which pieces, and on which sides to look.
+export function findWords({ n, steps }: CenterPlan, index: number, { center, partner, part, parts, focus }: CenterStep) {
+  const color = lower(center), { parts: sides, text } = where(focus, n)
+  const one = focus.length === 1
+  const look = sides.length === 1 && !one
+    ? t(`${focus.length === 2 ? 'Both' : 'All of them'} are ${text.replace(/^\S+ /, '')}.`, `${focus.length === 2 ? 'Beide' : 'Alle'} sind ${text.replace(/^\S+ /, '')}.`)
+    : t(`Look for ${text}.`, `Such ${text}.`)
+  if (partner) return {
+    title: t(`Find the ${color} ${one ? 'piece' : 'pieces'} for round ${part}`, `Finde ${colorName(center)} für Runde ${part}`),
+    text: `${look} ${t('They trade places with pieces on top.', 'Sie tauschen den Platz mit Steinen oben.')}`,
+  }
+  const first = steps.slice(0, index).every(s => !isCenter(s) || s.center !== center || s.goal === 'grip')
+  return {
+    title: t(`Find the pieces for ${color} line ${part}`, `Finde die Steine für Linie ${part} in ${colorName(center)}`),
+    text: `${look} ${part > 1 || !first ? '' : t('This line goes through the middle.', 'Diese Linie geht durch die Mitte.')}`.trim() +
+      (part === parts && parts > 1 ? ' ' + t('It’s the last line.', 'Es ist die letzte Linie.') : ''),
+  }
+}
+
+// A whole-cube turn in the middle of a line.
+export function turnWords({ states, steps, n }: CenterPlan, index: number) {
+  const [from, state] = [states[index], states[index + 1]]
+  const [top, front] = [...'UF'].map(f => centerOf(state, f)), before = centerOf(from, 'U')
+  const next = steps[index + 1], white = !!next && !isCenter(next) && next.goal !== 'first'
+  const title = top === before ? t(`Turn your whole cube so ${lower(front)} is in front`, `Dreh den ganzen Würfel, bis ${colorName(front)} vorne ist`)
+    : top === 'U' ? t(`Turn your whole cube so white is on top and ${lower(front)} is in front`, `Dreh den ganzen Würfel, bis Weiß oben und ${colorName(front)} vorne ist`)
+    : centerOf(state, 'R') === 'U' ? t(`Turn your whole cube so white is on the right and ${lower(top)} is on top`, `Dreh den ganzen Würfel, bis Weiß rechts und ${colorName(top)} oben ist`)
+    : t(`Turn your whole cube so ${lower(top)} is on top and ${lower(front)} is in front`, `Dreh den ganzen Würfel, bis ${colorName(top)} oben und ${colorName(front)} vorne ist`)
+  const text = !white ? t(`${colorName(top)} stays on top, and no layer turns.`, `${colorName(top)} bleibt oben. Dreh keine einzelne Ebene.`)
+    : top === 'U' ? before === 'U' ? t('White stays on top, and no layer turns.', 'Weiß bleibt oben. Dreh keine einzelne Ebene.')
+      : t('Now the line can go up to the other white lines.', 'Jetzt kann die Linie nach oben zu den anderen weißen Linien.')
+    : t('Here the white lines stay whole while we build the next one.', 'So bleiben die weißen Linien ganz, während wir die nächste bauen.')
+  return { title, text }
+}
+
+// "Bring layers over, turn the top, put them back" is the one trick here.
+export function trickWords({ moves, steps }: CenterPlan, index: number) {
+  const on = (i: number) => { const s = steps[i]; return isCenter(s) && ['over', 'turn', 'back'].includes(s.goal) ? s : undefined }
+  if (!on(index)) return
+  let start = index, end = index + 1
+  while (!on(start)!.first) start--
+  while (on(end) && !on(end)!.first) end++
+  const turns = moves.slice(start, end), names: Record<number, string> = { 3: t('three', 'drei'), 5: t('five', 'fünf') }
+  const turnList = turns.map((m, i) => { const text = m.replace("'", '′'); return start + i === index ? `<b aria-current="step">${text}</b>` : text }).join(' ')
+  return t(`One trick, ${names[turns.length]} turns: ${turnList}`, `Ein Trick, ${names[turns.length]} Züge: ${turnList}`)
+}
 const list = (colors: string) => new Intl.ListFormat(t('en', 'de'))
   .format([...colors].map((c, i) => i && !german ? colorName(c).toLowerCase() : colorName(c)))
 

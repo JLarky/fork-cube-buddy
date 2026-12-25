@@ -218,3 +218,7 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .learn .cubes.cubes:has(.tilted) .live-panel { grid-column:1; justify-self:stretch }
   .learn .cubes:has(.tilted):has(.live-panel) .small-views:not(.tilted) { display:none }
 }
+
+/* What a turn of the trick is for: words, unlike the row of turns. */
+.work.white-line .plan.told { font-family:inherit; word-spacing:normal; white-space:normal; mask:none; text-wrap:balance; line-height:1.3 }
+.work.white-line .words b { display:inline; font-size:inherit; color:var(--accent) }

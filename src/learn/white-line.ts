@@ -1,6 +1,6 @@
 import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
-import { checkable, lineTurns, rivals } from './big-visibility'
+import { checkable, rivals } from './big-visibility'
 import type { Big } from '../size'
 
 // A piece one step from a fixed middle can only go to one of 24 such
@@ -35,8 +35,10 @@ function orbit(n: Big, distance: number, permutations: string[]) {
 }
 
 function search(n: Big) {
-  const turns = lineTurns(n).filter(m => !/^\d[URFDLB](?!w)/.test(m)) // no inner layer alone
-    .filter(m => !m.includes('B'))
+  // The top and the right and left sides, up to three layers of them. The
+  // front is awkward, so rather turn the whole cube.
+  const turns = [...(n === 7 ? ['3Rw', '3Lw'] : []), 'Rw', 'Lw', 'U', 'R', 'L', 'F', 'y']
+    .flatMap(base => ['', "'", '2'].map(tail => base + tail))
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(move => turnBig(labels, move))
   const inner = orbit(n, 1, permutations)
@@ -47,10 +49,8 @@ function search(n: Big) {
   const next = new Uint32Array(count)
   const action = new Uint8Array(count)
   const cost = new Uint16Array(count).fill(65535)
-  // Break ties in breadth-first order. Prefer a front or right turn to
-  // reaching around the back, and turning two layers to pinching one.
-  const effort = turns.map(m => 100 + (m.includes('B') ? 5 : m.includes('D') ? 3 : 0)
-    + (/^\d[URFDLB](?!w)/.test(m) ? 3 : 0) + (m.endsWith('2') ? 1 : 0))
+  // Break ties in breadth-first order.
+  const effort = turns.map(m => 100 + (m[0] === 'F' ? 60 : m[0] === 'y' ? 20 : 0) + (m.endsWith('2') ? 1 : 0))
   cost[0] = 0 // first pair in each orbit is above and below the fixed white
   let end = 1
   for (let k = 0; k < end; k++) {
@@ -119,11 +119,13 @@ export function whiteLine(start: string, n: Big) {
   })
   plans.sort((a, b) => a.cost - b.cost)
   const visible = plans.find(({ states, moves }) => moves.every((move, i) => {
+    if (move[0] === 'y') return true
     const others = rivals(n, states[i], move)
     return ['U', 'F'].some(f => checkable(f, states[i], states[i + 1], others))
   }))
   const { states, rotation, hold, moves, marks, focus } = visible ?? plans[0]
-  const result = turnBig(states.at(-1)!, ...rotation.map(inverseOf))
+  const spun = [...rotation, ...moves.filter(m => m[0] === 'y')]
+  const result = turnBig(states.at(-1)!, ...spun.reverse().map(inverseOf))
   return { start, n, hold, moves, marks, focus, states, result, rotation }
 }
 

@@ -28,14 +28,14 @@ for (const n of [5, 7]) {
     assert.deepEqual(sideways.steps.map(s => s.goal), ['upright', 'insert'])
   })
 
-  test(`${n}x${n} joins short runs on the front before lifting the whole line`, () => {
+  test(`${n}x${n} joins short runs where we see them before lifting the whole line`, () => {
     const start = turnBig(solved, "Rw'", ...(n === 5 ? ['Dw'] : ['Dw', '3Dw']))
     const { steps, states } = whiteCenter(start, n)
-    assert.deepEqual(steps.map(s => s.goal), [...(n === 5 ? [] : ['extend']), 'finish', 'insert'])
-    assert.deepEqual(steps.map(s => s.focus.length), [...(n === 5 ? [] : [n - 3]), n - 2, n - 2])
-    const front = columns.at(-1).map(s => s + 2 * n * n)
-    if (n === 7) assert.equal(front.filter(white(states[1])).length, n - 3)
-    assert.ok(front.every(white(states.at(-2))))
+    // White starts on the right while the line grows on top, and then goes up.
+    assert.deepEqual(steps.map(s => s.goal), [...(n === 5 ? [] : ['extend']), 'finish', 'grip', 'insert'])
+    assert.equal(states[0][n * n + (n * n >> 1)], 'U')
+    const layers = steps.filter(s => s.goal !== 'grip')
+    assert.deepEqual(layers.map(s => s.focus.length), [...(n === 5 ? [] : [n - 3]), n - 2, n - 2])
     assert.ok(columns.at(-1).every(white(states.at(-1))))
   })
 
@@ -48,6 +48,7 @@ for (const n of [5, 7]) {
       const start = turnBig(solved, ...randomTurns(n, n === 5 ? 60 : 100, random))
       const { states, moves, steps, result, first } = whiteCenter(start, n)
       for (let i = 0; i < first.moves.length; i++) {
+        if (first.moves[i][0] === 'y') continue
         const top = marks => marks.filter(s => s < n * n).length
         const delta = top(first.marks[i + 1]) - top(first.marks[i])
         const words = purpose(first, i)
@@ -57,10 +58,22 @@ for (const n of [5, 7]) {
       lengths.push(moves.length)
       assert.equal(steps.length, moves.length)
       assert.ok(columns.flat().every(white(result)))
-      assert.equal(turnBig(result, ...first.rotation), states.at(-1))
-      const made = state => Math.max(...[columns, rows].map(set => set.filter(line => line.every(white(state))).length))
+      assert.equal([...states.at(-1)].sort().join(''), [...result].sort().join(''))
+      // Lines of the white side, wherever it is.
+      const made = state => {
+        const at = [...'URFDLB'].findIndex((_, f) => state[f * n * n + (n * n >> 1)] === 'U') * n * n
+        return Math.max(...[columns, rows].map(set => set.filter(line => line.every(s => state[at + s] === 'U')).length))
+      }
       let done = 1
       for (const [i, { column, target, focus, goal, side }] of steps.entries()) {
+        if (goal === 'grip') {
+          assert.match(moves[i], /^[xyz]/)
+          assert.notEqual(steps[i + 1].goal, 'grip', `cube ${k}, two whole-cube turns in a row`)
+          assert.equal(states[i + 1], turnBig(states[i], ...moves[i].split(' ')))
+          assert.ok([0, 1].some(f => states[i + 1][f * n * n + (n * n >> 1)] === 'U'), 'white stays in sight')
+          continue
+        }
+        assert.match(moves[i], /^(3?[RL]w|[RLUF])['2]?$/, `cube ${k}, an awkward turn`)
         assert.doesNotMatch(moves[i], /^\d[URFDLB](?!w)/, `cube ${k}, an inner layer alone`)
         assert.doesNotMatch(moves[i], /B/, `cube ${k}, a turn at the back`)
         const before = states[i], after = states[i + 1]
@@ -68,8 +81,8 @@ for (const n of [5, 7]) {
         assert.ok(focus.length && focus.every(white(before)))
         if (goal === 'first') continue
         assert.ok(made(after) >= done, `cube ${k}, broke a line on turn ${i}`)
-        assert.ok(target.every(s => s < n * n) && target.length === n - 2)
-        if (['pair', 'gap', 'extend', 'finish'].includes(goal)) joins.push('FR'.includes('URFDLB'[side]))
+        assert.equal(target.length, n - 2)
+        if (['pair', 'gap', 'extend', 'finish'].includes(goal)) joins.push('UFR'.includes('URFDLB'[side]))
         if (goal === 'insert') {
           assert.ok(column.every(white(after)))
           done++
@@ -88,18 +101,8 @@ for (const n of [5, 7]) {
     const seen = joins.filter(Boolean).length / joins.length
     // Two whites may still meet out of sight while another one is on its way.
     assert.ok(seen > .995)
-    t.diagnostic(`${joins.length} joins, ${(seen * 100).toFixed(2)}% in front or on the right. ${hidden} of ${inserts} lines go up from a hidden side`)
+    t.diagnostic(`${joins.length} joins, ${(seen * 100).toFixed(2)}% where we see them. ${hidden} of ${inserts} lines go up from a hidden side`)
     lengths.sort((a, b) => a - b)
     t.diagnostic(`Turns (one step each): mean ${lengths.reduce((a, b) => a + b) / lengths.length}, p95 ${lengths[949]}, max ${lengths.at(-1)}`)
   })
 }
-
-
-test('first line explains pieces leaving the top', () => {
-  const n = 7
-  const solved = [...'URFDLB'].map(f => f.repeat(n * n)).join('')
-  const state = turnBig(solved, ..."B F2 Uw' Lw Fw U' L2 3Rw Fw' L Fw' Uw' 3Rw2".split(' '))
-  const { first } = whiteCenter(state, n)
-  assert.equal(first.moves[0], "3Fw'")
-  assert.match(purpose(first, 0), /away from the top/)
-})

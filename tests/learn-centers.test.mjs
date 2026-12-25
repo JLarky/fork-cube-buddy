@@ -5,9 +5,8 @@ import { runnerImport } from 'vite'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { centers, lastTwo } = await load('learn/centers')
-const { whiteCenter } = await load('learn/white-center')
 const { randomTurns } = await load('shuffle')
-const { turnBig, parse } = await load('big-moves')
+const { turnBig } = await load('big-moves')
 
 const faces = 'URFDLB'
 const solved = [...faces].map(f => f.repeat(25)).join('')
@@ -21,31 +20,46 @@ const lines = (state, color) => Math.max(...[rows.slice(0, 3), rows.slice(3)].ma
 const generator = seed => () => (seed = (seed * 48271) % 2147483647) / 2147483647
 
 // Every promise the lesson makes, for one cube.
-function check(start, name) {
+// On a nearly solved cube, a turn may finish another center by chance: only the
+// ones that were done before this center (`strict`: ever) have to stay whole.
+function check(start, name, strict = false) {
   const plan = centers(start, 5)
   const { moves, states, steps, white, result } = plan
-  assert.deepEqual(plan.moves.slice(0, white), whiteCenter(start, 5).moves)
   assert.equal(steps.length, moves.length)
   assert.equal(states.length, moves.length + 1)
-  let done = whole(states[white])
+  let done = whole(states[0])
   const order = []
-  for (let i = white; i < moves.length; i++) {
+  let turned = true // the first screen turns the whole cube
+  for (let i = 0; i < moves.length; i++) {
     const at = `${name}, step ${i} ${moves[i]}`, step = steps[i]
     const before = states[i], after = states[i + 1]
-    assert.equal(after, turnBig(before, ...moves[i].split(' ')), at)
-    if (step.goal === 'grip') {
-      assert.ok(moves[i].split(' ').every(m => 'xyz'.includes(m[0])))
-      assert.equal(after[12], step.center)
-      order.push(step.center + (step.partner ?? ''))
-      done = whole(after)
+    if (step.goal === 'find') {
+      // Look before every line: all of its pieces, and nothing else.
+      assert.equal(moves[i], '')
+      assert.equal(after, before)
+      assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
+      if (!step.partner) assert.equal(step.focus.length, step.part === 1 ? 2 : 3, at)
+      assert.notEqual(steps[i + 1].goal, 'find')
       continue
     }
-    assert.doesNotMatch(moves[i], /B/, at)
-    assert.ok(parse(moves[i], 5).depths.every(d => d < 2), at)
+    assert.equal(after, turnBig(before, ...moves[i].split(' ')), at)
+    if (step.goal === 'grip') {
+      assert.ok(!turned, at + ' two whole-cube turns in a row')
+      turned = true
+      assert.ok(moves[i].split(' ').every(m => 'xyz'.includes(m[0])))
+      assert.equal(after[12], step.center)
+      if (step.turn) assert.match(moves[i], /^y/)
+      else order.push(step.center + (step.partner ?? ''))
+      if (strict || !step.turn) done = whole(after)
+      continue
+    }
+    turned = false
+    if (!order.length) order.push(step.center)
+    assert.match(moves[i], /^([RL]w|[RLUFD])['2]?$/, at)
     assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
     assert.equal(before[12], step.center)
     // Whenever nothing is in the air, everything finished is whole again.
-    const last = i + 1 === moves.length || steps[i + 1].first
+    const last = i + 1 === moves.length || steps[i + 1].first || steps[i + 1].goal === 'grip'
     if (last) {
       const now = whole(after)
       assert.ok(done.every(c => now.includes(c)), at)
@@ -53,7 +67,7 @@ function check(start, name) {
         // The lines of this center made so far, too.
         assert.ok(lines(after, step.center) >= step.part - (step.finished ? 0 : 1), at + ' broke a line')
       }
-      done = now
+      if (strict) done = now
     } else if (step.goal === 'back') assert.equal(steps[i + 1].goal, 'back', at)
     if (step.goal === 'over') assert.ok(['over', 'turn'].includes(steps[i + 1].goal), at)
     if (step.goal === 'turn') assert.equal(steps[i + 1].goal, 'back', at)
@@ -83,21 +97,19 @@ test('all six centers on 1,000 random cubes', t => {
   const found = {}
   const add = (name, value) => (found[name] ??= []).push(value)
   for (let k = 0; k < 1000; k++) {
-    const { moves, steps, white, order } = check(turnBig(solved, ...randomTurns(5, 60, random)), 'cube ' + k)
+    const { moves, steps, white, order } = check(turnBig(solved, ...randomTurns(5, 60, random)), 'cube ' + k, true)
     // White and yellow, two sides, and then two neighbors.
-    assert.equal(order[0], 'D')
-    assert.equal(order.length, 4)
-    assert.equal(order[3].length, 2)
-    assert.notEqual(Math.abs(faces.indexOf(order[3][0]) - faces.indexOf(order[3][1])), 3)
-    const names = ['yellow', 'third', 'fourth', 'last two']
-    let part = -1
-    const turns = [0, 0, 0, 0]
-    for (const step of steps.slice(white)) step.goal === 'grip' ? part++ : turns[part]++
-    add('white', white)
-    turns.forEach((n, i) => add(names[i], n))
-    add('all turns', moves.length - 4)
+    assert.deepEqual(order.slice(0, 2), ['U', 'D'])
+    assert.equal(order.length, 5)
+    assert.equal(order[4].length, 2)
+    assert.notEqual(Math.abs(faces.indexOf(order[4][0]) - faces.indexOf(order[4][1])), 3)
+    assert.equal(white, steps.findIndex(s => s.center === 'D'))
+    const grips = steps.filter(s => s.goal === 'grip').length, finds = steps.filter(s => s.goal === 'find').length
+    add('all turns', moves.length - grips - finds)
+    add('front turns', moves.filter(m => m[0] === 'F').length)
+    add('kinds of turns', new Set(moves.filter((m, i) => !['grip', 'find'].includes(steps[i].goal)).map(m => m.replace(/['2]+$/, ''))).size)
     add('screens', moves.length + 2)
-    add('whole-cube turns after the first hold', 4)
+    add('whole-cube turns after the first hold', grips)
     add('rounds for the last two', steps.at(-1).parts)
   }
   for (const [name, list] of Object.entries(found)) t.diagnostic(`${name}: ${stats(list)}`)
