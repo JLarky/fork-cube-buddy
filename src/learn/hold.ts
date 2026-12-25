@@ -1,5 +1,6 @@
 import type { CubeOptions } from '../cube'
 import { faces } from '../engine'
+import { dock, ready } from '../turn-view'
 import { colorName, next } from '../ui'
 import { home, members, pairs, type LessonPlan as Plan } from './pairs'
 import { placeOf, type Places } from './method'
@@ -134,7 +135,7 @@ export class Regrasp {
       const hint = flip ? `Keep ${color(hold[1])} in front. Yellow goes underneath.`
         : `${way} Keep white on top. Bring the twisted corner to the bottom right at the front.`
       return `<h2>${title}</h2><p>${hint}</p>${above}${cubes(true, false, true, false, false, true)}
-        <div class="row">${next('grasp-done', 'Ready')}</div>`
+        ${dock(next('grasp-done', ready()))}`
     }
     const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
     const place = { R: 'on the right', L: 'on the left' }[placeOf(hold, hold[1] === this.plan.center ? hold[1] : face)]
@@ -142,7 +143,7 @@ export class Regrasp {
       ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
       <small>${way} Yellow stays on top, and no layer turns.</small>
       ${above}${cubes(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges', this.plan.center === 'yellow-corners')}
-      <div class="row">${next('grasp-done', `${colorName(hold[1])} is in front`)}</div>`
+      ${dock(next('grasp-done', ready()))}`
   }
   options(): CubeOptions {
     const { hold, center, placed } = this.plan
@@ -188,11 +189,11 @@ export class TurnOver {
     if (this.held)
       return `<h2>Yellow on top, green in front</h2>
         <p>Great, this is how you’ll hold it for the next part.</p>
-        ${stage}${next('hold-next')}`
+        ${stage}${dock(next('hold-next', ready()))}`
     return `<h2>Turn your whole cube so yellow is on top</h2>
       <p>An edge has two colors. The center is the fixed middle sticker. Keep green facing you and turn no layers.</p>
       ${stage}
-      <div class="row">${next('hold-done', 'Yellow is on top')}</div>`
+      ${dock(next('hold-done', ready()))}`
   }
   options(): CubeOptions {
     return {

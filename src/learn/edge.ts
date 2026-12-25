@@ -1,4 +1,5 @@
 import type { CubeOptions } from '../cube'
+import { didIt, dock, turnedBack } from '../turn-view'
 import { btn, colorName, next } from '../ui'
 import { byCenter, local, placeOf, sides } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
@@ -28,6 +29,7 @@ type Scene = {
   preview?: ReturnType<typeof preview>
   solved?: boolean
   correction?: boolean
+  undo?: boolean // this turn takes one back
   plan?: string
   title: string
   text?: string
@@ -61,7 +63,7 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   if (undo) {
     const move = local(hold, undo.move)
     const pair = active?.plan.part === 'last' ? yellow : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
-    return { pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
+    return { undo: true, pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
   if (screen === 'layers') return {
     title: 'The first two layers are done!', text: 'Next: the yellow cross on top.', next: true, pair: {},
@@ -193,7 +195,7 @@ export function preview(active: NonNullable<Here['active']>, hold: string) {
 
 export function correctionScene(move: string, undo: boolean): Scene {
   return {
-    correction: true, move, pair: {},
+    correction: true, undo, move, pair: {},
     title: say(move) + letter(move),
     text: undo ? 'Undo this turn to go back on your cube.' : 'Make this turn to catch up with the lesson.',
   }
@@ -224,9 +226,8 @@ export class PlaceEdge {
       ${text ? `<p>${text}</p>` : ''}
       ${!live && this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
       ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
-      ${move ? `<div class="row">${next('edge-did', 'I did it')}</div>` : ''}
       ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
-      ${more ? next('edge-next') : ''}`
+      ${move ? dock(next('edge-did', this.scene.undo ? turnedBack() : didIt())) : more ? dock(next('edge-next')) : ''}`
   }
   options(live = false): CubeOptions {
     const { edge, placed = [] } = this.scene

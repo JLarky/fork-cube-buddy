@@ -7,7 +7,7 @@ import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { turnBig } from '../big-moves'
 import type { BigScreen } from './big-follow'
-import { fixButton, fixWords, restCanvases, restViews } from '../turn-view'
+import { didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
 import { centerOf } from './big-visibility'
@@ -185,17 +185,14 @@ export class BigLearn {
         `The middle of each side is fixed. Find the white middle and bring it to the top with ${front.toLowerCase()} facing you. Don’t turn any layers.`,
         `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`,
       ),
-      label: t('White is on top', 'Weiß ist oben'),
     } : done ? {
       title: all ? t('All six centers are done!', 'Alle sechs Mitten sind fertig!') : t('The white center is done!', 'Die weiße Mitte ist fertig!'),
       text: !moves.length ? all ? t('Your centers are already complete.', 'Deine Mitten sind schon fertig.') : t('Your white center is already complete.', 'Deine weiße Mitte ist schon fertig.')
         : all ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')
         : t(`All ${(n - 2) ** 2} white center pieces are on top.`, `Alle ${(n - 2) ** 2} weißen Mittelsteine sind oben.`),
-      label: t('Solve the rest', 'Den Rest lösen'),
     } : {
       title: instruction(move as Move | LayerMove),
       text: fix ? fixWords(fix.kind) : center ? centerWords(this.plan, index, center) : aim(this.plan, white!, index),
-      label: t('I did it', 'Geschafft'),
     }
     // The turns of this line, or of the last two centers.
     const together = (s: CenterPlan['steps'][number]) => center
@@ -227,8 +224,9 @@ export class BigLearn {
           <figure class="line-top">${grid(side(state, 'U'))}<figcaption>${t('Your top', 'Deine Oberseite')}</figcaption></figure>
         </div>
       </div>
-      <div class="row">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine') : ''}${(fix && fixButton(fix.kind)) || next('line-next', words.label)}</div>
-      ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}
+      <div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}
+        ${move || done ? btn('line-restart', t('Restart', 'Neustart'), 'RotateCcw', 'link') : ''}</div>
+      ${dock((fix && fixButton(fix.kind)) || next('line-next', done ? t('Solve the rest', 'Den Rest lösen') : holding ? ready() : didIt()))}
     </section>`
     const plan = $('.plan'), current = plan.querySelector<HTMLElement>('[aria-current]')
     if (current) plan.scrollLeft = current.getBoundingClientRect().left - plan.getBoundingClientRect().left - plan.clientWidth / 2 + current.offsetWidth / 2

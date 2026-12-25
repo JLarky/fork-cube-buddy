@@ -1,6 +1,12 @@
 import type { Fix } from './learn/big-live'
 import { next, t } from './ui'
 
+// The main button has two names, and always the same place.
+export const ready = () => t('Ready', 'Bereit')
+export const didIt = () => t('I did it!', 'Geschafft!')
+export const turnedBack = () => t('Turned back', 'Zurückgedreht')
+export const dock = (button: string, before = '') => `<div class="dock">${before}${button}</div>`
+
 // The turn's letters, always shown on a big cube.
 export const turnLetters = (move: string) => `<code class="turn-letters">${move.replace("'", '′')}</code>`
 
@@ -22,4 +28,4 @@ export const fixWords = (kind: Fix['kind']) =>
 export const fixButton = (kind: Fix['kind']) =>
   kind === 'half' ? undefined
   : kind === 'back' ? t('Go on', 'Weiter')
-  : next('learn-undone', t('Turned back', 'Zurückgedreht'))
+  : next('learn-undone', turnedBack())

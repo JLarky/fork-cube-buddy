@@ -67,7 +67,7 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
-import { fixButton, fixWords, restCanvases, restViews, turnLetters } from './turn-view'
+import { didIt, fixButton, fixWords, ready, restCanvases, restViews, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
@@ -1086,7 +1086,7 @@ function render() {
         ? `<div class="row regrip">${btn('regrip-y', t('Turn sideways', 'Seitlich drehen'), 'RotateCw', 'link')}${btn('regrip-x', t('Tip forward', 'Nach vorne kippen'), 'RotateCcw', 'link')}</div>`
         : holdLabel(hold)
     content = `<h2>${title}</h2>${compact ? '' : `<p>${note}</p>`}${grip}`
-    forward = next('play', t('I’m ready!', 'Bin bereit!'))
+    forward = next('play', liveThroughout() ? ready() : t('I’m ready!', 'Bin bereit!'))
     const changeMode = state.length === 24 || big
       ? ''
       : route
@@ -1148,11 +1148,10 @@ function render() {
     const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
-    forward =
-      btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen') +
-      next('fast', t('Solve it', 'Lösen'))
+    forward = next('fast', t('Solve it', 'Lösen'))
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
-    if (big) footer = `<div class="row">${recordButton('record-shuffled')}</div>${footer}`
+    const teach = btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')
+    footer = `<div class="row ways">${teach}${big ? recordButton('record-shuffled') : ''}</div>${footer}`
     words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
@@ -1188,7 +1187,7 @@ function render() {
     const goalLink = btn('goal', t('Goal', 'Ziel'), 'BookOpen', 'link')
     const after = detail === 'result',
       thinking = detail === 'why'
-    forward = next('advance', demo ? t('Next turn', 'Weiter') : t('I did it!', 'Geschafft!'))
+    forward = next('advance', demo ? t('Next turn', 'Weiter') : didIt())
     if (live?.observed) {
       const half = live.phase === 'half'
       display = engine.apply(state, live.observed)
@@ -1302,7 +1301,7 @@ function render() {
       ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${roomy ? `<div class="rest-views">${ahead ? restViews() : ''}</div></div>` : ''}
       <div class="instructions">
         <div class="lesson-copy">${content}</div>
-        <div class="step-buttons">${previous}${forward}</div>
+        <div class="step-buttons${liveThroughout() ? ' dock' : ''}">${previous}${forward}</div>
         <div class="lesson-footer">${footer}</div>
       </div>`,
     guide && view === 'hold' ? 'entry' : '',
