@@ -104,7 +104,32 @@ export function plan(at: Places, from: string, last?: string): Plan | undefined 
   const best = choices.sort((a, b) => compare(a.rank, b.rank))[0]
   if (!best) return
   const { rank, ...next } = best
-  return next
+  return shortcut(at, next) ?? next
+}
+
+// An edge that comes up for the opposite side can go there at once, with U2
+// instead of U and another U2 later on. But the side then takes another top
+// edge down with it, so only do it when the rest of the cross gets shorter.
+// This is decided once, when the part begins: the lesson replays its turns
+// from the start, and a plan stays fixed until its last turn.
+function shortcut(at: Places, next: Plan): Plan | undefined {
+  if (next.part !== 'out' || distance(top, at[next.center][1], next.center) !== 2) return
+  const steps = next.steps.map(s => s.kind === 'aside' ? { ...s, move: top + '2' } : s)
+  const direct = { ...next, steps }
+  const [turns, regrasps] = rest(at, direct), [today, held] = rest(at, next)
+  if (turns < today && regrasps <= held) return direct
+}
+
+// Turns and new holds from this part to the end of the cross. It comes to an
+// end: every part brings its edge closer to home, and no edge leaves home.
+function rest(at: Places, first: Plan): [turns: number, holds: number] {
+  let turns = 0, regrasps = 0
+  for (let next: Plan | undefined = first; next; next = plan(at, next.hold, next.center)) {
+    turns += next.steps.length
+    if (next.hold !== next.from) regrasps++
+    for (const { move } of next.steps) at = Object.fromEntries(sides.map(c => [c, turn(at[c], move)]))
+  }
+  return [turns, regrasps]
 }
 
 // Turns that take a cube from one list of turns to another, in this hold.
