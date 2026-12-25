@@ -410,7 +410,8 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
       return Array.from({ length: count }, (_, k) => {
         const i = 2 * (25 + 9 * k + 3)
         const middle = new V().fromBufferAttribute(at, i).add(new V().fromBufferAttribute(at, i + 1)).multiplyScalar(0.5)
-        const out = middle.clone().setY(0).normalize()
+        const flat = arrow === cube.wholes[2] // drawn in the plane of the turn
+        const out = flat ? new V(0, 1, 0) : middle.clone().setY(0).normalize()
         const here = mesh.localToWorld(middle.clone()), there = mesh.localToWorld(middle.clone().add(out))
         return Math.abs(there.sub(here).normalize().dot(cube.camera.position.clone().sub(here).normalize()))
       })
@@ -443,6 +444,8 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
   assert.equal(Object.keys(seen.whole).length, 46)
   for (const [name, { legs, arrives }] of Object.entries(seen.whole)) {
     assert.ok(arrives, `${name} ends in the right hold`)
+    // Turning it over takes one turn, whichever side comes to the front.
+    assert.equal(legs.length, name[1] === 'D' ? 1 : legs.length)
     assert.ok(legs.length === 1 || legs.length === 2)
     for (const { quarters, heads } of legs) {
       assert.equal(heads.length, quarters, name)
@@ -454,4 +457,42 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
     assert.ok(Math.min(...heads) > 0.3, `${name}: ${heads}`)
   }
   await page.close()
+})
+
+test('the first turn of the whole cube goes straight to the front that the first turns need', async () => {
+  const states = { // cubes that start with each front
+    green: 'FLRFUBLDFLLUBRLBURBBURFRBRRLFDUDFFLBRDUBLDLRDFDDFBUUUD',
+    red: 'DDFRUBLDFULDRRULRUUFRLFBBDDUBFFDFDLRBUFULDBLLRRLBBFBUR',
+    blue: 'BBDBUDURBRFBLRFLFUFUULFUDFDFRFBDLFBBLULRLDRRRRDDUBDLLU',
+    orange: 'DULFUFLBRFDBDRFRULUUUBFRRBDURBLDLBFDFUFBLLLDBDRRRBDFLU',
+  }
+  const hold = { green: 'DF', red: 'DR', blue: 'DB', orange: 'DL' }
+  for (const [front, state] of Object.entries(states)) {
+    const page = await open('#two')
+    // As after a scan: the lesson makes its own address for a new cube.
+    const path = await page.evaluate(async (state) => {
+      const [{ createEngine }, { learnCube }] = await Promise.all([import('/src/engine.ts'), import('/src/learn/learn.ts')])
+      return learnCube(await createEngine(), state)
+    }, state)
+    await page.goto(url + '?new#learn/' + path)
+    await page.waitForSelector('#model canvas')
+    const flat = async () => (await page.heading()).replace(/\s+/g, ' ').toLowerCase()
+    assert.equal(await flat(), `turn your whole cube so yellow is on top and ${front} is in front`)
+    await page.keyboard.press('Space')
+    await page.waitForFunction((hold) => location.hash.includes(`/${hold}/`), hold[front])
+    assert.equal(await flat(), `yellow on top, ${front} in front`)
+    await page.reload()
+    await page.waitForSelector('#model canvas')
+    assert.equal(await flat(), `yellow on top, ${front} in front`)
+    await page.keyboard.press('ArrowRight')
+    // Then a turn of a layer, and no other turn of the whole cube.
+    await page.waitForSelector('[data-action="edge-did"]')
+    assert.ok((await page.hash()).includes(`/${hold[front]}/`))
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForSelector('[data-action="hold-next"]')
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForSelector('[data-action="hold-done"]')
+    assert.ok((await page.hash()).startsWith('#learn/cube/UF/'))
+    await page.close()
+  }
 })

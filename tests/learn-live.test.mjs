@@ -107,6 +107,16 @@ test('whole crosses with noise, gaps and brief tilts, mirrored and rear views', 
   assert.equal(missed, 0)
 })
 
+test('the first turn of the whole cube counts only once the front that was asked for is there', () => {
+  const state = random()
+  for (const target of ['DF', 'DR', 'DB', 'DL']) for (const other of ['DF', 'DR', 'DB', 'DL']) {
+    if (other === target) continue
+    const coach = new FollowCamera(engine, { state, hold: 'UF', target, phase: 'yellow' }, undefined, 'F')
+    assert(!feed(coach, frame(state, other[1]), 25).confirm, `${other} is not ${target}`)
+    assert(feed(coach, frame(state, target[1]), 25, 2500).confirm, `${other}, then ${target}`)
+  }
+})
+
 test('off-plan moves, split half turns and covered sequences', () => {
   let wrong = 0, held = 0, accepted = 0
   for (const front of ['F', 'B']) for (let i = 0; i < 24; i++) {

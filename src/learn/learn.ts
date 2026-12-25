@@ -14,9 +14,9 @@ import { LearnLive } from './live'
 import type { Decision, Screen } from './follow-camera'
 import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
-import { afterTurns, jump, nextStep, reach, restart, settle, stepBar, stepOf } from './steps'
+import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
-import { history, turnHold } from './track'
+import { firstHold, history, turnHold } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -32,7 +32,8 @@ let latest: Run = {}
 
 // Begin with this cube. Returns its page.
 export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft) {
-  const cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: setup && { ...setup, camera: undefined } }
+  const cube: Cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: setup && { ...setup, camera: undefined } }
+  Object.assign(cube, opening(engine, cube))
   save(engine, { cube, draft: undefined })
   latest = {}
   keepLive('learn', start)
@@ -108,7 +109,7 @@ export class Learn {
       const same = cube?.start === linked.start
       const mine = same && cube.startHold === linked.startHold && cube.before.join('') === linked.before.join('')
       const past = this.run.cube?.start === linked.start ? this.run.cube : same ? cube : undefined
-      const reached = past?.before.join('') === linked.before.join('') ? past.reached : undefined
+      const reached = past?.before.join('') === linked.before.join('') && past.startHold === linked.startHold ? past.reached : undefined
       // An address someone typed says what the cube is like. Only our own
       // pages, with a state from navigation.ts, can have undone turns.
       const ours = mine && (window.history.state?.buddy || address(cube) === path) ? cube : undefined
@@ -137,6 +138,7 @@ export class Learn {
     if (cube.step === 'yellow' && now(engine, cube) !== solved)
       return new TurnOver(
         cube,
+        firstHold(engine, cube),
         (changes) => this.change(changes),
         () => go(made),
       )
@@ -150,7 +152,6 @@ export class Learn {
     const result = cube.step === 'layers' || yellow || edges || corners
     const twisting = cube.step.endsWith('twist-corners')
     const first = twisting && here.corners && active
-    const over = 'U' + here.hold[1]
     const skippedCorners = here.edges && !active && twisting
     const ended = !cross && !!finished && stepOf(finished) === cube.step
     const back = () => {
@@ -158,8 +159,9 @@ export class Learn {
         this.cube = cube.previous
         this.change({})
       } else if (first && finding) {
-        if (hold === here.hold) this.change({ step: 'yellow-corners' })
-        else this.change({ hold: hold === over ? here.hold : over })
+        if (!made.length) this.change({ step: 'yellow', hold: 'UF' })
+        else if (hold === here.hold) this.change({ step: 'yellow-corners' })
+        else this.change({ hold: here.hold })
       } else if (here.edges && (corners || cube.step === 'find-yellow-corners')) this.change({ step: 'yellow-edges' })
       else if (here.yellow && (edges || skippedCorners || (cube.step.endsWith('yellow-edges') && (finding || !here.find))))
         this.change({ step: 'yellow-cross' })
@@ -172,8 +174,7 @@ export class Learn {
     }
     const { hold } = cube
     if (first && finding && hold !== first.plan.hold) {
-      const target = hold === here.hold ? over : first.plan.hold
-      return new Regrasp({ ...first.plan, hold: target }, here.at, hold, {
+      return new Regrasp(first.plan, here.at, hold, {
         done: hold => this.change({ hold, grip: hold }),
         back,
       })
@@ -183,7 +184,9 @@ export class Learn {
         done: (hold) => this.change({ hold, grip: hold }),
         back,
       })
-    const old = !twisting && !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
+    // The first hold came straight from the scan, not from another front.
+    const straight = !made.length && !cube.previous
+    const old = !straight && !twisting && !result && !cross && !finding && !ended && !undo && active && !active.step && !active.half ? here.hold : hold
     const scene = lessonScene(here, ended, cube.step)
     if (finding && active) scene.preview = preview(active, hold)
     return new PlaceEdge(scene, hold, {
@@ -321,16 +324,19 @@ export class Learn {
     this.forward = true
     const lesson = this.correction ?? this.lesson
     this.automaticAt = performance.now()
-    this.yellowVerified = !!confirm && lesson instanceof TurnOver && cube.hold !== crossHold
+    this.yellowVerified = !!confirm && lesson instanceof TurnOver && !lesson.held
     if (state) {
       if (this.correction && state === now(this.engine, { ...cube, made: cube.real! })) return this.cb.redraw()
       if (state === now(this.engine, cube)) return this.change({ real: cube.made })
-      const hold = cube.hold.startsWith('D') ? cube.hold : crossHold
       const fresh: Cube = {
         start: state, before: [], made: [], real: [], step: '', palette: cube.palette,
-        startHold: hold, hold, grip: cube.grip,
+        hold: cube.hold, grip: cube.grip,
         previous: { ...cube, previous: undefined },
       }
+      // Go on from the yellow-up hold in their hands, or turn it over once.
+      const held = cube.hold.startsWith('D')
+      fresh.startHold = held ? cube.hold : opening(this.engine, fresh).startHold ?? crossHold
+      if (!held) fresh.hold = firstHold(this.engine, fresh)
       fresh.step = nextStep(history(this.engine, fresh).at(-1)!)
       this.run = latest = {}
       this.cube = fresh
@@ -342,8 +348,8 @@ export class Learn {
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
     } else if (confirm) {
       if (lesson instanceof Regrasp) lesson.action('grasp-done')
-      if (lesson instanceof TurnOver && cube.hold === crossHold && this.live?.wrongHold) return this.cb.redraw()
-      if (lesson instanceof TurnOver) lesson.action(cube.hold === crossHold ? 'hold-next' : 'hold-done')
+      if (lesson instanceof TurnOver && lesson.held && this.live?.wrongHold) return this.cb.redraw()
+      if (lesson instanceof TurnOver) lesson.action(lesson.held ? 'hold-next' : 'hold-done')
       if (lesson instanceof PlaceEdge) {
         const target = lesson.scene.preview?.target
         if (target) this.change({ hold: target, grip: target, step: cube.step.slice(5) })
@@ -393,7 +399,7 @@ export class Learn {
     this.forward = ['edge-did', 'edge-next', 'grasp-done', 'hold-next'].includes(action)
     this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
     if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
-    if (action === 'hold-done') this.live?.confirm(crossHold)
+    if (action === 'hold-done' && this.lesson instanceof TurnOver) this.live?.confirm(this.lesson.target)
     if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
 
     if (action === 'scan' || action === 'manual') {
@@ -433,7 +439,7 @@ export class Learn {
       usePalette()
       const done = lesson instanceof PlaceEdge && lesson.scene.solved
       const placed = lesson instanceof PlaceEdge ? lesson.scene.next && !lesson.scene.preview
-        : lesson instanceof TurnOver && hold === crossHold && this.yellowVerified
+        : lesson instanceof TurnOver && lesson.held && this.yellowVerified
       if (placed) this.pass()
       keepLive('learn', this.cube.start)
       // The camera isn't needed at the end, except to look for another cube.
@@ -484,10 +490,10 @@ export class Learn {
           screen.phase = 'grasp'
           screen.target = lesson.plan.hold
         } else if (lesson instanceof TurnOver) {
-          if (hold === crossHold && this.yellowVerified) screen.phase = 'placed'
+          if (lesson.held && this.yellowVerified) screen.phase = 'placed'
           else {
             screen.phase = 'yellow'
-            screen.target = crossHold
+            screen.target = lesson.target
           }
         }
         const stage = main.querySelector('.stage')!

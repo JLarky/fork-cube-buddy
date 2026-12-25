@@ -395,7 +395,8 @@ function core() {
 // A ribbon around the moving layer with a contrasting keyline. Local +Y
 // follows the turn axis, +Z is the point on the arc nearest the viewer.
 // `heads` is for the arrow that counts quarter turns, with a bolder edge.
-function arrow(whole = false, heads = 0) {
+// `flat` is for an axis that points at us: a ribbon would show only its edge.
+function arrow(whole = false, heads = 0, flat = false) {
   const double = heads === 2
   const group = new T.Group()
   // Around one layer, or a longer and wider band around the entire cube.
@@ -412,7 +413,8 @@ function arrow(whole = false, heads = 0) {
       const x = Math.sin(t) * radius,
         z = Math.cos(t) * radius
       const i = vertices.length / 3
-      vertices.push(x, height - width, z, x, height + width, z)
+      if (flat) for (const r of [1 + width / radius, 1 - width / radius]) vertices.push(x * r * 0.75, 0, z * r * 0.75)
+      else vertices.push(x, height - width, z, x, height + width, z)
       if (i && joined) indices.push(i - 2, i, i + 1, i - 2, i + 1, i - 1)
     }
     const pad = outline ? (heads && !whole ? 0.055 : 0.04) : 0
@@ -512,12 +514,15 @@ function held(orientation: string, view = 'F') {
 
 // The way the big cube turns over between two holds, halfway through.
 export function halfway(from: string, to: string) {
-  const start = held(from)
-  return start.clone().slerp(held(to), 0.5).multiply(start.invert())
+  const start = held(from), end = held(to)
+  const [turn, second] = wholeTurns(start, end)
+  if (turn && !second) return new T.Quaternion().setFromAxisAngle(turn.axis, (turn.quarters * Math.PI) / 4)
+  return start.clone().slerp(end, 0.5).multiply(start.invert())
 }
 
 // The turns of the whole cube from one hold to another, as we look at it: one
-// around an axis of the cube, or two, first the top and then the front.
+// around an axis of the cube, one that turns it over and brings a side to the
+// front at once, or two, first the top and then the front.
 function wholeTurns(from: T.Quaternion, to: T.Quaternion) {
   const turn = to.clone().multiply(from.clone().invert())
   const some = (axes: string) => [...axes].flatMap((f) => [1, 2].map((quarters) => ({ axis: normal[f], quarters })))
@@ -526,6 +531,8 @@ function wholeTurns(from: T.Quaternion, to: T.Quaternion) {
   const same = (q: T.Quaternion) => q.angleTo(turn) < 0.01
   const one = some('RLUDFB').find((a) => same(by(a)))
   if (one) return [one]
+  const over = [normal.R, normal.L].map(side => ({ axis: normal.F.clone().add(side).normalize(), quarters: 2 })).find(a => same(by(a)))
+  if (over) return [over]
   return some('RLFB')
     .flatMap((a) => some('UD').map((b) => [a, b]))
     .filter(([a, b]) => same(by(b).multiply(by(a))))
@@ -660,7 +667,7 @@ export class Cube {
   private double = arrow(false, 2)
   private guide = this.plain
   private room = 1 // a canvas wider than its place, so that no arrow is cut off
-  private wholes = [arrow(true, 1), arrow(true, 2)] // a quarter turn, a half turn
+  private wholes = [arrow(true, 1), arrow(true, 2), arrow(true, 2, true)] // a quarter turn, a half turn, one around our line of sight
   private whole = this.wholes[0]
   private air = new T.Group() // turns with the camera, not with the cube
   private carried?: { from: T.Quaternion; turns: ReturnType<typeof wholeTurns> } // how the whole cube turns
@@ -970,9 +977,13 @@ export class Cube {
 
   // The arrow for turning the whole cube. It stays put while the cube turns.
   private aimWhole({ axis, quarters }: { axis: T.Vector3; quarters: number }) {
-    this.whole = this.wholes[quarters - 1]
-    const near = normal.F.clone()
-      .applyQuaternion(this.air.quaternion.clone().invert())
+    const eye = normal.F.clone().applyQuaternion(this.air.quaternion.clone().invert())
+    const flat = quarters === 2 && Math.abs(eye.dot(axis)) > 0.8
+    this.whole = this.wholes[flat ? 2 : quarters - 1]
+    // Around two sides at once, the cube's corners swing out past the arrow.
+    const diagonal = Math.max(...axis.toArray().map(Math.abs)) < 0.9
+    for (const part of this.whole.children as T.Mesh<T.BufferGeometry, T.Material>[]) part.material.depthTest = !diagonal
+    const near = (flat ? normal.U.clone() : eye)
       .projectOnPlane(axis)
       .normalize()
     this.whole.setRotationFromMatrix(new T.Matrix4().makeBasis(axis.clone().cross(near), axis, near))

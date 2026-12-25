@@ -131,9 +131,8 @@ export class Regrasp {
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
     if (this.plan.center === 'twist-corners') {
       const flip = this.from[0] === 'D'
-      const title = flip ? 'Turn the cube over so white is on top' : `Turn the whole cube so ${color(hold[1])} is in front`
-      const hint = flip ? `Keep ${color(hold[1])} in front. Yellow goes underneath.`
-        : `${way} Keep white on top. Bring the twisted corner to the bottom right at the front.`
+      const title = flip ? `Turn the cube over so white is on top and ${color(hold[1])} is in front` : `Turn the whole cube so ${color(hold[1])} is in front`
+      const hint = `${flip ? 'Yellow goes underneath.' : way + ' Keep white on top.'} The twisted corner comes to the bottom right at the front.`
       return `<h2>${title}</h2><p>${hint}</p>${above}${cubes(true, false, true, false, false, true)}
         ${dock(next('grasp-done', ready()))}`
     }
@@ -163,44 +162,47 @@ export class Regrasp {
 }
 
 // Turn the whole cube over, so the cross is built around white on the
-// bottom: first how, then the result.
+// bottom: first how, then the result. The front is the one that the first
+// turns need.
 export class TurnOver {
-
   constructor(
     private cube: Cube,
+    readonly target: string,
     private change: (changes: Partial<Cube>) => void,
     private leave: () => void,
   ) {}
   get back() {
     return this.held ? 'hold-back' : 'learn'
   }
-  private get held() {
-    return this.cube.hold === crossHold
+  get held() {
+    return this.cube.hold === this.target
   }
 
   action(action: string) {
     if (action === 'hold-next') this.leave()
-    if (action === 'hold-done') this.change({ hold: crossHold, grip: crossHold })
+    if (action === 'hold-done') this.change({ hold: this.target, grip: this.target })
     if (action === 'hold-back') this.change({ hold: 'UF' })
   }
 
   render(above: string) {
     const stage = `${above}<div class="stage"><div id="model"></div></div>`
+    const front = this.target[1], name = color(front)
     if (this.held)
-      return `<h2>Yellow on top, green in front</h2>
+      return `<h2>Yellow on top, ${name} in front</h2>
         <p>Great, this is how you’ll hold it for the next part.</p>
         ${stage}${dock(next('hold-next', ready()))}`
-    return `<h2>Turn your whole cube so yellow is on top</h2>
-      <p>An edge has two colors. The center is the fixed middle sticker. Keep green facing you and turn no layers.</p>
+    const now = { F: `Keep ${name} facing you`, B: `Now ${name} is at the back`, R: `Now ${name} is on the right`, L: `Now ${name} is on the left` }[placeOf(this.cube.hold, front)]
+    return `<h2>Turn your whole cube so yellow is on top and ${name} is in front</h2>
+      <p>An edge has two colors. The center is the fixed middle sticker. ${now}${front === 'F' ? ' and turn' : '. Turn'} no layers.</p>
       ${stage}
       ${dock(next('hold-done', ready()))}`
   }
   options(): CubeOptions {
     return {
-      orientation: crossHold,
+      orientation: this.target,
       carry: this.held ? undefined : this.cube.hold,
       steady: true,
-      marks: [{ piece: 'D' }],
+      marks: [{ piece: 'D' }, { piece: this.target[1] }],
       only: [...pieces, ...centers],
     }
   }
