@@ -1343,10 +1343,14 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (section instanceof Learn || section instanceof BigLearn || section instanceof BigStart) {
-    // Every screen has one way forward. The camera or review pages don't.
+    // In the editor the arrows on a color or a square aren't meant for the page.
+    if (target.closest('.board, .palette, .paint-tools .tool')) return
+    // Every screen has one way forward. The scanner takes a picture, unless
+    // it has seen enough to go on.
     const button = main.querySelector<HTMLButtonElement>(
-      e.key === 'ArrowLeft' ? '.learn > .back, .hero > .back' : '.learn .primary, .hero .primary',
-    )
+      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : '[data-action=review-scan]',
+    ) ?? (e.key === 'ArrowLeft' ? null : main.querySelector<HTMLButtonElement>(
+      '[data-action=take], :is(.learn, .hero, .work) .primary:not(:disabled)'))
     if (!button) return
     e.preventDefault()
     if (!e.repeat) button.click()
@@ -1396,6 +1400,12 @@ document.addEventListener('change', (e) => {
     render()
   }
 })
+// Painting with the keyboard draws the squares anew. Stay on the same one, or
+// the next Space would leave the page.
+function refocus(e: MouseEvent, action: string) {
+  if (e.detail || !/^(big-cell|big-paint|square|paint-[URFDLB]|fill|roll|undo)/.test(action)) return
+  main.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus()
+}
 document.addEventListener('click', (e) => {
   const control = (e.target as Element).closest<HTMLElement>('[data-action]')
   const action = control?.dataset.action
@@ -1421,7 +1431,10 @@ document.addEventListener('click', (e) => {
     setup = learnBig(bigSize()!, false, () => openLesson(lesson))
     return render()
   }
-  if (section) return section.action(action)
+  if (section) {
+    section.action(action)
+    return refocus(e, action)
+  }
   if (pllSetup && (action === 'pll-practice' || action === 'pll-cancel'))
     return returnToSpeed(action === 'pll-practice')
   if (action === 'stop-search') {
@@ -1438,7 +1451,10 @@ document.addEventListener('click', (e) => {
     else if (action.startsWith('pattern-')) return pickPattern(action.slice(8))
     return render()
   }
-  if (setup instanceof BigSetup) return setup.action(action)
+  if (setup instanceof BigSetup) {
+    setup.action(action)
+    return refocus(e, action)
+  }
   if (action === 'scan' || action === 'manual' || action === 'check') return openSetup(action)
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
