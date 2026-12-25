@@ -1,10 +1,10 @@
 import type { CubeOptions } from '../cube'
 import { didIt, dock, turnedBack } from '../turn-view'
 import { btn, colorName, next } from '../ui'
-import { byCenter, local, placeOf, sides } from './method'
+import { byCenter, local, placeOf, sides, turn } from './method'
 import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
 import { frontCorners } from './last'
-import { expected, type Here } from './track'
+import { expected, wanted, type Here } from './track'
 
 // Which layer and which way, as the learner sees it.
 const words: Record<string, [layer: string, way: string, back: string]> = {
@@ -36,6 +36,8 @@ type Scene = {
   move?: string // in this hold
   centerMove?: string
   nextMoves?: string[] // by center, within this plan only
+  halves?: string[] // either half of the last of those, if it is a half turn
+  middle?: { hold: string; move: string } // turn only the middle layer back, seen from this hold
   edge?: string // outlined, with its center
   placed?: string[] // edges whose centers keep their colors, too
   next?: boolean
@@ -48,6 +50,12 @@ const crossDone: Scene = {
   text: 'All four edges match their centers.',
   placed: sides.map((c) => 'U' + c),
 }
+
+const opposite: Record<string, string> = { U: 'D', D: 'U', R: 'L', L: 'R', F: 'B', B: 'F' }
+const back = (move: string) => move.endsWith('2') ? move : move.endsWith("'") ? move[0] : move + "'"
+// The middle layer next to a side, turned the way that side turns.
+const slice = (move: string) => 'LDF'.includes(move[0]) ? 'MES'['LDF'.indexOf(move[0])] + move.slice(1)
+  : 'MES'['RUB'.indexOf(move[0])] + back('_' + move.slice(1)).slice(1)
 
 function where(hold: string, location: string) {
   const faces = [...location].map(f => placeOf(hold, f))
@@ -63,7 +71,21 @@ export function lessonScene({ undo, active, finished, hold, at }: Here, ended: b
   if (undo) {
     const move = local(hold, undo.move)
     const pair = active?.plan.part === 'last' ? yellow : active?.plan.part === 'pair' ? pairViews(at, active.plan.center) : undefined
-    return { undo: true, pair, move, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
+    const next = wanted({ undo } as Here)
+    const live = {
+      undo: true, pair, move, centerMove: undo.move, nextMoves: next ? [next] : [],
+      halves: next?.endsWith('2') ? [next[0], next[0] + "'"] : [],
+    }
+    // Two layers turned together look like a turn of the opposite side. The
+    // middle one took the centers along, so the cube is held differently now.
+    const made = back(undo.move), { plan, step } = undo.resume.active ?? {}
+    const wide = plan?.part === 'last' && plan.steps[step!].letter.startsWith('f')
+    if (next && !wide && opposite[next[0]] + next.slice(1) === made) return {
+      ...live, middle: { hold: [...hold].map(f => turn(next[0] + f, back(next))[1]).join(''), move: slice(made) },
+      title: 'Turn only the middle layer back',
+      text: `You turned two layers together. Only the ${words[placeOf(hold, next[0])][0]} should turn.`,
+    }
+    return { ...live, title: say(move) + letter(move), text: 'That was a different turn. Turn it back, and we go on.' }
   }
   if (screen === 'layers') return {
     title: 'The first two layers are done!', text: 'Next: the yellow cross on top.', next: true, pair: {},
@@ -208,14 +230,15 @@ export class PlaceEdge {
   constructor(
     readonly scene: Scene,
     private hold: string,
-    private act: { did: (move: string) => void; back: () => void; next: () => void },
+    private act: { did: (...moves: string[]) => void; back: () => void; next: () => void },
   ) {}
 
   action(action: string) {
     const { move, centerMove } = this.scene
     if (action === 'edge-back') this.act.back()
     if (action === 'edge-next') this.act.next()
-    if (action === 'edge-did' && move) this.act.did(centerMove ?? byCenter(this.hold, move))
+    if (action === 'edge-did' && this.scene.middle) this.act.did(centerMove!, ...this.scene.nextMoves!)
+    else if (action === 'edge-did' && move) this.act.did(centerMove ?? byCenter(this.hold, move))
   }
 
   render(above: string, live = false) {
@@ -231,7 +254,7 @@ export class PlaceEdge {
       ${move ? dock(next('edge-did', this.scene.undo ? turnedBack() : didIt())) : more ? dock(next('edge-next')) : ''}`
   }
   options(live = false): CubeOptions {
-    const { edge, placed = [] } = this.scene
+    const { edge, placed = [], middle } = this.scene
     const preview = live ? this.scene.preview : undefined
     const move = preview && !preview.target
       ? preview.wide ? 'f' : local(this.hold, preview.move)
@@ -239,7 +262,8 @@ export class PlaceEdge {
     return {
       steady: true,
       ...(preview?.target && { orientation: preview.target, carry: this.hold }),
-      move: move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
+      ...(middle && { orientation: middle.hold }),
+      move: middle ? middle.move : move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
       reverseHalf: move === 'L2',
       twice: move === 'U2', // the top goes step by step, until it fits
       ...smallViews(),

@@ -87,6 +87,17 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
   return path
 }
 
+// The turn that the plan still wants once the wrong one is undone.
+export const wanted = ({ undo }: Here) => undo?.resume.active && expected(undo.resume.active)
+
+// Undoing a wrong turn and going on at once leaves no trace of the wrong turn.
+export function addTurns(engine: Engine, cube: Cube, moves: string[]) {
+  const path = history(engine, cube)
+  if (moves.length < 2 || moves[0] !== path.at(-1)!.undo?.move) return [...cube.made, ...moves]
+  const right = path.length - 1 - [...path].reverse().findIndex(h => !h.undo)
+  return [...cube.made.slice(0, right), ...moves.slice(1)]
+}
+
 export function history(engine: Engine, cube: Cube) {
   const state = now(engine, { ...cube, made: [] })
   const start = Object.fromEntries(sides.map((c) => [c, pieceLocation(state, 'U' + c)]))

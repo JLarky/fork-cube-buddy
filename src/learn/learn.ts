@@ -16,7 +16,7 @@ import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
-import { firstHold, history, turnHold } from './track'
+import { addTurns, firstHold, history, turnHold } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -190,7 +190,7 @@ export class Learn {
     const scene = lessonScene(here, ended, cube.step)
     if (finding && active) scene.preview = preview(active, hold)
     return new PlaceEdge(scene, hold, {
-      did: (move) => go([...made, move], cube.step, true),
+      did: (...moves) => go(addTurns(engine, cube, moves), cube.step, true),
       back: () => (old === hold ? back() : this.change({ hold: old })),
       next: () => {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
@@ -343,7 +343,7 @@ export class Learn {
       this.change({}, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge) {
       if (this.correction) return this.correct(moves[0])
-      const made = [...cube.made, ...moves]
+      const made = addTurns(this.engine, cube, moves)
       const hold = lesson.scene.preview?.target ?? cube.hold
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
     } else if (confirm) {
@@ -473,10 +473,12 @@ export class Learn {
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
-            if (lesson.scene.centerMove && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
+            if (lesson.scene.centerMove && !lesson.scene.undo && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
             if (lesson.scene.move.startsWith('f')) screen.wideTurn = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMoves = lesson.scene.nextMoves
+            screen.halves = lesson.scene.halves
+            screen.hold = lesson.scene.middle?.hold ?? hold
           } else if (lesson.scene.preview) {
             const { target, move, rest, wide } = lesson.scene.preview
             screen.phase = 'turn'
