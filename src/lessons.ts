@@ -6,6 +6,7 @@ import type { Drill } from './practice'
 import { findPattern } from './patterns'
 import { pieceLocation } from './cube'
 import { coaching, type Beat } from './coach'
+import { local as inHold } from './learn/method'
 
 export type Turn = {
   step: number
@@ -27,8 +28,11 @@ export type Progress = {
   lessons?: Lesson[]
   choosing?: boolean
   // `shuffle` leads to a mixed cube, not a solved one. Otherwise a big cube's route turns it into a 3x3 first: that takes `split` turns.
-  route?: { moves: string; target: string; pattern?: string; optimal?: boolean; split?: number; shuffle?: boolean }
+  route?: { moves: string; target: string; optimal?: boolean; split?: number } & Kind
 }
+// `learn` says that Learn v2 started this shuffle: the page to go back to, or '' for a lesson with the first cube.
+// `hold` is how they already hold the 3x3 then, the centers on top and in front.
+export type Kind = { pattern?: string; shuffle?: boolean; learn?: string; hold?: string }
 export const isBig = (state: string) => state.length > 54
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress
@@ -66,7 +70,7 @@ export function plan(engine: Engine, progress: Progress) {
       ? (engine.guided(timeline[start], goal, piece, moves) ?? undefined)
       : undefined
     group.forEach((move, i) => {
-      const local = localMove(move, trick)
+      const local = route?.hold ? (inHold(route.hold, move) as Move) : localMove(move, trick)
       turns.push({
         step: i + 1,
         total: group.length,

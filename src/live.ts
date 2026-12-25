@@ -29,6 +29,7 @@ export class Live {
   private feedback = ''
   private failed = false
   private holding?: string // the cube on the “Hold it like this” screen
+  private pose = 'UF'
   private since = 0
   private seen = 0
 
@@ -80,17 +81,18 @@ export class Live {
   }
 
   // Wait for the cube, held as in the picture.
-  hold({ progress: { index, palette }, timeline }: ReturnType<typeof plan>) {
+  hold({ progress: { index, palette, route }, timeline }: ReturnType<typeof plan>) {
     if (this.failed || this.holding === timeline[index]) return
     this.watch()
     this.holding = timeline[index]
+    this.pose = route?.hold ?? 'UF'
     this.since = 0
     this.matcher = new LiveMatcher(this.engine, this.holding, palette)
   }
 
   private grip(detections: Detection[], at: number) {
     const { move } = this.matcher!.read(detections)
-    const [top, front] = [...'UF'].map((f) => this.matcher!.views.find((v) => v.face === f)?.points[4])
+    const [top, front] = [...this.pose].map((f) => this.matcher!.views.find((v) => v.face === f)?.points[4])
     const right = move === '' && top && front && front[1] - top[1] > Math.abs(front[0] - top[0])
     if (!right) {
       if (at - this.seen > 400) this.since = 0
@@ -179,7 +181,7 @@ export class Live {
     if (this.failed)
       return t('No camera. You can still play by hand.', 'Keine Kamera. Du kannst trotzdem weitermachen.')
     if (this.holding) {
-      const [top, front] = [colorName('U'), colorName('F')]
+      const [top, front] = [...this.pose].map(colorName)
       return t(`Show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`, `Zeig ${top} oben und ${front} vorne.`)
     }
     if (!this.gate) return t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.')

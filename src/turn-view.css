@@ -101,3 +101,8 @@ body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-
 .solve .ways .btn { min-height:54px; font-size:17px; padding:0 16px }
 @media (max-width:760px) { .solve:has(.ways) .lesson-copy { min-height:200px } }
 @media (max-width:760px) { .work.solve:has(.dock):has(.split > .live-panel) .lesson-copy { min-height:270px } }
+/* After a shuffle from Learn v2 the longer name is on the main button. */
+@media (max-width:480px) {
+  .dock [data-action=learn-mixed] { font-size:15px; padding:0 6px; gap:6px; white-space:nowrap }
+  .solve .ways:has([data-action=fast]) .btn { font-size:15px; padding:0 12px; white-space:nowrap }
+}

@@ -65,9 +65,10 @@ export function mixBig(state: string, n: 5 | 7, turns?: number | null): Mix {
 // until then no button is the main one. Null means we couldn't find out.
 // The last way to solve the cube is the main one. When only the grade is to come,
 // the buttons are settled: the one that Space presses must not change by itself.
-export function mixCard(mix: Mix | null | undefined, solve: [action: string, label: string][], note = '') {
+// With `keep`, only a solved cube has to be shuffled, and that we know at once.
+export function mixCard(mix: Mix | null | undefined, solve: [action: string, label: string][], note = '', keep = false) {
   const shuffle = !solve.length || (!!mix?.grade && mix.grade !== 'well')
-  const main = mix === undefined ? '' : shuffle ? 'shuffle' : solve.at(-1)![0]
+  const main = keep ? (mix?.grade === 'solved' ? 'shuffle' : solve.at(-1)![0]) : mix === undefined ? '' : shuffle ? 'shuffle' : solve.at(-1)![0]
   const ways = [...solve, ['shuffle', t('Shuffle it', 'Mischen')]]
   const grade = mix?.grade ? label(mix.grade) : mix === null ? t('I can’t tell', 'Weiß ich nicht') : '…'
   const question = `<span>${t('How mixed is it?', 'Wie gut ist er gemischt?')}</span> <strong aria-live="polite">${grade}</strong>`

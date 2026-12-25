@@ -84,7 +84,7 @@ export class Setup {
     },
     private preferFast = false,
     private pll?: string,
-    private use?: string, // the only thing to do with the cube, instead of solving it
+    private use?: string, // what to do with the cube, instead of solving it
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (source === 'manual') this.live = { on: false }
@@ -425,7 +425,7 @@ export class Setup {
     const { state } = this
     const card = () => {
       const { turns } = this.solution!
-      return mixCard(turns === null ? null : mix3(turns), solve)
+      return mixCard(turns === null ? null : mix3(turns), solve, '', !!this.use)
     }
     if (state === solved) this.solution = { state, turns: 0 }
     if (this.solution?.state === state) return card()
@@ -435,7 +435,7 @@ export class Setup {
       const place = document.querySelector('.mix-card')
       if (place) place.outerHTML = card()
     })
-    return mixCard(undefined, solve)
+    return mixCard(undefined, solve, '', !!this.use)
   }
   private review() {
     this.stopSearch()
@@ -489,7 +489,7 @@ export class Setup {
       )
     }
     const picking = this.source === 'patterns-scan'
-    const alternatives = valid && !this.check && !picking && !this.pll && !this.use
+    const alternatives = valid && !this.check && !picking && !this.pll
     const fast = (this.preferFast || this.pll) && !this.check
     const quick = this.pll
       ? t(`Set up ${this.pll}`, `${this.pll} aufbauen`)
@@ -500,14 +500,14 @@ export class Setup {
       : fast
         ? next('fast', quick, !valid)
         : next(this.check || this.use ? 'accept' : 'solve', this.use ?? result?.action ?? teach, !valid)
-    const solves: [string, string][] = [['solve', teach], ['fast', quick]]
+    const solves: [string, string][] = this.use ? [['accept', this.use]] : [['solve', teach], ['fast', quick]]
     const card = alternatives ? this.mixCard(fast ? solves : solves.reverse()) : ''
     $('main').innerHTML =
       `<section class="work review">${back('review-back')}${this.beforeRandom ? randomize() : ''}<h2>${title}</h2>
       <p>${hint}</p>${fix ? btn('rotate', t('Rotate picture', 'Bild drehen'), 'RotateCcw') : ''}${card}<div class="row counts">${counts.map(([c, n]) => `<b>${dot(c)} ${n}/9</b>`).join('')}</div>
       <div class="faces">${[...order].map((f) => `<button data-action="edit-${f}" aria-label="${colorName(f)}">${grid(side(this.state, f))}<span>${colorName(f)} ${icon('Pencil', 15)}</span></button>`).join('')}</div>
       ${card ? '' : `<div class="row">${primary}</div>`}
-      <div class="row extras">${alternatives ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
+      <div class="row extras">${alternatives && !this.use ? btn('patterns', t('Patterns', 'Muster'), 'Puzzle', 'link') : ''}${btn(picking ? 'patterns-scan' : this.check ? 'check' : 'scan', t('Scan again', 'Neu scannen'), 'ScanLine', 'link')}</div></section>`
     this.cb.speak(cues)
   }
   action(a: string) {
