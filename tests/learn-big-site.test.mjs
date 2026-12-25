@@ -31,6 +31,7 @@ after(async () => {
   assert.deepEqual(errors, [])
 })
 
+const turnsLayers = move => move[1] === 'w' ? 2 : Number(move[0]) || 1
 // Where the lesson ends: with all centers, or on a 7×7 with white.
 const end = n => n === 5 ? 'centers' : 'done'
 
@@ -60,14 +61,21 @@ for (const n of [5, 7]) {
       await press('Space')
       // page.url() can lag behind the page.
       assert.equal(await page.evaluate(() => location.hash), prefix + i)
-      const { goal, center, target } = plan.steps[i]
+      const { goal, center, target, slide } = plan.steps[i]
       const words = () => page.locator('.white-line .words').innerText()
       if (goal === 'grip') assert.match(await page.locator('main h2').innerText(), /whole cube/)
       else if (goal === 'find') {
         assert.match(await page.locator('main h2').innerText(), /^Find the /)
         assert.match(await page.locator('.white-line small').first().innerText(), /^Next: /)
+      } else if (slide) {
+        // One slide, two screens with the same title.
+        assert.match(await page.locator('main h2').innerText(), /^Slide (this piece|these pieces) (to the (left|right)|halfway around)$/)
+        const [, layers, way] = (await words()).match(/^Turn the top (?:(\w+) )?layers? (back|to the left|to the right|halfway around): /)
+        assert.equal(way === 'back', slide === 2)
+        assert.equal([undefined, 'two', 'three', 'four', 'five', 'six'].indexOf(layers), turnsLayers(move) - 1)
+        assert.equal((await words()).includes('stays in your hand'), i === plan.steps.findIndex(s => s.slide))
       } else if (['over', 'turn', 'back'].includes(goal)) {
-        assert.match(await words(), /^One trick, (three|five) turns: /)
+        assert.match(await words(), /^One trick, three turns: /)
         assert.equal(await page.locator('.words [aria-current]').innerText(), move.replace("'", '′'))
       } else if (center) assert.match(await page.locator('.plan').innerText(), /^(Line|Round) \d of \d$/)
       else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
