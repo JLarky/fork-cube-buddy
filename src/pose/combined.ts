@@ -131,6 +131,8 @@ class Paint {
     return out
   }
 }
+// How many frames a lost cube must match what we remember of its stickers.
+const patience = 24
 const delta = [0, 1, -1, 0, 0]
 const offsets = [
   [0, 0],
@@ -379,7 +381,7 @@ export class Combined {
       const tr = turns.filter((q) =>
         e.centers.every((k, i) => normal[k].clone().applyQuaternion(q).dot(normal[i]) > 0.99),
       )
-      if (this.memory.length && this.misses < 24) {
+      if (this.memory.length && this.misses < patience) {
         // Resolve an unseen roll with memorized sticker identities.
         const candidates = tr
           .map((r) => {
@@ -544,7 +546,15 @@ export class Combined {
       )
         pose = undefined
     }
-    if (!pose) pose = this.start(frame, grid)
+    if (!pose) {
+      pose = this.start(frame, grid)
+      // Found again only without our memory of the stickers: turns have made
+      // it wrong. Keeping it would drop the cube again in the next frame.
+      if (pose && this.misses >= patience) {
+        this.memory = []
+        this.votes = []
+      }
+    }
 
     this.misses = pose ? 0 : this.misses + 1
     this.prior = dt < 400 ? last : undefined
