@@ -12,6 +12,9 @@ export const lineTurns = (n: Big) => [...'FRULDB'].flatMap(f =>
 // The color of a side: its fixed middle.
 export const centerOf = (state: string, face: string) => side(state, face)[state.length / 12 | 0]
 
+// The colors on top and in front.
+export const holdOf = (state: string) => centerOf(state, 'U') + centerOf(state, 'F')
+
 // Turning more than half of the layers carries the fixed middles along, and the
 // others stay. For the camera that's the same as turning the others: compare
 // all cubes as if their middles had stayed where they are in `like`.

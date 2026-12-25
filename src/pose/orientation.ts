@@ -94,6 +94,9 @@ const identity = turns.findIndex((q) => Math.abs(q.w) > 0.99)
 // The lesson may not have seen the learner's last turns yet.
 const single = [...faces].flatMap((f) => [f, f + "'", f + '2'])
 const double = single.flatMap((a) => single.filter((b) => b[0] !== a[0]).map((b) => a + ' ' + b))
+// On a big cube they are often wide ones. More than half of the layers is like
+// turning the others and the whole cube.
+const wideTurns = (n: number) => ['', 'w', ...(n > 6 ? ['3'] : [])].flatMap((k) => single.map((m) => (k === '3' ? '3' : '') + m[0] + (k ? 'w' : '') + m.slice(1)))
 const wait = 900
 const penalties = [0, 0.04, 0.09]
 
@@ -192,8 +195,8 @@ export class Orientation {
     const add = (state: string, behind: number) =>
       this.patterns.push({ state, colors: [...state].map((c) => faces.indexOf(c)), behind })
     add(state, 0)
-    for (const moves of single) add(turn(moves) ?? state, 1)
-    for (const moves of double) add(turn(moves) ?? state, 2)
+    for (const moves of n === 3 ? single : wideTurns(n)) add(turn(moves) ?? state, 1)
+    if (n === 3) for (const moves of double) add(turn(moves) ?? state, 2)
   }
 
   // Without a known state, a badly placed grid may still show two neighboring

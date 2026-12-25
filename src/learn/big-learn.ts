@@ -1,4 +1,4 @@
-import type { CubeOptions } from '../cube'
+import { halfway, type CubeOptions } from '../cube'
 import { faces, side, type Engine, type RGB } from '../engine'
 import { instruction } from '../lessons'
 import type { Move, LayerMove } from '../lines'
@@ -10,7 +10,7 @@ import type { BigScreen } from './big-follow'
 import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { BigLive } from './big-live'
-import { centerOf } from './big-visibility'
+import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { centers, type CenterPlan } from './centers'
 import type { WhiteStep } from './white-center'
@@ -274,7 +274,11 @@ export class BigLearn {
       state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping || done ? undefined : ahead,
     } }
-    this.live?.show($('.white-line .cubes'), this.screen.screen, this.page)
+    if (this.live) {
+      const cubes = $('.white-line .cubes')
+      this.live.show(cubes, this.screen.screen, this.page)
+      this.live.showHands(cubes, isGrip(waiting) ? halfway(holdOf(states[wait]), holdOf(aimed)) : undefined)
+    }
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : (center ?? white)!.target
