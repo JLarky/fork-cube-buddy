@@ -4,6 +4,8 @@ import { scanBig, Zoom, type Area, type Seen } from './locate'
 export const size = 360
 export const liveSize = 480
 const maxLiveAge = 300
+const large = { width: { ideal: 1920 }, height: { ideal: 1440 } }
+const compact = { width: { ideal: 960 }, height: { ideal: 720 } }
 const canvas = document.createElement('canvas')
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
 const sizeOf = (image: HTMLVideoElement | ImageBitmap) =>
@@ -60,6 +62,12 @@ export function isRear(track?: MediaStreamTrack) {
   return (track?.getSettings().facingMode || cameraFacing(track?.label ?? '', fallback)) === 'environment'
 }
 
+// Milliseconds on the capture clock. Wait includes worker dispatch and return.
+export type ScanTiming = {
+  at: number; crop: number; wait: number; scan: number; age: number
+  dropped?: 'screen' | 'camera'; facingMode: string; width: number; height: number; zoom: boolean
+}
+
 // A 2x2 is read one corner at a time (Corner) instead of whole sides.
 export class Camera<T extends Detection | Corner = Detection> {
   private video = document.createElement('video')
@@ -74,6 +82,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   private latest: T[] = []
   private latestAt = 0
   zoom?: Zoom
+  timing?: (sample: ScanTiming) => void
 
   constructor(
     private preview: (
@@ -93,7 +102,7 @@ export class Camera<T extends Detection | Corner = Detection> {
     // Only film, with sound if there is a microphone. Nothing is read.
     private film = false,
   ) {
-    if (big) this.zoom = new Zoom(big)
+    if (big) this.zoom = new Zoom(big, undefined, !!liveTurn)
     this.video.playsInline = true
     this.video.muted = true
   }
@@ -135,7 +144,10 @@ export class Camera<T extends Detection | Corner = Detection> {
     }
     try {
       const video = device ? { deviceId: { exact: device } } : { facingMode: { ideal: facing } }
-      const sharpest = this.film ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : this.big ? { width: { ideal: 1920 }, height: { ideal: 1440 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }
+      // A 7x7 across a third of a 720px square still has 30px inner tiles.
+      const phone = this.liveTurn && /Android|iPhone|iPad/.test(navigator.userAgent)
+      const sharpest = this.film ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
+        : this.big ? phone ? compact : large : { width: { ideal: 1280 }, height: { ideal: 960 } }
       const open = (audio: boolean) => navigator.mediaDevices.getUserMedia({ video: { ...video, ...sharpest }, audio })
       const stream = await open(this.film).catch((e) => {
         // The microphone is missing or refused: the picture alone will do.
@@ -160,7 +172,7 @@ export class Camera<T extends Detection | Corner = Detection> {
       this.device = localStorage.device = settings.deviceId || device
       this.mirrorKey = `mirror:${this.device || this.facing}`
       this.updateMirror()
-      if (!this.film) this.capture(id, fail)
+      if (!this.film) this.capture(id, fail, sharpest === compact ? track : undefined)
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       if (id === this.request)
         this.devices(
@@ -174,7 +186,8 @@ export class Camera<T extends Detection | Corner = Detection> {
       } else fail()
     }
   }
-  private capture(id: number, fail: () => void) {
+  private capture(id: number, fail: () => void, compactTrack?: MediaStreamTrack) {
+    let distant = 0
     const video = this.video
     const worker = new Worker(new URL('./scan-worker.ts', import.meta.url), { type: 'module' })
     this.worker = worker
@@ -182,19 +195,36 @@ export class Camera<T extends Detection | Corner = Detection> {
     let turn: object | undefined
     let busy = false
     let capturedAt = -Infinity
-    let lastFrame = -1
+    let lastFrame = -1, cropped = 0
+    let transferVideo = live && !!this.big && typeof VideoFrame !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; scan?: number; crop?: number; fallback?: boolean }>) => {
       busy = false
+      if (data.fallback) {
+        transferVideo = false
+        return
+      }
+      cropped += data.crop ?? 0
       // A seek or preview can replace the turn while the worker is busy.
-      if (id !== this.request || turn !== this.liveTurn?.()) return
-      if (live && performance.now() - capturedAt > maxLiveAge) return
+      const dropped = id !== this.request ? 'camera' : turn !== this.liveTurn?.() ? 'screen' : undefined
+      const age = performance.now() - capturedAt, scan = data.scan ?? 0
+      this.timing?.({ at: capturedAt, crop: cropped, wait: Math.max(0, age - cropped - scan), scan, age, dropped,
+        facingMode: this.facing, width: video.videoWidth, height: video.videoHeight, zoom: !!this.zoom?.look.area })
+      if (dropped || live && !this.big && age > maxLiveAge) return
       // Looking near and far in turn, keep a side for Capture a little longer.
       if (data.full.length || !this.zoom || capturedAt - this.latestAt > 400) {
         this.latest = data.full
         this.latestAt = capturedAt
       }
       if (data.seen) this.zoom?.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
+      if (compactTrack && this.zoom) {
+        distant = this.zoom.cube === 'far' ? distant + 1 : 0
+        if (distant >= 3) {
+          // Upgrade once per stream. Reconfiguring repeatedly stalls capture.
+          void compactTrack.applyConstraints?.(large).catch(() => {})
+          compactTrack = undefined
+        }
+      }
       this.preview(data.full, false, capturedAt, data.detail)
     }
     const sample = (frameId = video.currentTime) => {
@@ -208,12 +238,25 @@ export class Camera<T extends Detection | Corner = Detection> {
       try {
         const { corners, big } = this
         const look = this.zoom?.look
+        if (transferVideo) {
+          let source: VideoFrame | undefined
+          try {
+            source = new VideoFrame(video)
+            cropped = performance.now() - capturedAt
+            worker.postMessage({ source, live, big, look }, [source])
+            return
+          } catch {
+            source?.close()
+            transferVideo = false
+          }
+        }
         const frame = crop(video, live && !big, live || corners || big ? liveSize : size, look?.area)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
         const detail = live && !corners && !big ? crop(video, true, liveSize, { x: 0.5, y: 0.5, side: 0.5 }) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
+        cropped = performance.now() - capturedAt
         worker.postMessage({ frame, live, detail, corners, big, look }, transfer)
       } catch {
         fail()

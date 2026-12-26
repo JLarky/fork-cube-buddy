@@ -15,14 +15,14 @@ const words: Record<string, [layer: string, way: string, back: string]> = {
   F: ['front side', 'clockwise', 'counterclockwise'],
   B: ['back side', 'so its top goes to the left side', 'so its top goes to the right side'],
 }
-function say(local: string) {
+export function say(local: string) {
   const [layer, way, back] = words[local[0]]
   if (local === 'L2') return 'Turn the left side up, away from you, halfway around'
   if (local.endsWith('2')) return `Turn the ${layer} halfway around`
   return `Turn the ${layer} ${local.endsWith("'") ? back : way}`
 }
 const notation = (move: string) => move === 'L2' ? "L2'" : move
-const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${notation(local)}">${notation(local)}</button>`
+export const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${notation(local)}">${notation(local)}</button>`
 
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {

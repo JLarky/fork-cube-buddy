@@ -3,18 +3,21 @@
 import { readFile } from 'node:fs/promises'
 import { runnerImport } from 'vite'
 
-const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
+const { BigFollow, Viewpoint } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
 const recording = JSON.parse(await readFile(process.argv[2], 'utf8'))
 const { palette, frames } = recording.log ?? recording
+// As in Live, remember on every screen when each side was last seen.
+const sides = new Map(), viewpoint = new Viewpoint()
 let coach, id, last, differences = 0
 // A recording can start in the middle of a vote.
 for (const frame of [...(recording.earlier?.frames ?? []), ...frames]) {
   if (id !== frame.id) {
     id = frame.id
-    coach = new BigFollow(frame.screen, palette)
+    coach = new BigFollow(frame.screen, palette, sides, viewpoint)
     console.log('Screen', id, frame.screen.phase, frame.screen.hold, frame.screen.move ?? '')
     last = ''
   }
+  if (!frame.busy) while (coach.think(1000));
   const result = coach.read(frame)
   const changed = JSON.stringify(result) !== JSON.stringify(frame.decision)
   if (changed) differences++

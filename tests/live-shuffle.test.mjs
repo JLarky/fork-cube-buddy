@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { camera, faces, see } from './cube-view.mjs'
+import { across } from './live-pictures.mjs'
 import { setupRotation } from './rotation.mjs'
 
 // A short shuffle followed by the camera alone. Real pixels go through the
@@ -70,6 +71,11 @@ for (const n of sizes)
         })
       }, { grids, n, outer })
     }
+    // The first hold, from where the camera sees it.
+    const showAcross = (state) => page.evaluate((d) => {
+      window.picture ??= Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      window.picture.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480), 0, 0)
+    }, across(state, n).toString('base64'))
     const text = (selector) => page.locator(selector).first().innerText()
     const position = async (i) => page.waitForFunction((words) => document.querySelector('.progress + small')?.textContent.trim() === words, `Turn ${i} of ${moves.length}`)
     const held = () => page.locator('.instructions [data-action=play]').waitFor()
@@ -104,9 +110,15 @@ for (const n of sizes)
     await page.locator('.lesson-options [data-action=live]').click()
     await page.waitForFunction(() => document.querySelector('.live-feed video')?.currentTime > 1.2)
     await held()
-    assert.match(await text('.live-status'), /white top and the green front/)
+    assert.match(await text('.live-status'), n === 3 ? /white top and the green front/ : /white on top, green facing you/)
     await shot('hold')
-    await show(start)
+    if (n === 7) {
+      const mirror = page.locator('.live-panel [data-action=mirror]')
+      const was = await mirror.getAttribute('aria-pressed')
+      await mirror.click()
+      assert.notEqual(await mirror.getAttribute('aria-pressed'), was)
+    }
+    await (n === 3 ? show(start) : showAcross(start))
     await position(1)
 
     const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap((s) => {
@@ -123,11 +135,10 @@ for (const n of sizes)
     if (n !== 3) {
       const wrong = turnBig(states[1], moves[1].replace("'", ''))
       await show(wrong)
-      await page.waitForSelector('.live-panel[data-phase=slip]')
-      assert.match(await text('.live-status'), /wrong way/)
+      await page.waitForSelector('.fix')
       // The big cube shows the way back. Space says it's done, and the turn is back.
       assert.equal(await text('.turn-letters'), moves[1].replace("'", '′'))
-      assert.match(await text('.fix'), /back first/)
+      assert.match(await text('.fix'), /Turn it back, and we go on/)
       assert.deepEqual(await places(), before)
       await shot('slip')
     }
@@ -141,9 +152,11 @@ for (const n of sizes)
     // Back stays back, although the cube still shows that turn.
     await page.keyboard.press('ArrowLeft')
     await position(2)
-    if (n !== 3) await page.waitForSelector('.live-panel[data-phase=back]')
+    if (n !== 3) assert.match(await text('.fix'), /Undo this turn/)
     await page.waitForTimeout(1200)
     await position(2)
+    if (n !== 3) await page.keyboard.press('Space')
+    if (n !== 3) await page.waitForSelector('.fix', { state: 'detached' })
     await page.keyboard.press('Space')
     await position(3)
     await page.keyboard.press('ArrowLeft')
@@ -180,7 +193,8 @@ for (const n of sizes)
       await held()
       await page.locator('.lesson-options [data-action=live]').click()
       for (const [i, state] of path.entries()) {
-        await show(state)
+        if (!i) continue // hold and first layer together
+        await (i === 1 ? showAcross(state) : show(state))
         await page.waitForFunction((i) => !localStorage.progress || (JSON.parse(localStorage.progress).index === i && !document.querySelector('.instructions [data-action=play]')) || i === 4, i)
         if (i !== 4) continue
         await held() // between the two stages
@@ -199,7 +213,7 @@ for (const n of sizes)
     await held()
     // The same shuffle still has Live on, after a reload too. Another cube came in between on the 5x5.
     if (n === 5) await page.locator('.lesson-options [data-action=live]').click()
-    assert.match(await text('.live-status'), /Weiß oben und Grün vorne/)
+    assert.match(await text('.live-status'), n === 3 ? /Weiß oben und Grün vorne/ : /Weiß oben, Grün zu dir/)
     for (let i = 0; i <= moves.length; i++) {
       await page.locator('.live-panel').waitFor()
       if (i === 1) await shot('german')

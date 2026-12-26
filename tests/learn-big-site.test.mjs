@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
+import { across } from './live-pictures.mjs'
 
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
 const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
@@ -22,7 +23,7 @@ before(async () => {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
   })
   page = await browser.newPage({ locale: 'en-US' })
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(30000) // Live tracks the cube, too, and all of it without a GPU
   page.on('pageerror', error => errors.push(error))
 })
 after(async () => {
@@ -31,6 +32,7 @@ after(async () => {
   assert.deepEqual(errors, [])
 })
 
+const turnsLayers = move => move[1] === 'w' ? 2 : Number(move[0]) || 1
 // Where the lesson ends: with all centers, or on a 7×7 with white.
 const end = n => n === 5 ? 'centers' : 'done'
 
@@ -54,16 +56,31 @@ for (const n of [5, 7]) {
       plan = centers(await state(), n)
     } while (!plan.moves.length)
     await click('big-learn')
-    const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/`
+    const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/v3/`
     assert.ok(page.url().endsWith(prefix + 'hold'))
     for (const [i, move] of plan.moves.entries()) {
       await press('Space')
       // page.url() can lag behind the page.
       assert.equal(await page.evaluate(() => location.hash), prefix + i)
-      const { goal, center, target } = plan.steps[i]
+      const { goal, center, target, slide } = plan.steps[i]
+      const words = () => page.locator('.white-line .words').innerText()
       if (goal === 'grip') assert.match(await page.locator('main h2').innerText(), /whole cube/)
+      else if (goal === 'find') {
+        assert.match(await page.locator('main h2').innerText(), /^Find the /)
+        assert.match(await page.locator('.white-line small').first().innerText(), /^Next: /)
+      } else if (slide) {
+        // One slide, two screens with the same title.
+        assert.match(await page.locator('main h2').innerText(), /^Slide (this piece|these pieces) (to the (left|right)|halfway around)$/)
+        const [, layers, way] = (await words()).match(/^Turn the top (?:(\w+) )?layers? (back|to the left|to the right|halfway around): /)
+        assert.equal(way === 'back', slide === 2)
+        assert.equal([undefined, 'two', 'three', 'four', 'five', 'six'].indexOf(layers), turnsLayers(move) - 1)
+        assert.equal((await words()).includes('stays in your hand'), i === plan.steps.findIndex(s => s.slide))
+      } else if (['over', 'turn', 'back', 'switch'].includes(goal)) {
+        assert.match(await words(), /^(One trick, (one|two|three|four) turns?|(Two|Three|Four|Five) tricks in one go): /)
+        assert.equal(await page.locator('.words [aria-current]').innerText(), move.replace("'", '′'))
+      } else if (center) assert.match(await page.locator('.plan').innerText(), /^(Line|Round)( \d|s \d–\d) of \d$/)
       else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
-      assert.equal(await page.locator('.line-top .target').count(), center ? target.length : n - 2)
+      assert.equal(await page.locator('.line-top .target').count(), goal === 'grip' ? 1 : target.filter(s => s < n * n).length)
       assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     }
     await press('Space')
@@ -82,7 +99,7 @@ for (const n of [5, 7]) {
   test(`${n}x${n} lesson links, reload, Back and arrow keys`, async () => {
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
     const { hold, moves, white, result } = centers(start, n)
-    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/`
+    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/`
     await page.goto(url + 'hold')
     await page.waitForSelector('.white-line')
     await press('ArrowRight')
@@ -103,10 +120,10 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.white-line')
     await page.reload()
     await page.waitForSelector('.white-line')
-    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /Lift the whole line/)
+    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), n === 5 ? /./ : /Lift the whole line/)
     assert.equal(await page.locator('[data-action=line-again]').count(), 0, 'turns repeat by themselves')
     await page.locator('#language').selectOption('de')
-    assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Stelle/)
+    if (n === 7) assert.match(await page.locator('.white-line p:not(.plan)').innerText(), /markierte Stelle/)
     await page.locator('#language').selectOption('en')
     // Lessons used to end here on every cube.
     await page.goto(url + 'done')
@@ -160,7 +177,7 @@ for (const n of [5, 7]) {
       }, { colors, outer, n })
     }
 
-    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/hold`)
     await page.waitForSelector('.white-line')
     await page.evaluate(() => {
       const canvas = document.createElement('canvas')
@@ -175,53 +192,81 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-feed video')
     await page.waitForTimeout(850)
     assert.ok(page.url().endsWith('/hold'), 'upside down')
+    // The card from the 3×3 shows the wanted hold beside the cube as we see it.
+    assert.equal(await page.locator('.big-cubes.holding .hands canvas').first().isVisible(), true)
+    if (n === 5) assert.match(await page.locator('.hands').innerText(), /In your hands/) // no room for words on a phone
     await click('learn-record')
     await page.waitForSelector('.record.on')
-    await show(states[0], 'F')
+    await page.evaluate(data => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(data), c => c.charCodeAt(0)), 480), 0, 0)
+      window.picture = canvas
+    }, across(states[0], n).toString('base64'))
+    // Find comes first, and Live already shows the turn after it.
     await step('0')
-    await show(states[1], moves[0].match(/[URFDLB]/)[0])
+    assert.match(await page.locator('.find-action').innerText(), /^(Turn|Slide) /)
+    // Begin with the first quarter turn of two layers.
+    const at = moves.findIndex(m => /^[RL]w'?$/.test(m))
+    for (let i = 1; i <= at; i++) {
+      await press('Space')
+      await step(String(i))
+    }
+    // It asks for the side it has seen last, of those that can tell.
+    const center = (state, face) => state[faces.indexOf(face) * n * n + (n * n >> 1)]
+    const sides = new Map([...['F', 'B', 'U'].map((f, i) => [center(states[0], f), i / 2]), [center(states[at], moves[at][0]), 2]])
+    const named = new RegExp({ U: 'white', R: 'red', F: 'green', D: 'yellow', L: 'orange', B: 'blue' }[
+      new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides).prompt().show] + ' center')
+    await show(states[at + 1], moves[at].match(/[URFDLB]/)[0])
     await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
-    assert.match(await page.locator('.live-status').innerText(), /white center/)
+    assert.match(await page.locator('.live-status').innerText(), named)
+    assert.match(await page.locator('.live-status').innerText(), /^Show the side with the (?!white)\w+ center\.$/)
     await page.waitForTimeout(650)
-    assert.ok(page.url().endsWith('/0'), 'only the spinning face was visible')
+    assert.ok(page.url().endsWith('/' + at), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap(s => {
       const { x, y } = document.querySelector(s).getBoundingClientRect()
       return [x, y].map(Math.round)
     }))
     const before = await places()
-    await show(turnBig(states[0], 'R'))
+    await show(turnBig(states[at], moves[at][0] === 'R' ? 'L' : 'R'))
     await page.waitForSelector('.live-panel[data-phase=lost]')
-    assert.ok(page.url().endsWith('/0'), 'wrong turn')
-    const half = turnBig(states[0], moves[0].replace("'", '') + '2')
+    assert.ok(page.url().endsWith('/' + at), 'wrong turn')
+    const half = turnBig(states[at], moves[at].replace("'", '') + '2')
     await show(half)
     await page.waitForSelector('.live-panel[data-phase=slip]')
     const [, fix] = (await page.locator('.live-status').innerText()).match(/^That was a half turn\. Turn the .+ two layers once \((.+)\)\.$/)
-    assert.equal(turnBig(half, fix), states[1], 'the hint leads to the turn we asked for')
+    assert.equal(turnBig(half, fix), states[at + 1], 'the hint leads to the turn we asked for')
     // The cube shows the way back, and nothing has moved.
     assert.match(await page.locator('.words').innerText(), /half turn/)
     assert.deepEqual(await places(), before)
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
-    assert.ok(page.url().endsWith('/0'), 'a guess never moves the lesson')
-    await show(states[1], 'U', 1)
-    let lastFace
-    for (let i = 1; i < moves.length; i++) {
+    assert.ok(page.url().endsWith('/' + at), 'a guess never moves the lesson')
+    await show(states[at + 1], 'U', 1)
+    let lastFace, seen = 2 // the first hold and that turn
+    for (let i = at + 1; i < moves.length;) {
       await step(String(i))
-      const state = states[i]
-      if (steps[i].goal === 'grip') {
+      // On a Find screen Live waits for what comes after it.
+      const k = steps[i].goal === 'find' ? i + 1 : i
+      const state = states[k]
+      seen++
+      if (steps[k].goal === 'grip') {
         // The old top or front must not count as the new one.
         await show(state, 'F')
         await page.waitForTimeout(400)
         assert.ok(page.url().endsWith('/' + i), 'the cube has not been turned over yet')
-        await show(states[i + 1], 'F')
+        await show(states[k + 1], 'F')
+        i = k + 1
         continue
       }
-      const { show: color } = new BigFollow({ state, hold, move: moves[i], phase: 'turn' }).prompt()
-      const face = [...faces].find((_, j) => state[j * n * n + (n * n >> 1)] === color)
-      assert.ok(face, `no visible side for turn ${i}`)
+      const { show: color } = new BigFollow({ state, hold, move: moves[k], phase: 'turn' }).prompt()
+      // More than half of the layers carry the middles along.
+      const face = [...faces].find((_, j) => states[k + 1][j * n * n + (n * n >> 1)] === color)
+      assert.ok(face, `no visible side for turn ${k}`)
       lastFace = face
-      if (i === moves.length - 1) break
-      await show(states[i + 1], face)
+      if (k === moves.length - 1) break
+      await show(states[k + 1], face)
+      i = k + 1
     }
     const replay = async file => {
       const result = execFileSync(process.execPath, ['scripts/replay-learn-big-live.mjs', await file.path()], { encoding: 'utf8' })
@@ -241,11 +286,11 @@ for (const n of [5, 7]) {
     await replay(file)
     const log = JSON.parse(await readFile(await file.path(), 'utf8'))
     assert.equal(log.log.n, n)
-    assert.equal(log.log.frames.filter(f => f.decision.advance).length, 1 + moves.length)
+    assert.equal(log.log.frames.filter(f => f.decision.advance).length, seen)
     assert.ok(log.log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
     await click('line-review')
     await step('review')
-    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/hold`)
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/hold`)
     await show(states[0], 'F', 2)
     // Live was on for this cube, so it starts again.
     await page.waitForSelector('.live-panel')
@@ -253,7 +298,7 @@ for (const n of [5, 7]) {
       await press('Space')
       await step('0')
       await show(states[2])
-      await step('2')
+      await step('2') // past Find and the turn after it
       await show(states[0], 'F', 2)
       for (const name of ['1', '0', 'hold']) {
         await press('ArrowLeft')

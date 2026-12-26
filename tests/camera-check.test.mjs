@@ -7,7 +7,7 @@ import { createServer, runnerImport } from 'vite'
 
 const load = async (name) => (await runnerImport(`./src/${name}.ts`, { configFile: false })).module
 const { lookAt, lookAtBig, Recent } = await load('learn/camera-look')
-const { whiteLine } = await load('learn/white-line')
+const { centers } = await load('learn/centers')
 const { defaultPalette, hex } = await load('palette')
 
 // A 3x3 side whose edge has this many pixels.
@@ -61,7 +61,7 @@ after(async () => {
 })
 
 const start = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.url), 'utf8')).trim()
-const { hold } = whiteLine(start, 5)
+const { hold } = centers(start, 5)
 
 // A phone whose camera sees nothing until `window.cube` is set, then one side.
 async function open({ camera = true, locale = 'en-US' } = {}) {
@@ -103,7 +103,7 @@ async function open({ camera = true, locale = 'en-US' } = {}) {
     }
     navigator.mediaDevices.enumerateDevices = async () => []
   }, { camera, colors })
-  await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/hold`)
+  await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/v3/hold`)
   await page.locator('[data-action=learn-live]').click()
   return page
 }

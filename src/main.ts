@@ -42,6 +42,7 @@ import {
   stageName,
   milestone,
   trickLesson,
+  type Kind,
   type Progress,
 } from './lessons'
 import { TrickPicker, activeTrick, holdLabel, trickExample, trickGuide } from './tricks'
@@ -67,19 +68,21 @@ import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
-import { didIt, fixButton, fixWords, ready, restCanvases, restViews, turnLetters } from './turn-view'
+import { didIt, ready, restCanvases, restViews, turnedBack, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
 import { keepLive, liveChoice, liveOn, loadLive, setLive, useChoice } from './live-choice'
-import { LiveBig } from './live-big'
+import { applyTurns, correction, stepBack, TurnsLive } from './live-turns'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
 import { BigLearn, type Exits } from './learn/big-learn'
 import { BigStart } from './learn/big-start'
-import { centers } from './learn/centers'
-import { Learn, learnCube } from './learn/learn'
+import { centers, prepare as prepareLesson } from './learn/centers'
+import { Learn, learnCube, lessonHold } from './learn/learn'
+import { local } from './learn/method'
+import { mountShuffle } from './learn/shuffle'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
 import './turn-view.css'
@@ -119,14 +122,14 @@ let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick 
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: (Cue | LayerMove)[] = []
-let live: Live | Live2 | LiveBig | undefined
+let live: Live | Live2 | TurnsLive | undefined
 let passing: number | undefined // the timer of a screen that goes on by itself
 let passedAt = -Infinity
 let arrived = -1 // the turn after which we came to a finished stage
 let returned = false // back on the hold screen: Live must not leave it again
 let setup: Setup | Setup2 | BigSetup | undefined
 let choices: { source: 'solved' | 'pattern' | 'scanned'; cube: Progress } | undefined
-let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean } | undefined
+let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffle?: boolean; leave?: () => void } | undefined
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let section: Library | Speed | Learn | BigLearn | BigStart | PosePage | undefined
@@ -191,6 +194,8 @@ function openAnchor(name: string) {
   } else if (first === 'learn' && (rest[0] === '5x5' || rest[0] === '7x7')) {
     setSize(rest[0] === '5x5' ? 5 : 7)
   } else if (name) setSize(3)
+  // Learn v2 has no page that offers to go on with its shuffle, so do that.
+  if (name === 'solve' && savedRoute()?.learn !== undefined) return resume()
   choices = session = lastMix = pickerState = undefined
   view = name === 'practice' || name === 'lessons' || name === 'solver' ? name : 'home'
   detail = 'play'
@@ -200,8 +205,8 @@ function openAnchor(name: string) {
   if (place === 'learn' && bigSize()) {
     const n = bigSize()!
     loadLive(`learn${n}`, path[2] ?? '')
-    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length === 4)
-  } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted }, path.join('/'))
+    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length > 1)
+  } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted, shuffle: shuffleLearned }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
   }
@@ -265,6 +270,7 @@ const learnBig = (n: Big, manual: boolean, cancel = () => openAnchor(`learn/${n}
 
 function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) {
   const jump = (index: number) => {
+    delete session!.progress.corrections
     session!.progress.index = index
     go('hold')
   }
@@ -273,10 +279,11 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) 
     render()
   })
   const shuffle = (start: string, palette?: Progress['palette']) =>
-    startShuffle({ start, practice: false, index: 0, palette })
+    startShuffle({ start, practice: false, index: 0, palette }, leave ? { learn: '' } : fromLearn())
   const learn = (state: string, palette?: Progress['palette']) => {
     openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette))
   }
+  prepareLesson(n) // while they scan
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual, !!leave)
 }
 
@@ -390,6 +397,7 @@ const resumable = (): Resume => {
     // Nothing we can go on with.
   }
 }
+const savedRoute = () => (resumable() ? (JSON.parse(localStorage.progress) as Progress).route : undefined)
 function resume() {
   const progress: Progress = JSON.parse(localStorage.progress)
   loadLive('solve', progress.start)
@@ -415,13 +423,14 @@ function start(progress: Progress) {
   closeSetup()
   lastMix = undefined
   session = plan(engine, progress)
-  go(progress.choosing && canPick(session.turns, progress.index) ? 'tricks' : 'hold')
+  // Learn v2 never asks for a hold of its own just to shuffle.
+  go(progress.choosing && canPick(session.turns, progress.index) ? 'tricks' : learnShuffle() || progress.corrections ? 'turn' : 'hold')
 }
 function prepare(drill: Drill, palette?: Progress['palette']) {
   const target = engine.apply(solved, drill.moves)
   start({ start: solved, practice: drill, index: 0, palette, route: { target, moves: drill.moves } })
 }
-function startFast(progress: Progress, target = solvedCube(), kind: { pattern?: string; shuffle?: boolean } = {}) {
+function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
   if (progress.start.length === 24) {
     // The 2x2 is small enough to solve exactly, right away, held any way.
     const moves = engine.two(progress.start, target)
@@ -432,10 +441,12 @@ function startFast(progress: Progress, target = solvedCube(), kind: { pattern?: 
     const end = engine.apply(progress.start, moves)
     return start({ ...progress, route: { moves, target: end, ...kind, optimal: true } })
   }
+  if (kind.learn !== undefined && !kind.hold) kind = { ...kind, hold: lessonHold(engine, target), ask: true }
   // Keep the inverse recipe as a verified fallback, especially for Superflip.
   const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
     shuffle: kind.shuffle,
+    leave: leaveShuffle(progress, kind),
     retry: () => startFast(progress, target, kind),
     cancel: search(
       progress.start,
@@ -454,22 +465,54 @@ function startFast(progress: Progress, target = solvedCube(), kind: { pattern?: 
   }
   render()
 }
+// A scramble is as good in any hold. Without a known one take the hold of the
+// lesson that follows, and otherwise a scramble whose lesson goes on in ours.
+function mixToLearn(start: string, n: Big, hold?: string) {
+  const end = performance.now() + 500
+  for (;;) {
+    const mix = shuffleBig(start, n), first = centers(mix.target, n).hold
+    if (!hold || hold === first || performance.now() > end) return { ...mix, hold: hold ?? first, ask: !hold }
+  }
+}
 // From this cube to a well-mixed one.
-function startShuffle(cube: Progress) {
+function startShuffle(cube: Progress, from: Kind = {}) {
   const n = bigSize()
-  if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n), shuffle: true } })
+  if (n && from.learn !== undefined)
+    return start({ ...cube, route: { ...from, ...mixToLearn(cube.start, n, from.hold), shuffle: true } })
+  if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n), ...from, shuffle: true } })
   // Now and then a random cube has a short solution. Pick another one then,
   // with a turn to spare: the search may do better next time.
   const target = randomCube(engine)
   searching = {
     shuffle: true,
-    retry: () => startShuffle(cube),
+    leave: leaveShuffle(cube, from),
+    retry: () => startShuffle(cube, from),
     cancel: search(target, solved, (route) => {
-      if (route && route.moves.split(' ').length <= limits3.well) startShuffle(cube)
-      else startFast(cube, target, { shuffle: true })
+      if (route && route.moves.split(' ').length <= limits3.well) startShuffle(cube, from)
+      else startFast(cube, target, { ...from, shuffle: true })
     }),
   }
   render()
+}
+// Learn v2 mixes the real cube too, held as it is, and gets it back.
+function shuffleLearned(start: string, palette: Progress['palette'], learn: string, hold?: string) {
+  leavePage()
+  session = undefined
+  view = 'home'
+  startShuffle({ start, practice: false, index: 0, palette }, { learn, hold })
+}
+const fromLearn = (): Kind | undefined => {
+  const { learn, hold } = session?.progress.route ?? {}
+  return learn === undefined ? undefined : { learn: '', hold }
+}
+// The way back to where Learn v2 started the shuffle.
+function leaveShuffle({ start, palette }: Progress, { learn, hold }: Kind) {
+  if (learn === undefined) return
+  return () => {
+    const n = bigSize()
+    if (n) return lessonExits(n, true).back(start, palette)
+    openAnchor(learn || `learn/${learnCube(engine, start, palette, undefined, hold)}`)
+  }
 }
 // The review of a cube we already know, with its choices.
 function reviewCube({ start, palette }: Progress) {
@@ -519,8 +562,14 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
+const learnShuffle = () => !!session && session.progress.route?.learn !== undefined
 const startLive = () =>
-  bigSize() ? new LiveBig(render, liveAdvance) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
+  learnShuffle() || bigSize() ? new TurnsLive(engine, session!, {
+    advance: liveAdvance,
+    changed: () => go('turn'),
+    redraw: render,
+    found: (start) => startShuffle({ ...fromHere(), start }, fromLearn()),
+  }) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
   live = undefined
@@ -637,6 +686,8 @@ function advance() {
 const liveThroughout = () => !!session && (!!session.progress.route?.shuffle || isBig(session.progress.start))
 function liveAdvance(count = 1) {
   if (view === 'hold') return go('turn')
+  // The next key press was meant for the turn that Live has just seen.
+  if (live instanceof TurnsLive) passedAt = performance.now()
   session!.progress.index += count - 1
   advance()
 }
@@ -663,11 +714,12 @@ function setupCallbacks(mode: string): SetupCallbacks {
         if (action === 'shuffle') return startShuffle(progress)
         if (action === 'patterns') return showPatterns(progress)
         const route = mode === 'check' ? session?.progress.route : undefined
-        if (action === 'fast' || route) startFast(progress, route?.target, { pattern: route?.pattern, shuffle: route?.shuffle })
+        if (action === 'fast' || route) startFast(progress, route?.target, { pattern: route?.pattern, shuffle: route?.shuffle, learn: route?.learn, hold: route?.hold })
         else start(interactive ? { ...progress, choosing: true } : progress)
       },
       jump: (index, palette) => {
         closeSetup()
+        delete session!.progress.corrections
         session!.progress.index = index
         // A check can calibrate a manual solve or practice for Live mode.
         session!.progress.palette ??= palette
@@ -732,7 +784,7 @@ function go(to: typeof view) {
     lastMix = undefined
   }
   if (session) {
-    if (session.progress.index >= session.turns.length) {
+    if (session.progress.index >= session.turns.length && !session.progress.corrections) {
       if (session.preparing && session.drill) {
         // Even when a scan changed the path to the exercise, the answer
         // must undo the original drill, not return to a user's old scramble.
@@ -820,6 +872,7 @@ function render() {
   if (!active || !canLive) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else if (view === 'hold' && liveThroughout() && !returned) live?.hold(active)
+  else if (live instanceof TurnsLive) live.watch(active)
   else live?.watch()
   speak([])
   header(sound)
@@ -882,6 +935,11 @@ function render() {
   } = session!
   const state = timeline[index]
   const big = isBig(state)
+  if (learnShuffle() && (view === 'hold' || view === 'turn')) {
+    const shown = mountShuffle(session!, view === 'turn', live instanceof TurnsLive ? live : undefined, show)
+    if (!document.hidden) speak(view === 'turn' ? [shown] : [])
+    return
+  }
   let display = state
   const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
@@ -900,7 +958,7 @@ function render() {
   const trick = turns[index]?.trick
   // The grip is part of the current plan, not an explanation preference.
   const entry = view === 'hold' && guide && canPick(turns, index) && explanation === 'teacher'
-  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? 'UF')
+  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? route?.hold ?? 'UF')
   const offer =
     guide &&
     !entry &&
@@ -1148,10 +1206,12 @@ function render() {
     const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
-    forward = next('fast', t('Solve it', 'Lösen'))
+    const learning = route.learn !== undefined
+    const solveIt = t('Solve it', 'Lösen'), learnIt = t('Learn to solve it', 'Lösen lernen')
+    forward = learning ? next('learn-mixed', learnIt) : next('fast', solveIt)
     footer = `<div class="row extras">${btn('shuffle', t('Shuffle again', 'Noch mal mischen'), 'Shuffle', 'link')}${check}</div>`
-    const teach = btn('learn-mixed', t('Learn to solve it', 'Lösen lernen'), 'BookOpen')
-    footer = `<div class="row ways">${teach}${big ? recordButton('record-shuffled') : ''}</div>${footer}`
+    const other = learning ? btn('fast', solveIt, 'Zap') : btn('learn-mixed', learnIt, 'BookOpen')
+    footer = `<div class="row ways">${other}${big ? recordButton('record-shuffled') : ''}</div>${footer}`
     words = ['mixReady']
   } else if (view === 'done') {
     const title = t('You did it!', 'Geschafft!')
@@ -1172,9 +1232,9 @@ function render() {
     } else if (demo) footer = btn('long-demo', t('Watch a longer demo', 'Längere Demo'), 'Shuffle', 'link')
     words = [pattern ? 'patternDone' : 'done']
   } else {
-    const turn = turns[index]
+    const turn = turns[index] ?? turns.at(-1)!
     const stage = pllLabel ?? stageName(turn.stage, turn.goal)
-    const fix = live instanceof LiveBig && detail === 'play' ? live.fix : undefined
+    const fix = detail === 'play' ? correction(session!) : undefined
     const title = turnWords(instruction((fix?.move ?? turn.local) as Move | LayerMove))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
@@ -1192,9 +1252,10 @@ function render() {
       const half = live.phase === 'half'
       display = engine.apply(state, live.observed)
       move = half ? live.observed : (inverse(live.observed) as Move)
+      const seen = route?.hold ? (local(route.hold, move) as Move) : localMove(move, trick)
       content = `<span class="goal">${icon(half ? 'RotateCcw' : 'Undo2')}${half ? t('Halfway there!', 'Halb geschafft!') : t('Let’s turn it back', 'Zug rückgängig machen')}</span>
-        <h2>${turnWords(instruction(localMove(move, trick)))}</h2><p class="muted">${half ? t('One more turn in the same direction.', 'Noch einmal in dieselbe Richtung.') : t('That looks like a different turn. I’ll wait until your cube matches again.', 'Das sieht nach einem anderen Zug aus. Ich warte, bis dein Würfel wieder passt.')}</p>`
-      words = [half ? 'liveHalf' : 'liveUndo', localMove(move, trick)]
+        <h2>${turnWords(instruction(seen))}</h2><p class="muted">${half ? t('One more turn in the same direction.', 'Noch einmal in dieselbe Richtung.') : t('That looks like a different turn. I’ll wait until your cube matches again.', 'Das sieht nach einem anderen Zug aus. Ich warte, bis dein Würfel wieder passt.')}</p>`
+      words = [half ? 'liveHalf' : 'liveUndo', seen]
       forward = half
         ? next('advance', t('I did it!', 'Geschafft!'))
         : btn('check', t('Check my cube', 'Würfel prüfen'), 'ScanLine', 'primary')
@@ -1233,10 +1294,9 @@ function render() {
       move = after ? undefined : turn.move
       if (after) display = timeline[index + 1]
       if (fix) {
-        display = fix.state
+        display = fix.state!
         move = fix.move as Move
-        const button = fixButton(fix.kind)
-        if (button) forward = button.startsWith('<') ? button : next('advance', button)
+        if (fix.undo) forward = next('advance', turnedBack())
       }
       piece = thinking || (beat && !after) ? turn.piece : undefined
       const cue = beat && !thinking && !after ? coachCue(beat, turn.step, newStage) : undefined
@@ -1255,14 +1315,14 @@ function render() {
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
         ${big ? turnLetters(fix?.move ?? turn.move) : activeTrick(turn)}<h2>${title}</h2>
-        ${fix ? `<p class="fix">${fixWords(fix.kind)}</p>` : ''}
+        ${fix ? `<p class="fix">${fix.text}</p>` : ''}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
           ${!route && !thinking ? btn('why', t('Why?', 'Warum?'), 'Lightbulb', 'link') : ''}
           ${beat ? goalLink : ''}
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
-      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [(fix?.move as LayerMove | undefined) ?? turn.move]
+      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [(fix?.move as LayerMove | undefined) ?? turn.local]
       if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
@@ -1276,6 +1336,8 @@ function render() {
           ? 'home'
           : pllSetup
             ? 'pll-cancel'
+            : route?.learn !== undefined
+              ? 'leave-shuffle'
             : shuffling && view === 'hold' && !index
               ? 'review-start'
             : route && !demo
@@ -1326,6 +1388,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  if (live instanceof TurnsLive && e.key === 'Escape') return void live.action('learn-cancel-scan')
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
   const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
   if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -1381,7 +1444,7 @@ document.addEventListener('keydown', (e) => {
           ? '.step-buttons .tool, .picker-tools .tool'
           : '.step-buttons .primary, .step-buttons .secondary, .picker-tools .primary, [data-action=outcome].primary'
       : big && view === 'turn' && !prev
-        ? '.step-buttons .primary'
+        ? ':is(.step-buttons, .dock) .primary'
         : `[data-action="${prev ? 'prev' : view === 'turn' ? 'advance' : 'play'}"]`
   const button = main.querySelector<HTMLButtonElement>(selector)
   if (!button) return
@@ -1412,7 +1475,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if ((section instanceof Learn || bigSize()) && e.detail) control.blur()
+  if ((section instanceof Learn || learnShuffle() || bigSize()) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1439,9 +1502,10 @@ document.addEventListener('click', (e) => {
     return returnToSpeed(action === 'pll-practice')
   if (action === 'stop-search') {
     if (pllSetup && !setup) return returnToSpeed()
+    const leave = session ? undefined : searching?.leave
     searching?.cancel()
     searching = undefined
-    return render()
+    return leave ? leave() : render()
   }
   if (action === 'patterns-scan') return openSetup(action)
   if (choices) {
@@ -1482,8 +1546,18 @@ document.addEventListener('click', (e) => {
     if (session.progress.route) stopLive()
     else live?.reset()
     lesson = undefined
+    delete session.progress.corrections
     session.progress.index = Number(action.slice(5))
     return go('turn')
+  }
+  if (learnShuffle()) {
+    if (action === 'learn-letters') return main.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
+    if (action === 'learn-side-scan' || action === 'learn-enter-current') return openSetup('check')
+    if (action === 'learn-rescan' && bigSize()) return openSetup('check')
+    if (action === 'learn-rescan' && !live) {
+      setLive(true)
+      live = startLive()
+    }
   }
   if (action === 'notation') {
     if (pllSetup) pllSetup.notation = !pllSetup.notation
@@ -1504,7 +1578,7 @@ document.addEventListener('click', (e) => {
   if (action === 'mirror') return // Camera handles this on the button, not as a lesson action.
   if (action === 'live-replay') return render()
   if (action === 'live-flip') return live?.flip()
-  if (live instanceof LiveBig && live.action(action)) return
+  if (live instanceof TurnsLive && live.action(action)) return
   if (action === 'explain' || action === 'teaching') {
     const mode = action === 'explain' ? 'teacher' : 'coach'
     setExplanation(explanation === mode ? 'none' : mode)
@@ -1645,7 +1719,8 @@ document.addEventListener('click', (e) => {
     reviewCube(session.progress)
     return render()
   }
-  if (action === 'shuffle') return startShuffle(fromHere())
+  if (action === 'shuffle') return startShuffle(fromHere(), fromLearn())
+  if (action === 'leave-shuffle') return leaveShuffle(session.progress, session.progress.route!)?.()
   if (action === 'record-shuffled') {
     const { timeline, progress } = session
     setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(progress.route!.moves)
@@ -1654,16 +1729,32 @@ document.addEventListener('click', (e) => {
   if (action === 'learn-mixed') {
     const { start, palette } = fromHere()
     const n = bigSize()
-    if (n) return openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette))
-    return openAnchor(`learn/${learnCube(engine, start, palette)}`)
+    if (n) {
+      const lesson = centers(start, n)
+      // They hold it like that already.
+      const held = session.progress.route?.learn !== undefined && session.progress.route.hold === lesson.hold
+      return openLesson(new BigLearn(lesson, render, lessonExits(n, true), palette, held ? 0 : -1))
+    }
+    return openAnchor(`learn/${learnCube(engine, start, palette, undefined, session.progress.route?.hold)}`)
   }
   // A big cube's search has a screen of its own.
   if (action === 'fast' && bigSize()) return reviewCube(fromHere()).action('big-solve')
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
-  if (action === 'advance') return advance()
+  if (action === 'advance') {
+    if (live instanceof TurnsLive) {
+      if (live.did()) return
+    } else {
+      const fix = correction(session)
+      if (fix && !applyTurns(session, [fix.move])) return go('turn')
+    }
+    return advance()
+  }
   if (action === 'prev') {
+    if (live instanceof TurnsLive) live.back()
+    else if (session.progress.corrections) stepBack(session)
     if (session.progress.index === 0) {
+      if (learnShuffle()) return leaveShuffle(session.progress, session.progress.route!)!()
       if (liveThroughout()) {
         live?.reset()
         returned = true

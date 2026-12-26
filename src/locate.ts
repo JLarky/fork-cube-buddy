@@ -115,6 +115,7 @@ export class Zoom {
   constructor(
     private n: number,
     private now = () => performance.now(),
+    private live = false,
   ) {}
 
   // What to look at next, for a camera picture with sides of `size` pixels.
@@ -129,6 +130,12 @@ export class Zoom {
       if (tile || !last.area) this.pixels = pixels
       this.lastSeen = this.now()
     }
+    // Live already reads a full frame when its tiles span about 15 px.
+    // Only retry a small, located cube. A failed retry goes straight back.
+    if (this.live && !full.length) {
+      this.look = !last.area && area && guess * 480 / size < 15 ? this.frame(area, size) : {}
+      return
+    }
     if (full.length) {
       const points = full.flatMap((d) => d.points).map((p) => p.map((v) => v / 480))
       const [x, y] = [0, 1].map((k) => points.map((p) => p[k]))
@@ -136,7 +143,7 @@ export class Zoom {
       const side = Math.max(...box.map(([a, b]) => b - a))
       const around = { x: (box[0][0] + box[0][1]) / 2, y: (box[1][0] + box[1][1]) / 2, side: 1.6 * side }
       // Near enough: the whole picture will do.
-      this.look = side > 0.33 ? {} : { ...this.frame(around, size), sharp: last.sharp }
+      this.look = (this.live ? side * 480 / (this.n - 1) >= 15 : side > 0.33) ? {} : { ...this.frame(around, size), sharp: last.sharp }
     } else if (!last.area) this.look = area ? this.frame(area, size) : {}
     else this.look = !last.sharp && last.area.side * size < 420 ? { ...last, sharp: true } : {}
   }

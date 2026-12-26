@@ -360,15 +360,21 @@ export class Combined {
     for (const seed of seeds) {
       const first = this.sample(frame, seed)
       if (first.score < 0.3) continue
-      const pose = this.align(frame, seed, first.labels, 4)
-      const e = this.sample(frame, pose)
+      let pose = this.align(frame, seed, first.labels, 4)
+      let e = this.sample(frame, pose)
+      // Sides of one color have no edges inside to line up with: a grid can be
+      // better as it is, and all there is to see is where the sides end.
+      const plain = e.centers.filter((k) => k !== undefined).length === 3 &&
+        [first, e].every(({ labels, centers }) => labels.every((k, i) => k === undefined || k === centers[Math.floor(i / frame.n ** 2)]))
+      if (plain && first.score > e.score) [pose, e] = [seed, first]
       if (e.score <= top) continue
+      const least = plain && e.score > 0.7 ? 1.3 : 2
       const [x, y] = project(pose, new Vector3(), frame.camera)
       const r = -frame.camera.focal / pose.t.z
       if (
         this.outlineScore(frame, pose) < -0.09 ||
         !this.inFrame(frame, x, y, r) ||
-        e.border < Math.min(2, 10 / frame.n)
+        e.border < Math.min(least, 10 / frame.n)
       )
         continue
       let ring = 0

@@ -3,14 +3,38 @@ import { scanBig, type Look } from './locate'
 
 const ready = createEngine()
 
-type Sample = { frame: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look }
+let surface: OffscreenCanvasRenderingContext2D | undefined
+function crop(source: VideoFrame, { area = { x: .5, y: .5, side: 1 } }: Look = {}) {
+  surface ??= new OffscreenCanvas(480, 480).getContext('2d', { willReadFrequently: true })!
+  const w = source.displayWidth, h = source.displayHeight
+  const span = Math.min(w, h), size = span * area.side
+  surface.drawImage(source, (w - size) / 2 + (area.x - .5) * span, (h - size) / 2 + (area.y - .5) * span,
+    size, size, 0, 0, 480, 480)
+  return surface.getImageData(0, 0, 480, 480)
+}
 
-self.onmessage = async ({ data: { frame, live, detail, corners, big, look } }: MessageEvent<Sample>) => {
+type Sample = { source?: VideoFrame; frame?: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look }
+
+self.onmessage = async ({ data: { frame, source, live, detail, corners, big, look } }: MessageEvent<Sample>) => {
+  let elapsed = 0
+  if (source) {
+    const start = performance.now()
+    try {
+      frame = crop(source, look)
+      elapsed = performance.now() - start
+    } catch {
+      return self.postMessage({ fallback: true })
+    } finally {
+      source.close()
+    }
+  }
+  if (!frame) return
   const engine = await ready
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
+    const start = performance.now()
     const seen = scanBig(engine, frame, big, look ?? {})
-    return self.postMessage({ full: seen.full, seen })
+    return self.postMessage({ full: seen.full, seen, crop: elapsed, scan: performance.now() - start })
   }
   const full = engine.detectAll(frame, live)
   // Even two good grids can be mostly covered or miscolored. Let Live

@@ -1,7 +1,8 @@
 import { inverseOf, parse } from '../big-moves'
+import { phrase, type LayerMove } from '../lines'
 import type { Big } from '../size'
 import { t } from '../ui'
-import type { Slip } from './big-slips'
+import { sliceFix, type Slip } from './big-slips'
 
 function layers(move: string, n: Big) {
   const { face, depths } = parse(move, n)!
@@ -13,8 +14,8 @@ function layers(move: string, n: Big) {
     ? t(`the second layer from the ${en}`, `die zweite Ebene von ${from}`)
     : t(`the third layer from the ${en}`, `die dritte Ebene von ${from}`)
   return depths.length === 1 ? t(`the ${en} layer`, `die ${de} Ebene`)
-    : depths.length === 2 ? t(`the ${en} two layers`, `die zwei ${de}n Ebenen`)
-    : t(`the ${en} three layers`, `die drei ${de}n Ebenen`)
+    : t(`the ${en} ${['two', 'three', 'four', 'five', 'six'][depths.length - 2]} layers`,
+      `die ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][depths.length - 2]} ${de}n Ebenen`)
 }
 
 export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
@@ -26,6 +27,14 @@ export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
     : kind === 'more' ? t('That was one layer too many.', 'Das war eine Ebene zu viel.')
     : t('That was one layer too few.', 'Das war eine Ebene zu wenig.')
   if (expected) {
+    const fix = sliceFix({ kind, move }, expected, n)
+    if (fix) {
+      const count = parse(move, n)!.depths.length
+      const en = ['one layer', 'two layers', 'three layers', 'four layers', 'five layers', 'six layers'][count - 1]
+      const de = ['eine Ebene', 'zwei Ebenen', 'drei Ebenen', 'vier Ebenen', 'fünf Ebenen', 'sechs Ebenen'][count - 1]
+      const amount = t(`That was ${en}.`, `Das ${count === 1 ? 'war' : 'waren'} ${de}.`)
+      return `${amount} ${t(...phrase(fix.move as LayerMove))} (${fix.move})`
+    }
     const correction = inverseOf(kind === 'half' ? expected : move)
     return kind === 'half'
       ? `${what} ${t(`Turn ${which} once (${correction}).`, `Dreh ${which} einmal (${correction}).`)}`

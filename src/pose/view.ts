@@ -11,18 +11,23 @@ export function watch(
   selected?: Name[],
   palette?: RGB[],
   lesson?: () => { state?: string; wide: boolean } | undefined,
+  gentle?: () => boolean, // leave half of the time to others
+  interval?: () => number,
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   // One bitmap in flight. Keep its capture clock separate from media time,
   // which the tracker uses for motion in prerecorded video too.
   let capturedAt: number
   let stalled: number | undefined
+  let sent = 0,
+    rest = 0
   let busy = false,
     done = false,
     previous = -1,
     id = 0
   worker.onmessage = ({ data }) => {
     busy = false
+    rest = performance.now() + (gentle?.() ? performance.now() - sent : 0)
     read(data, capturedAt)
     clearTimeout(stalled)
     stalled = window.setTimeout(() => read([]), 600)
@@ -34,9 +39,11 @@ export function watch(
   }
   async function next(at: number, metadata?: VideoFrameCallbackMetadata) {
     schedule()
-    if (busy || video.readyState < 2 || previous === video.currentTime) return
+    if (busy || performance.now() < rest || video.readyState < 2 || previous === video.currentTime) return
+    if (interval && performance.now() - sent < interval()) return
     previous = video.currentTime
     busy = true
+    sent = performance.now()
     capturedAt = metadata?.captureTime ?? metadata?.presentationTime ?? at
     try {
       const bitmap = await createImageBitmap(video)

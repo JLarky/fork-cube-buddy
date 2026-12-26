@@ -451,10 +451,10 @@ export const lines = {
 
 export type Cue = keyof typeof lines
 export type Move = `${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}${'' | "'" | '2'}`
-// Two or three outer layers of a big cube together, like Rw and 3Rw.
-export type Wide = `${'' | '3'}${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}w${'' | "'" | '2'}`
+// Two or more outer layers of a big cube together, like Rw and 3Rw.
+export type Wide = `${'' | '3' | '4' | '5' | '6'}${'U' | 'R' | 'F' | 'D' | 'L' | 'B'}w${'' | "'" | '2'}`
 
-export type LayerMove = Wide | `${'2' | '3'}${Move}`
+export type LayerMove = Wide | `${'2' | '3' | '4' | '5' | '6'}${Move}`
 
 // A wide turn says the same as the plain one, about more layers than one.
 const two: Record<string, [one: Line, two: Line]> = {
@@ -471,17 +471,19 @@ const from: Record<string, Line> = {
 }
 export function phrase(key: Cue | LayerMove): Line {
   if (key in lines) return lines[key as Cue]
-  const move = key.replace(/^[23]|w/g, '') as Move
+  const move = key.replace(/^\d|w/g, '') as Move
   const [one, both] = two[move[0]]
   const [en, de] = lines[move]
   if (!key.includes('w')) {
     const [side, seite] = from[move[0]]
     const row = 'UD'.includes(move[0])
-    const layer = `the ${key[0] === '2' ? 'second' : 'third'} ${row ? 'row' : 'layer'} from the ${side}`
-    const ebene = `die ${key[0] === '2' ? 'zweite' : 'dritte'} ${row ? 'Reihe' : 'Ebene'} von ${seite}`
+    const i = Number(key[0]) - 2
+    const layer = `the ${['second', 'third', 'fourth', 'fifth', 'sixth'][i]} ${row ? 'row' : 'layer'} from the ${side}`
+    const ebene = `die ${['zweite', 'dritte', 'vierte', 'fünfte', 'sechste'][i]} ${row ? 'Reihe' : 'Ebene'} von ${seite}`
     return [en.replace(one[0], layer), de.replace(one[1], ebene)]
   }
-  const more = key[0] === '3' ? [both[0].replace('two', 'three'), both[1].replace('zwei', 'drei')] : both
+  const many = ({ 3: ['three', 'drei'], 4: ['four', 'vier'], 5: ['five', 'fünf'], 6: ['six', 'sechs'] } as Record<string, Line>)[key[0]]
+  const more = many ? [both[0].replace('two', many[0]), both[1].replace('zwei', many[1])] : both
   return [en.replace(one[0], more[0]), de.replace(one[1], more[1])]
 }
 

@@ -1,0 +1,138 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { createServer, runnerImport } from 'vite'
+import { faces } from './cube-view.mjs'
+import { flat, pose } from './live-pictures.mjs'
+
+// A shuffle started from Learn v2 goes through the same Live on every cube.
+// The same story for all three sizes: one that behaves differently fails.
+const load = async (file) => (await runnerImport(`./src/${file}.ts`, { configFile: false })).module
+globalThis.localStorage = { language: 'en' }
+const { traceBig, turnBig } = await load('big-moves')
+const { inHold } = await load('learn/in-hold')
+const shots = process.env.SHOTS
+const sizes = process.env.SIZES?.split(',').map(Number) ?? [3, 5, 7]
+// Held as the next lesson begins, which is not how we usually show a cube.
+const hold = 'UB'
+// The third turn is a half turn, the fifth one gets a wrong one first.
+const shuffles = { 3: "R F' D2 B U L2 F", 5: "Rw F' Dw2 B U Lw2 F", 7: "3Rw F' Dw2 B U 3Lw2 F" }
+let server, browser, url
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
+  await server.listen()
+  url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
+  })
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+})
+
+for (const n of sizes)
+  test(`a ${n}x${n} shuffle from Learn v2 looks and follows like the others`, async () => {
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 }, locale: 'en-US' })
+    page.setDefaultTimeout(9000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e))
+    const start = [...faces].map((f) => f.repeat(n * n)).join('')
+    const moves = shuffles[n].split(' '), states = traceBig(start, moves)
+    await page.addInitScript(({ progress, n }) => {
+      localStorage.size = String(n)
+      localStorage.progress ??= JSON.stringify(progress)
+      localStorage['cameraCheck:user'] = '1'
+      const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      const pen = canvas.getContext('2d')
+      window.cameras = 0
+      setInterval(() => window.picture && pen.putImageData(window.picture, 0, 0), 45)
+      navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
+      navigator.mediaDevices.enumerateDevices = async () => []
+    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true, learn: '', hold, ask: true } } })
+    const show = (state, held = hold) => page.evaluate((d) => {
+      window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
+    }, (n === 3 ? pose(state, held) : flat(inHold(state, held), n)).toString('base64'))
+    const at = (i) => page.waitForFunction((words) => document.querySelector('.shuffle .lesson-steps')?.textContent.includes(words) && !document.querySelector('.shuffle > p'), `turn ${i} of ${moves.length}`)
+    const says = (words) => page.waitForFunction((words) => document.querySelector('.shuffle > p')?.textContent.includes(words), words)
+    const shot = async (name) => shots && page.screenshot({ path: `${shots}/learn-shuffle-${n}-${name}.png` })
+    const settle = () => page.waitForTimeout(500)
+
+    await page.goto(url + (n === 3 ? '#solve' : `#${n}x${n}/solve`))
+    await page.waitForSelector('.shuffle')
+    // No screen just for the hold: a word with the first turn.
+    assert.match(await page.locator('.lesson-steps').innerText(), /turn 1 of/)
+    await says('Keep white on top and blue in front')
+    // The same page and panel, with the same buttons.
+    const buttons = () => page.locator('.shuffle button:visible').evaluateAll((all) => all.map((b) => b.dataset.action))
+    if (!await page.locator('.live-panel').count()) await page.locator('.learn-live [data-action=live]').click()
+    await page.locator('.live-panel').waitFor()
+    if (n > 3) assert.match(await page.locator('.hands').innerText(), /In your hands/)
+    assert.deepEqual((await buttons()).filter((b) => b && b !== 'learn-letters').sort(), [
+      'advance', 'learn-flip', 'learn-log', 'learn-record', 'learn-rescan', 'live', 'mirror', 'prev'].sort())
+    await show(start)
+    await shot('turn')
+    assert.equal(await page.locator('.dock button').innerText().then((s) => s.trim().toLowerCase()), 'i did it!')
+    await settle()
+
+    await show(states[1])
+    await at(2)
+    await settle()
+    // Two turns at once, the second of them a half turn.
+    await show(states[3])
+    await at(4)
+    await settle()
+    // Turning the whole cube is no turn, and the next one counts in that hold, too.
+    await show(states[3], 'UL')
+    await page.waitForTimeout(1500)
+    assert.match(await page.locator('.lesson-steps').innerText(), /turn 4 of/)
+    assert.equal(await page.locator('.shuffle > p').count(), 0, 'nothing to turn back')
+    await show(states[4], 'UL')
+    await at(5)
+    await show(states[4])
+    await settle()
+
+    // The wrong way, then all the way back.
+    await show(turnBig(states[4], "U'"))
+    await says('Turn it back')
+    assert.equal(await page.locator('.dock button').innerText().then((s) => s.trim().toLowerCase()), 'turned back')
+    await shot('wrong')
+    await settle()
+    await show(states[4])
+    await at(5)
+    await settle()
+    // The wrong way, back and right in one go.
+    await show(turnBig(states[4], "U'"))
+    await says('Turn it back')
+    await settle()
+    await show(states[5])
+    await at(6)
+    await settle()
+
+    // Back: undo it on the cube, and do it again.
+    await page.keyboard.press('ArrowLeft')
+    await says('Undo this turn')
+    await settle()
+    await show(states[4])
+    await at(5)
+    await settle()
+    await show(states[5])
+    await at(6)
+    // Reload: the same turn.
+    await page.reload()
+    await page.waitForSelector('.shuffle')
+    await show(states[5])
+    await at(6)
+    await settle()
+    await show(states[6])
+    await at(7)
+    await settle()
+    // The last turn with a key, once it no longer counts as meant for this one.
+    await settle()
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => /Well mixed!|Shuffled!/.test(document.querySelector('main h2')?.textContent))
+    assert.deepEqual(errors, [])
+    await page.close()
+  })
