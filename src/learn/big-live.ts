@@ -251,7 +251,7 @@ export class BigLive {
       this.recordLabel(time ?? '')
     }, since => ({
       n: this.n, palette: this.palette, began: since, timings: this.timings.filter(t => t.at >= since), frames: this.frames.filter(f => f.at >= since),
-    }), { frames: this.frames.slice(), timings: this.timings.slice() }, this.name)
+    }), { frames: this.frames.slice(), timings: this.timings.slice() }, this.name, this.panel.querySelector('video')!)
   }
 
   flip() {
