@@ -74,8 +74,8 @@ for (const n of [5, 7]) {
         assert.equal(way === 'back', slide === 2)
         assert.equal([undefined, 'two', 'three', 'four', 'five', 'six'].indexOf(layers), turnsLayers(move) - 1)
         assert.equal((await words()).includes('stays in your hand'), i === plan.steps.findIndex(s => s.slide))
-      } else if (['over', 'turn', 'back'].includes(goal)) {
-        assert.match(await words(), /^One trick, three turns: /)
+      } else if (['over', 'turn', 'back', 'switch'].includes(goal)) {
+        assert.match(await words(), /^(One trick, (one|two|three|four) turns?|(Two|Three|Four|Five) tricks in one go): /)
         assert.equal(await page.locator('.words [aria-current]').innerText(), move.replace("'", '′'))
       } else if (center) assert.match(await page.locator('.plan').innerText(), /^(Line|Round) \d of \d$/)
       else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))

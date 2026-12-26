@@ -53,14 +53,32 @@ export function turnWords({ states }: CenterPlan, index: number) {
 
 // "Bring layers over, turn a side, put them back" is the one trick here.
 export function trickWords({ moves, steps }: CenterPlan, index: number) {
-  const on = (i: number) => { const s = steps[i]; return isCenter(s) && ['over', 'turn', 'back'].includes(s.goal) ? s : undefined }
+  const on = (i: number) => { const s = steps[i]; return isCenter(s) && ['over', 'turn', 'back', 'switch'].includes(s.goal) ? s : undefined }
   if (!on(index)) return
-  let start = index, end = index + 1
-  while (!on(start)!.first) start--
-  while (on(end) && !on(end)!.first) end++
-  const turns = moves.slice(start, end)
-  const turnList = turns.map((m, i) => { const text = m.replace("'", '′'); return start + i === index ? `<b aria-current="step">${text}</b>` : text }).join(' ')
-  return t(`One trick, three turns: ${turnList}`, `Ein Trick, drei Züge: ${turnList}`)
+  // A trick may go on after we looked for the pieces of the next line.
+  const beside = (i: number, by: number) => isFind(steps[i + by]) ? i + 2 * by : i + by
+  const chain = [index]
+  while (!on(chain[0])!.first && on(beside(chain[0], -1))) chain.unshift(beside(chain[0], -1))
+  for (let i = beside(index, 1); on(i) && !on(i)!.first; i = beside(i, 1)) chain.push(i)
+  const turns = chain.map(i => moves[i])
+  const turnList = chain.map(i => { const text = moves[i].replace("'", '′'); return i === index ? `<b aria-current="step">${text}</b>` : text }).join(' ')
+  const tricks = 1 + chain.filter(i => ['tricks', 'lines'].includes(on(i)!.joins!)).length
+  if (tricks > 1) return t(`${[, , 'Two', 'Three', 'Four', 'Five'][tricks] ?? tricks} tricks in one go: ${turnList}`, `${[, , 'Zwei', 'Drei', 'Vier', 'Fünf'][tricks] ?? tricks} Tricks am Stück: ${turnList}`)
+  const [one, count] = turns.length === 1 ? [t('turn', 'Zug'), t('one', 'ein')] : [t('turns', 'Züge'), [, , t('two', 'zwei'), t('three', 'drei'), t('four', 'vier')][turns.length] ?? turns.length]
+  return t(`One trick, ${count} ${one}: ${turnList}`, `Ein Trick, ${count} ${one}: ${turnList}`)
+}
+
+// Two turns of the same layers that became one.
+export function joinWords({ joins, part }: Pick<Step, 'joins' | 'part'>, partner?: string) {
+  switch (joins) {
+    case 'tricks': return t('This closes one trick and opens the next one in one go.', 'Das beendet einen Trick und beginnt gleich den nächsten.')
+    case 'lines': return partner
+      ? t(`This ends round ${part} and begins round ${part + 1} in one go.`, `Das beendet Runde ${part} und beginnt gleich Runde ${part + 1}.`)
+      : t(`This finishes line ${part} and begins line ${part + 1} in one go.`, `Das beendet Linie ${part} und beginnt gleich Linie ${part + 1}.`)
+    case 'both': return t('This brings the marked pieces and the line before them into place in one go.', 'Das bringt die markierten Steine und die Linie davor in einem Zug an ihren Platz.')
+    case 'close': return t('This closes the trick and brings the pieces along for the next step in one go.', 'Das beendet den Trick und bringt die Steine gleich für den nächsten Schritt mit.')
+    default: return t('This moves the marked pieces and opens the layers for a trick in one go.', 'Das bewegt die markierten Steine und öffnet gleich die Ebenen für einen Trick.')
+  }
 }
 
 // "Turn the top one layer deeper than needed, then all others back" is a slide.
@@ -106,6 +124,7 @@ export function centerWords({ states, steps, moves }: CenterPlan, index: number,
   const over = parse(moves[index] || 'U', 5)!.depths.length === 3 ? t('three', 'drei') : t('two', 'zwei')
   const are = (colors: string) => t(colors.length > 1 ? 'are' : 'is', colors.length > 1 ? 'sind' : 'ist')
   switch (goal) {
+    case 'switch': return joinWords(step, partner)
     case 'gap': return t(`Turn the top to make room for ${it}.`, `Dreh die Oberseite, um Platz für ${it} zu machen.`)
     case 'pair': return step.slide ? t('Now two marked pieces are joined.', 'Jetzt sind zwei markierte Steine verbunden.')
       : t('Join two of the marked pieces.', 'Verbinde zwei der markierten Steine.')
