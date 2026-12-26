@@ -167,10 +167,12 @@ export class BigFollow {
     if (move) {
       let now = state
       const all = [move, ...nextMoves ?? []]
-      for (const [i, expected] of all.entries()) {
-        // The later turns without the ones before them must not count.
-        const late = all.slice(1, i + 1).map((_, k) => turnBig(state, ...all.slice(k + 1, i + 1)))
-        this.rivals.push([...rivals(n, now, expected), ...late].map(s => steady(s, state)))
+      // Later turns without the first one can look like it from one side, or
+      // like all of them together.
+      const late = all.flatMap((_, from) => all.slice(from).map((_, k) => all.slice(from, from + k + 1))).filter((_, i) => i >= all.length)
+      for (const expected of all) {
+        const others = this.rivals.length ? [] : late.map(moves => turnBig(state, ...moves))
+        this.rivals.push([...rivals(n, now, expected), ...others].map(s => steady(s, state)))
         this.states.push(steady(now = turnBig(now, expected), state))
       }
       // Turning the top layers of a slide is like turning those below them.

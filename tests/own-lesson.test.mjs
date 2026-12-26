@@ -29,7 +29,7 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     const plan = centers(start, n)
     const i = plan.moves.findIndex((m) => m === 'U2' || m === 'U' || m === "U'")
     assert.ok(i >= 0)
-    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${plan.hold}/${start}/${i}`
+    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${plan.hold}/${start}/v2/${i}`
     await page.goto(url)
     await page.waitForSelector('.white-line')
     // Replace only the camera source. Deliver synthetic detector frames
@@ -74,14 +74,14 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     assert.ok(await page.evaluate(() => !!window.live.coach), 'Live watches again')
     const sent = await turnOwn()
     assert.equal(sent, url, 'planning goes on elsewhere')
-    await page.waitForURL(u => u.href.endsWith('/' + canonical + '/hold'))
+    await page.waitForURL(u => u.href.endsWith('/' + canonical + '/v2/hold'))
     assert.deepEqual(errors, [])
     assert.match(await page.locator('.live-status').innerText(), n === 5 ? /I know your cube again/ : /Ich kenne deinen Würfel wieder/)
-    assert.ok(page.url().endsWith('/' + canonical + '/hold'), page.url())
+    assert.ok(page.url().endsWith('/' + canonical + '/v2/hold'), page.url())
     await page.click('[data-action=learn-live]')
     await page.reload()
     await page.waitForSelector('.white-line')
-    assert.ok(page.url().endsWith('/' + canonical + '/hold'))
+    assert.ok(page.url().endsWith('/' + canonical + '/v2/hold'))
     for (const [key, end] of [
       ['Space', '/0'],
       ['ArrowRight', '/1'],

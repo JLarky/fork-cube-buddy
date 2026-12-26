@@ -53,7 +53,7 @@ try {
       const tick = () => { const now = performance.now(); window.longest = Math.max(window.longest, now - last); last = now; setTimeout(tick) }
       tick()
     })
-    assert.ok((await page.goto(url + `#learn/${n}x${n}/${plan.hold}/${start}/${i}`)).fromServiceWorker())
+    assert.ok((await page.goto(url + `#learn/${n}x${n}/${plan.hold}/${start}/v2/${i}`)).fromServiceWorker())
     await page.click('[data-action=learn-live]')
     const show = sides => page.evaluate(s => { window.sides = s }, [...sides].map(f => see(camera(Object.fromEntries([...sides].map(f => [f, 1])), 0), cube, f, paints)))
     const began = Date.now()
