@@ -2,7 +2,8 @@ import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import type { Big } from '../size'
 import { centerOf } from './big-visibility'
-import { goes, regrip, slides, topFirst } from './grips'
+import { goes, regrip, slides, topFirst, tops } from './grips'
+import { join, joinTurns } from './joins'
 import { whiteLine } from './white-line'
 
 // What we do in one go: a turn of some layers, a slide, a trick that opens some
@@ -40,15 +41,15 @@ function geometry(n: Big) {
   const wide = ['Rw', 'Lw', '3Rw', '3Lw', ...(n === 7 ? ['4Rw', '4Lw'] : [])]
   const tricks = wide.flatMap(base => tails.flatMap(tail => ['U', 'F'].flatMap(side =>
     side === 'F' && tail !== (base.endsWith('Rw') ? "'" : '') ? [] : tails.map(by => [base + tail, side + by, inverseOf(base + tail)]))))
-  const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F', 'y']
-  const units = [...bases.flatMap(base => tails.map(tail => [base + tail])), ...slides(n, 2), ...tricks].map((moves): Unit => {
+  const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F', 'y', ...tops(n)]
+  const units = [...bases.flatMap(base => tails.map(tail => [base + tail])), ...slides(n, n), ...tricks].map((moves): Unit => {
     const to = goes(n, ...moves), rigid = new Uint8Array(6 * count)
     // Which parts of a line go along with its middle piece.
     lines.forEach((line, s) => line.forEach((slot, i) => { if (to[slot] === lines[to[s]][i]) rigid[s] |= 1 << i }))
     return {
       moves, to, rigid, from: goes(n, ...moves.slice().reverse().map(inverseOf)), grip: moves[0][0] === 'y',
       mid: moves.length > 2 && moves[1][0] === 'F' ? goes(n, ...moves.slice(0, 2)) : undefined,
-      effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length === 2 && moves[0].endsWith('2') ? 6 : 0),
+      effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length === 2 && moves[0].endsWith('2') ? 6 : 0) + (moves.length === 1 && /Uw/.test(moves[0]) ? 1 : 0),
     }
   })
   return { lines, centers, units, stages: new Map<string, ReturnType<typeof stage>>() }
@@ -67,7 +68,7 @@ function apart(n: number, a: number, b: number) {
 // Lines grow in front of the learner, from the middle out: the loose piece comes
 // to them. Or a trick brings the top down to the front, where the pieces meet.
 // The top may turn, so follow its finished pieces too. A full line stands upright
-// in front and goes up to a free place beside those.
+// and goes up to a free place beside those.
 function stage(n: Big, done: number[]) {
   const { lines, units, centers } = tables.get(n)!
   const count = n * n, middle = (n - 2) >> 1
@@ -113,8 +114,10 @@ function stage(n: Big, done: number[]) {
       if (unit.grip || (unit.rigid[at] & mask) !== mask) continue
       const next = unit.to[at]
       if (added === undefined) {
-        const upright = inFront(at) && lines[at][0] % n === at % n
-        if (next < count && upright && !lines[next].some(s => taken[spin].has(s))) reach(id(at, at, now), unit.effort, unit, 1)
+        // One turn also brings it up from the bottom or the back, if it's there,
+        // but we see it better in front.
+        const upright = (inFront(at) || unit.moves.length === 1) && lines[at][0] % n === at % n
+        if (next < count && upright && !lines[next].some(s => taken[spin].has(s))) reach(id(at, at, now), unit.effort + (inFront(at) ? 0 : 10), unit, 1)
         continue
       }
       const piece = unit.from[lines[next][added]]
@@ -172,7 +175,7 @@ const undone = (path: Unit[]) => path.some((u, i) => i > 1 && u.grip && u.moves[
 
 // All good ways to make the next line, the easiest first. For every length of
 // the line, go on with the easiest few ways to get there.
-function nextLine(whites: number[], n: Big, done: number[]) {
+function nextLine(whites: number[], n: Big, done: number[], trail: string[]) {
   const count = n * n, middle = (n - 2) >> 1
   const { lines, units, stages } = tables.get(n)!
   // Finished lines that lie another way are the same table.
@@ -198,12 +201,12 @@ function nextLine(whites: number[], n: Big, done: number[]) {
       if (seen.has(key)) continue
       seen.add(key)
       if (seen.size > WIDTH || effort >= (ready[ENDS - 1]?.effort ?? Infinity)) break
-      const follow = (first: number, table: ReturnType<typeof look>, cost: number) => {
-        const next: Part = { anchor, pieces, top, effort: effort + cost, path: path.slice() }
+      const follow = (first: number, table: ReturnType<typeof look>, more: number) => {
+        const next: Part = { anchor, pieces, top, effort: effort + more, path: path.slice() }
         let piece = first
-        for (let more = true; more;) {
+        for (let going = true; going;) {
           const key = id(next.anchor, piece, spinOf(next.top)), unit = units[table.action[key]]
-          more = !table.last[key]
+          going = !table.last[key]
           const move = (s: number) => unit.to[s]
           next.anchor = move(next.anchor)
           next.pieces = next.pieces.map(move)
@@ -212,6 +215,7 @@ function nextLine(whites: number[], n: Big, done: number[]) {
           piece = move(piece)
         }
         if (undone(next.path)) next.effort += 40
+        next.effort -= join(path.length ? path.at(-1)!.moves : trail, next.path.slice(path.length).flatMap(u => u.moves), cost).saved
         return next
       }
       if (size === n - 2) {
@@ -235,13 +239,18 @@ function nextLine(whites: number[], n: Big, done: number[]) {
   return ready.slice(0, ENDS).map(({ anchor, ...rest }) => ({ ...rest, column: lines[anchor], done: [...rest.top, ...lines[anchor]] }))
 }
 
+// Two turns that became one: the end of a trick and the start of another, maybe
+// for the next line, or only one of these and a turn beside it. `both`: a line went up with this turn,
+// since the turn before had cancelled out.
+export type Joins = 'tricks' | 'lines' | 'close' | 'open' | 'both'
 type Goal = 'first' | 'align' | 'pair' | 'gap' | 'extend' | 'finish' | 'upright' | 'position' | 'place' | 'insert'
 export type WhiteStep = {
-  column: number[], target: number[], focus: number[], goal: Goal | 'grip', side: number
+  column: number[], target: number[], focus: number[], goal: Goal | 'grip' | 'switch', side: number
   part: number // which line
   first?: number // turn of the first line
   slide?: 1 | 2 // the two turns of a slide
   trick?: 1 | 2 | 3 // open some layers, turn a side, close them again
+  joins?: Joins
   pieces?: number[] // all pieces of the line, where it begins
 }
 
@@ -256,7 +265,7 @@ function describe(n: Big, column: number[], path: Unit[], part: number) {
   let after = column, target = column
   for (const unit of path.slice().reverse()) {
     const before = after.map(s => unit.from[s])
-    if (unit.moves.length === 1 && /^[Uy]/.test(unit.moves[0])) target = target.map(s => unit.from[s])
+    if (unit.moves.length === 1 && /^(\d?U|y)/.test(unit.moves[0])) target = target.map(s => unit.from[s])
     const line = lines[after[middle]]
     const joined = before.filter((_, i) => after[i] === line[i])
     const adding = joined.some(s => !lines[before[middle]].includes(s))
@@ -280,18 +289,18 @@ function describe(n: Big, column: number[], path: Unit[], part: number) {
 
 // The best ways to make the next line can leave more or less work for the lines
 // after it, so look at a few of them.
-type Lines = { whites: number[], done: number[], effort: number, lines: { path: Unit[], column: number[], part: number }[] }
-function allLines(whites: number[], n: Big, column: number[]) {
+type Lines = { trail: string[], whites: number[], done: number[], effort: number, lines: { path: Unit[], column: number[], part: number }[] }
+function allLines(whites: number[], n: Big, column: number[], trail: string[]) {
   const levels: Lines[][] = Array.from({ length: n - 1 }, () => [])
   const add = (plan: Lines) => {
     const done = withReady(plan.whites, n, plan.done)
     levels[done.length / (n - 2)].push({ ...plan, done })
   }
-  add({ whites, done: column, effort: 0, lines: [] })
+  add({ trail, whites, done: column, effort: 0, lines: [] })
   for (const [part, plans] of levels.slice(0, -1).entries()) for (const plan of plans.sort((a, b) => a.effort - b.effort).slice(0, WIDTH)) {
-    const { whites, done, effort, lines } = plan
-    for (const next of nextLine(whites.filter(s => !done.includes(s)), n, done))
-      add({ whites: [...next.pieces, ...next.top], done: next.done, effort: effort + next.effort, lines: [...lines, { ...next, part: part + 1 }] })
+    const { trail, whites, done, effort, lines } = plan
+    for (const next of nextLine(whites.filter(s => !done.includes(s)), n, done, trail))
+      add({ trail: next.path.at(-1)?.moves ?? trail, whites: [...next.pieces, ...next.top], done: next.done, effort: effort + next.effort, lines: [...lines, { ...next, part: part + 1 }] })
   }
   const [best] = levels.at(-1)!.sort((a, b) => a.effort - b.effort)
   if (!best) throw Error('No way to extend the white center')
@@ -310,7 +319,7 @@ export function whiteCenter(start: string, n: Big) {
   if (!tables.has(n)) tables.set(n, geometry(n))
   const { centers } = tables.get(n)!
   const whites = centers.filter(s => states.at(-1)![s] === 'U')
-  for (const next of allLines(whites, n, column)) {
+  for (const next of allLines(whites, n, column, moves.slice(-1))) {
     const path = topFirst(next.path)
     let begins = true
     for (const [i, { pieces, ...step }] of describe(n, next.column, path, next.part).entries()) {
@@ -332,9 +341,10 @@ export function whiteCenter(start: string, n: Big) {
       }
     }
   }
-  // Slides may have carried the middles around.
+  const plan = joinTurns(n, { moves, states, steps })
+  // Turns of the top may have carried the middles around.
   const now = states.at(-1)!, result = turnBig(now, ...regrip(now, 'U', 'F'))
-  return { start, n, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), first, steps, moves, states, result }
+  return { start, n, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), first, ...plan, result }
 }
 
 export type WhiteCenter = ReturnType<typeof whiteCenter>

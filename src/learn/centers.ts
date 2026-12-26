@@ -2,8 +2,9 @@ import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import type { Big } from '../size'
 import { centerOf } from './big-visibility'
-import { goes, quarters, regrip, slides, topFirst } from './grips'
-import { whiteCenter, type WhiteCenter, type WhiteStep } from './white-center'
+import { goes, quarters, regrip, slides, topFirst, tops } from './grips'
+import { join, joinTurns, sameLayers } from './joins'
+import { whiteCenter, type Joins, type WhiteCenter, type WhiteStep } from './white-center'
 
 // The five centers after white on a 5×5, one line at a time. The side we
 // solve is always on top and its pieces come from the front, so both are in
@@ -29,24 +30,24 @@ const back = (moves: string[]) => moves.slice().reverse().map(inverseOf)
 // right side and the top. The front is slower and the left more so: a turn there
 // has to save other turns.
 const extra: Record<string, number> = { U: 0, R: 10, L: 150, F: 100, y: 120 }
-const cost = (move: string) => 100 + extra[move.replace(/^\d/, '')[0]] + (!move.endsWith('2') ? 0 : /w/.test(move) ? 25 : 5) + (/^3[RL]/.test(move) ? 150 : 0)
+const costOf = (move: string) => 100 + extra[move.replace(/^\d/, '')[0]] + (!move.endsWith('2') ? 0 : /w/.test(move) ? 10 : 5) + (/^3[RL]/.test(move) ? 150 : 0)
 const tails = ['', "'", '2']
 const down = ["Rw'", 'Lw'] // the top comes to the front
 function listRounds(): Round[] {
-  const lists = ['U', 'R', 'L', 'Rw', 'Lw', 'F', 'y'].flatMap(base => tails.map(tail => [base + tail]))
-  const sliding = slides(n, 2)
+  const lists = ['U', 'R', 'L', 'Rw', 'Lw', 'F', 'y', ...tops(n)].flatMap(base => tails.map(tail => [base + tail]))
+  const sliding = slides(n, n)
   lists.push(...sliding)
   for (const base of ['Rw', 'Lw', '3Rw', '3Lw']) for (const tail of tails) for (const turn of 'UF')
     for (const by of tails) lists.push([base + tail, turn + by, inverseOf(base + tail)])
   const maps = lists.map(moves => to(...moves))
   const undone = lists.map(moves => to(...back(moves)).join())
-  const keys = maps.map(map => map.join())
+  const keys = maps.map(map => map.join()), names = lists.map(moves => moves.join())
   return lists.map((moves, i) => ({
-    moves, to: maps[i], undo: keys.indexOf(undone[i]), slide: sliding.includes(moves),
-    effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length === 2 && moves[0].endsWith('2') ? 20 : moves.length === 3 && moves[1][0] === 'F' && !down.includes(moves[0]) ? 100 : 0),
+    moves, to: maps[i], undo: names.includes(back(moves).join()) ? names.indexOf(back(moves).join()) : keys.indexOf(undone[i]), slide: sliding.includes(moves),
+    effort: moves.reduce((sum, m) => sum + costOf(m), 0) + (moves.length === 1 && /Uw/.test(moves[0]) ? 5 : moves.length === 2 && moves[0].endsWith('2') ? 20 : moves.length === 3 && moves[1][0] === 'F' && !down.includes(moves[0]) ? 100 : 0),
   }))
 }
-let rounds: Round[]
+let rounds: Round[], begins: string[] // and the layers each one turns first
 
 // Search backwards from the goals: `before` lists what one round could have
 // come from. The result names the round to do from each position.
@@ -64,6 +65,47 @@ function shortest(size: number, goals: number[], before: (id: number, visit: (id
     })
   }
   return { cost, round }
+}
+
+// The tables don't know that two turns of the same layers in a row are only one.
+// So search again with that in mind, now that we know about how far it is from
+// everywhere. `trail` lists the turns so far, and `next` what can follow.
+// `layers`: only rounds that begin with these.
+type Next = (id: number, visit: (id: number, cost: number, k: number) => void, layers?: string) => void
+const SAVES = 250 // at most, when two turns cancel out
+function lightest(start: number, trail: string[], far: (id: number) => number, next: Next) {
+  type Place = { id: number, cost: number, guess: number, trail: string[], path: number[] }
+  // Joining this turn with the next one may still save some.
+  const guess = (id: number, trail: string[]) => {
+    let best = far(id)
+    if (!best || !/w/.test(trail.at(-1) ?? '')) return best
+    next(id, (to, cost, k) => {
+      if (cost + far(to) - SAVES < best) best = Math.min(best, cost + far(to) - join(trail, rounds[k].moves, costOf).saved)
+    }, trail.at(-1)!.replace(/['2]$/, ''))
+    return best
+  }
+  const open: Place[] = [{ id: start, cost: 0, guess: guess(start, trail), trail, path: [] }], seen = new Set<string>()
+  const limit = far(start) + 1 // without joining
+  for (;;) {
+    const rank = ({ id, guess }: Place) => guess + far(id) / 1e4 // of equal ones, the nearest
+    let at = 0
+    for (let i = 1; i < open.length; i++) if (rank(open[i]) < rank(open[at])) at = i
+    const place = open[at]
+    if (!far(place.id)) return place
+    open[at] = open.at(-1)!
+    open.pop()
+    const key = place.id + ' ' + place.trail.at(-1)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const last = place.trail.at(-1)?.replace(/['2]$/, '')
+    next(place.id, (id, cost, k) => {
+      // Most turns lead away from the goal.
+      if (place.cost + cost + far(id) - SAVES > limit) return
+      const { list, saved } = begins[k] === last ? join(place.trail, rounds[k].moves, costOf) : { list: place.trail.slice(-1).concat(rounds[k].moves).slice(-3), saved: 0 }
+      const total = place.cost + cost - saved, sum = total + guess(id, list)
+      if (sum <= limit) open.push({ id, cost: total, guess: sum, trail: list, path: [...place.path, k] })
+    })
+  }
 }
 
 // Finished lines may turn with their side, but every round has to bring them
@@ -91,7 +133,7 @@ const unseen = (pieces: number[]) => hidden * pieces.filter(s => !visible(s)).le
 const joins = new Set(edges.flatMap(e => corners.filter(c => sideOf(c) === sideOf(e) && [1, n].includes(Math.abs(c - e))).map(c => e * 6 * count + c)))
 const joined = (edge: number, corner: number) => joins.has(edge * 6 * count + corner)
 const front = 2, onTop = (s: number) => !sideOf(s)
-const upright = (edge: number) => sideOf(edge) === front && (edge % n === 1 || edge % n === n - 2)
+const upright = (edge: number, anywhere = false) => (anywhere || sideOf(edge) === front) && (edge % n === 1 || edge % n === n - 2)
 
 // What each round does to a line that goes beside the middle one, for every
 // place of its pieces: extra effort. What we don't want costs so much that only
@@ -111,8 +153,9 @@ function handling({ moves, to: net }: Round) {
       return [corner, was ? is ? Pair.stays : Pair.parted : !is ? Pair.apart : inFront ? Pair.front : Pair.elsewhere]
     }))
     const moved = net[edge] !== edge
-    // Lift a full line only from where it stands upright in front of us.
-    const awry = onTop(net[edge]) && !onTop(edge) && !upright(edge)
+    // Lift a full line only from where it stands upright: in front of us, or with
+    // one turn from the bottom or the back, if it happens to be there.
+    const awry = onTop(net[edge]) && !onTop(edge) && !upright(edge, moves.length === 1)
     return cornerPairs.map(([c, d]) => {
       const a = pairs.get(c)!, b = pairs.get(d)!
       if (a === Pair.elsewhere || b === Pair.elsewhere || (a === Pair.stays && b === Pair.stays && awry)) return unwanted
@@ -172,44 +215,57 @@ function lineTable(stage: Way[], solved: string) {
 
   // Every choice of our color's pieces for the next line, with the turns that
   // place them. `hold` counts how often we have turned to the next front.
+  const starting = allowed.map(list => list.map(units => new Map([...new Set(begins)].map(base => [base, units.filter(u => begins[u.k] === base)]))))
+  const next: Next = (key, visit, layers) => {
+    const h = Math.floor(key / size / stage.length), w = Math.floor(key / size) % stage.length, a = Math.floor(key % size / width), b = key % width
+    for (const { k, effort, ways, moved, spin } of layers ? starting[h][w].get(layers)! : allowed[h][w]) {
+      const x = moved[0][a], y = moved[1][b]
+      visit(((h + spin) % holds * stage.length + ways[w]) * size + x * width + y, effort + near.blind[x] + far.blind[y] + (extra ? extra[k][key % size] : 0), k)
+    }
+  }
+  const known = new Map<string, ReturnType<typeof lightest>>()
   return (own: number[], done: number[], hold: number) => {
     const way = wayOf(stage, done)
     const [a, b] = kinds.map(({ kind, places }) =>
       choose(own.filter(s => kind.includes(s) && !done.includes(s)), places[0].length))
     return a.flatMap(x => b.map(y => {
-      let pieces = [...x, ...y], at = id(hold % holds * stage.length + way, pieces)
-      const line = { pieces, cost: cost[at] + unseen(pieces), rounds: [] as Round[], done, hold, goal: [] as number[] }
-      if (line.cost === Infinity) return line
-      while (cost[at]) {
-        const next = rounds[round[at]]
-        line.rounds.push(next)
-        pieces = pieces.map(s => next.to[s])
-        line.done = line.done.map(s => next.to[s])
-        line.hold = (line.hold + (spins[next.moves[0]] ?? 0)) % holds
-        at = id(line.hold * stage.length + wayOf(stage, line.done), pieces)
+      const pieces = [...x, ...y], start = id(hold % holds * stage.length + way, pieces), first = unseen(pieces)
+      // The turns themselves, after the ones in `trail`.
+      const follow = (trail: string[]) => {
+        const last = trail.slice(-2), key = start + last.join()
+        if (!known.has(key)) known.set(key, lightest(start, last, at => cost[at], next))
+        const path = known.get(key)!
+        const line = { pieces, cost: first + path.cost, trail: path.trail, rounds: topFirst(path.path.map(k => rounds[k])), done, hold, goal: [] as number[] }
+        for (const { to, moves } of line.rounds) {
+          line.done = line.done.map(s => to[s])
+          line.hold = (line.hold + (spins[moves[0]] ?? 0)) % holds
+        }
+        const there = pieces.map(s => line.rounds.reduce((at, { to }) => to[at], s))
+        line.goal = stage[wayOf(stage, line.done)].goals.find(goal => there.every(s => goal.includes(s)))!
+        return line
       }
-      line.rounds = topFirst(line.rounds)
-      line.goal = stage[wayOf(stage, line.done)].goals.find(goal => pieces.every(s => goal.includes(s)))!
-      return line
+      return { cost: cost[start] + first, ready: !cost[start], follow }
     }))
   }
 }
-type Line = ReturnType<ReturnType<typeof lineTable>>[number]
+type Line = ReturnType<ReturnType<ReturnType<typeof lineTable>>[number]['follow']>
 const tables = new Map<string, ReturnType<typeof lineTable>>()
 
 const play = (state: string, path: Round[]) => turnBig(state, ...path.flatMap(r => r.moves))
 
-// Try all pieces for all three lines and keep the easiest way.
-function threeLines(own: number[], solved: string, stage = 0, done: number[] = [], hold = 0): { cost: number, lines: Line[] } {
+// Try the most promising pieces for all three lines and keep the easiest way.
+function threeLines(own: number[], solved: string, stage = 0, done: number[] = [], hold = 0, trail: string[] = []): { cost: number, lines: Line[] } {
   if (stage === stages.length) return { cost: 0, lines: [] }
   const key = stage + solved
   if (!tables.has(key)) tables.set(key, lineTable(stages[stage], solved))
   let best = { cost: Infinity, lines: [] as Line[] }
   const all = tables.get(key)!(own, done, hold).sort((a, b) => a.cost - b.cost)
   // A line that's ready is as good as done: nobody would take it apart.
-  for (const line of all[0]?.rounds.length ? all : all.filter(line => !line.rounds.length)) {
-    if (line.cost >= best.cost) break
-    const rest = threeLines(line.rounds.reduce((at, { to }) => at.map(s => to[s]), own), solved, stage + 1, [...line.done, ...line.goal], line.hold)
+  for (const choice of all[0]?.ready ? all.filter(line => line.ready) : all.slice(0, 6)) {
+    if (choice.cost >= best.cost) break
+    const line = choice.follow(trail)
+    if (line.cost >= best.cost) continue
+    const rest = threeLines(line.rounds.reduce((at, { to }) => at.map(s => to[s]), own), solved, stage + 1, [...line.done, ...line.goal], line.hold, line.trail)
     const cost = line.cost + rest.cost
     if (cost < best.cost) best = { cost, lines: [line, ...rest.lines] }
   }
@@ -221,26 +277,34 @@ function threeLines(own: number[], solved: string, stage = 0, done: number[] = [
 const both = slots.filter(s => sideOf(s) === 0 || sideOf(s) === 2)
 const mask = (on: (slot: number) => boolean) => both.reduce((sum, s, i) => on(s) ? sum | 1 << i : sum, 0)
 const bits = (state: string) => mask(s => state[s] === state[middle])
-let pairTable: ReturnType<typeof shortest> | undefined
+let pairTable: { cost: Float64Array, next: Next } | undefined
 export function lastTwo(state: string) {
-  rounds ??= listRounds()
-  const usable = pairTable ? [] : rounds.flatMap(({ moves, to, effort }, k) =>
-    /^3/.test(moves[0]) || slots.some(s => both.includes(s) ? !both.includes(to[s]) : sideOf(to[s]) !== sideOf(s)) ? [] :
-      [{ k, effort, moved: both.map(s => 1 << both.indexOf(to[s])),
-        // Every round has to bring something to the top (seen backwards here).
-        gains: moves.length > 1 ? mask(s => !sideOf(s) && sideOf(to[s]) > 0) : -1 }])
-  pairTable ??= shortest(1 << 16, [mask(s => !sideOf(s))], (id, visit) => {
-    for (const { k, effort, moved, gains } of usable) {
-      if (!(id & gains)) continue
-      let from = 0
-      for (let i = 0; i < 16; i++) if (id & 1 << i) from |= moved[i]
-      visit(from, effort, k)
+  begins ??= (rounds = listRounds()).map(r => r.moves[0].replace(/['2]$/, ''))
+  if (!pairTable) {
+    const usable = rounds.flatMap(({ moves, to, effort, undo }, k) =>
+      /^\d/.test(moves[0]) || slots.some(s => both.includes(s) ? !both.includes(to[s]) : sideOf(to[s]) !== sideOf(s)) ? [] :
+        [{ k, undo, effort, moved: both.map(s => 1 << both.indexOf(to[s])),
+          // Every round has to bring something to the top (seen backwards here).
+          gains: moves.length > 1 ? mask(s => !sideOf(s) && sideOf(to[s]) > 0) : -1 }])
+    const move = (id: number, moved: number[]) => {
+      let to = 0
+      for (let i = 0; i < 16; i++) if (id & 1 << i) to |= moved[i]
+      return to
     }
-  })
-  const { cost, round } = pairTable
-  const path: Round[] = []
-  for (; cost[bits(state)]; state = play(state, path.slice(-1))) path.push(rounds[round[bits(state)]])
-  return path
+    const { cost } = shortest(1 << 16, [mask(s => !sideOf(s))], (id, visit) => {
+      for (const { k, effort, moved, gains } of usable) if (id & gains) visit(move(id, moved), effort, k)
+    })
+    const ahead = usable.map(({ k, undo, effort, moved }) => ({ k, effort, moved, gains: usable.find(u => u.k === undo)!.gains }))
+    pairTable = { cost, next: (id, visit, layers) => {
+      for (const { k, effort, moved, gains } of ahead) {
+        if (layers && begins[k] !== layers) continue
+        const to = move(id, moved)
+        if (to & gains) visit(to, effort, k)
+      }
+    } }
+  }
+  const { cost, next } = pairTable
+  return lightest(bits(state), [], id => cost[id], next).path.map(k => rounds[k])
 }
 
 const opposite = (color: string) => faces[(faces.indexOf(color) + 3) % 6]
@@ -251,7 +315,8 @@ export type CenterStep = {
   partner?: string // solved together with it, at the very end
   part: number // line of this center, or round of the last two
   parts: number
-  goal: 'find' | 'grip' | 'gap' | 'show' | 'pair' | 'ready' | 'align' | 'lift' | 'over' | 'turn' | 'back'
+  joins?: Joins // two turns that became one
+  goal: 'find' | 'switch' | 'grip' | 'gap' | 'show' | 'pair' | 'ready' | 'align' | 'lift' | 'over' | 'turn' | 'back'
   first: boolean // starts a round
   turn?: boolean // of the whole cube, in the middle of a line
   pieces?: number[] // all pieces of the line or round, where it begins
@@ -350,7 +415,7 @@ export type CenterPlan = Pick<WhiteCenter, 'start' | 'n' | 'hold' | 'moves' | 's
 }
 
 function allCenters(plan: CenterPlan): CenterPlan {
-  rounds ??= listRounds()
+  begins ??= (rounds = listRounds()).map(r => r.moves[0].replace(/['2]$/, ''))
   const moves = plan.moves.slice(), states = plan.states.slice()
   const steps: CenterPlan['steps'] = plan.steps.slice()
   let white = 0
@@ -436,7 +501,7 @@ function allCenters(plan: CenterPlan): CenterPlan {
       const ways = path.slice().reverse().reduce((list, r) => [list[0].map(s => rounds[r.undo].to[s]), ...list], [done])
       for (const [k, round] of [...path.entries()].reverse()) {
         const { goals } = stages[stage][wayOf(stages[stage], ways[k])]
-        gaps.unshift('Uy'.includes(round.moves[0][0])
+        gaps.unshift(/^(\d?U|y)/.test(round.moves[0])
           ? gaps[0].map(s => rounds[round.undo].to[s])
           : goals.find(line => line.some(s => sideOf(round.to[s]))) ?? goals.find(line => same(line, gaps[0])) ?? goals[0])
       }
@@ -460,7 +525,11 @@ function allCenters(plan: CenterPlan): CenterPlan {
     else solveNext(open)
   }
   const result = turnBig(now(), ...regrip(now(), 'U', 'F'))
-  return { ...plan, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), moves, states, steps, white, result }
+  const plain = joinTurns(n, { moves, states, steps })
+  // Whole-cube turns between the centers keep them apart.
+  if (white) white = plain.steps.findIndex(s => 'center' in s && s.center !== 'U')
+  if (white < 0) white = plain.steps.length
+  return { ...plan, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), ...plain, white, result }
 }
 
 // Before each line, stop and look for its pieces: a step without a turn. A
