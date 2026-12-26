@@ -18,6 +18,7 @@ const rows = [[6, 7, 8], [11, 12, 13], [16, 17, 18], [6, 11, 16], [7, 12, 17], [
 const lines = (state, color) => Math.max(...[rows.slice(0, 3), rows.slice(3)].map(set =>
   set.filter(row => row.every(s => state[s] === color)).length))
 const numbers = Array.from({ length: 150 }, (_, j) => String.fromCharCode(j)).join('')
+const layers = move => move.replace(/['2]$/, '')
 const depth = move => move[0] === 'U' ? move[1] === 'w' ? 2 : 1 : Number(move[0])
 const back = grip => grip.split(' ').reverse().map(inverseOf).join(' ')
 // Slots in a row beside the middle one, upright in front.
@@ -63,7 +64,7 @@ function check(start, name, strict = false) {
     turned = false
     if (!order.length) order.push(step.center)
     // The bottom stays in the hand, and nothing turns at the back.
-    assert.match(moves[i], step.slide ? /^([34]?Uw|U)['2]?$/ : /^(3?[RL]w|[RLUF])['2]?$/, at)
+    assert.match(moves[i], step.slide ? /^([34]?Uw|U)['2]?$/ : /^(3?[RL]w|[34]?Uw|[RLUF])['2]?$/, at)
     assert.doesNotMatch(moves[i], /D|B|Fw|^\d[A-Z](?!w)/, at)
     if (step.slide === 1) {
       // Over and back, with the top as it was. Only pieces that move are marked.
@@ -79,7 +80,11 @@ function check(start, name, strict = false) {
     assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
     if (step.first) assert.equal(before[12], step.center)
     // Whenever nothing is in the air, everything finished is whole again.
-    const last = i + 1 === moves.length || steps[i + 1].first || steps[i + 1].goal === 'grip'
+    // Turns of the same layers are one turn, with nothing left to join.
+    const next = steps[i + 1]?.goal === 'find' ? i + 2 : i + 1
+    if (next < moves.length && !/^[xyz]/.test(moves[next])) assert.notEqual(layers(moves[next]), layers(moves[i]), at + ' and ' + moves[next])
+    if (step.goal === 'switch') assert.ok(step.joins, at)
+    const last = next === moves.length || steps[next].first || steps[next].goal === 'grip'
     if (last) {
       const now = whole(after)
       assert.ok(done.every(c => now.includes(c)), at)
@@ -90,21 +95,25 @@ function check(start, name, strict = false) {
       if (strict) done = now
     } else assert.notEqual(step.goal, 'back', at)
     if (step.goal === 'over') assert.equal(steps[i + 1].goal, 'turn', at)
-    if (step.goal === 'turn') assert.equal(steps[i + 1].goal, 'back', at)
+    // Unless the way back and the next turn cancelled each other out.
+    if (step.goal === 'turn' && step.story) assert.ok(['back', 'switch'].includes(steps[next].goal), at)
     // Lines beside the middle one are built in front, and go up as a whole.
-    if (step.finished && !step.partner && step.part > 1) {
+    // (Joined tricks may do so at any of their turns.)
+    if (step.finished && !step.partner && step.part > 1 && (step.goal !== 'back' || steps[i - 2]?.goal === 'over')) {
       const start = step.goal === 'back' ? moves[i - 1][0] === 'F' ? i : i - 2 : i
       const line = { L: upright[0], R: upright[1] }[moves[start].replace(/^3/, '')[0]]
-      if (!line?.every(s => states[start][s] === step.center)) awry++
+      // If it happens to be at the bottom or the back, one turn gets it from there.
+      const at = s => states[start][s] === step.center
+      const ready = line?.every(at) || (step.goal !== 'back' && (moves[start].endsWith('2')
+        ? line?.every(s => at(s + 25)) : (line === upright[1] ? [131, 136, 141] : [133, 138, 143]).every(at)))
+      if (!ready) awry++
     }
     if (step.goal === 'turn' && (step.story === 'stay' || step.story === 'go')) {
       const labels = Array.from({ length: 150 }, (_, j) => String.fromCharCode(j)).join('')
       const inverse = m => m.endsWith('2') ? m : m.endsWith("'") ? m.slice(0, -1) : m + "'"
       const destination = (...ms) => [...turnBig(labels, ...ms.slice().reverse().map(inverse))].map(c => c.charCodeAt(0))
       const current = destination(moves[i])
-      const back = []
-      for (let j = i + 1; j < moves.length && steps[j].goal === 'back'; j++) back.push(moves[j])
-      const returning = destination(...back)
+      const returning = destination(moves[next])
       assert.ok(step.focus.every(s => (returning[current[s]] === current[s]) === (step.story === 'stay')), at + ' incorrect story')
     }
   }
@@ -144,7 +153,7 @@ test('all six centers on 1,000 random cubes', t => {
     add('rounds for the last two', steps.at(-1).parts)
   }
   for (const [name, list] of Object.entries(found)) t.diagnostic(`${name}: ${stats(list)}`)
-  assert.ok(found['all turns'].reduce((a, b) => a + b) / 1000 < 70)
+  assert.ok(found['all turns'].reduce((a, b) => a + b) / 1000 < 67)
   assert.ok(Math.max(...found['all turns']) < 90)
   assert.ok(found['left turns'].reduce((a, b) => a + b) / 1000 < 5)
   assert.ok(found['whole-cube turns undone after one turn'].reduce((a, b) => a + b) <= 5)
@@ -212,4 +221,12 @@ test('lines of yellow the way a person makes them', () => {
   const other = line('BFBFBFDDDLUDDDLBLLBUUBLRRDFFBDFRFBUBLLRRLBBFBLRRBUBDDUFDDFDDRRFBDFFBLDFLBDDLUURFDUUUUUUUUBBUUUULLRUFDLLLRLBFFBFLRRULLLFDURFRULRLRRFLBRDFRBFDRRDRURBDFB', 3)
   assert.ok(other.moves.split(' ').length <= 10, other.moves)
   assert.deepEqual(whole(other.after).sort(), ['D', 'U'])
+})
+
+// From another cube: a line at the bottom took two quarter turns, on two screens.
+test('two quarter turns of the same layers are a half turn', () => {
+  const { moves, steps } = centers('FFFBUBBLDBDDURRFFLBLURDRBUUBRRDDLBBFBRFRDLUDLDBUFURDLFLRRLULLRFDRRRFFLDLFBLLBUDBBUBLRDUDBBLRUDDBFBULRLFRFUFFUUBULDURLRBURFRUFBDLUDUUBRLURBFLFLDFDFFDDD', 5)
+  const last = steps.findIndex(s => s.center === 'U' && s.part === 3 && s.finished)
+  assert.equal(moves[last], 'Rw2')
+  assert.equal(steps[last].goal, 'lift')
 })

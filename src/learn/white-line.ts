@@ -1,7 +1,7 @@
 import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import { checkable, rivals, steady } from './big-visibility'
-import { goes, slides } from './grips'
+import { goes, slides, tops } from './grips'
 import type { Big } from '../size'
 
 // A piece one step from a fixed middle can only go to one of 24 such
@@ -39,7 +39,7 @@ function search(n: Big) {
   // The top and the right and left sides, up to three layers of them. Pieces
   // from the sides slide around, and the bottom layer stays in our hand.
   const turns = [...(n === 7 ? ['3Rw', '3Lw'] : []), 'Rw', 'Lw', 'U', 'R', 'L', 'F', 'y']
-    .flatMap(base => ['', "'", '2'].map(tail => [base + tail])).concat(slides(n, 1))
+    .flatMap(base => ['', "'", '2'].map(tail => [base + tail])).concat(slides(n, n), tops(n).flatMap(base => ['', "'", '2'].map(tail => [base + tail])))
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(moves => turnBig(labels, ...moves))
   const inner = orbit(n, 1, permutations)
@@ -52,7 +52,7 @@ function search(n: Big) {
   const cost = new Uint16Array(count).fill(65535)
   // Break ties in breadth-first order. The right hand and its index finger are
   // the easiest: a turn of the left or the front has to save other turns.
-  const effort = turns.map(moves => moves.reduce((sum, m) => sum + 100 + (/^3?L/.test(m) ? 150 : m[0] === 'F' ? 90 : m[0] === 'y' ? 80 : 0) + (m.endsWith('2') ? 1 : 0), 0))
+  const effort = turns.map(moves => moves.reduce((sum, m) => sum + 100 + (/^3?L/.test(m) ? 150 : m[0] === 'F' ? 90 : m[0] === 'y' ? 80 : 0) + (m.endsWith('2') ? 1 : 0), 0) + (moves.length === 1 && /Uw/.test(moves[0]) ? 1 : 0))
   cost[0] = 0 // first pair in each orbit is above and below the fixed white
   let end = 1
   for (let k = 0; k < end; k++) {

@@ -12,7 +12,7 @@ import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { regrip } from './grips'
 import { BigLive } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
-import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
+import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, joinWords, slideWords, trickWords, turnWords } from './center-words'
 import { centers, type CenterPlan } from './centers'
 import type { WhiteStep } from './white-center'
 import { purpose } from './white-purpose'
@@ -58,6 +58,7 @@ function aim(plan: CenterPlan, step: WhiteStep, index: number): string {
     case 'position': return t('Move the whole line into position.', 'Bring die ganze Linie in Position.')
     case 'place': return t('Turn the top to make room for the marked pieces.', 'Dreh die Oberseite, um Platz für die markierten Steine zu machen.')
     case 'insert': return t('Lift the whole line into the marked place on top.', 'Dreh die ganze Linie nach oben an die markierte Stelle.')
+    case 'switch': return joinWords(step)
     case 'grip': return ''
   }
 }
