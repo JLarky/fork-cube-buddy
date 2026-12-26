@@ -32,7 +32,7 @@ export type Progress = {
 }
 // `learn` says that Learn v2 started this shuffle: the page to go back to, or '' for a lesson with the first cube.
 // `hold` is how they already hold the 3x3 then, the centers on top and in front.
-export type Kind = { pattern?: string; shuffle?: boolean; learn?: string; hold?: string }
+export type Kind = { pattern?: string; shuffle?: boolean; learn?: string; hold?: string; ask?: boolean } // `ask`: nobody knows yet that they hold it like that
 export const isBig = (state: string) => state.length > 54
 export function plan(engine: Engine, progress: Progress) {
   const { route, practice } = progress

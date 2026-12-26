@@ -40,13 +40,22 @@ export const letterKey = `<dialog class="letter-key">
 type Run = { cube?: Cube }
 let latest: Run = {}
 
+// The hold in which the first turn of the lesson on this cube comes, if they
+// may just as well begin in it.
+const beginning = (start: string): Cube => ({ start, before: [], made: [], hold: 'UF', step: 'yellow' })
+export function lessonHold(engine: Engine, start: string) {
+  const { startHold } = opening(engine, beginning(start))
+  return startHold ? firstHold(engine, { ...beginning(start), startHold }) : crossHold
+}
+
 // Begin with this cube. Returns its page. After a shuffle we know how they hold it.
 export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft, hold = 'UF') {
-  const cube: Cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: setup && { ...setup, camera: undefined } }
+  const cube: Cube = { ...beginning(start), palette, setup: setup && { ...setup, camera: undefined } }
   Object.assign(cube, opening(engine, cube))
   if (hold[0] === 'D') {
     // Yellow is on top already, so begin with the first turns.
-    cube.hold = cube.grip = cube.startHold = hold
+    if (!cube.startHold || hold !== lessonHold(engine, start)) cube.startHold = hold
+    cube.hold = cube.grip = hold
     cube.step = nextStep(history(engine, cube).at(-1)!)
   } else if (cube.step === 'yellow') cube.hold = cube.grip = hold
   save(engine, { cube, draft: undefined })
@@ -385,8 +394,9 @@ export class Learn {
     if (action === 'learn-shuffle') {
       // The press or turn that solved the cube, or a second one right after it, was not meant for this.
       if (performance.now() - (this.solvedAt ?? 0) < 700) return
-      const { hold, grip, palette } = this.cube!
-      return this.cb.shuffle(now(this.engine, this.cube!), palette, this.page, grip ?? hold)
+      const { hold, grip, palette, made } = this.cube!
+      // Without a turn, nobody has seen how they hold it.
+      return this.cb.shuffle(now(this.engine, this.cube!), palette, this.page, made.length ? grip ?? hold : undefined)
     }
     if (action === 'learn-return') {
       const cube = this.cube!

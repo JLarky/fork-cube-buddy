@@ -12,8 +12,11 @@ globalThis.localStorage = { language: 'en' }
 const { traceBig, turnBig } = await load('big-moves')
 const { defaultPalette } = await load('palette')
 const { camera, sides, standard } = await load('pose/geometry')
+const { inHold } = await load('learn/in-hold')
 const shots = process.env.SHOTS
 const sizes = process.env.SIZES?.split(',').map(Number) ?? [3, 5, 7]
+// Held as the next lesson begins, which is not how we usually show a cube.
+const hold = 'UB'
 // The third turn is a half turn, the fifth one gets a wrong one first.
 const shuffles = { 3: "R F' D2 B U L2 F", 5: "Rw F' Dw2 B U Lw2 F", 7: "3Rw F' Dw2 B U 3Lw2 F" }
 let server, browser, url
@@ -37,7 +40,7 @@ const gray = [70, 70, 72], dark = [18, 18, 20]
 // The 3x3 in the air, seen from across it: one ray for each pixel.
 function pose(state) {
   const data = Buffer.alloc(size * size * 4)
-  const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI).multiply(standard('UF'))
+  const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI).multiply(standard(hold))
   const { cx, cy, focal } = camera(size), back = q.invert(), from = new Vector3(0, 0, 7).applyQuaternion(back)
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     let color = gray
@@ -56,7 +59,8 @@ function pose(state) {
   return data
 }
 // Two sides of a big cube, straight on: its reader needs no more.
-function flat(state, n) {
+function flat(cube, n) {
+  const state = inHold(cube, hold)
   const data = Buffer.alloc(size * size * 4), outer = n === 7 ? 1.5 : 1, unit = 220 / (n - 2 + 2 * outer)
   const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
   const edges = Array.from({ length: n + 1 }, (_, i) => (i === 0 ? 0 : i === n ? 220 : (i - 1 + outer) * unit))
@@ -91,7 +95,7 @@ for (const n of sizes)
       setInterval(() => window.picture && pen.putImageData(window.picture, 0, 0), 45)
       navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
       navigator.mediaDevices.enumerateDevices = async () => []
-    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true, learn: '' } } })
+    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true, learn: '', hold, ask: true } } })
     const show = (state) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
     }, (n === 3 ? pose(state) : flat(state, n)).toString('base64'))
@@ -102,15 +106,16 @@ for (const n of sizes)
 
     await page.goto(url + (n === 3 ? '#solve' : `#${n}x${n}/solve`))
     await page.waitForSelector('.shuffle')
+    // No screen just for the hold: a word with the first turn.
+    assert.match(await page.locator('.lesson-steps').innerText(), /turn 1 of/)
+    await says('Keep white on top and blue in front')
     // The same page and panel, with the same buttons.
     const buttons = () => page.locator('.shuffle button:visible').evaluateAll((all) => all.map((b) => b.dataset.action))
     if (!await page.locator('.live-panel').count()) await page.locator('.learn-live [data-action=live]').click()
     await page.locator('.live-panel').waitFor()
-    assert.deepEqual((await buttons()).filter((b) => b).sort(), [
-      'leave-shuffle', 'learn-flip', 'learn-log', 'learn-record', 'learn-rescan', 'live', 'mirror', 'play'].sort())
-    await shot('hold')
+    assert.deepEqual((await buttons()).filter((b) => b && b !== 'learn-letters').sort(), [
+      'advance', 'learn-flip', 'learn-log', 'learn-record', 'learn-rescan', 'live', 'mirror', 'prev'].sort())
     await show(start)
-    await at(1)
     await shot('turn')
     assert.equal(await page.locator('.dock button').innerText().then((s) => s.trim().toLowerCase()), 'i did it!')
     await settle()
@@ -152,7 +157,7 @@ for (const n of sizes)
     await settle()
     await show(states[5])
     await at(6)
-    // Reload: the same turn, after the hold.
+    // Reload: the same turn.
     await page.reload()
     await page.waitForSelector('.shuffle')
     await show(states[5])

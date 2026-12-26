@@ -80,7 +80,7 @@ import { Library } from './library'
 import { BigLearn, type Exits } from './learn/big-learn'
 import { BigStart } from './learn/big-start'
 import { centers } from './learn/centers'
-import { Learn, learnCube } from './learn/learn'
+import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
 import { bigMix, home, startPage, type Resume } from './home'
@@ -421,7 +421,8 @@ function start(progress: Progress) {
   closeSetup()
   lastMix = undefined
   session = plan(engine, progress)
-  go(progress.choosing && canPick(session.turns, progress.index) ? 'tricks' : 'hold')
+  // Learn v2 never asks for a hold of its own just to shuffle.
+  go(progress.choosing && canPick(session.turns, progress.index) ? 'tricks' : learnShuffle() ? 'turn' : 'hold')
 }
 function prepare(drill: Drill, palette?: Progress['palette']) {
   const target = engine.apply(solved, drill.moves)
@@ -438,6 +439,7 @@ function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
     const end = engine.apply(progress.start, moves)
     return start({ ...progress, route: { moves, target: end, ...kind, optimal: true } })
   }
+  if (kind.learn !== undefined && !kind.hold) kind = { ...kind, hold: lessonHold(engine, target), ask: true }
   // Keep the inverse recipe as a verified fallback, especially for Superflip.
   const preset = target === solved && patterns.find((p) => engine.apply(solved, p.moves) === progress.start)
   searching = {
@@ -461,9 +463,20 @@ function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
   }
   render()
 }
+// A scramble is as good in any hold. Without a known one take the hold of the
+// lesson that follows, and otherwise a scramble whose lesson goes on in ours.
+function mixToLearn(start: string, n: Big, hold?: string) {
+  const end = performance.now() + 500
+  for (;;) {
+    const mix = shuffleBig(start, n), first = centers(mix.target, n).hold
+    if (!hold || hold === first || performance.now() > end) return { ...mix, hold: hold ?? first, ask: !hold }
+  }
+}
 // From this cube to a well-mixed one.
 function startShuffle(cube: Progress, from: Kind = {}) {
   const n = bigSize()
+  if (n && from.learn !== undefined)
+    return start({ ...cube, route: { ...from, ...mixToLearn(cube.start, n, from.hold), shuffle: true } })
   if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n), ...from, shuffle: true } })
   // Now and then a random cube has a short solution. Pick another one then,
   // with a turn to spare: the search may do better next time.
@@ -1711,7 +1724,12 @@ document.addEventListener('click', (e) => {
   if (action === 'learn-mixed') {
     const { start, palette } = fromHere()
     const n = bigSize()
-    if (n) return openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette))
+    if (n) {
+      const lesson = centers(start, n)
+      // They hold it like that already.
+      const held = session.progress.route?.learn !== undefined && session.progress.route.hold === lesson.hold
+      return openLesson(new BigLearn(lesson, render, lessonExits(n, true), palette, held ? 0 : -1))
+    }
     return openAnchor(`learn/${learnCube(engine, start, palette, undefined, session.progress.route?.hold)}`)
   }
   // A big cube's search has a screen of its own.
@@ -1722,6 +1740,7 @@ document.addEventListener('click', (e) => {
   if (action === 'prev') {
     if (live instanceof TurnsLive) live.back()
     if (session.progress.index === 0) {
+      if (learnShuffle()) return leaveShuffle(session.progress, session.progress.route!)!()
       if (liveThroughout()) {
         live?.reset()
         returned = true
