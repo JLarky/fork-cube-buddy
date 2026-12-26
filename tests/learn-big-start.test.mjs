@@ -88,7 +88,8 @@ for (const n of [5, 7])
     await click('learn')
     await at('#' + home)
     await page.reload()
-    assert.match(await main(), /Continue: white center/i)
+    // The name of the step comes as soon as there was time for the plan.
+    await page.getByText(/Continue: white center/i).waitFor()
     await page.goBack()
     await page.waitForSelector('.welcome')
     await page.goForward()
@@ -111,7 +112,7 @@ for (const n of [5, 7])
 
     // At the end nothing happens by itself. Space solves the rest.
     const plan = centers(start, n)
-    await page.goto(url + `#${home}/${plan.hold}/${start}/${n === 5 ? 'centers' : 'done'}`)
+    await page.goto(url + `#${home}/${plan.hold}/${start}/v2/${n === 5 ? 'centers' : 'done'}`)
     await page.waitForSelector('[data-action=line-review]')
     assert.match(await main(), /Solve the rest/i)
     await shot('end')

@@ -5,6 +5,7 @@ import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { next, t } from '../ui'
 import { BigLearn, type Exits } from './big-learn'
+import { prepare, ready } from './centers'
 
 type Callbacks = {
   enter: (manual: boolean) => void
@@ -35,7 +36,10 @@ export class BigStart {
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
-    const { last } = this
+    // Planning takes a moment the first time. Get ready for it, and show the page now.
+    const waiting = !ready(this.n) && BigLearn.lastCube(this.n)
+    prepare(this.n, () => document.querySelector('[data-action=learn-cube]') && this.cb.redraw())
+    const last = waiting ? undefined : this.last
     usePalette(last?.palette)
     document.querySelector('main')!.innerHTML = hero(
       'Learn <br><em>v2</em>',
@@ -44,8 +48,8 @@ export class BigStart {
           ? t('Solve all six centers, one line at a time. The edges come later.', 'Löse alle sechs Mitten, Linie für Linie. Die Kanten kommen später.')
           : t('Solve the white center, one line at a time. The rest comes later.', 'Löse die weiße Mitte, Linie für Linie. Der Rest kommt später.')),
       '',
-      last && next('learn-cube', t(`Continue: ${last.place}`, `Weiter: ${last.place}`)),
+      waiting ? next('learn-cube', t('Continue', 'Weiter')) : last && next('learn-cube', t(`Continue: ${last.place}`, `Weiter: ${last.place}`)),
     )
-    show(last?.cube ?? bigMix(this.n))
+    show(waiting || (last?.cube ?? bigMix(this.n)))
   }
 }

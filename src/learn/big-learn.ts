@@ -12,8 +12,9 @@ import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { regrip } from './grips'
 import { BigLive } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
-import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, joinWords, slideWords, trickWords, turnWords } from './center-words'
-import { centers, type CenterPlan } from './centers'
+import { centerWords, findWords, gripWords, holdWords, isCenter, isFind, isGrip, joinWords, leftWords, slideWords, trickWords, turnWords } from './center-words'
+import { address, cubeOf, stepIn, stepName } from './big-address'
+import { centers, whole, type CenterPlan } from './centers'
 import type { WhiteStep } from './white-center'
 import { purpose } from './white-purpose'
 
@@ -59,6 +60,7 @@ function aim(plan: CenterPlan, step: WhiteStep, index: number): string {
     case 'place': return t('Turn the top to make room for the marked pieces.', 'Dreh die Oberseite, um Platz für die markierten Steine zu machen.')
     case 'insert': return t('Lift the whole line into the marked place on top.', 'Dreh die ganze Linie nach oben an die markierte Stelle.')
     case 'switch': return joinWords(step)
+    case 'direct': return leftWords(plan.n, step.left!)
     case 'grip': return ''
   }
 }
@@ -81,23 +83,26 @@ export class BigLearn {
   ) {}
 
   static open(engine: Engine, n: Big, path: string[], redraw: () => void, exits: Exits) {
-    const [hold, start, step] = path
-    if (path.length !== 3 || start.length !== 6 * n * n || /[^URFDLB]/.test(start) || engine.bigProblems(start).length) return
-    const plan = centers(start, n), last = saved(n)
-    // 'done' is where white is done. It ends the 7×7 lesson, and once ended all.
-    const index = step === 'hold' ? -1 : step === 'done' ? plan.white : step === 'centers' ? plan.moves.length : Number(step)
-    const lesson = new BigLearn(plan, redraw, exits, last?.path.split('/')[1] === start ? last.palette : undefined, index)
-    if (last?.path.split('/')[1] === start && Array.isArray(last.previous)) {
-      lesson.previous = last.previous.filter(p => typeof p?.start === 'string' && p.start.length === 6*n*n &&
+    const start = cubeOf(path, n)
+    if (!start || engine.bigProblems(start).length) return
+    const plan = centers(start, n), index = stepIn(path, plan), last = saved(n)
+    if (index === undefined) return
+    const same = last?.path.split('/')[1] === start
+    const lesson = new BigLearn(plan, redraw, exits, same ? last!.palette : undefined, index)
+    if (same && Array.isArray(last!.previous)) {
+      lesson.previous = last!.previous.filter(p => typeof p?.start === 'string' && p.start.length === 6*n*n &&
         !/[^URFDLB]/.test(p.start) && !engine.bigProblems(p.start).length && Number.isInteger(p.index) && p.index >= 0)
     }
-    if (hold === plan.hold && Number.isInteger(index) && index >= -1 && index <= plan.moves.length &&
-      (step === 'done' || lesson.step === step)) return lesson
+    return lesson
   }
 
   static last(engine: Engine, n: Big, redraw: () => void, exits: Exits) {
     const last = saved(n)
     return last && BigLearn.open(engine, n, last.path.split('/'), redraw, exits)
+  }
+  // The cube of the last lesson, before there was time for its plan.
+  static lastCube(n: Big) {
+    return cubeOf(saved(n)?.path.split('/') ?? [], n)
   }
   private remember() {
     const { n } = this.plan
@@ -130,7 +135,7 @@ export class BigLearn {
       list.push({ key, from: i, colors: n === 7 ? 'U' : key,
         name: n === 7 ? t(`Line ${s.part}`, `Linie ${s.part}`) : center!.partner ? t('Last two', 'Die letzten zwei') : colorName(center!.center) })
     }
-    if (n === 5 && !list.some(l => l.key.startsWith('U'))) list.unshift({ key: 'U', from: -1, colors: 'U', name: colorName('U') })
+    if (n === 5 && whole(this.plan.states[0]).includes('U') && !list.some(l => l.key.includes('U'))) list.unshift({ key: 'U', from: -1, colors: 'U', name: colorName('U') })
     return list.map((l, i) => ({ ...l, to: list[i + 1]?.from ?? moves.length }))
   }
 
@@ -142,12 +147,9 @@ export class BigLearn {
       at >= 0 ? `<button data-action="line-restart" class="restart">${icon('RotateCcw', 15)}${t('Restart', 'Neustart')}</button>` : ''}</div>`
   }
 
-  private get step() {
-    return this.index < 0 ? 'hold' : this.index < this.plan.moves.length ? String(this.index) : this.plan.n === 5 ? 'centers' : 'done'
-  }
   get page() {
-    const { n, hold, start } = this.plan
-    return `learn/${n}x${n}/${hold}/${start}/${this.step}`
+    const { n } = this.plan
+    return `learn/${n}x${n}/${address(this.plan, stepName(this.plan, this.index))}`
   }
   snapshot() {
     const copy = new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach)
@@ -287,18 +289,11 @@ export class BigLearn {
     const top = centerOf(state, 'U'), facing = centerOf(state, 'F')
     const move = holding ? undefined : fix?.move ?? (moves[this.index] || undefined)
     const middle = (n * n - 1) / 2
-    const front = colorName(facing), topName = colorName(top)
+    const front = colorName(facing)
     const all = done && n === 5
     const trick = fix ? undefined : trickWords(this.plan, index)
     const slide = fix ? undefined : slideWords(this.plan, index)
-    const words = slide && !holding && !done ? slide : grip ? center && !center.turn ? gripWords(this.plan, index, center) : turnWords(this.plan, index) : find && !fix ? findWords(this.plan, index, find) : first ? {
-      title: t(`Turn your whole cube so ${topName.toLowerCase()} is on top`, `Dreh den ganzen Würfel, bis ${topName} oben ist`),
-      text: top !== 'U' ? t(`The white center is done. Turn ${front.toLowerCase()} to the front, and don’t turn any layers.`,
-        `Die weiße Mitte ist fertig. Dreh ${front} nach vorn und dabei keine einzelne Ebene.`) : t(
-        `The middle of each side is fixed. Find the white middle and bring it to the top with ${front.toLowerCase()} facing you. Don’t turn any layers.`,
-        `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${front} nach vorn. Dreh dabei keine einzelne Ebene.`,
-      ),
-    } : done ? {
+    const words = slide && !holding && !done ? slide : grip ? center && !center.turn ? gripWords(this.plan, index, center) : turnWords(this.plan, index) : find && !fix ? findWords(this.plan, index, find) : first ? holdWords(this.plan) : done ? {
       title: all ? t('All six centers are done!', 'Alle sechs Mitten sind fertig!') : t('The white center is done!', 'Die weiße Mitte ist fertig!'),
       text: !moves.length ? all ? t('Your centers are already complete.', 'Deine Mitten sind schon fertig.') : t('Your white center is already complete.', 'Deine weiße Mitte ist schon fertig.')
         : all ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')

@@ -79,7 +79,7 @@ import { Speed } from './speed'
 import { Library } from './library'
 import { BigLearn, type Exits } from './learn/big-learn'
 import { BigStart } from './learn/big-start'
-import { centers } from './learn/centers'
+import { centers, prepare as prepareLesson } from './learn/centers'
 import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
@@ -205,7 +205,7 @@ function openAnchor(name: string) {
   if (place === 'learn' && bigSize()) {
     const n = bigSize()!
     loadLive(`learn${n}`, path[2] ?? '')
-    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length === 4)
+    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length > 1)
   } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted, shuffle: shuffleLearned }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
@@ -283,6 +283,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) 
   const learn = (state: string, palette?: Progress['palette']) => {
     openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette))
   }
+  prepareLesson(n) // while they scan
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual, !!leave)
 }
 
