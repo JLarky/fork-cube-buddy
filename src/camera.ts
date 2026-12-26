@@ -190,9 +190,15 @@ export class Camera<T extends Detection | Corner = Detection> {
     let busy = false
     let capturedAt = -Infinity
     let lastFrame = -1, cropped = 0
+    let transferVideo = live && !!this.big && typeof VideoFrame !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; scan?: number }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; scan?: number; crop?: number; fallback?: boolean }>) => {
       busy = false
+      if (data.fallback) {
+        transferVideo = false
+        return
+      }
+      cropped += data.crop ?? 0
       // A seek or preview can replace the turn while the worker is busy.
       const dropped = id !== this.request ? 'camera' : turn !== this.liveTurn?.() ? 'screen' : undefined
       const age = performance.now() - capturedAt, scan = data.scan ?? 0
@@ -218,6 +224,18 @@ export class Camera<T extends Detection | Corner = Detection> {
       try {
         const { corners, big } = this
         const look = this.zoom?.look
+        if (transferVideo) {
+          let source: VideoFrame | undefined
+          try {
+            source = new VideoFrame(video)
+            cropped = performance.now() - capturedAt
+            worker.postMessage({ source, live, big, look }, [source])
+            return
+          } catch {
+            source?.close()
+            transferVideo = false
+          }
+        }
         const frame = crop(video, live && !big, live || corners || big ? liveSize : size, look?.area)
         // For small cubes, also sample the middle half at camera resolution.
         // Both views come from one frame and leave the video element alone.
