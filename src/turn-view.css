@@ -126,3 +126,10 @@ body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-
   .dock [data-action=learn-mixed] { font-size:15px; padding:0 6px; gap:6px; white-space:nowrap }
   .solve .ways:has([data-action=fast]) .btn { font-size:15px; padding:0 12px; white-space:nowrap }
 }
+
+/* Keep the top reference visible while Live shows a hold. */
+.learn .big-cubes.holding .small-views { display:grid }
+@media (max-width:1000px) {
+  .learn .big-cubes.big-cubes.big-cubes.holding .small-views { display:grid; width:42%; justify-self:end }
+  .learn .big-cubes.big-cubes.big-cubes.holding .hands { width:56% }
+}
