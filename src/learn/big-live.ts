@@ -39,6 +39,10 @@ export class BigLive {
   private check: CameraCheck
   private sleep = keepAwake()
   private hands?: Hands
+  private watching = performance.now()
+  private readable = -Infinity
+  private help?: string
+  private health = setInterval(() => this.checkRate(), 1000)
   private notice?: { until: number; text: string }
 
   constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}, private resume?: (state: string) => void) {
@@ -95,6 +99,22 @@ export class BigLive {
     this.message({ status: 'lost', unknown: true })
   }
 
+  // Run even if the worker hasn't returned anything. Count deliveries,
+  // while the matcher continues to use the original capture times.
+  private checkRate() {
+    const now = performance.now()
+    if (!this.coach || document.hidden || this.failed || now - this.watching < 3000) return
+    const recent = this.timings.slice(-8).filter(t => !t.dropped && now - t.at - t.age < 3000)
+    const help = now - this.readable >= 3000
+      ? t('Hold one side flat towards the camera and uncover the edges.', 'Halte eine Seite gerade zur Kamera und lass die Kanten frei.')
+      : recent.length < 6
+        ? t('Hold the cube still after each turn.', 'Halte den Würfel nach jeder Drehung kurz still.')
+        : undefined
+    if (this.help === help) return
+    this.help = help
+    this.message(this.coach.current)
+  }
+
   private message({ status, show, beside, slip, unknown, different }: Partial<Read> = {}) {
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
@@ -104,6 +124,7 @@ export class BigLive {
       status === 'lost' && show ? this.askWords(show, beside, different) :
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
+      this.help && !slip && status !== 'back' && status !== 'done' ? this.help :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
       status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
@@ -161,6 +182,8 @@ export class BigLive {
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
     if (canRecord()) this.recordLabel()
     if (screen && screen === this.shown) return this.message(this.coach?.current)
+    this.watching = performance.now()
+    this.help = undefined
     this.shown = screen
     if (!screen) {
       this.coach = undefined
@@ -207,6 +230,7 @@ export class BigLive {
     if (coach.screen.phase === 'grasp') frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
     const decision = coach.read(frame)
+    if (coach.readable) this.readable = performance.now()
     this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
@@ -266,6 +290,7 @@ export class BigLive {
 
   dispose() {
     liveBudget.reset()
+    clearInterval(this.health)
     clearTimeout(this.thinking)
     document.removeEventListener('visibilitychange', this.visibility)
     this.recording?.stop()

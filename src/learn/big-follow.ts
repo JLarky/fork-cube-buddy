@@ -188,6 +188,7 @@ export class BigFollow {
   private slip?: { slip: Slip; state: string } // the wrong turn we named
   private slipAt = 0 // when a picture last showed it
   private mismatch?: number
+  readable = false
   private lastSeen?: number
   private last: Read
   private since?: number // when the message last changed
@@ -353,6 +354,7 @@ export class BigFollow {
   read({ at, full, opposite, slow }: BigFrame): Read {
     this.slow = !!slow
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
+    this.readable = seen.length > 0
     const planned = this.planned(at, seen, opposite)
     const { recover, phase, move, verifying, state, earlier } = this.screen
     if (!move && planned.advance) return planned
