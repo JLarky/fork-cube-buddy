@@ -292,8 +292,8 @@ export class BigLearn {
     const middle = (n * n - 1) / 2
     const front = colorName(facing)
     const all = done && n === 5
-    const trick = fix ? undefined : trickWords(this.plan, index)
-    const slide = fix ? undefined : slideWords(this.plan, index)
+    const trick = fix || first ? undefined : trickWords(this.plan, index)
+    const slide = fix || first ? undefined : slideWords(this.plan, index)
     const words = slide && !holding && !done ? slide : grip ? center && !center.turn ? gripWords(this.plan, index, center) : turnWords(this.plan, index) : find && !fix ? findWords(this.plan, index, find) : first ? holdWords(this.plan) : done ? {
       title: all ? t('All six centers are done!', 'Alle sechs Mitten sind fertig!') : t('The white center is done!', 'Die weiße Mitte ist fertig!'),
       text: !moves.length ? all ? t('Your centers are already complete.', 'Deine Mitten sind schon fertig.') : t('Your white center is already complete.', 'Deine weiße Mitte ist schon fertig.')
