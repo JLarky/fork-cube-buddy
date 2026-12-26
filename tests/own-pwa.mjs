@@ -64,7 +64,7 @@ try {
     await show(held)
     const text = () => page.locator('.live-status').innerText()
     for (let k = 0; k < 200; k++) {
-      if (page.url().endsWith(`/${target}/hold`)) break
+      if (page.url().endsWith(`/${target}/v2/hold`)) break
       const [, color] = /side with the (\w+) center/.exec(await text()) ?? []
       const f = color && [...faces].find(f => centerOf(cube, f) === names[color[0].toUpperCase() + color.slice(1)])
       if (f && !held.includes(f)) {
@@ -73,7 +73,7 @@ try {
       }
       await page.waitForTimeout(100)
     }
-    assert.ok(page.url().endsWith(`/${target}/hold`), page.url() + ' ' + await text())
+    assert.ok(page.url().endsWith(`/${target}/v2/hold`), page.url() + ' ' + await text())
     assert.match(await text(), /I know your cube again/)
     assert.ok((await page.evaluate(() => window.made)).some(u => /\/try\/assets\/replan-worker-/.test(u)))
     assert.deepEqual(errors, [])
