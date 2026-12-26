@@ -26,6 +26,11 @@ main:has(.turn-views) { justify-content:start }
 .live-panel.big .check-extra { display:none }
 .live-panel.big .camera-check svg { max-height:70px }
 
+/* A big cube is often read from one side only. Keep the last hold we know, and
+   that it was right, through short gaps. */
+.big-cubes .hands .lost canvas { transition-delay:.8s }
+.big-cubes .hands:not(.right) { transition-delay:.5s }
+
 @media (min-width:1001px) {
   .work.solve:has(.turn-views) { width:min(100%,1180px) }
   .solve .split:has(.turn-views) { grid-template-columns:minmax(0,1.95fr) minmax(0,1fr); gap:32px }
@@ -41,6 +46,10 @@ main:has(.turn-views) { justify-content:start }
   .big-cubes .small-views:not(.with-after) { grid-template-rows:repeat(2,auto) }
   .big-cubes .small-views:not(.with-after) figure { grid-column:2 }
   .big-cubes .live-panel.big { position:absolute; bottom:0; right:calc(50% + min(41svh,460px)/2 + 18px); width:min(300px,50% - min(41svh,460px)/2 - 18px); height:43svh }
+  /* "In your hands" takes the upper half from the views we can do without. */
+  .big-cubes:has(.hands) .small-views :is(.behind,.before-turn) { display:none }
+  .big-cubes:has(.hands) .small-views,.big-cubes:has(.hands) .small-views:not(.with-after) { grid-template-rows:auto }
+  .learn .big-cubes:not(.holding) .hands { width:min(39.5svh,420px,50% - min(41svh,460px)/2 - 14px) }
   body:has(.white-line) main { padding-bottom:4px }
   .work.learn.white-line { gap:7px }
   .white-line h2 { max-width:none; font-size:36px; min-height:1lh }
@@ -67,6 +76,17 @@ main:has(.turn-views) { justify-content:start }
   .learn .big-cubes.big-cubes:has(.live-panel) .small-views { grid-area:2/2 }
   .big-cubes.big-cubes:has(.live-panel) .small-views :is(.behind,.after-turn,.before-turn) { display:none }
   .big-cubes.big-cubes:has(.live-panel) .small-views figure { width:58% }
+
+  /* "In your hands" shares the corner below the camera with the top. */
+  .learn .big-cubes.big-cubes.big-cubes:has(.hands) { padding:0 0 68px }
+  .learn .big-cubes.big-cubes.big-cubes .hands { position:static; grid-area:2/2; align-self:center; justify-self:start; width:56% }
+  .learn .big-cubes.big-cubes.big-cubes.holding .hands { width:100% }
+  .learn .big-cubes.big-cubes.big-cubes.holding .small-views { display:none }
+  .big-cubes .hands .pose-pair { grid-template-columns:1fr }
+  .big-cubes .hands .pose-pair > :last-child,.big-cubes .hands .pose-pair span { display:none }
+  .learn .big-cubes.big-cubes.big-cubes .hands canvas { width:min(100%,19svh) }
+  .big-cubes.big-cubes:not(.holding):has(.hands) .small-views { width:42%; justify-self:end }
+  .big-cubes.big-cubes:has(.hands) .small-views figure { width:100% }
 
   .turn-views .live-panel.big,.learn .big-cubes .live-panel.big { container-type:normal; position:static; width:100%; border:0; background:none; overflow:visible; display:block; order:0 }
   .learn .big-cubes .live-panel.big { grid-area:1/2; align-self:stretch }

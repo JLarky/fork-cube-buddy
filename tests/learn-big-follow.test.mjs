@@ -168,22 +168,23 @@ for (const n of [5, 7]) {
   })
 }
 
-test('5x5 follows every turn after white, and each turn of the whole cube', () => {
+for (const n of [5, 7]) test(`${n}x${n} follows every turn, and each turn of the whole cube`, () => {
   let seed = 11
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   const cam = camera({ U: 1, F: 2 }, Math.PI)
-  const solved = [...faces].map(f => f.repeat(25)).join('')
+  const solved = [...faces].map(f => f.repeat(n * n)).join('')
   const got = (screen, state, sides) => {
     const coach = new BigFollow(screen, defaultPalette)
     let decision
     for (let at = 0; at <= 400 && !decision?.advance; at += 100)
-      decision = coach.read({ at, full: [...sides].map(f => see(cam, state, f, paints, { outer: 1 })) })
+      decision = coach.read({ at, full: [...sides].map(f => see(cam, state, f, paints, { outer: n === 7 ? 1.5 : 1 })) })
     return decision.advance
   }
-  let hard = 0, grips = 0
-  for (let k = 0; k < 20; k++) {
-    const { moves, states, steps, white } = centers(turnBig(solved, ...randomTurns(5, 60, random)), 5)
-    for (let i = white; i < moves.length; i++) {
+  let hard = 0, grips = 0, both = 0
+  for (let k = 0; k < (n === 5 ? 20 : 8); k++) {
+    const { moves, states, steps } = centers(turnBig(solved, ...randomTurns(n, 60, random)), n)
+    for (let i = 0; i < moves.length; i++) {
+      if (!moves[i]) continue
       const before = states[i], after = states[i + 1], name = `cube ${k}, turn ${i} ${moves[i]}`
       if (steps[i].goal === 'grip') {
         const screen = { state: after, before, hold: 'UF', phase: 'grasp' }
@@ -195,13 +196,67 @@ test('5x5 follows every turn after white, and each turn of the whole cube', () =
       }
       const screen = { state: before, hold: 'UF', move: moves[i], phase: 'turn' }
       const { show } = new BigFollow(screen).prompt()
-      const side = [...faces].find((_, f) => before[f * 25 + 12] === show)
-      assert.ok(side, name + ' needs a side to look at')
+      // More than half of the layers carry the middles to other sides.
+      const [side, then] = [before, after].map(state => [...faces].find((_, f) => state[f * n * n + (n * n >> 1)] === show))
+      if (!side) { // then it takes two sides at once
+        assert.equal(got(screen, before, 'UF'), undefined, name + ' not yet')
+        assert.equal(got(screen, after, 'UF'), 1, name)
+        both++
+        continue
+      }
       assert.equal(got(screen, before, side), undefined, name + ' not yet')
-      assert.equal(got(screen, after, side), 1, name)
+      assert.equal(got(screen, after, then), 1, name)
     }
   }
+  assert.ok(both < 10, `${both} turns need two sides`)
   assert.ok(hard < grips / 20, `${hard} of ${grips} whole-cube turns need both sides`)
+})
+
+test('5x5 takes a whole trick or slide at once, and nothing less or else', () => {
+  let seed = 17, tricks = 0, seen = 0, slides = 0, slid = 0
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const cam = camera({ U: 1, F: 2 }, Math.PI)
+  const solved = [...faces].map(f => f.repeat(25)).join('')
+  for (let k = 0; k < 12; k++) {
+    const { moves, states, steps } = centers(turnBig(solved, ...randomTurns(5, 60, random)), 5)
+    for (let i = 0; i + 2 < moves.length; i++) {
+      if (steps[i].slide === 1) {
+        const screen = { state: states[i], hold: 'UF', move: moves[i], nextMoves: [moves[i + 1]], phase: 'turn' }
+        const got = state => {
+          const coach = new BigFollow(screen, defaultPalette)
+          let advance
+          for (let at = 0; at <= 400 && !advance; at += 100) advance = coach.read({ at, full: [...'FR'].map(f => see(cam, state, f, paints, { outer: 1 })) }).advance
+          return advance
+        }
+        slides++
+        const all = got(states[i + 2])
+        if (all === 2) slid++
+        else assert.equal(all, undefined)
+        for (const wrong of [states[i], turnBig(states[i], moves[i + 1]), turnBig(states[i], 'D'), turnBig(states[i], moves[i], 'F', moves[i + 1])])
+          if (wrong !== states[i + 1]) assert.notEqual(got(wrong), 2)
+      }
+      if (steps[i].goal !== 'over' || !steps[i].first || steps[i + 1].goal !== 'turn') continue
+      const screen = { state: states[i], hold: 'UF', move: moves[i], nextMoves: moves.slice(i + 1, i + 3), phase: 'turn' }
+      const got = state => {
+        const coach = new BigFollow(screen, defaultPalette)
+        let advance
+        for (let at = 0; at <= 400 && !advance; at += 100) advance = coach.read({ at, full: [...'UF'].map(f => see(cam, state, f, paints, { outer: 1 })) }).advance
+        return advance
+      }
+      tricks++
+      if (got(states[i + 3]) === 3) seen++
+      else assert.equal(got(states[i + 3]), undefined, moves.slice(i, i + 3).join(' '))
+      assert.equal(got(states[i]), undefined)
+      // Only one of the later turns, or the trick with another turn in between.
+      for (const wrong of [[moves[i + 1]], [moves[i + 2]], [moves[i], "F'", moves[i + 2]], [moves[i], 'D', moves[i + 2]], [moves[i + 1], moves[i + 2]]])
+        if (wrong.join() !== moves[i] && turnBig(states[i], ...wrong) !== states[i + 3])
+        assert.equal(got(turnBig(states[i], ...wrong)), undefined, wrong + ' instead of ' + moves.slice(i, i + 3))
+    }
+  }
+  assert.ok(tricks > 100)
+  assert.ok(slides > 30)
+  assert.ok(slid > .9 * slides, `${slid} of ${slides} slides seen at once`)
+  assert.ok(seen > .9 * tricks, `${seen} of ${tricks} seen at once`)
 })
 
 test('wrong turns are said in plain words, never as far as the middle layer', () => {

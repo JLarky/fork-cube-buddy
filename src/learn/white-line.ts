@@ -1,6 +1,7 @@
 import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
-import { checkable, lineTurns, rivals } from './big-visibility'
+import { checkable, rivals, steady } from './big-visibility'
+import { goes, slides } from './grips'
 import type { Big } from '../size'
 
 // A piece one step from a fixed middle can only go to one of 24 such
@@ -35,10 +36,12 @@ function orbit(n: Big, distance: number, permutations: string[]) {
 }
 
 function search(n: Big) {
-  const turns = lineTurns(n).filter(m => !/^\d[URFDLB](?!w)/.test(m)) // no inner layer alone
-    .filter(m => !m.includes('B'))
+  // The top and the right and left sides, up to three layers of them. Pieces
+  // from the sides slide around, and the bottom layer stays in our hand.
+  const turns = [...(n === 7 ? ['3Rw', '3Lw'] : []), 'Rw', 'Lw', 'U', 'R', 'L', 'F', 'y']
+    .flatMap(base => ['', "'", '2'].map(tail => [base + tail])).concat(slides(n, 1))
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
-  const permutations = turns.map(move => turnBig(labels, move))
+  const permutations = turns.map(moves => turnBig(labels, ...moves))
   const inner = orbit(n, 1, permutations)
   const outer = n === 7 ? orbit(n, 2, permutations) : undefined
   const width = outer ? pairs : 1
@@ -47,10 +50,9 @@ function search(n: Big) {
   const next = new Uint32Array(count)
   const action = new Uint8Array(count)
   const cost = new Uint16Array(count).fill(65535)
-  // Break ties in breadth-first order. Prefer a front or right turn to
-  // reaching around the back, and turning two layers to pinching one.
-  const effort = turns.map(m => 100 + (m.includes('B') ? 5 : m.includes('D') ? 3 : 0)
-    + (/^\d[URFDLB](?!w)/.test(m) ? 3 : 0) + (m.endsWith('2') ? 1 : 0))
+  // Break ties in breadth-first order. The right hand and its index finger are
+  // the easiest: a turn of the left or the front has to save other turns.
+  const effort = turns.map(moves => moves.reduce((sum, m) => sum + 100 + (/^3?L/.test(m) ? 150 : m[0] === 'F' ? 90 : m[0] === 'y' ? 80 : 0) + (m.endsWith('2') ? 1 : 0), 0))
   cost[0] = 0 // first pair in each orbit is above and below the fixed white
   let end = 1
   for (let k = 0; k < end; k++) {
@@ -88,9 +90,12 @@ function search(n: Big) {
       }
     }
     const at = (id: number) => [...inner.choices[Math.floor(id / width)], ...(outer?.choices[id % width] ?? [])]
-    const moves: string[] = [], marks = [at(start)], focus: number[][] = []
+    const moves: string[] = [], marks = [at(start)], focus: number[][] = [], halves: (1 | 2 | undefined)[] = []
     for (let id = start; id; id = next[id]) {
-      moves.push(turns[action[id]])
+      const unit = turns[action[id]], half = unit.length > 1 ? goes(n, unit[0]) : undefined
+      moves.push(...unit)
+      halves.push(...half ? [1, 2] as const : [undefined])
+      if (half) marks.push(marks.at(-1)!.map(s => half[s]))
       const targets = at(next[id])
       marks.push(targets)
       // Point only at pieces we lift this turn, or the ones we move
@@ -98,8 +103,9 @@ function search(n: Big) {
       const source = (s: number) => permutations[action[id]].charCodeAt(s)
       const lift = targets.filter(s => s < n * n && source(s) >= n * n)
       focus.push((lift.length ? lift : targets.filter(s => source(s) !== s)).map(source))
+      if (half) focus.push(focus.at(-1)!.map(s => half[s]))
     }
-    return { cost: best, moves, marks, focus }
+    return { cost: best, moves, marks, focus, slides: halves }
   }
 }
 
@@ -119,12 +125,14 @@ export function whiteLine(start: string, n: Big) {
   })
   plans.sort((a, b) => a.cost - b.cost)
   const visible = plans.find(({ states, moves }) => moves.every((move, i) => {
+    if (move[0] === 'y') return true
     const others = rivals(n, states[i], move)
-    return ['U', 'F'].some(f => checkable(f, states[i], states[i + 1], others))
+    return ['U', 'F'].some(f => checkable(f, states[i], steady(states[i + 1], states[i]), others))
   }))
-  const { states, rotation, hold, moves, marks, focus } = visible ?? plans[0]
-  const result = turnBig(states.at(-1)!, ...rotation.map(inverseOf))
-  return { start, n, hold, moves, marks, focus, states, result, rotation }
+  const { states, rotation, hold, moves, marks, focus, slides } = visible ?? plans[0]
+  const spun = [...rotation, ...moves.filter(m => m[0] === 'y')]
+  const result = turnBig(states.at(-1)!, ...spun.reverse().map(inverseOf))
+  return { start, n, hold, moves, marks, focus, slides, states, result, rotation }
 }
 
 export type WhiteLine = ReturnType<typeof whiteLine>

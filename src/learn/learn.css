@@ -224,3 +224,6 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 .shuffle h2 .turn-letters { font-size:.7em; color:#ffd931; white-space:nowrap }
 /* There is less above the cube than in a lesson: keep the picture below it. */
 @media (min-width:901px) { .shuffle .big-cubes.big-cubes .live-panel.big { height:36svh } }
+/* What a turn of the trick is for: words, unlike the row of turns. */
+.work.white-line .plan.told { font-family:inherit; word-spacing:normal; white-space:normal; mask:none; text-wrap:balance; line-height:1.3 }
+.work.white-line .words b { display:inline; font-size:inherit; color:var(--accent) }

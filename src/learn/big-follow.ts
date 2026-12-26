@@ -5,7 +5,7 @@ import type { Big } from '../size'
 import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { slips, type Slip } from './big-slips'
-import { centerOf, checkable, grids, misses, rivals, rolls } from './big-visibility'
+import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[] }
 // `before` is the same cube as it was held until this whole-cube turn.
@@ -153,15 +153,17 @@ export class BigFollow {
     this.states = [state]
     this.rivals = []
     if (move) {
-      for (const expected of [move, nextMoves?.[0]]) {
-        if (!expected) break
-        const before = this.states.at(-1)!
-        this.rivals.push(rivals(n, before, expected))
-        this.states.push(turnBig(before, expected))
+      let now = state
+      for (const expected of [move, ...nextMoves ?? []]) {
+        // A later turn on its own is another one that must not count.
+        this.rivals.push([...rivals(n, now, expected), ...(this.states.length > 1 ? [turnBig(state, expected)] : [])].map(s => steady(s, state)))
+        this.states.push(steady(now = turnBig(now, expected), state))
       }
+      // Turning the top layers of a slide is like turning those below them.
+      this.rivals = this.rivals.map(group => group.filter(s => !this.states.includes(s, 1)))
       // Rw twice can also be this step and the next: then never call it wrong.
       this.slips = slips(n, move).map(slip => {
-        const after = turnBig(state, slip.move)
+        const after = steady(turnBig(state, slip.move), state)
         return { slip, state: after, others: [...this.states, ...this.rivals.flat().filter(s => s !== after)] }
       })
       this.useful = [...'UFRLBD'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))
@@ -212,11 +214,11 @@ export class BigFollow {
   // How many turns these sides show for sure, if any.
   private turned(views: View[]) {
     const scores = this.states.map(s => score(s, views))
-    // Prefer a single turn if the second could be out of sight. To
-    // skip ahead we must also rule out doing the second turn alone.
+    // Prefer fewer turns if a later one could be out of sight. To skip
+    // ahead we must also rule out doing a later turn alone.
     for (let i = 1; i < scores.length; i++) {
       if (scores[i] > 1 || scores[0] <= 1 || scores[0] - scores[i] < 2) continue
-      if (i === 2 && scores[1] <= 1) continue
+      if (scores.slice(1, i).some(s => s <= 1)) continue
       if (this.rivals.slice(0, i).some(group => group.some(s => score(s, views) < scores[i] + 2))) continue
       return i
     }
