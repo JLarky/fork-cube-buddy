@@ -294,12 +294,14 @@ export class BigFollow {
     this.question = this.mismatch = undefined
   }
 
-  // Finding a cube takes longer than a picture may. Go on between pictures;
-  // true while there is more to do.
+  // Finding a cube takes longer than a picture may, so that happens between
+  // pictures. True while there is more to do.
   think(time: number) {
-    if (this.own?.busy) this.own.ask(time)
-    return !!this.own?.busy
+    if (this.busy) this.own!.ask(time)
+    return this.busy
   }
+
+  get busy() { return !!this.own?.busy }
 
   read({ at, full }: BigFrame): Read {
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
@@ -314,7 +316,7 @@ export class BigFollow {
     if (!this.own) return planned
     for (const v of seen) if (score(state, [v]) > 1) this.changed.add(v.face)
     this.own.observe(at, seen.map(v => v.grids[0]), joined(seen)?.map(v => v.grids[0]))
-    const answer = this.own.ask(4)
+    const answer = this.own.ask()
     if (planned.advance && !(this.astray && this.own.contradicts(this.states[planned.advance]))) return planned
     // After going on from their own turns, two stickers are enough to doubt it.
     if (verifying && !this.astray && !planned.advance && this.own.doubts(known, at)) this.astray = this.different = true
@@ -337,7 +339,8 @@ export class BigFollow {
     if (answer?.unknown) this.gaveUp = at
     if (answer?.unknown || answer?.show && at - this.gaveUp > 6000) this.question = { status: 'lost', ...answer }
     else if (!this.own.sides && at - this.gaveUp > 6000) this.question = undefined
-    return { ...this.question ?? { status: this.different || !this.own.sides ? 'lost' : 'checking' }, different: this.different }
+    const read: Read = this.question ?? { status: this.different || !this.own.sides ? 'lost' : 'checking' }
+    return this.different ? { ...read, different: true } : read
   }
 
   private planned(at: number, seen: View[]): Read {
