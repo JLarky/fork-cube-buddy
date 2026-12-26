@@ -344,15 +344,15 @@ export class OwnTurns {
 
   get busy() { return !!this.scan }
 
-  // `time`: how long we may think, in ms.
-  ask(time = 6): Recovery | undefined {
+  // `time`: how long we may think, in ms. Without any, only what we know already.
+  ask(time = 0): Recovery | undefined {
     if (!this.looks.size) return
     if (this.stale && !this.scan) {
       this.stale = false
       this.scan = this.match() as Generator<void, never>
     }
     const until = performance.now() + time
-    while (this.scan) {
+    while (time && this.scan) {
       if (this.scan.next().done) {
         this.scan = undefined
         if (this.stale) {
