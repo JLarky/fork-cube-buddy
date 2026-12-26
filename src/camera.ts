@@ -4,6 +4,8 @@ import { scanBig, Zoom, type Area, type Seen } from './locate'
 export const size = 360
 export const liveSize = 480
 const maxLiveAge = 300
+const large = { width: { ideal: 1920 }, height: { ideal: 1440 } }
+const compact = { width: { ideal: 960 }, height: { ideal: 720 } }
 const canvas = document.createElement('canvas')
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!
 const sizeOf = (image: HTMLVideoElement | ImageBitmap) =>
@@ -142,7 +144,10 @@ export class Camera<T extends Detection | Corner = Detection> {
     }
     try {
       const video = device ? { deviceId: { exact: device } } : { facingMode: { ideal: facing } }
-      const sharpest = this.film ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : this.big ? { width: { ideal: 1920 }, height: { ideal: 1440 } } : { width: { ideal: 1280 }, height: { ideal: 960 } }
+      // A 7x7 across a third of a 720px square still has 30px inner tiles.
+      const phone = this.liveTurn && /Android|iPhone|iPad/.test(navigator.userAgent)
+      const sharpest = this.film ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
+        : this.big ? phone ? compact : large : { width: { ideal: 1280 }, height: { ideal: 960 } }
       const open = (audio: boolean) => navigator.mediaDevices.getUserMedia({ video: { ...video, ...sharpest }, audio })
       const stream = await open(this.film).catch((e) => {
         // The microphone is missing or refused: the picture alone will do.
@@ -167,7 +172,7 @@ export class Camera<T extends Detection | Corner = Detection> {
       this.device = localStorage.device = settings.deviceId || device
       this.mirrorKey = `mirror:${this.device || this.facing}`
       this.updateMirror()
-      if (!this.film) this.capture(id, fail)
+      if (!this.film) this.capture(id, fail, sharpest === compact ? track : undefined)
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
       if (id === this.request)
         this.devices(
@@ -181,7 +186,8 @@ export class Camera<T extends Detection | Corner = Detection> {
       } else fail()
     }
   }
-  private capture(id: number, fail: () => void) {
+  private capture(id: number, fail: () => void, compactTrack?: MediaStreamTrack) {
+    let distant = 0
     const video = this.video
     const worker = new Worker(new URL('./scan-worker.ts', import.meta.url), { type: 'module' })
     this.worker = worker
@@ -211,6 +217,14 @@ export class Camera<T extends Detection | Corner = Detection> {
         this.latestAt = capturedAt
       }
       if (data.seen) this.zoom?.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
+      if (compactTrack && this.zoom) {
+        distant = this.zoom.cube === 'far' ? distant + 1 : 0
+        if (distant >= 3) {
+          // Upgrade once per stream. Reconfiguring repeatedly stalls capture.
+          void compactTrack.applyConstraints?.(large).catch(() => {})
+          compactTrack = undefined
+        }
+      }
       this.preview(data.full, false, capturedAt, data.detail)
     }
     const sample = (frameId = video.currentTime) => {
