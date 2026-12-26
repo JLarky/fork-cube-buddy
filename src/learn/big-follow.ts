@@ -162,9 +162,11 @@ export class BigFollow {
     this.rivals = []
     if (move) {
       let now = state
-      for (const expected of [move, ...nextMoves ?? []]) {
-        // A later turn on its own is another one that must not count.
-        this.rivals.push([...rivals(n, now, expected), ...(this.states.length > 1 ? [turnBig(state, expected)] : [])].map(s => steady(s, state)))
+      const all = [move, ...nextMoves ?? []]
+      for (const [i, expected] of all.entries()) {
+        // The later turns without the ones before them must not count.
+        const late = all.slice(1, i + 1).map((_, k) => turnBig(state, ...all.slice(k + 1, i + 1)))
+        this.rivals.push([...rivals(n, now, expected), ...late].map(s => steady(s, state)))
         this.states.push(steady(now = turnBig(now, expected), state))
       }
       // Turning the top layers of a slide is like turning those below them.
@@ -252,12 +254,15 @@ export class BigFollow {
     })
   }
 
-  // One clear side is enough, whatever the others look like, unless one of
-  // them shows something else.
+  // One clear side is enough for the next turn, whatever the others look like,
+  // unless one of them shows something else.
   private proven(views: View[]) {
     for (const v of views) {
       const turns = this.turned([v])
-      if (turns && !this.against(turns, views)) return turns
+      if (!turns || this.against(turns, views)) continue
+      // To skip ahead, every readable side must agree: another turn in between
+      // leaves one that fits nothing we expect.
+      if (turns === 1 || score(this.states[turns], views) <= 1) return turns
     }
     return 0
   }

@@ -2219,6 +2219,7 @@ test('CFOP overview names the next stop, and the OLL and F2L sheets play, link a
   const wide = () => tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   try {
     await tab.goto(server.resolvedUrls.local[0] + '#speed')
+    await tab.waitForSelector('.cfop-step')
     assert.deepEqual((await tab.locator('.cfop-step strong').allInnerTexts()).map((s) => s.toLowerCase()), ['1\ncross', '2\nf2l', '3\noll', '4\npll'])
     assert.match(await tab.locator('.cfop-next .primary').innerText(), /Start with the tutorial/i)
     assert.equal(await control('speed/tutorial').count(), 1)
@@ -2304,6 +2305,7 @@ test('CFOP overview names the next stop, and the OLL and F2L sheets play, link a
     await tap('train-exit')
 
     await tab.goto(server.resolvedUrls.local[0] + '#speed/f2l')
+    await tab.waitForSelector('.pll-start')
     assert.equal(await tab.locator('.pll-card').count(), 41)
     assert.equal(await tab.locator('.pll-first .pll-card').count(), 4)
     assert.equal(await tab.locator('.pll-start ol button').count(), 5)
@@ -2314,6 +2316,7 @@ test('CFOP overview names the next stop, and the OLL and F2L sheets play, link a
     assert.match(await tab.locator('.pll-spot').innerText(), /white facing left/i)
     assert.match(await tab.locator('.reason').innerText(), /Left Trigger[\s\S]*4:08/i)
     await tab.reload()
+    await tab.waitForSelector('.pll-notation button')
     assert.deepEqual(await tab.locator('.pll-notation button').allInnerTexts(), ["L'", "U'", 'L'])
     await tab.selectOption('#language', 'de')
     assert.equal(await tab.locator('h2').innerText(), 'Einfach 4')
@@ -2421,6 +2424,7 @@ test('PLL tutorial starts with the idea, lets the learner find, read and answer,
   }
   try {
     await tab.goto(server.resolvedUrls.local[0] + '#speed/pll')
+    await tab.waitForSelector('.pll-first .pll-card')
     assert.equal(await tab.locator('.pll-start ol button').count(), 6)
     assert.match(await tab.locator('.pll-start').innerText(), /New here\? Start with the tutorial/i)
     assert.equal(await tab.locator('.pll-first .pll-card').count(), 6)
