@@ -45,7 +45,11 @@ function check(start, name, strict = false) {
       assert.equal(moves[i], '')
       assert.equal(after, before)
       assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
-      if (!step.partner) assert.equal(step.focus.length, step.part === 1 ? 2 : 3, at)
+      if (!step.partner) {
+        // The line through the middle needs two. It's first, unless another is there already.
+        const two = step.focus.length === 2
+        assert.ok(two ? step.part < 3 : step.focus.length === 3 && step.part > 1, at)
+      }
       assert.notEqual(steps[i + 1].goal, 'find')
       continue
     }
@@ -99,7 +103,7 @@ function check(start, name, strict = false) {
     if (step.goal === 'turn' && step.story) assert.ok(['back', 'switch'].includes(steps[next].goal), at)
     // Lines beside the middle one are built in front, and go up as a whole.
     // (Joined tricks may do so at any of their turns.)
-    if (step.finished && !step.partner && step.part > 1 && (step.goal !== 'back' || steps[i - 2]?.goal === 'over')) {
+    if (step.finished && !step.partner && step.part > 1 && step.focus.length === 3 && (step.goal !== 'back' || steps[i - 2]?.goal === 'over')) {
       const start = step.goal === 'back' ? moves[i - 1][0] === 'F' ? i : i - 2 : i
       const line = { L: upright[0], R: upright[1] }[moves[start].replace(/^3/, '')[0]]
       // If it happens to be at the bottom or the back, one turn gets it from there.

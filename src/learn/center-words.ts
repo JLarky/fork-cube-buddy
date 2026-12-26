@@ -37,7 +37,7 @@ export function findWords({ n, steps }: CenterPlan, index: number, { center, par
   const first = steps.slice(0, index).every(s => !isCenter(s) || s.center !== center || s.goal === 'grip')
   return {
     title: t(`Find the pieces for ${color} line ${part}`, `Finde die Steine für Linie ${part} in ${colorName(center)}`),
-    text: `${look} ${part > 1 || !first ? '' : t('This line goes through the middle.', 'Diese Linie geht durch die Mitte.')}`.trim() +
+    text: `${look} ${focus.length !== n - 3 || !first ? '' : t('This line goes through the middle.', 'Diese Linie geht durch die Mitte.')}`.trim() +
       (part === parts && parts > 1 ? ' ' + t('It’s the last line.', 'Es ist die letzte Linie.') : ''),
   }
 }
@@ -67,6 +67,11 @@ export function trickWords({ moves, steps }: CenterPlan, index: number) {
   const [one, count] = turns.length === 1 ? [t('turn', 'Zug'), t('one', 'ein')] : [t('turns', 'Züge'), [, , t('two', 'zwei'), t('three', 'drei'), t('four', 'vier')][turns.length] ?? turns.length]
   return t(`One trick, ${count} ${one}: ${turnList}`, `Ein Trick, ${count} ${one}: ${turnList}`)
 }
+
+// On the short way, without lines.
+export const leftWords = (n: number, left: number) => (left === 1 ? t('This is the last turn.', 'Das ist der letzte Zug.')
+  : t(`Only ${left} turns are left.`, `Es fehlen nur noch ${left} Züge.`)) + ' ' + (n === 5
+  ? t('Then all six centers are done.', 'Dann sind alle sechs Mitten fertig.') : t('Then the white center is done.', 'Dann ist die weiße Mitte fertig.'))
 
 // Two turns of the same layers that became one.
 export function joinWords({ joins, part }: Pick<Step, 'joins' | 'part'>, partner?: string) {
@@ -103,6 +108,18 @@ export function slideWords({ moves, steps, n }: CenterPlan, index: number) {
 const list = (colors: string) => new Intl.ListFormat(t('en', 'de'))
   .format([...colors].map((c, i) => i && !german ? colorName(c).toLowerCase() : colorName(c)))
 
+// How to hold the cube before the first turn.
+export function holdWords({ states }: Pick<CenterPlan, 'states'>) {
+  const [top, front] = [...'UF'].map(f => centerOf(states[0], f)), topName = colorName(top), frontName = colorName(front)
+  return {
+    title: t(`Turn your whole cube so ${topName.toLowerCase()} is on top`, `Dreh den ganzen Würfel, bis ${topName} oben ist`),
+    text: top !== 'U' ? (whole(states[0]).includes('U') ? t('The white center is done. ', 'Die weiße Mitte ist fertig. ') : '') +
+      t(`Turn ${frontName.toLowerCase()} to the front, and don’t turn any layers.`, `Dreh ${frontName} nach vorn und dabei keine einzelne Ebene.`) : t(
+      `The middle of each side is fixed. Find the white middle and bring it to the top with ${frontName.toLowerCase()} facing you. Don’t turn any layers.`,
+      `Die Mitte jeder Seite ist fest. Dreh die weiße Mitte nach oben, mit ${frontName} nach vorn. Dreh dabei keine einzelne Ebene.`),
+  }
+}
+
 export function gripWords({ states, steps }: CenterPlan, index: number, { center, partner }: CenterStep) {
   const front = colorName(centerOf(states[index + 1], 'F')), color = colorName(center)
   const before = steps[index - 1]
@@ -125,6 +142,7 @@ export function centerWords({ states, steps, moves }: CenterPlan, index: number,
   const are = (colors: string) => t(colors.length > 1 ? 'are' : 'is', colors.length > 1 ? 'sind' : 'ist')
   switch (goal) {
     case 'switch': return joinWords(step, partner)
+    case 'direct': return leftWords(5, step.left!)
     case 'gap': return t(`Turn the top to make room for ${it}.`, `Dreh die Oberseite, um Platz für ${it} zu machen.`)
     case 'pair': return step.slide ? t('Now two marked pieces are joined.', 'Jetzt sind zwei markierte Steine verbunden.')
       : t('Join two of the marked pieces.', 'Verbinde zwei der markierten Steine.')

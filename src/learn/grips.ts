@@ -16,7 +16,7 @@ export function goes(n: number, ...moves: string[]) {
 
 // How to turn the whole cube, with as few quarter turns as possible.
 export const quarters = (grip: string[]) => grip.reduce((sum, m) => sum + (m.endsWith('2') ? 3 : 2), 0)
-const grips = [[], ['x'], ["x'"], ['x2'], ['z'], ["z'"], ['z2']]
+export const grips = [[], ['x'], ["x'"], ['x2'], ['z'], ["z'"], ['z2']]
   .flatMap(tip => [[], ['y'], ["y'"], ['y2']].map(spin => [...tip, ...spin]))
   .sort((a, b) => quarters(a) - quarters(b))
 export function regrip(state: string, top: string, front: string) {

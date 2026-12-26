@@ -1,6 +1,7 @@
 import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import { checkable, rivals, steady } from './big-visibility'
+import { sliced, type Slices } from './slices'
 import { goes, slides, tops } from './grips'
 import type { Big } from '../size'
 
@@ -35,7 +36,8 @@ function orbit(n: Big, distance: number, permutations: string[]) {
   return { choices, from, white }
 }
 
-function search(n: Big) {
+type Found = { cost: number, moves: string[], marks: number[][], focus: number[][], slides: (1 | 2 | undefined)[] }
+function* search(n: Big): Slices<(state: string) => Found> {
   // The top and the right and left sides, up to three layers of them. Pieces
   // from the sides slide around, and the bottom layer stays in our hand.
   const turns = [...(n === 7 ? ['3Rw', '3Lw'] : []), 'Rw', 'Lw', 'U', 'R', 'L', 'F', 'y']
@@ -43,7 +45,9 @@ function search(n: Big) {
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
   const permutations = turns.map(moves => turnBig(labels, ...moves))
   const inner = orbit(n, 1, permutations)
+  yield
   const outer = n === 7 ? orbit(n, 2, permutations) : undefined
+  yield
   const width = outer ? pairs : 1
   const count = pairs * width
   const queue = new Uint32Array(count)
@@ -56,6 +60,7 @@ function search(n: Big) {
   cost[0] = 0 // first pair in each orbit is above and below the fixed white
   let end = 1
   for (let k = 0; k < end; k++) {
+    if (k % 2000 === 1999) yield
     const to = queue[k]
     const a = Math.floor(to / width), b = to % width
     for (let m = 0; m < turns.length; m++) {
@@ -109,13 +114,16 @@ function search(n: Big) {
   }
 }
 
-const tables = new Map<Big, ReturnType<typeof search>>()
+const tables = new Map<Big, ReturnType<typeof sliced<(state: string) => Found>>>()
+export function firstLines(n: Big) {
+  if (!tables.has(n)) tables.set(n, sliced(() => search(n)))
+  return tables.get(n)!
+}
 
 // Moves, stickers and pictures all use the learner's grip. Only the
 // review needs to go back to the scanner's green-front coordinates.
 export function whiteLine(start: string, n: Big) {
-  if (!tables.has(n)) tables.set(n, search(n))
-  const find = tables.get(n)!
+  const find = firstLines(n).value
   const middle = (n * n - 1) / 2
   const plans = [[], ['y'], ["y'"], ['y2']].map(rotation => {
     const state = turnBig(start, ...rotation)
