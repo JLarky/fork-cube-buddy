@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
+import { flat } from './live-pictures.mjs'
 
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
 const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
@@ -196,7 +197,12 @@ for (const n of [5, 7]) {
     if (n === 5) assert.match(await page.locator('.hands').innerText(), /In your hands/) // no room for words on a phone
     await click('learn-record')
     await page.waitForSelector('.record.on')
-    await show(states[0], 'F')
+    await page.evaluate(data => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(data), c => c.charCodeAt(0)), 480), 0, 0)
+      window.picture = canvas
+    }, flat(states[0], n).toString('base64'))
     // Find comes first, and Live already shows the turn after it.
     await step('0')
     assert.match(await page.locator('.find-action').innerText(), /^(Turn|Slide) /)

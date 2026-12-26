@@ -7,9 +7,9 @@ import { camera, faces, see } from './cube-view.mjs'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BigFollow } = await load('learn/big-follow')
-const { slips } = await load('learn/big-slips')
+const { slips, sliceFix } = await load('learn/big-slips')
 const { slipWords } = await load('learn/slip-words')
-const { lineTurns } = await load('learn/big-visibility')
+const { lineTurns, steady } = await load('learn/big-visibility')
 const { turnBig } = await load('big-moves')
 const { centers } = await load('learn/centers')
 const { randomTurns } = await load('shuffle')
@@ -98,9 +98,32 @@ for (const n of [5, 7]) {
     for (const only of [blind, beside]) assert.equal(read(new BigFollow(screen, defaultPalette), [only]).advance, undefined)
   })
 
+  test(`${n}x${n} corrects a wide turn by exactly one slice`, () => {
+    for (const base of ['Rw', 'Lw', 'Uw', ...(n === 7 ? ['3Uw'] : [])]) for (const tail of ['', "'", '2']) {
+      const move = base + tail
+      const coach = () => new BigFollow({ ...screen, move, nextMoves: [] }, defaultPalette)
+      for (const slip of slips(n, move).filter(s => ['more', 'fewer'].includes(s.kind))) {
+        const wrong = turnBig(state, slip.move)
+        const fix = sliceFix(slip, move, n)
+        assert.equal(turnBig(wrong, fix.move), turnBig(state, move))
+        assert.ok(slipWords(slip, n, move).includes('(' + fix.move + ')'))
+        const reader = coach(), ambiguous = coach()
+        for (let at = 0; at <= 1500; at += 100) {
+          const face = move.match(/[RLU]/)[0]
+          const one = ambiguous.read({ at, full: [frame(wrong, face)] })
+          assert.ok(!one.advance && !one.slip)
+          const full = [...(face === 'U' ? 'BR' : 'UF')].map(f => frame(wrong, f))
+          const result = reader.read({ at, full })
+          assert.equal(result.advance, undefined)
+          if (at === 1500) assert.deepEqual(result.slip, slip, move + ' saw ' + slip.move)
+        }
+      }
+    }
+  })
+
   test(`${n}x${n} names a likely wrong turn, and follows it back`, () => {
     const list = slips(n, 'Rw')
-    assert.deepEqual(list.map(s => s.kind + ' ' + s.move), ['half Rw2', "reverse Rw'", ...(n === 7 ? ['more 3Rw'] : []), 'fewer R'])
+    assert.deepEqual(list.map(s => s.kind + ' ' + s.move), ['half Rw2', "reverse Rw'", 'more 3Rw', 'fewer R'])
     // Pictures 0.1 s apart. The top shows every one of these turns.
     const play = (coach, from, state, count, face) => Array.from({ length: count }, (_, i) =>
       coach.read({ at: from + i * 100, full: [frame(state, face)] })).at(-1)
@@ -120,7 +143,9 @@ for (const n of [5, 7]) {
     assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F' })
     // Any other turn stays unnamed.
     for (const move of lineTurns(n)) {
-      if (move === 'Rw' || list.some(s => s.move === move)) continue
+      // On the 5x5, Lw and 3Rw differ only by the hold.
+      const seen = steady(turnBig(state, move), state)
+      if (move === 'Rw' || list.some(s => steady(turnBig(state, s.move), state) === seen)) continue
       for (const face of 'UF') assert.notEqual(play(new BigFollow(screen, defaultPalette), 0, turnBig(state, move), 12, face).status, 'slip', move)
     }
     // Two right turns can add up to a half turn.
@@ -306,16 +331,17 @@ test('5x5 takes a whole trick or slide at once, and nothing less or else', () =>
   assert.ok(seen > .9 * tricks, `${seen} of ${tricks} seen at once`)
 })
 
-test('wrong turns are said in plain words, never as far as the middle layer', () => {
+test('wrong turns are said in plain words, including the middle layer', () => {
   const say = (n, move) => slips(n, move).map(s => slipWords(s, n))
   assert.deepEqual(say(5, 'Dw'), [
     'That was a half turn. Turn the bottom two layers back once.',
     'That was the wrong way. Turn the bottom two layers back once.',
+    'That was one layer too many. Turn the bottom three layers back once.',
     'That was one layer too few. Turn the bottom layer back once.',
   ])
   assert.deepEqual(say(5, 'U2'), ['That was one layer too many. Turn the top two layers back twice.'])
   assert.deepEqual(say(7, "3Lw'").map(s => s.split('. ')[1]), [
-    'Turn the left three layers back once.', 'Turn the left three layers back once.', 'Turn the left two layers back once.',
+    'Turn the left three layers back once.', 'Turn the left three layers back once.', 'Turn the left four layers back once.', 'Turn the left two layers back once.',
   ])
   assert.deepEqual(slips(5, '2U').map(s => s.move), ['2U2', "2U'", 'Uw'])
 })

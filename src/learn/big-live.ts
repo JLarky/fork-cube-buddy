@@ -13,13 +13,14 @@ import { regrip } from './grips'
 import { CameraCheck } from './camera-check'
 import { canRecord, download, Recording } from './record'
 import { inverseOf, turnBig } from '../big-moves'
+import { sliceFix } from './big-slips'
 import { slipWords } from './slip-words'
 
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
 
 // `made` is what the learner turned, `move` what to turn now, from `state`.
-export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'back'; made: string; move: string; state: string }
+export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back'; made: string; move: string; state: string }
 
 export class BigLive {
   private camera: Camera
@@ -204,6 +205,8 @@ export class BigLive {
     const { state, move } = screen, { status, slip } = current
     if (status === 'back') return { kind: 'back', made: move, move: inverseOf(move), state: turnBig(state, move) }
     if (status !== 'slip' || !slip) return
+    const slice = sliceFix(slip, move, this.n)
+    if (slice) return { ...slice, made: slip.move, state: turnBig(state, slip.move) }
     return { kind: slip.kind, made: slip.move, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, slip.move) }
   }
 

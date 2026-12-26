@@ -251,6 +251,9 @@ export class BigLearn {
       } else this.index--
     } else if (action === 'line-next') {
       if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
+      // A slice correction also completes the turn shown after Find.
+      const fix = this.live?.fix
+      if (isFind(this.plan.steps[this.index]) && (fix?.kind === 'extra' || fix?.kind === 'missing')) this.index++
       this.index++
     } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
     else if (action === 'line-restart') this.index = -1
