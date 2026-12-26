@@ -228,8 +228,12 @@ export class BigFollow {
       })
       this.useful = [...'FRLDBU'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))
     }
-    const initial = this.prompt()
-    this.last = initial.status === 'show' ? { status: 'watching' } : initial
+    this.last = this.initial
+  }
+
+  private get initial(): Read {
+    const first = this.prompt()
+    return first.status === 'show' ? { status: 'watching' } : first
   }
 
   get current() { return this.last }
@@ -331,11 +335,14 @@ export class BigFollow {
   private question?: Read
   private gaveUp = -Infinity
 
-  // The camera was away.
+  // The camera was away: nothing it saw before counts any more.
   interrupt() {
     this.camera.pose = undefined
     this.votes = new Votes(2000)
+    this.wrong = new Votes()
+    this.slip = this.since = this.lastSeen = this.usefulAt = undefined
     this.home()
+    this.last = this.initial
   }
 
   private home() {
@@ -422,9 +429,12 @@ export class BigFollow {
       // Distinct cube holds are at least 90 degrees apart. Stay short of
       // halfway, so no other hold (including the previous one) can fit.
       const known = this.camera.pose
-      const far = opposite && !this.screen.before && pose && farSide.some(q => pose.angleTo(q) < .72)
+      // On a first hold a camera across from them must see the cube from there:
+      // the front below the top would be the front turned away from them.
+      const first = opposite && !this.screen.before
+      const far = pose && farSide.some(q => pose.angleTo(q) < .72)
       const right = known ? pose && pose.angleTo(known) < .72 :
-        far || scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
+        first ? far : scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
       if (this.votes.enough(at, right ? advance + 1 : 0, !pose, this.slow && scores[advance] === 0, this.slow)) return { status: 'got', advance: advance + 1 }
       return this.say(at, { status: this.votes.recent(at) ? 'checking' : 'hold' })
     }

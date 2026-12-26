@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
-import { flat } from './live-pictures.mjs'
+import { across } from './live-pictures.mjs'
 
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
 const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
@@ -202,7 +202,7 @@ for (const n of [5, 7]) {
       canvas.width = canvas.height = 480
       canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(data), c => c.charCodeAt(0)), 480), 0, 0)
       window.picture = canvas
-    }, flat(states[0], n).toString('base64'))
+    }, across(states[0], n).toString('base64'))
     // Find comes first, and Live already shows the turn after it.
     await step('0')
     assert.match(await page.locator('.find-action').innerText(), /^(Turn|Slide) /)
@@ -214,7 +214,7 @@ for (const n of [5, 7]) {
     }
     // It asks for the side it has seen last, of those that can tell.
     const center = (state, face) => state[faces.indexOf(face) * n * n + (n * n >> 1)]
-    const sides = new Map([[center(states[0], 'F'), 1], [center(states[at], moves[at][0]), 2]])
+    const sides = new Map([...['F', 'B', 'U'].map((f, i) => [center(states[0], f), i / 2]), [center(states[at], moves[at][0]), 2]])
     const named = new RegExp({ U: 'white', R: 'red', F: 'green', D: 'yellow', L: 'orange', B: 'blue' }[
       new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides).prompt().show] + ' center')
     await show(states[at + 1], moves[at].match(/[URFDLB]/)[0])

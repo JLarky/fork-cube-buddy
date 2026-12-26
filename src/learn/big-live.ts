@@ -84,12 +84,21 @@ export class BigLive {
     return this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
   }
 
+  // After a break look for the turn afresh, and don't leave a wrong turn on show.
+  private interrupt() {
+    const { coach, fix } = this
+    if (!coach) return
+    coach.interrupt()
+    this.message(coach.current)
+    if (fix) this.changed()
+  }
+
   private visibility = () => {
     if (document.hidden) {
       this.recording?.stop()
       liveBudget.reset()
       this.hands?.reset()
-      this.coach?.interrupt()
+      this.interrupt()
       this.camera.dispose()
     } else if (!this.failed) void this.camera.start()
   }
@@ -287,7 +296,7 @@ export class BigLive {
     this.hands?.reset()
     this.viewpoint.pose = undefined
     this.failed = false
-    this.coach?.interrupt()
+    this.interrupt()
     void this.camera.flip()
   }
 

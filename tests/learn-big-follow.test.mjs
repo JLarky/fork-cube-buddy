@@ -42,6 +42,40 @@ for (const n of [5, 7]) {
     assert.equal(read(coach(), [frame(state), frame(state, 'F')]).advance, 1)
   })
 
+  test(`${n}x${n} first hold seen from across: any clear side will do, and no other hold`, () => {
+    const across = [['B', { B: 1 }], ['BU', { B: 2, U: 1 }], ['BU', { B: 1, U: 1 }], ['BL', { B: 3, L: 1 }], ['BUL', { B: 3, L: 2, U: 1 }], ['BUR', { B: 3, R: 2, U: 1 }]]
+    const accepts = (cube, weights, sides) => {
+      const cam = camera(weights, Math.PI), coach = new BigFollow({ state, hold: 'UF', phase: 'grasp' })
+      const full = [...sides].map(f => see(cam, cube, f, paints, { outer: n === 7 ? 1.5 : 1 }))
+      return [0, 100, 200, 300].some(at => coach.read({ at, full, opposite: true }).advance)
+    }
+    for (const [seen, weights] of across) for (const sides of new Set([...seen, seen])) {
+      assert.ok(accepts(state, weights, sides), `${sides} of ${seen}`)
+      for (const turn of ['x', "x'", 'x2', 'y', "y'", 'y2', 'z', "z'"])
+        assert.ok(!accepts(turnBig(state, turn), weights, sides), `${turn}: ${sides} of ${seen}`)
+    }
+  })
+
+  test(`${n}x${n} forgets a wrong turn while the camera is away`, () => {
+    const wrong = [frame(turnBig(state, "Rw'"))]
+    const coach = new BigFollow(screen)
+    for (const at of [0, 100]) coach.read({ at, full: wrong })
+    coach.interrupt()
+    for (const at of [900, 1000]) assert.notEqual(coach.read({ at, full: wrong }).status, 'slip')
+    for (const at of [1100, 2000, 2100, 2200]) coach.read({ at, full: wrong })
+    assert.equal(coach.current.status, 'slip')
+    coach.interrupt()
+    assert.equal(coach.current.status, 'watching')
+    assert.equal(coach.current.slip, undefined)
+    assert.notEqual(coach.read({ at: 9000, full: [] }).status, 'slip')
+    assert.notEqual(coach.read({ at: 9100, full: [] }).status, 'lost', 'it has only just come back')
+    // Going back still asks for the turn to be undone.
+    const back = new BigFollow({ ...screen, rewound: true }), after = [frame(turnBig(state, 'Rw'))]
+    back.interrupt()
+    assert.equal(read(back, after, 0).advance, undefined)
+    assert.equal(read(back, after, 1000).status, 'back', 'still')
+  })
+
   test(`${n}x${n} refuses all other single turns and a lone false match`, () => {
     const after = turnBig(state, screen.move)
     const coach = new BigFollow(screen, defaultPalette)

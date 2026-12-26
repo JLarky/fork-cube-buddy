@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { camera, faces, see } from './cube-view.mjs'
+import { across } from './live-pictures.mjs'
 import { setupRotation } from './rotation.mjs'
 
 // A short shuffle followed by the camera alone. Real pixels go through the
@@ -70,6 +71,11 @@ for (const n of sizes)
         })
       }, { grids, n, outer })
     }
+    // The first hold, from where the camera sees it.
+    const showAcross = (state) => page.evaluate((d) => {
+      window.picture ??= Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      window.picture.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480), 0, 0)
+    }, across(state, n).toString('base64'))
     const text = (selector) => page.locator(selector).first().innerText()
     const position = async (i) => page.waitForFunction((words) => document.querySelector('.progress + small')?.textContent.trim() === words, `Turn ${i} of ${moves.length}`)
     const held = () => page.locator('.instructions [data-action=play]').waitFor()
@@ -112,7 +118,7 @@ for (const n of sizes)
       await mirror.click()
       assert.notEqual(await mirror.getAttribute('aria-pressed'), was)
     }
-    await show(start)
+    await (n === 3 ? show(start) : showAcross(start))
     await position(1)
 
     const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap((s) => {
@@ -188,7 +194,7 @@ for (const n of sizes)
       await page.locator('.lesson-options [data-action=live]').click()
       for (const [i, state] of path.entries()) {
         if (!i) continue // hold and first layer together
-        await show(state)
+        await (i === 1 ? showAcross(state) : show(state))
         await page.waitForFunction((i) => !localStorage.progress || (JSON.parse(localStorage.progress).index === i && !document.querySelector('.instructions [data-action=play]')) || i === 4, i)
         if (i !== 4) continue
         await held() // between the two stages

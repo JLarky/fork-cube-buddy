@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { faces } from './cube-view.mjs'
-import { flat, pose, size } from './live-pictures.mjs'
+import { across, flat, pose, size } from './live-pictures.mjs'
 
 // What someone may do in a lesson with Live on, once for every size: turn the
 // whole cube, make the turn, a half turn, or a wrong one and put it right.
@@ -84,9 +84,9 @@ for (const n of sizes)
       navigator.mediaDevices.getUserMedia = async () => canvas.captureStream(20)
       navigator.mediaDevices.enumerateDevices = async () => []
     }, { n, start: hash.split('/')[3], size })
-    const show = (state, hold) => page.evaluate(({ d, size }) => {
+    const show = (state, hold, first) => page.evaluate(({ d, size }) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), size)
-    }, { d: (n === 3 ? pose(state, hold) : flat(state, n)).toString('base64'), size })
+    }, { d: (n === 3 ? pose(state, hold) : first ? across(state, n) : flat(state, n)).toString('base64'), size })
 
     // How far the lesson says they are: on a Find screen Live waits for what
     // comes after it, and on the 3x3 the address lists all the turns made.
@@ -119,7 +119,8 @@ for (const n of sizes)
     for (const [i, { move, state, after, hold, then }] of asked.entries()) {
       if (!left.size) break
       await until(`step ${i} is next`, ({ next, wrong }) => next === i && !wrong)
-      await show(state, hold)
+      const first = !i // before that Live can't know where the camera is
+      await show(state, hold, first)
       await page.waitForTimeout(700)
       assert.equal((await place()).next, i, 'nothing happens by itself')
       const kind = !move ? cases[0] : move.endsWith('2') ? cases[2] : cases.slice(3).find((c) => left.has(c) && !left.has(cases[1])) ?? cases[1]
@@ -135,7 +136,7 @@ for (const n of sizes)
           await page.waitForTimeout(500)
         }
       }
-      await show(after, then)
+      await show(after, then, first)
       await until(`${kind}: ${move ?? 'hold'} is done`, ({ next, wrong }) => !wrong && next === i + 1)
     }
     assert.deepEqual([...left], [], 'the lesson had all cases')
