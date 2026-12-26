@@ -142,5 +142,5 @@ test('the version of the plans is up to date', () => {
     const random = generator(42)
     return Array.from({ length: 20 }, () => centers(turnBig(solved(n), ...randomTurns(n, 60, random)), n).moves.join(' '))
   })
-  assert.deepEqual([PLAN, createHash('sha256').update(all.join('\n')).digest('hex').slice(0, 12)], ['v2', 'be61840be31a'])
+  assert.deepEqual([PLAN, createHash('sha256').update(all.join('\n')).digest('hex').slice(0, 12)], ['v3', 'eba0825d6b9e'])
 })

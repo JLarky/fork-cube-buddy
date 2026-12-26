@@ -4,7 +4,7 @@ import type { Big } from '../size'
 import { centerOf } from './big-visibility'
 import { direct, ends } from './direct'
 import { goes, grips, quarters, regrip, slides, topFirst, tops } from './grips'
-import { join, joinTurns, sameLayers } from './joins'
+import { join, joinTurns } from './joins'
 import { ahead, sliced, type Sliced, type Slices } from './slices'
 import { prepareWhite, whiteCenter, type Joins, type WhiteCenter, type WhiteStep } from './white-center'
 
@@ -76,8 +76,8 @@ function* shortest(size: number, goals: number[], before: (id: number, visit: (i
 // `layers`: only rounds that begin with these.
 type Next = (id: number, visit: (id: number, cost: number, k: number) => void, layers?: string) => void
 const SAVES = 250 // at most, when two turns cancel out
-function lightest(start: number, trail: string[], far: (id: number) => number, next: Next) {
-  type Place = { id: number, cost: number, guess: number, trail: string[], path: number[] }
+type Place = { id: number, cost: number, guess: number, trail: string[], path: number[] }
+function lightest(start: number, trail: string[], far: (id: number) => number, next: Next, calm = false): Place {
   // Joining this turn with the next one may still save some.
   const guess = (id: number, trail: string[]) => {
     let best = far(id)
@@ -88,8 +88,9 @@ function lightest(start: number, trail: string[], far: (id: number) => number, n
     return best
   }
   const open: Place[] = [{ id: start, cost: 0, guess: guess(start, trail), trail, path: [] }], seen = new Set<string>()
-  const limit = far(start) + 1 // without joining
-  for (;;) {
+  // Leave room for a slightly longer route that keeps the same hand.
+  const limit = far(start) + (calm ? 116 : 1)
+  while (open.length) {
     const rank = ({ id, guess }: Place) => guess + far(id) / 1e4 // of equal ones, the nearest
     let at = 0
     for (let i = 1; i < open.length; i++) if (rank(open[i]) < rank(open[at])) at = i
@@ -105,11 +106,18 @@ function lightest(start: number, trail: string[], far: (id: number) => number, n
       // Most turns lead away from the goal.
       if (place.cost + cost + far(id) - SAVES > limit) return
       const { list, saved } = begins[k] === last ? join(place.trail, rounds[k].moves, costOf) : { list: place.trail.slice(-1).concat(rounds[k].moves).slice(-3), saved: 0 }
-      const total = place.cost + cost - saved, sum = total + guess(id, list)
+      const change = calm && switches(place.trail.at(-1), begins[k]) ? 115 : 0
+      const total = place.cost + cost - saved + change, sum = total + guess(id, list)
       if (sum <= limit) open.push({ id, cost: total, guess: sum, trail: list, path: [...place.path, k] })
     })
   }
+  // Multiple unavoidable changes can put every path outside the budget.
+  if (!calm) throw Error('No route to the line')
+  return lightest(start, trail, far, next, false)
 }
+
+const hand = (move?: string) => move?.match(/[LR]/)?.[0]
+const switches = (a: string | undefined, b: string) => !!hand(a) && !!hand(b) && hand(a) !== hand(b)
 
 // Finished lines may turn with their side, but every round has to bring them
 // back together. A stage lists the ways they can lie and, for each, the lines
@@ -200,7 +208,7 @@ const spins: Record<string, number> = { y: 1, y2: 2, "y'": 3 }
 // The finished sides, after turning the whole cube around the top.
 const spun = (solved: string) => [[], ['y'], ['y2'], ["y'"]].map(y =>
   [...solved].map(f => faces[sideOf(to(...y)[faces.indexOf(f) * count + middle])]).sort().join(''))
-function* lineTable(stage: Way[], solved: string) {
+function* lineTable(stage: Way[], solved: string, fixed: boolean) {
   allRounds()
   const work = stage[0].goals[0].includes(middle) ? middlePieces : sidePieces
   while (!work.step()) yield
@@ -216,8 +224,9 @@ function* lineTable(stage: Way[], solved: string) {
   const usable = rounds.flatMap(({ moves, to: net, effort, undo, slide }, k) => {
     // Without anything to repair, there's no reason to put layers back.
     const spin = spins[moves[0]] ?? 0
+    if (fixed && spin) return []
     return [{
-      k, effort, spin, handled: extra?.[undo],
+      k, effort: effort + (spin && solved.length >= 2 ? 90 : 0), spin, handled: extra?.[undo],
       fits: held.map(solved => !!spin || !(breaks(net, solved) || (moves.length > 1 && !slide && !breaks(to(moves[0]), solved + 'U')))),
       ways: stage.map(({ done }) => net[middle] === middle ? wayOf(stage, done.map(s => net[s])) : -1),
       moved: kinds.map(({ moved }) => moved[k]),
@@ -231,6 +240,7 @@ function* lineTable(stage: Way[], solved: string) {
     const blind = near.blind[a] + far.blind[b]
     for (const { k, effort, ways, moved, spin, handled } of allowed[h][w]) {
       const from = moved[0][a] * width + moved[1][b], more = handled ? handled[from] : 0
+      if (fixed && more >= unwanted) continue
       visit(((h + spin) % holds * stage.length + ways[w]) * size + from, effort + blind + more)
     }
   })
@@ -242,6 +252,7 @@ function* lineTable(stage: Way[], solved: string) {
     const h = Math.floor(key / size / stage.length), w = Math.floor(key / size) % stage.length, a = Math.floor(key % size / width), b = key % width
     for (const { k, effort, ways, moved, spin } of layers ? starting[h][w].get(layers)! : allowed[h][w]) {
       const x = moved[0][a], y = moved[1][b]
+      if (fixed && extra && extra[k][key % size] >= unwanted) continue
       visit(((h + spin) % holds * stage.length + ways[w]) * size + x * width + y, effort + near.blind[x] + far.blind[y] + (extra ? extra[k][key % size] : 0), k)
     }
   }
@@ -255,7 +266,7 @@ function* lineTable(stage: Way[], solved: string) {
       // The turns themselves, after the ones in `trail`.
       const follow = (trail: string[]) => {
         const last = trail.slice(-2), key = start + last.join()
-        if (!known.has(key)) known.set(key, lightest(start, last, at => cost[at], next))
+        if (!known.has(key)) known.set(key, lightest(start, last, at => cost[at], next, solved.length >= 2))
         const path = known.get(key)!
         const line = { pieces, cost: first + path.cost, trail: path.trail, rounds: topFirst(path.path.map(k => rounds[k])), done, hold, goal: [] as number[], stage: 0 }
         for (const { to, moves } of line.rounds) {
@@ -273,25 +284,25 @@ function* lineTable(stage: Way[], solved: string) {
 type LineTable = ReturnType<typeof lineTable> extends Generator<unknown, infer T> ? T : never
 type Line = ReturnType<ReturnType<LineTable>[number]['follow']>
 const tables = new Map<string, ReturnType<typeof sliced<LineTable>>>()
-function tableOf(stage: number, solved: string) {
-  const key = stage + solved
-  return tables.get(key) ?? tables.set(key, sliced(() => lineTable(stages[stage], solved))).get(key)!
+function tableOf(stage: number, solved: string, fixed = false) {
+  const key = stage + solved + fixed
+  return tables.get(key) ?? tables.set(key, sliced(() => lineTable(stages[stage], solved, fixed))).get(key)!
 }
 
 const play = (state: string, path: Round[]) => turnBig(state, ...path.flatMap(r => r.moves))
 
 // Try the most promising pieces for all three lines and keep the easiest way.
-function threeLines(own: number[], solved: string, done: number[] = [], hold = 0, trail: string[] = []): { cost: number, lines: Line[] } {
+function threeLines(own: number[], solved: string, fixed: boolean, done: number[] = [], hold = 0, trail: string[] = []): { cost: number, lines: Line[] } {
   if (done.length === 9) return { cost: 0, lines: [] }
   const stage = after(done)
   let best = { cost: Infinity, lines: [] as Line[] }
-  const all = tableOf(stage, solved).value(own, done, hold).sort((a, b) => a.cost - b.cost)
+  const all = tableOf(stage, solved, fixed).value(own, done, hold).sort((a, b) => a.cost - b.cost)
   // A line that's ready is as good as done: nobody would take it apart.
   for (const choice of all[0]?.ready ? all.filter(line => line.ready) : all.slice(0, 6)) {
     if (choice.cost >= best.cost) break
     const line = choice.follow(trail)
     if (line.cost >= best.cost) continue
-    const rest = threeLines(line.rounds.reduce((at, { to }) => at.map(s => to[s]), own), solved, [...line.done, ...line.goal], line.hold, line.trail)
+    const rest = threeLines(line.rounds.reduce((at, { to }) => at.map(s => to[s]), own), solved, fixed, [...line.done, ...line.goal], line.hold, line.trail)
     const cost = line.cost + rest.cost
     if (cost < best.cost) best = { cost, lines: [{ ...line, stage }, ...rest.lines] }
   }
@@ -301,16 +312,16 @@ function threeLines(own: number[], solved: string, done: number[] = [], hold = 0
 // Start with the lines that are there. One of them may only be broken if that
 // saves a few turns.
 const BREAK = 300
-function solveLines(own: number[], solved: string, hold: number) {
+function solveLines(own: number[], solved: string, hold: number, fixed: boolean) {
   const sets = [0, 1].map(k => [1, 2, 3].map(c => turned(column(c), k)).filter(line => line.every(s => s === middle || own.includes(s))))
   const most = Math.max(...sets.map(set => set.length))
   const kept = sets.filter(set => most && set.length === most)
     // Two without the middle one between them can't both stay.
     .flatMap(set => set.length === 2 && !set.flat().includes(middle) ? set.map(line => [line]) : [set])
-    .map(set => threeLines(own, solved, set.flat(), hold))
+    .map(set => threeLines(own, solved, fixed, set.flat(), hold))
   const [best] = kept.sort((a, b) => a.cost - b.cost)
   // The line through the middle comes first anyway.
-  const fresh = threeLines(own, solved, [], hold)
+  const fresh = threeLines(own, solved, fixed, [], hold)
   return best && best.cost < fresh.cost + BREAK ? best : fresh
 }
 
@@ -373,6 +384,8 @@ export type CenterStep = {
   story?: 'line' | 'join' | 'one' | 'room' | 'down' | 'meet' | 'whole' | 'stay' | 'go'
   repaired: string // finished colors this turn makes whole again
   lines?: boolean // or only the finished lines on top
+  lastRound?: number // combined rounds shown on a single Find screen
+  through?: number // last line completed when more than one finishes together
   finished?: boolean // the line or the last two are done
   wrong?: 'line' | 'mixed' // what a round for the last two leaves
 }
@@ -523,18 +536,40 @@ function allCenters(plan: CenterPlan): CenterPlan {
     const most = Math.max(...next.map(ready))
     const plans = next.filter(c => ready(c) === most).flatMap(center => {
       const around = [...faces].filter(f => f !== center && f !== opposite(center))
-      return around.map(front => {
+      return around.flatMap(front => {
         const grip = regrip(state, center, front)
         const start = turnBig(state, ...grip)
         const fixed = [...faces].filter(f => !open.includes(centerOf(start, f))).join('')
         // The sides around the top look the same after turning the whole cube.
         const base = spun(fixed).sort()[0]
-        const { cost, lines } = solveLines(slots.filter(s => start[s] === center), base, spun(base).indexOf([...fixed].sort().join('')))
-        return { center, grip, lines, cost: cost + 30 * quarters(grip) + (lines.find(l => l.rounds.length)?.rounds[0].moves[0][0] === 'y' ? 1000 : 0) }
+        const own = slots.filter(s => start[s] === center)
+        const hold = spun(base).indexOf([...fixed].sort().join(''))
+        const flexible = solveLines(own, base, hold, false)
+        // Compare the joined turns learners actually make. A fixed front
+        // can be impossible when a piece is trapped behind a solved side.
+        const candidate = ({ lines, cost }: typeof flexible) => {
+          const { list } = join([], lines.flatMap(l => l.rounds.flatMap(r => r.moves)), costOf)
+          const spins = list.filter(m => m[0] === 'y').length
+          const turns = list.length - spins
+          const changes = list.filter((m, i) => switches(list[i - 1], m)).length
+          const effort = cost + 30 * quarters(grip) + (list[0]?.startsWith('y') ? 1000 : 0)
+          return { center, grip, lines, cost: effort, spins, turns, changes }
+        }
+        const first = candidate(flexible)
+        return base.length >= 2 && first.spins ? [first, candidate(solveLines(own, base, hold, true))] : [first]
       })
-    }).sort((a, b) => a.cost - b.cost)
-    const { center, grip, lines, cost } = plans[0]
-    if (cost === Infinity) throw Error('No way to solve the center')
+    }).filter(p => Number.isFinite(p.cost)).sort((a, b) => a.cost - b.cost)
+    if (!plans.length) throw Error('No way to solve the center')
+    let best = plans[0]
+    if (open.length <= 4) {
+      // A phone makes a new front particularly awkward. Keep the front
+      // for up to two extra turns, and avoid a second spin unless much shorter.
+      const budget = best.turns + 2 * best.spins + 4 * Math.max(0, best.spins - 1)
+      const steady = plans.filter(p => p.turns + 2 * p.spins <= budget)
+        .sort((a, b) => a.spins - b.spins || a.cost - b.cost)[0]
+      best = plans.find(p => p.spins === steady.spins && p.changes < steady.changes && p.turns <= steady.turns + 1 && p.cost <= steady.cost + 150) ?? steady
+    }
+    const { center, grip, lines } = best
     hold(grip, { center, parts: 3 })
     for (const [i, { rounds: path, pieces, done, goal, stage }] of lines.entries()) {
       // Where the open line lies before each round, working back from the end.
@@ -605,17 +640,38 @@ function withFinds(plan: CenterPlan): CenterPlan {
     steps.push(plan.steps[i])
   }
   for (const [i, step] of plan.steps.entries()) {
+    // Empty paths are lines already complete. Credit them to the turn
+    // that made them, before Find introduces the next unfinished line.
+    const next = plan.steps[i + 1]
+    if ('center' in step && !step.partner && step.goal !== 'grip') {
+      const through = next && 'center' in next && next.center === step.center ? next.part - 1 : step.parts
+      if (through > step.part) step.through = through
+    }
     // Look for them in the hold that the line begins with.
     const turnFirst = step.goal === 'grip'
     if (turnFirst) add(i)
-    // Its only other turn may have cancelled out. Then the next line begins here.
-    if (step.pieces && !(turnFirst && plan.steps[i + 1].pieces)) {
-      const pieces = turnFirst ? step.pieces.map(s => goes(plan.n, plan.moves[i])[s]) : step.pieces
+    // A joined trick can start another line while the layers are still
+    // open. Its switch instruction covers that transition without a pause.
+    if (step.pieces && (!('center' in step) || step.first) && !(turnFirst && plan.steps[i + 1].pieces)) {
+      let pieces = turnFirst ? step.pieces.map(s => goes(plan.n, plan.moves[i])[s]) : step.pieces
       const about = 'column' in step ? { center: 'U', part: step.part, parts: plan.n - 2 }
         : { center: step.center, partner: step.partner, part: step.part, parts: step.parts }
+      // Trace later rounds back to this Find screen when their first
+      // move was joined to the previous round's last move.
+      let lastRound: number | undefined
+      if ('center' in step && step.partner) {
+        for (let j = i + 1; j < plan.steps.length; j++) {
+          const later = plan.steps[j]
+          if (!('center' in later) || !later.pieces) continue
+          if (later.first) break
+          const net = goes(plan.n, ...plan.moves.slice(i, j))
+          pieces = [...new Set([...pieces, ...later.pieces.map(s => net.indexOf(s))])]
+          lastRound = later.part
+        }
+      }
       moves.push('')
       states.push(states.at(-1)!)
-      steps.push({ ...about, goal: 'find', first: true, focus: pieces, target: turnFirst ? plan.steps[i + 1].target : step.target, repaired: '' })
+      steps.push({ ...about, lastRound, goal: 'find', first: true, focus: pieces, target: turnFirst ? plan.steps[i + 1].target : step.target, repaired: '' })
     }
     if (!turnFirst) add(i)
     if (i + 1 === plan.white) white = steps.length
@@ -639,13 +695,14 @@ function* prepareAll(): Generator<Sliced> {
   yield ends(n, costOf)
   // The sides that are done, one after the other, however the cube is held.
   for (const solved of ['', 'D', 'BF', 'BFL']) for (const stage of [0, 1, 2]) yield tableOf(stage, solved)
+  for (const solved of ['BF', 'BFL']) for (const stage of [0, 1, 2]) yield tableOf(stage, solved, true)
   yield lastPlaces
 }
 
 // Every center of a 5×5. Later centers of a 7×7 are still to come.
 // Addresses of a lesson count its steps, so they only fit the plan they were made
 // for. Raise this whenever the same cube gets another plan.
-export const PLAN = 'v2'
+export const PLAN = 'v3'
 let latest: CenterPlan | undefined // the page and the lesson ask for the same one
 export function centers(start: string, size: Big) {
   if (latest?.start !== start || latest.n !== size) latest = plan(start, size)

@@ -103,7 +103,7 @@ async function open({ camera = true, locale = 'en-US' } = {}) {
     }
     navigator.mediaDevices.enumerateDevices = async () => []
   }, { camera, colors })
-  await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/v2/hold`)
+  await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/v3/hold`)
   await page.locator('[data-action=learn-live]').click()
   return page
 }

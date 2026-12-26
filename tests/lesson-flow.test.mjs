@@ -11,7 +11,7 @@ const fixture = async (n) => (await readFile(new URL(`./fixtures/big/${n}/state.
 const five = await fixture(5), seven = await fixture(7)
 const three = 'URRFULRLRBDFDRRBUFUUDLFBDRLLFURDBLFRFDBFLBBDFDULBBLUUD'
 const learn3 = `#learn/cube/UF/${three}/-/yellow`
-const learnBig = (n, state, step) => `#learn/${n}x${n}/${centers(state, n).hold}/${state}/v2/${step}`
+const learnBig = (n, state, step) => `#learn/${n}x${n}/${centers(state, n).hold}/${state}/v3/${step}`
 const colors = { U: '#f8f8f4', R: '#d02838', F: '#08a868', D: '#ffd800', L: '#ff7a10', B: '#1868e0' }
 let server, browser, url
 const errors = []

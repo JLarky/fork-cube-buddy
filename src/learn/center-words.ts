@@ -17,27 +17,34 @@ function where(slots: number[], n: number) {
   }
   const parts = [...'UFRLBD'].flatMap(f => {
     const many = slots.filter(s => Math.floor(s / (n * n)) === 'URFDLB'.indexOf(f)).length
-    const count = [t('one', 'einen'), t('two', 'zwei'), t('three', 'drei'), t('four', 'vier'), t('five', 'fünf')][many - 1]
+    const count = [t('one', 'einen'), t('two', 'zwei'), t('three', 'drei'), t('four', 'vier'), t('five', 'fünf')][many - 1] ?? String(many)
     return many ? [`${count} ${names[f]}`] : []
   })
   return { parts, text: new Intl.ListFormat(t('en', 'de')).format(parts) }
 }
 
 // Before a line: which pieces, and on which sides to look.
-export function findWords({ n, steps }: CenterPlan, index: number, { center, partner, part, parts, focus }: CenterStep) {
+export function findWords({ n, steps }: CenterPlan, index: number, { center, partner, part, parts, focus, lastRound }: CenterStep) {
   const color = lower(center), { parts: sides, text } = where(focus, n)
   const one = focus.length === 1
   const look = sides.length === 1 && !one
     ? t(`${focus.length === 2 ? 'Both' : 'All of them'} are ${text.replace(/^\S+ /, '')}.`, `${focus.length === 2 ? 'Beide' : 'Alle'} sind ${text.replace(/^\S+ /, '')}.`)
     : t(`Look for ${text}.`, `Such ${text}.`)
+  if (lastRound) return {
+    title: t(`Find the ${color} pieces for rounds ${part}–${lastRound}`, `Finde ${colorName(center)} für die Runden ${part}–${lastRound}`),
+    text: `${look} ${t('Do these rounds in one go.', 'Mach diese Runden am Stück.')}`,
+  }
   if (partner) return {
     title: t(`Find the ${color} ${one ? 'piece' : 'pieces'} for round ${part}`, `Finde ${colorName(center)} für Runde ${part}`),
-    text: `${look} ${t('They trade places with pieces on top.', 'Sie tauschen den Platz mit Steinen oben.')}`,
+    text: `${look} ${one ? t('It trades places with a piece on top.', 'Er tauscht den Platz mit einem Stein oben.') : t('They trade places with pieces on top.', 'Sie tauschen den Platz mit Steinen oben.')}`,
   }
   const first = steps.slice(0, index).every(s => !isCenter(s) || s.center !== center || s.goal === 'grip')
+  const already = first && n === 5 && part > 1 ? part === 2
+    ? t('One line is already done. ', 'Eine Linie ist schon fertig. ')
+    : t('Two lines are already done. ', 'Zwei Linien sind schon fertig. ') : ''
   return {
     title: t(`Find the pieces for ${color} line ${part}`, `Finde die Steine für Linie ${part} in ${colorName(center)}`),
-    text: `${look} ${focus.length !== n - 3 || !first ? '' : t('This line goes through the middle.', 'Diese Linie geht durch die Mitte.')}`.trim() +
+    text: `${already}${look} ${focus.length !== n - 3 || !first ? '' : t('This line goes through the middle.', 'Diese Linie geht durch die Mitte.')}`.trim() +
       (part === parts && parts > 1 ? ' ' + t('It’s the last line.', 'Es ist die letzte Linie.') : ''),
   }
 }
@@ -55,11 +62,9 @@ export function turnWords({ states }: CenterPlan, index: number) {
 export function trickWords({ moves, steps }: CenterPlan, index: number) {
   const on = (i: number) => { const s = steps[i]; return isCenter(s) && ['over', 'turn', 'back', 'switch'].includes(s.goal) ? s : undefined }
   if (!on(index)) return
-  // A trick may go on after we looked for the pieces of the next line.
-  const beside = (i: number, by: number) => isFind(steps[i + by]) ? i + 2 * by : i + by
   const chain = [index]
-  while (!on(chain[0])!.first && on(beside(chain[0], -1))) chain.unshift(beside(chain[0], -1))
-  for (let i = beside(index, 1); on(i) && !on(i)!.first; i = beside(i, 1)) chain.push(i)
+  while (!on(chain[0])!.first && on(chain[0] - 1)) chain.unshift(chain[0] - 1)
+  for (let i = index + 1; on(i) && !on(i)!.first; i++) chain.push(i)
   const turns = chain.map(i => moves[i])
   const turnList = chain.map(i => { const text = moves[i].replace("'", '′'); return i === index ? `<b aria-current="step">${text}</b>` : text }).join(' ')
   const tricks = 1 + chain.filter(i => ['tricks', 'lines'].includes(on(i)!.joins!)).length
@@ -134,7 +139,16 @@ export function gripWords({ states, steps }: CenterPlan, index: number, { center
 }
 
 // What a turn is for, from yellow on.
-export function centerWords({ states, steps, moves }: CenterPlan, index: number, step: CenterStep) {
+export function centerWords(plan: CenterPlan, index: number, step: CenterStep) {
+  const words = purpose(plan, index, step)
+  if (!step.through) return words
+  if (step.joins === 'lines') return t('This finishes lines 1 and 2 and starts line 3.', 'Damit sind Linien 1 und 2 fertig und Linie 3 beginnt.')
+  return words + ' ' + (step.through === step.parts
+    ? t('That completes the remaining lines and the whole center!', 'Damit sind die restlichen Linien und die ganze Mitte fertig!')
+    : t('Lines 1 and 2 are done together.', 'Linien 1 und 2 sind zusammen fertig.'))
+}
+
+function purpose({ states, steps, moves }: CenterPlan, index: number, step: CenterStep) {
   const { goal, center, partner, part, parts, focus, face, repaired, finished, wrong } = step
   const it = focus.length > 1 ? t('the marked pieces', 'die markierten Steine') : t('the marked piece', 'den markierten Stein')
   const side = face === 'F' ? t('front', 'Vorderseite') : face === 'R' ? t('right side', 'rechte Seite') : t('top', 'Oberseite')
@@ -174,9 +188,9 @@ export function centerWords({ states, steps, moves }: CenterPlan, index: number,
         t('Put the layers back.', 'Dreh die Ebenen zurück.'),
         repaired && t(`${list(repaired)} ${are(repaired)} whole again.`, `${list(repaired)} ${are(repaired)} wieder ganz.`),
         !repaired && step.lines && t('The finished lines are whole again.', 'Die fertigen Linien sind wieder ganz.'),
-        finished && (partner ? t('Both centers are done!', 'Beide Mitten sind fertig!')
+        finished && !step.through && (partner ? t('Both centers are done!', 'Beide Mitten sind fertig!')
           : part === parts ? t(`The ${colorName(center).toLowerCase()} center is done!`, `Die Mitte in ${colorName(center)} ist fertig!`)
-          : t(`Line ${part} is done.`, `Linie ${part} ist fertig.`)),
+          : t(`Line ${part} of ${parts} is done.`, `Linie ${part} von ${parts} ist fertig.`)),
         wrong === 'line' ? t('The wrong pieces are now in a line: one easy round is left.', 'Die falschen Steine liegen jetzt in einer Linie: Es fehlt nur noch eine leichte Runde.')
           : wrong && (left === 1 ? t('One more round.', 'Noch eine Runde.') : t(`${left} more rounds.`, `Noch ${left} Runden.`)),
       ].filter(Boolean).join(' ')
