@@ -104,8 +104,14 @@ for (const n of sizes)
     await page.locator('.lesson-options [data-action=live]').click()
     await page.waitForFunction(() => document.querySelector('.live-feed video')?.currentTime > 1.2)
     await held()
-    assert.match(await text('.live-status'), /white top and the green front/)
+    assert.match(await text('.live-status'), n === 3 ? /white top and the green front/ : /white on top, green facing you/)
     await shot('hold')
+    if (n === 7) {
+      const mirror = page.locator('.live-panel [data-action=mirror]')
+      const was = await mirror.getAttribute('aria-pressed')
+      await mirror.click()
+      assert.notEqual(await mirror.getAttribute('aria-pressed'), was)
+    }
     await show(start)
     await position(1)
 
@@ -181,6 +187,7 @@ for (const n of sizes)
       await held()
       await page.locator('.lesson-options [data-action=live]').click()
       for (const [i, state] of path.entries()) {
+        if (!i) continue // hold and first layer together
         await show(state)
         await page.waitForFunction((i) => !localStorage.progress || (JSON.parse(localStorage.progress).index === i && !document.querySelector('.instructions [data-action=play]')) || i === 4, i)
         if (i !== 4) continue
@@ -200,7 +207,7 @@ for (const n of sizes)
     await held()
     // The same shuffle still has Live on, after a reload too. Another cube came in between on the 5x5.
     if (n === 5) await page.locator('.lesson-options [data-action=live]').click()
-    assert.match(await text('.live-status'), /Weiß oben und Grün vorne/)
+    assert.match(await text('.live-status'), n === 3 ? /Weiß oben und Grün vorne/ : /Weiß oben, Grün zu dir/)
     for (let i = 0; i <= moves.length; i++) {
       await page.locator('.live-panel').waitFor()
       if (i === 1) await shot('german')

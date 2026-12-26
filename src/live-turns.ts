@@ -173,7 +173,10 @@ export class TurnsLive {
       progress.index = at
       this.act.changed()
     } else if (moves && this.turning) this.made(moves)
-    else if (confirm && !this.turning && !this.stay) this.act.advance(0)
+    else if (confirm && !this.turning && !this.stay) {
+      this.act.advance(0)
+      if (moves && this.turning) this.made(moves)
+    }
   }
 
   // The button says that the turn on the screen is done.
@@ -199,8 +202,10 @@ export class TurnsLive {
     const { turning, grip: hold, task } = this
     const state = task?.state ?? this.session.timeline[this.index]
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
-    if (!turning) screen.target = hold
-    else {
+    if (!turning) {
+      screen.target = hold
+      if (bigSize() && !task) screen.nextMoves = this.ahead.slice(0, 1)
+    } else {
       const [wanted, ...later] = this.ahead
       screen.move = task?.move ?? wanted
       // Never back to the cube as it is now: that looks like turns already made.

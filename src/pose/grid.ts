@@ -5,6 +5,7 @@ import { defaultPalette, difference } from '../palette'
 import { rotate } from '../tracker'
 import {
   basis,
+  camera,
   distance,
   fit,
   LeastSquares,
@@ -27,7 +28,7 @@ function color(rgb: RGB, palette: RGB[]) {
 
 // Map a unit face to normalized sensor coordinates. The first two
 // columns of the homography are the camera-space sticker axes up to scale.
-function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
+function axes(d: Pick<Detection, 'points'>, points: V[], side: Side, camera: Frame['camera']) {
   const ls = new LeastSquares(8)
   d.points.forEach(([u, v], i) => {
     const x = points[i].dot(side.right),
@@ -43,6 +44,18 @@ function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
   const origin = new V(c, f, -1).multiplyScalar(2 / (right.length() + up.length()))
   right.normalize()
   up.addScaledVector(right, -up.dot(right)).normalize()
+  return { right, up, origin }
+}
+
+export function gridRotation(d: Pick<Detection, 'points' | 'outer'>, face: number) {
+  const n = Math.sqrt(d.points.length), side = rows({ n, outer: d.outer })[face]
+  const points = d.points.map((_, i) => side.at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1))
+  const { right, up } = axes(d, points, side, camera(480))
+  return basis(right, up).multiply(basis(side.right, side.up).invert())
+}
+
+function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
+  const { right, up, origin } = axes(d, points, side, camera)
   const normal = right.clone().cross(up)
   const ray = origin.clone().normalize()
   // The second planar solution reflects the normal around the viewing ray.

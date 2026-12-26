@@ -19,7 +19,8 @@ export class BigEyes implements Eyes {
   constructor(n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
     this.live = new BigLive(n, palette, (count) => {
       const { move, nextMoves = [] } = this.screen!
-      see(move ? { status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) } : { status: 'got', confirm: true })
+      if (move) see({ status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) })
+      else see({ status: 'got', confirm: true, moves: count > 1 ? this.seen(nextMoves) : undefined })
     }, 'turns', () => {
       const { fix } = this.live
       if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen([fix.made]) })

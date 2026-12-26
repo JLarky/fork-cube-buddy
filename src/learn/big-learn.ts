@@ -273,7 +273,8 @@ export class BigLearn {
     else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
       this.cancelPlan()
       // On a Find screen they already made the turn after it.
-      this.index += count + Number(isFind(this.plan.steps[this.index]))
+      const from = this.index + Number(isFind(this.plan.steps[this.index]))
+      this.index = from + count + Number(count === 2 && this.screen?.screen.phase === 'grasp' && isFind(this.plan.steps[from + 1]))
       this.redraw()
     }, undefined, () => this.redraw(), state => this.resume(state))
     const center = isCenter(step) ? step : undefined, white = isCenter(step) ? undefined : step
@@ -347,10 +348,13 @@ export class BigLearn {
       ahead.push(moves[i])
     }
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
+    const followingStep = first ? 0 : wait + 1
+    const afterHold = followingStep + Number(isFind(steps[followingStep]))
+    const following = moves[afterHold] && !isGrip(steps[afterHold]) ? [moves[afterHold]] : undefined
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
       recover: true, verifying: !!this.trust && this.index >= this.trust.from && this.index < this.trust.from + 6, earlier: this.trust?.earlier, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
-      move: gripping || done ? undefined : moves[wait], nextMoves: gripping || done ? undefined : ahead,
+      move: gripping || done ? undefined : moves[wait], nextMoves: gripping ? following : done ? undefined : ahead,
     } }
     if (this.live) {
       const cubes = $('.white-line .cubes')

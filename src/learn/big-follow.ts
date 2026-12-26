@@ -1,3 +1,5 @@
+import { Euler, Quaternion } from 'three'
+import { gridRotation } from '../pose/grid'
 import { sizeOf, turnBig } from '../big-moves'
 import { faces, side, type Detection, type RGB } from '../engine'
 import { daylight, difference, hue } from '../palette'
@@ -8,7 +10,7 @@ import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
 import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
 
-export type BigFrame = { at: number; full: Detection[] }
+export type BigFrame = { at: number; full: Detection[]; opposite?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done.
 // `recover`: go on after the learner's own turns. `verifying`: we just did, and
@@ -41,7 +43,7 @@ function color(rgb: RGB, palette?: RGB[]) {
   return ''
 }
 
-type View = { face: string; grids: string[][]; points: Detection['points'] }
+type View = { face: string; grids: string[][]; points: Detection['points']; outer?: number }
 
 // Read each side by its fixed middle. The lesson's state is already in
 // the chosen grip, so F might have a red, green, blue or orange center.
@@ -50,7 +52,7 @@ function view(d: Detection, centers: string, palette?: RGB[]): View | undefined 
   const middle = cells[cells.length >> 1]
   if (!middle || cells.filter(Boolean).length < .72 * cells.length) return
   const face = faces[centers.indexOf(middle)]
-  if (face) return { face, grids: grids(cells), points: d.points }
+  if (face) return { face, grids: grids(cells), points: d.points, outer: d.outer }
 }
 
 function score(state: string, views: View[]) {
@@ -83,6 +85,40 @@ function joined(views: View[]) {
     return []
   })
   return sure.length > 1 ? sure : undefined
+}
+
+// An asymmetric grid fixes all three axes. For a symmetric one the
+// neighboring center can supply the missing roll. Use sensor coordinates,
+// independent of the CSS preview mirror.
+function orientation(state: string, views: View[], sure?: View[]) {
+  let pose: Quaternion | undefined
+  for (const v of views) {
+    const expected = side(state, v.face)
+    const errors = v.grids.map(g => misses(expected, g))
+    const best = Math.min(...errors)
+    if (best > Math.ceil(expected.length * .1)) continue
+    const pair = sure?.find(w => w.points === v.points)
+    const k = pair ? v.grids.indexOf(pair.grids[0]) : errors.indexOf(best)
+    if (errors[k] > best + 1) return
+    if (!pair && errors.some((e, i) => i !== k && e <= best + 1)) continue
+    const q = gridRotation({ points: rotate(v.points, k), outer: v.outer }, faces.indexOf(v.face))
+    if (pose && pose.angleTo(q) > .65) return
+    pose = pose ? pose.slerp(q, .5) : q
+  }
+  return pose
+}
+
+// A front camera normally looks back at the learner, level or from above.
+const farSide = [.35, .75].map(pitch => new Quaternion().setFromEuler(new Euler(pitch, Math.PI, 0)))
+
+export class Viewpoint {
+  pose?: Quaternion
+  learn(pose?: Quaternion) {
+    if (!pose) return
+    // A turn may be shown by deliberately bringing another side around.
+    // Discard a contradicted estimate until the next confirmed turn.
+    this.pose = this.pose && this.pose.angleTo(pose) > .85 ? undefined : pose
+  }
 }
 
 // In the requested grip the lower edge of U meets the upper edge of F.
@@ -142,6 +178,7 @@ class Votes {
 export class BigFollow {
   private centers: string
   private states: string[]
+  private actual: string[] = []
   private rivals: string[][]
   private useful: string[] = []
   private slips: { slip: Slip; state: string; others: string[] }[] = []
@@ -157,8 +194,9 @@ export class BigFollow {
   private rewound: boolean
 
   // `sides`: when each center color was last in the picture, on any screen.
-  constructor(readonly screen: BigScreen, private palette?: RGB[], private sides = new Map<string, number>()) {
-    const { state, move, nextMoves } = screen
+  constructor(readonly screen: BigScreen, private palette?: RGB[], private sides = new Map<string, number>(), private camera = new Viewpoint()) {
+    const { state, nextMoves } = screen
+    const move = screen.move ?? nextMoves?.[0]
     this.rewound = !!screen.rewound
     const n = sizeOf(state) as Big
     this.centers = [...faces].map(f => side(state, f)[n * n >> 1]).join('')
@@ -166,17 +204,19 @@ export class BigFollow {
     this.rivals = []
     if (move) {
       let now = state
-      const all = [move, ...nextMoves ?? []]
+      const all = screen.move ? [move, ...nextMoves ?? []] : [move]
       for (const [i, expected] of all.entries()) {
         // The later turns without the ones before them must not count.
         const late = all.slice(1, i + 1).map((_, k) => turnBig(state, ...all.slice(k + 1, i + 1)))
         this.rivals.push([...rivals(n, now, expected), ...late].map(s => steady(s, state)))
-        this.states.push(steady(now = turnBig(now, expected), state))
+        now = turnBig(now, expected)
+        this.actual.push(now)
+        this.states.push(steady(now, state))
       }
       // Turning the top layers of a slide is like turning those below them.
       this.rivals = this.rivals.map(group => group.filter(s => !this.states.includes(s, 1)))
       // Rw twice can also be this step and the next: then never call it wrong.
-      this.slips = slips(n, move).map(slip => {
+      if (screen.move) this.slips = slips(n, move).map(slip => {
         const after = steady(turnBig(state, slip.move), state)
         return { slip, state: after, others: [...this.states, ...this.rivals.flat().filter(s => s !== after)] }
       })
@@ -287,6 +327,7 @@ export class BigFollow {
 
   // The camera was away.
   interrupt() {
+    this.camera.pose = undefined
     this.votes = new Votes(2000)
     this.home()
   }
@@ -308,10 +349,11 @@ export class BigFollow {
 
   get busy() { return !!this.own?.busy }
 
-  read({ at, full }: BigFrame): Read {
+  read({ at, full, opposite }: BigFrame): Read {
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
-    const planned = this.planned(at, seen)
+    const planned = this.planned(at, seen, opposite)
     const { recover, phase, move, verifying, state, earlier } = this.screen
+    if (!move && planned.advance) return planned
     if (!recover || phase === 'done' || !move && !verifying || this.rewound) return planned
     // Look out for other turns from the first side that fits none of ours.
     const strange = seen.filter(v => this.states.every(s => score(s, [v]) > 1))
@@ -348,7 +390,7 @@ export class BigFollow {
     return this.different ? { ...read, different: true } : read
   }
 
-  private planned(at: number, seen: View[]): Read {
+  private planned(at: number, seen: View[], opposite?: boolean): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
     // No turn makes most of a side wrong: then the grid sits beside the side.
     const views = seen.filter(v => this.states.some(s => score(s, [v]) <= v.grids[0].length / 2))
@@ -365,17 +407,31 @@ export class BigFollow {
     const scores = this.states.map(s => score(s, views))
     const before = scores[0]
     const sure = joined(views)
-    let advance = 0
+    const advance = this.turned(views) || (sure ? this.turned(sure) : 0) || this.proven(views)
     if (!this.screen.move) {
-      if (before <= 1 && turnedOver(this.screen, views)) advance = 1
-    } else {
-      advance = this.turned(views) || (sure ? this.turned(sure) : 0) || this.proven(views)
-      if (before <= 1 && scores[1] > 1) this.rewound = false
-      if (advance && this.rewound) return this.say(at, { status: 'back' })
+      const state = this.states[advance]
+      const pose = orientation(state, views, sure)
+      // Distinct cube holds are at least 90 degrees apart. Stay short of
+      // halfway, so no other hold (including the previous one) can fit.
+      const known = this.camera.pose
+      const far = opposite && !this.screen.before && pose && farSide.some(q => pose.angleTo(q) < .72)
+      const right = known ? pose && pose.angleTo(known) < .72 :
+        far || scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
+      if (this.votes.enough(at, right ? advance + 1 : 0, !pose)) return { status: 'got', advance: advance + 1 }
+      return this.say(at, { status: this.votes.recent(at) ? 'checking' : 'hold' })
     }
+    if (before <= 1 && scores[1] > 1) this.rewound = false
+    if (advance && this.rewound) return this.say(at, { status: 'back' })
     // A side that can't tell says nothing against the turn. Any other does.
-    if (this.votes.enough(at, advance, !!this.screen.move && !this.against(this.votes.candidate, views),
-      !!this.screen.move && !!advance && this.perfect(advance, views))) return { status: 'got', advance }
+    if (this.votes.enough(at, advance, !this.against(this.votes.candidate, views),
+      !!advance && this.perfect(advance, views))) {
+      // Wide layers can carry the centers. Learn in the plan's actual
+      // hold, before steady() undoes that rotation for sticker matching.
+      const after = this.actual[advance - 1]
+      const held = views.map(v => ({ ...v, face: [...faces].find(f => centerOf(after, f) === this.color(v.face))! }))
+      this.camera.learn(orientation(after, held, joined(held)))
+      return { status: 'got', advance }
+    }
     if (advance) this.mismatch = undefined
     const named = this.wrongTurn(at, views, scores, sure)
     if (this.votes.recent(at)) return this.say(at, { status: 'checking' })

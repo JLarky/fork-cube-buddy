@@ -1,12 +1,12 @@
 import type { Quaternion } from 'three'
 import { keepAwake } from '../awake'
-import { Camera } from '../camera'
+import { Camera, isRear } from '../camera'
 import type { RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
 import { colorName, mirrorTool, t, tool } from '../ui'
 import { Hands } from './hands'
-import { BigFollow, type BigFrame, type BigScreen, type Read } from './big-follow'
+import { BigFollow, Viewpoint, type BigFrame, type BigScreen, type Read } from './big-follow'
 import { centerOf, holdOf } from './big-visibility'
 import { regrip } from './grips'
 import { CameraCheck } from './camera-check'
@@ -29,6 +29,7 @@ export class BigLive {
   private here?: { address: string; screen: BigScreen }
   shown?: BigScreen
   private frames: Entry[] = []
+  private viewpoint = new Viewpoint()
   private sides = new Map<string, number>()
   private id = 0
   private thinking?: ReturnType<typeof setTimeout>
@@ -112,11 +113,10 @@ export class BigLive {
       : t(`Show me the side with the ${side.toLowerCase()} center.`, `Zeig mir die Seite mit ${side} in der Mitte.`))
   }
 
-  private holdWords({ state, before }: BigScreen) {
+  private holdWords({ state }: BigScreen) {
     const [top, front] = [...'UF'].map(f => colorName(centerOf(state, f)))
-    if (!before) return t(`Show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`, `Zeig ${top} oben und ${front} vorne.`)
-    return t(`Turn the whole cube. Then show the ${top.toLowerCase()} top and the ${front.toLowerCase()} front.`,
-      `Dreh den ganzen Würfel. Zeig dann ${top} oben und ${front} vorne.`)
+    return t(`Turn the whole cube: ${top.toLowerCase()} on top, ${front.toLowerCase()} facing you.`,
+      `Dreh den ganzen Würfel: ${top} oben, ${front} zu dir.`)
   }
 
   // The card "In your hands", as on the 3x3. `half` is the way the big cube
@@ -159,7 +159,7 @@ export class BigLive {
     this.here = { screen, address }
     this.recording?.screen(this.here)
     this.id++
-    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides)
+    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides, this.viewpoint)
     this.message(this.coach?.current ?? { status: 'done' })
   }
 
@@ -178,7 +178,7 @@ export class BigLive {
   undone() {
     if (!this.coach) return
     this.id++
-    this.coach = new BigFollow(this.coach.screen, this.palette, this.sides)
+    this.coach = new BigFollow(this.coach.screen, this.palette, this.sides, this.viewpoint)
     this.message(this.coach.current)
     this.changed()
   }
@@ -194,6 +194,7 @@ export class BigLive {
     if (!coach || document.hidden || this.failed) return
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const busy = coach.busy || undefined
+    if (coach.screen.phase === 'grasp') frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     const decision = coach.read(frame)
     this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
@@ -245,6 +246,7 @@ export class BigLive {
   flip() {
     this.recording?.stop()
     this.hands?.reset()
+    this.viewpoint.pose = undefined
     this.failed = false
     this.coach?.interrupt()
     void this.camera.flip()

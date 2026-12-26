@@ -57,7 +57,9 @@ export class Hands {
       this.video,
       this.n,
       ([row], at) => {
-        if (!row?.q || row.dim) this.unsure()
+        if (!row?.q || row.dim) {
+          if (this.n === 3 || !this.learned || performance.now() - this.seen > 300) this.unsure()
+        }
         display(this.pair, this.n, row, this.view, this.colors, this.around)
         if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
       },
@@ -86,6 +88,7 @@ export class Hands {
     if (!guide || this.scanning) return
     const now = performance.now()
     const arrow = guide.update(near)
+    if (this.n > 3 && this.learned && now - this.seen > 300) this.since = undefined
     this.seen = now
     this.near = near.clone()
     if (!this.aligned) return
@@ -94,7 +97,7 @@ export class Hands {
       this.steady = undefined
       this.shown = false
       this.since ??= now
-      if (this.asked && now - this.since > 1000) {
+      if (this.asked && now - this.since > (this.n > 3 && this.learned ? 500 : 1000)) {
         this.since = Infinity
         // This comes from inside a frame: let it finish before a new screen.
         queueMicrotask(this.held)
@@ -146,7 +149,7 @@ export class Hands {
     if (this.learned && !right && (right === undefined || !this.asked)) return
     // Straight on is as good as corner-on: only settle how high we look from.
     const fits = right && this.hold === hold
-    this.learned ||= !!fits
+    this.learned ||= !!fits || this.n > 3 && !!this.near
     this.view.lineUp(hold, fits ? this.guide!.lined(this.near!) : undefined)
   }
   reset() {
