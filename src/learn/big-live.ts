@@ -28,6 +28,7 @@ export class BigLive {
   private here?: { address: string; screen: BigScreen }
   shown?: BigScreen
   private frames: Entry[] = []
+  private sides = new Map<string, number>()
   private id = 0
   private failed = false
   private check: CameraCheck
@@ -136,7 +137,7 @@ export class BigLive {
     this.here = { screen, address }
     this.recording?.screen(this.here)
     this.id++
-    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette)
+    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides)
     this.message(this.coach?.current ?? { status: 'done' })
   }
 
@@ -155,7 +156,7 @@ export class BigLive {
   undone() {
     if (!this.coach) return
     this.id++
-    this.coach = new BigFollow(this.coach.screen, this.palette)
+    this.coach = new BigFollow(this.coach.screen, this.palette, this.sides)
     this.message(this.coach.current)
     this.changed()
   }

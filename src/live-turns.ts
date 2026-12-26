@@ -10,6 +10,7 @@ import { t } from './ui'
 type Session = ReturnType<typeof plan>
 type Act = {
   advance: (count: number) => void // as many turns are done
+  changed: () => void
   redraw: () => void
   found: (state: string) => void // they hold another cube
 }
@@ -44,16 +45,74 @@ function together(moves: string[]) {
   return all
 }
 
+// What to turn now, if that isn't simply the next turn of the plan.
+export function correction({ progress: { index, corrections }, timeline, turns }: Session): Task | undefined {
+  if (!corrections) return
+  const { moves: slip, returning } = corrections
+  const last = slip.at(-1)
+  if (!last) return
+  const state = turnBig(timeline[index], ...slip)
+  const wanted = turns[index]?.move
+  if (wanted && slip.length === 1 && base(wanted) === base(last) && !returning) {
+    const rest = (quarters(wanted) - quarters(last) + 4) % 4
+    if (rest !== 2) return {
+      // Go on the way they came.
+      move: wanted.endsWith('2') ? last : turn(base(last), rest), state,
+      text: wanted.endsWith('2') ? t('One more quarter turn in the same direction.', 'Noch eine Vierteldrehung in dieselbe Richtung.')
+        : t('That was a half turn. Go back once.', 'Das war eine halbe Drehung. Dreh einmal zurück.'),
+    }
+  }
+  const text = returning ? t('Undo this turn to go back on your cube.', 'Dreh diesen Zug zurück, dann stimmt dein Würfel wieder.')
+    : t('That was a different turn. Turn it back, and we go on.', 'Das war ein anderer Zug. Dreh ihn zurück, dann geht’s weiter.')
+  return { move: inverseOf(last), undo: true, state, text }
+}
+
+export function applyTurns({ progress, turns }: Session, moves: string[]) {
+  let { moves: rest, returning } = progress.corrections ?? { moves: [], returning: false }
+  // A batch may finish Back and then start forward again. Only the turns
+  // after the last undo can count towards the plan.
+  let offset = 0
+  while (returning && offset < moves.length) {
+    rest = together([...rest, moves[offset++]])
+    returning = rest.length > 0
+  }
+  rest = together([...rest, ...moves.slice(offset)])
+  let count = 0
+  const stage = turns[progress.index]?.stage
+  while (!returning && rest.length) {
+    const next = turns[progress.index + count]
+    if (!next || next.stage !== stage || rest[0] !== next.move) break
+    rest.shift()
+    count++
+  }
+  if (rest.length) progress.corrections = { moves: rest, returning }
+  else delete progress.corrections
+  return count
+}
+
+export function stepBack({ progress, turns }: Session) {
+  if (!progress.index) return
+  const moves = together([turns[progress.index - 1].move, ...(progress.corrections?.moves ?? [])])
+  if (moves.length) progress.corrections = { moves, returning: true }
+  else delete progress.corrections
+}
+
 // Live for the turns of a shuffle or a big cube's solution: what counts as
 // done, what to do about other turns, and what to look for next.
 export class TurnsLive {
   readonly observed = undefined
   readonly phase = undefined
   private eyes: Eyes
-  private index = -1
   private turning = false
-  private slip: string[] = [] // turns they made since this one's start that aren't in the plan
-  private returning = false // they went back to an earlier turn
+  private get index() {
+    return this.session.progress.index
+  }
+  private get slip() {
+    return this.session.progress.corrections?.moves ?? []
+  }
+  private get returning() {
+    return !!this.session.progress.corrections?.returning
+  }
   private stay = false
 
   constructor(engine: Engine, private session: Session, private act: Act) {
@@ -75,13 +134,7 @@ export class TurnsLive {
   }
 
   private follow(session: Session, turning: boolean) {
-    const { index } = session.progress
-    if (session.timeline !== this.session.timeline || index !== this.index || !turning) {
-      this.slip = []
-      this.returning = false
-    }
     this.session = session
-    this.index = index
     this.turning = turning
   }
   hold(session: Session) {
@@ -99,39 +152,15 @@ export class TurnsLive {
   }
   reset() {}
 
-  // What to turn now, if that isn't simply the next turn of the plan.
-  get task(): Task | undefined {
-    const last = this.slip.at(-1)
-    if (!last) return
-    const state = turnBig(this.session.timeline[this.index], ...this.slip)
-    const [wanted] = this.ahead
-    if (this.slip.length === 1 && base(wanted) === base(last) && !this.returning) {
-      const rest = (quarters(wanted) - quarters(last) + 4) % 4
-      if (rest !== 2) return {
-        // Go on the way they came.
-        move: wanted.endsWith('2') ? last : turn(base(last), rest), state,
-        text: wanted.endsWith('2') ? t('One more quarter turn in the same direction.', 'Noch eine Vierteldrehung in dieselbe Richtung.')
-          : t('That was a half turn. Go back once.', 'Das war eine halbe Drehung. Dreh einmal zurück.'),
-      }
-    }
-    const text = this.returning ? t('Undo this turn to go back on your cube.', 'Dreh diesen Zug zurück, dann stimmt dein Würfel wieder.')
-      : t('That was a different turn. Turn it back, and we go on.', 'Das war ein anderer Zug. Dreh ihn zurück, dann geht’s weiter.')
-    return { move: inverseOf(last), undo: true, state, text }
+  get task() {
+    return correction(this.session)
   }
 
   // These turns were made, on top of what we knew.
   private made(moves: string[]) {
-    let rest = together([...this.slip, ...moves]), count = 0
-    const { ahead } = this
-    while (rest.length && rest[0] === ahead[count]) {
-      rest = rest.slice(1)
-      count++
-    }
-    if (!rest.length) this.returning = false
-    this.slip = rest
-    this.index += count
+    const count = applyTurns(this.session, moves)
     if (count) this.act.advance(count)
-    else this.act.redraw()
+    else this.act.changed()
   }
 
   private see({ state, moves, confirm }: Decision) {
@@ -139,10 +168,10 @@ export class TurnsLive {
       const { progress, timeline } = this.session
       const at = timeline.indexOf(state)
       if (at < 0) return this.act.found(state)
-      this.slip = []
+      delete progress.corrections
       if (at > this.index) return this.act.advance(at - this.index)
       progress.index = at
-      this.act.redraw()
+      this.act.changed()
     } else if (moves && this.turning) this.made(moves)
     else if (confirm && !this.turning && !this.stay) this.act.advance(0)
   }
@@ -158,12 +187,8 @@ export class TurnsLive {
 
   // Their cube stays as it is: show how to turn it back.
   back() {
-    const { progress, turns } = this.session
     this.eyes.leaving('back')
-    if (!progress.index) return
-    this.returning = true
-    this.slip = together([turns[progress.index - 1].move, ...this.slip])
-    this.index = progress.index - 1
+    stepBack(this.session)
   }
 
   showHands(container: Element) {
@@ -179,7 +204,7 @@ export class TurnsLive {
       const [wanted, ...later] = this.ahead
       screen.move = task?.move ?? wanted
       // Never back to the cube as it is now: that looks like turns already made.
-      const right = this.returning ? [] : [wanted]
+      const right = this.returning || !wanted ? [] : [wanted]
       screen.nextMoves = task?.undo ? [...this.slip.slice(0, -1).reverse().map(inverseOf), ...right].slice(0, 3) : later.slice(0, 3)
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
