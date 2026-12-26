@@ -9,7 +9,6 @@ const load = async (path) => (await runnerImport('./src/' + path + '.ts', { conf
 const { recognize } = await load('learn/own-turns')
 const { grids, steady } = await load('learn/big-visibility')
 const { turnBig, inverseOf } = await load('big-moves')
-const { daylight, difference } = await load('palette')
 const faces = 'URFDLB'
 
 function decide(state, readings) {
@@ -18,45 +17,6 @@ function decide(state, readings) {
   do result = search.next()
   while (!result.done)
   return result.value
-}
-
-function replay(path) {
-  const {
-    log: { n, frames, palette, began },
-  } = JSON.parse(readFileSync(path))
-  const final = frames.at(-1).id
-  let previous,
-    readings = [],
-    calls = 0,
-    accepted = 0,
-    wrong = 0
-  const seen = new Set()
-  for (const { id, screen, full, at } of frames) {
-    if (!screen.move || !full.length) continue
-    if (id !== previous) readings = []
-    previous = id
-    readings = readings.filter((r) => at - r.at <= 450)
-    for (const d of full) {
-      const colors = daylight(d.colors).map((rgb) => {
-        const costs = palette.map((ref) => difference(rgb, ref))
-        const best = Math.min(...costs)
-        return best < 29 && costs.filter((v) => v < best + 4).length === 1 ? faces[costs.indexOf(best)] : ''
-      })
-      readings.push({ at, colors })
-    }
-    const result = decide(screen.state, readings)
-    if (id !== final) calls++
-    if (!result) continue
-    const correct = result.state === steady(turnBig(screen.state, screen.move), screen.state)
-    if (id !== final) {
-      accepted++
-      if (!correct) wrong++
-    }
-    const key = id + result.state
-    if (!seen.has(key)) console.log(n, id, ((at - began) / 1000).toFixed(3), result.moves.join(' '), correct)
-    seen.add(key)
-  }
-  console.log({ n, calls, accepted, wrong })
 }
 
 let seed = 1234567
@@ -71,7 +31,7 @@ function simulate(n, trials, unrelated) {
   }
   const solved = [...faces].map((f) => f.repeat(k)).join('')
   const times = []
-  for (const views of [1, 2])
+  for (const views of [1, 2, 3])
     for (const noise of unrelated ? [0] : [0, 0.05, 0.1]) {
       let recognized = 0,
         wrong = 0
@@ -87,6 +47,10 @@ function simulate(n, trials, unrelated) {
         const target = steady(turnBig(state, ...path), state)
         const first = pick([...faces])
         const visible = [first, pick([...faces].filter((f) => faces.indexOf(f) % 3 !== faces.indexOf(first) % 3))]
+        if (views === 3)
+          visible.push(
+            pick([...faces].filter((f) => visible.every((v) => faces.indexOf(f) % 3 !== faces.indexOf(v) % 3))),
+          )
         const readings = [0, 100, 200].flatMap((at) =>
           visible.slice(0, views).map((f) => {
             const offset = faces.indexOf(f) * k
@@ -120,7 +84,7 @@ function simulate(n, trials, unrelated) {
 function benchmark() {
   const state = readFileSync('tests/fixtures/big/7/state.txt', 'utf8').trim()
   const target = turnBig(state, '4Rw', 'U2', "4Rw'")
-  const readings = [0, 100].flatMap((at) => [0, 2].map((f) => ({ at, colors: target.slice(f * 49, (f + 1) * 49) })))
+  const readings = [0, 100].flatMap((at) => [0, 1, 2].map((f) => ({ at, colors: target.slice(f * 49, (f + 1) * 49) })))
   const batches = [],
     elapsed = [],
     decisions = []
@@ -157,5 +121,5 @@ function benchmark() {
 if (process.argv[2] === '--bench') benchmark()
 else if (process.argv[2] === '--unrelated')
   for (const n of [5, 7]) simulate(n, Number(process.argv[4] ?? 99), process.argv[3] === '4' ? 4 : 3)
-else if (process.argv.length > 2) process.argv.slice(2).forEach(replay)
+else if (process.argv.length > 2) await import('./own-replay.mjs')
 else for (const n of [5, 7]) simulate(n, 99)
