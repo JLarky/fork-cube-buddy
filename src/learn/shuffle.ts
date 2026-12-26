@@ -3,7 +3,7 @@ import { sizeOf, turnBig } from '../big-moves'
 import type { CubeOptions } from '../cube'
 import { instruction, type plan } from '../lessons'
 import type { LayerMove, Move } from '../lines'
-import type { TurnsLive } from '../live-turns'
+import { correction, type TurnsLive } from '../live-turns'
 import { didIt, dock, ready, restCanvases, restViews, turnedBack, turnLetters } from '../turn-view'
 import { back, icon, next, t } from '../ui'
 import { PlaceEdge, letter, say } from './edge'
@@ -17,15 +17,16 @@ type Show = (state: string, options: CubeOptions) => void
 
 // A shuffle that Learn v2 started looks and works like its lesson. The
 // session, its keys and pages are those of every shuffle.
-export function mountShuffle({ progress: { index, route }, timeline, turns }: Session, turning: boolean, live: TurnsLive | undefined, show: Show) {
-  const { move, undo, text, state: now = timeline[index] } = live?.task ?? { move: turns[index].move as string }
+export function mountShuffle(session: Session, turning: boolean, live: TurnsLive | undefined, show: Show) {
+  const { progress: { index, route }, timeline, turns } = session
+  const { move, undo, text, state: now = timeline[index] } = correction(session) ?? { move: turns[index].move as string }
   const big = sizeOf(now) > 3
   const hold = route!.hold ?? 'UF'
   const state = big ? inHold(now, hold) : now
   const [top, front] = [...hold].map(color)
-  const shown = local(hold, move)
+  const shown = local(hold, move) as Move | LayerMove
   const title = !turning ? t('Hold it like this', 'Halte ihn so')
-    : big ? instruction(shown as Move | LayerMove) + ' ' + turnLetters(shown) : say(shown) + letter(shown)
+    : big ? instruction(shown) + ' ' + turnLetters(shown) : say(shown) + letter(shown)
   // One look at the hold, together with the first turn: seeing that is enough.
   const words = text ?? (!turning || (route!.ask && !index)
     ? t(`Look at the centers. Keep ${top} on top and ${front} in front.`, `Schau auf die Mitten: ${top} oben und ${front} vorne.`) : '')
@@ -34,7 +35,7 @@ export function mountShuffle({ progress: { index, route }, timeline, turns }: Se
     <div class="learn-live">
       <button class="btn link" data-action="learn-rescan" aria-pressed="${!!live?.rescan}">${icon('ScanLine')} ${t('Re-scan', 'Neu scannen')}</button>
       <button class="btn link" data-action="live" aria-pressed="${!!live}">${icon('Camera')} Live</button></div>
-    <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${index + 1} ${t('of', 'von')} ${turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
+    <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${Math.min(index + 1, turns.length)} ${t('of', 'von')} ${turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
     <h2>${title}</h2>${words ? `<p>${words}</p>` : ''}
     ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
       <div class="small-views${turning ? ' with-after' : ''}">${turning ? restViews() : ''}
@@ -42,10 +43,13 @@ export function mountShuffle({ progress: { index, route }, timeline, turns }: Se
     ${dock(turning ? next('advance', undo ? turnedBack() : didIt()) : next('play', ready()))}
     ${big ? '' : letterKey}</section>`
   live?.show(document.querySelector('.cubes')!)
-  if (big) return show(state, {
+  if (big) show(state, {
     steady: true, heads: true, move: turning ? shown as Move : undefined, behind: smallViews().behind,
     after: turning ? { state: turnBig(state, shown), ...restCanvases() } : undefined,
   })
-  const turn = new PlaceEdge({ title, move: shown, pair: {} }, hold, { did() {}, back() {}, next() {} })
-  show(state, { orientation: hold, heads: true, ...(turning ? turn.options(!!live) : { steady: true, ...smallViews() }) })
+  else {
+    const turn = new PlaceEdge({ title, move: shown, pair: {} }, hold, { did() {}, back() {}, next() {} })
+    show(state, { orientation: hold, heads: true, ...(turning ? turn.options(!!live) : { steady: true, ...smallViews() }) })
+  }
+  return shown
 }

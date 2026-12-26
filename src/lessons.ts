@@ -26,6 +26,7 @@ export type Progress = {
   practice: false | 'demo' | 'pll' | Drill
   palette?: RGB[]
   lessons?: Lesson[]
+  corrections?: { moves: string[]; returning: boolean }
   choosing?: boolean
   // `shuffle` leads to a mixed cube, not a solved one. Otherwise a big cube's route turns it into a 3x3 first: that takes `split` turns.
   route?: { moves: string; target: string; optimal?: boolean; split?: number } & Kind
