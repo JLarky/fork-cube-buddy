@@ -2,9 +2,11 @@ import { inverseOf, traceBig, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import type { Big } from '../size'
 import { centerOf } from './big-visibility'
+import { direct, ends } from './direct'
 import { goes, regrip, slides, topFirst, tops } from './grips'
 import { join, joinTurns } from './joins'
-import { whiteLine } from './white-line'
+import { sliced, type Slices } from './slices'
+import { firstLines, whiteLine, type WhiteLine } from './white-line'
 
 // What we do in one go: a turn of some layers, a slide, a trick that opens some
 // layers, turns a side and closes them again, or a turn of the whole cube.
@@ -19,7 +21,7 @@ const tails = ['', "'", '2']
 // The middle piece of a side line tells us where all its other slots
 // are. A turn that moves that piece carries the entire line with it.
 // A turn across the line can fill one or more of its gaps.
-function geometry(n: Big) {
+function* geometry(n: Big): Slices<Geometry> {
   const count = n * n, half = n >> 1
   const lines: number[][] = []
   const centers: number[] = []
@@ -42,19 +44,27 @@ function geometry(n: Big) {
   const tricks = wide.flatMap(base => tails.flatMap(tail => ['U', 'F'].flatMap(side =>
     side === 'F' && tail !== (base.endsWith('Rw') ? "'" : '') ? [] : tails.map(by => [base + tail, side + by, inverseOf(base + tail)]))))
   const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F', 'y', ...tops(n)]
-  const units = [...bases.flatMap(base => tails.map(tail => [base + tail])), ...slides(n, n), ...tricks].map((moves): Unit => {
+  const units: Unit[] = []
+  for (const moves of [...bases.flatMap(base => tails.map(tail => [base + tail])), ...slides(n, n), ...tricks]) {
+    yield
     const to = goes(n, ...moves), rigid = new Uint8Array(6 * count)
     // Which parts of a line go along with its middle piece.
     lines.forEach((line, s) => line.forEach((slot, i) => { if (to[slot] === lines[to[s]][i]) rigid[s] |= 1 << i }))
-    return {
+    units.push({
       moves, to, rigid, from: goes(n, ...moves.slice().reverse().map(inverseOf)), grip: moves[0][0] === 'y',
       mid: moves.length > 2 && moves[1][0] === 'F' ? goes(n, ...moves.slice(0, 2)) : undefined,
       effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length === 2 && moves[0].endsWith('2') ? 6 : 0) + (moves.length === 1 && /Uw/.test(moves[0]) ? 1 : 0),
-    }
-  })
+    })
+  }
   return { lines, centers, units, stages: new Map<string, ReturnType<typeof stage>>() }
 }
-const tables = new Map<Big, ReturnType<typeof geometry>>()
+type Geometry = { lines: number[][], centers: number[], units: Unit[], stages: Map<string, ReturnType<typeof stage>> }
+const known = new Map<Big, ReturnType<typeof sliced<Geometry>>>()
+function geometries(n: Big) {
+  if (!known.has(n)) known.set(n, sliced(() => geometry(n)))
+  return known.get(n)!
+}
+const tables = { get: (n: Big) => geometries(n).value }
 
 // How far two places in one row or column are from each other.
 function apart(n: number, a: number, b: number) {
@@ -69,8 +79,8 @@ function apart(n: number, a: number, b: number) {
 // to them. Or a trick brings the top down to the front, where the pieces meet.
 // The top may turn, so follow its finished pieces too. A full line stands upright
 // and goes up to a free place beside those.
-function stage(n: Big, done: number[]) {
-  const { lines, units, centers } = tables.get(n)!
+function stage(n: Big, done: number[], near: number) {
+  const { lines, units, centers } = tables.get(n)
   const count = n * n, middle = (n - 2) >> 1
   const top = goes(n, 'U')
   const spins = [done]
@@ -90,7 +100,7 @@ function stage(n: Big, done: number[]) {
     for (const at of list) for (const { to, moves } of units) if (moves.length === 1 && !list.includes(to[at])) list.push(to[at])
     return list
   }
-  const homes = orbit(done.length < 3 * (n - 2) ? middle * n + n + middle + 2 : middle * n + n + middle + 3)
+  const homes = orbit(middle * n + n + middle + 1 + near)
   const width = centers.length, index = new Uint8Array(6 * count), home = new Uint8Array(6 * count)
   centers.forEach((s, i) => { index[s] = i })
   homes.forEach((s, i) => { home[s] = i })
@@ -156,15 +166,18 @@ function stage(n: Big, done: number[]) {
 // How far a line is from the middle one, given the piece in its middle.
 const distance = (n: Big, s: number) =>
   Math.abs(s % n - (n >> 1)) + Math.abs(Math.floor(s % (n * n) / n) - (n >> 1))
-const missing = (n: Big, done: number[]) => done.length < 3 * (n - 2) ? 1 : 2
+// Inner lines come before outer ones, if we may choose.
+const missing = (n: Big, done: number[]) => {
+  const { lines } = tables.get(n)
+  return done.filter(s => lines[s] && distance(n, s) === 1 && lines[s].every(i => done.includes(i))).length < 2 ? 1 : 2
+}
 
 // Add the lines on top that happen to be complete, next to the finished ones.
 function withReady(whites: number[], n: Big, done: number[]): number[] {
-  const { lines } = tables.get(n)!
-  const near = missing(n, done)
-  const ready = lines.flatMap((line, s) => s < n * n && distance(n, s) === near &&
+  const { lines } = tables.get(n)
+  const ready = lines.flatMap((line, s) => s < n * n &&
     line.every(i => whites.includes(i) && !done.includes(i)) ? line : [])
-  return ready.length ? withReady(whites, n, [...done, ...ready]) : done
+  return [...done, ...ready]
 }
 
 // A line on its way: where its middle piece, the other loose whites and the
@@ -173,16 +186,37 @@ type Part = { anchor: number, pieces: number[], top: number[], effort: number, p
 const WIDTH = 20, WAYS = 5, ENDS = 10 // for every length of a line, piece and finished line
 const undone = (path: Unit[]) => path.some((u, i) => i > 1 && u.grip && u.moves[0] === inverseOf(path[i - 2].moves[0]))
 
+// Finished lines that lie another way are the same table.
+const lying = (n: Big, done: number[]) =>
+  ['', 'U', 'U2', "U'"].map(m => done.map(s => m ? goes(n, m)[s] : s).sort((a, b) => a - b).join()).sort()[0]
+
+// Everything the search will need for almost any cube, one after the other.
+export function* prepareWhite(n: Big) {
+  yield geometries(n)
+  yield firstLines(n)
+  yield ends(n, cost)
+  const { stages } = tables.get(n), column = (c: number) => Array.from({ length: n - 2 }, (_, i) => (i + 1) * n + c)
+  const half = n >> 1, done = column(half)
+  for (const c of [half + 1, half - 1, ...n === 7 ? [half + 2, half - 2] : []]) {
+    const now = lying(n, done), near = missing(n, done)
+    if (!stages.has(now)) stages.set(now, stage(n, now.split(',').map(Number), near))
+    const { look } = stages.get(now)!, middle = (n - 2) >> 1
+    for (let from = middle; from >= 0; from--) for (let to = middle; to < n - 2; to++) {
+      const parts = [from - 1, to + 1].filter(i => i >= 0 && i < n - 2)
+      for (const i of parts.length ? parts : [undefined]) yield { step: () => !!look(from, to, i) }
+    }
+    done.push(...column(c))
+  }
+}
+
 // All good ways to make the next line, the easiest first. For every length of
 // the line, go on with the easiest few ways to get there.
 function nextLine(whites: number[], n: Big, done: number[], trail: string[]) {
   const count = n * n, middle = (n - 2) >> 1
-  const { lines, units, stages } = tables.get(n)!
-  // Finished lines that lie another way are the same table.
-  const now = ['', 'U', 'U2', "U'"].map(m => done.map(s => m ? goes(n, m)[s] : s).sort((a, b) => a - b).join()).sort()[0]
-  if (!stages.has(now)) stages.set(now, stage(n, now.split(',').map(Number)))
-  const { id, look, spinOf } = stages.get(now)!
+  const { lines, units, stages } = tables.get(n)
+  const now = lying(n, done)
   const near = missing(n, done)
+  const { id, look, spinOf } = stages.get(now) ?? stages.set(now, stage(n, now.split(',').map(Number), near)).get(now)!
   const span = ({ anchor, pieces }: Part) => {
     let from = middle, to = middle
     while (pieces.includes(lines[anchor][from - 1])) from--
@@ -245,19 +279,20 @@ function nextLine(whites: number[], n: Big, done: number[], trail: string[]) {
 export type Joins = 'tricks' | 'lines' | 'close' | 'open' | 'both'
 type Goal = 'first' | 'align' | 'pair' | 'gap' | 'extend' | 'finish' | 'upright' | 'position' | 'place' | 'insert'
 export type WhiteStep = {
-  column: number[], target: number[], focus: number[], goal: Goal | 'grip' | 'switch', side: number
+  column: number[], target: number[], focus: number[], goal: Goal | 'grip' | 'switch' | 'direct', side: number
   part: number // which line
   first?: number // turn of the first line
   slide?: 1 | 2 // the two turns of a slide
   trick?: 1 | 2 | 3 // open some layers, turn a side, close them again
   joins?: Joins
   pieces?: number[] // all pieces of the line, where it begins
+  left?: number // turns to the end, on a short way that isn't line by line
 }
 
 // Trace the chosen whites back from their destination. Mark the pieces
 // that move, plus the ones they join when they reach the line.
 function describe(n: Big, column: number[], path: Unit[], part: number) {
-  const { lines } = tables.get(n)!
+  const { lines } = tables.get(n)
   const count = n * n
   const steps: WhiteStep[] = []
   const middle = column.length >> 1
@@ -303,23 +338,70 @@ function allLines(whites: number[], n: Big, column: number[], trail: string[]) {
       add({ trail: next.path.at(-1)?.moves ?? trail, whites: [...next.pieces, ...next.top], done: next.done, effort: effort + next.effort, lines: [...lines, { ...next, part: part + 1 }] })
   }
   const [best] = levels.at(-1)!.sort((a, b) => a.effort - b.effort)
-  if (!best) throw Error('No way to extend the white center')
-  return best.lines
+  return best
 }
 
-export function whiteCenter(start: string, n: Big) {
+// Lines that are finished already, along one way of the top and along the other.
+// Only with the one through the middle: without it, no trick can add that one and
+// leave the others alone. (Those usually survive, or come back with a turn or two.)
+function finished(whites: number[], n: Big) {
+  const inner = Array.from({ length: n - 2 }, (_, i) => i + 1), half = n >> 1
+  const sets = [0, 1].map(way => inner.map(c => inner.map(r => way ? c * n + r : r * n + c)).filter(line => line.every(s => whites.includes(s))))
+    .filter(set => set.length > 1 && set.some(line => line.includes(half * n + half)))
+  const most = Math.max(...sets.map(set => set.length))
+  return sets.filter(set => set.length === most).map(set => set.flat())
+}
+
+type Begin = { first: WhiteLine, steps: WhiteStep[], lines: Lines['lines'], effort: number }
+
+function byLines(start: string, n: Big): Begin {
   const first = whiteLine(start, n)
-  const moves = first.moves.slice(), states = first.states.slice()
   const column = Array.from({ length: n - 2 }, (_, i) => (i + 1) * n + (n >> 1))
+  const { centers } = tables.get(n)
+  const whitesOf = (state: string) => centers.filter(s => state[s] === 'U')
   const steps: WhiteStep[] = first.moves.map((move, i) => ({
     slide: first.slides[i],
     column, target: column, focus: first.focus[i], goal: move[0] === 'y' ? 'grip' : 'first', side: 0,
     part: 1, first: i, pieces: i ? undefined : first.marks[0],
   }))
-  if (!tables.has(n)) tables.set(n, geometry(n))
-  const { centers } = tables.get(n)!
-  const whites = centers.filter(s => states.at(-1)![s] === 'U')
-  for (const next of allLines(whites, n, column, moves.slice(-1))) {
+  // Lines that are there stay. One of them may only go if that saves a few turns.
+  const kept = finished(whitesOf(start), n).flatMap((done): Begin[] => {
+    const rest = allLines(whitesOf(start), n, done, [])
+    return rest ? [{ first: { ...first, moves: [], slides: [], focus: [], marks: [[]], states: [start] }, steps: [], ...rest }] : []
+  })
+  const rest = allLines(whitesOf(first.states.at(-1)!), n, column, first.moves.slice(-1))
+  const effort = first.moves.reduce((sum, m) => sum + cost(m), 0) + (rest?.effort ?? Infinity)
+  const [best] = kept.sort((a, b) => a.effort - b.effort)
+  if (best && best.effort < effort + 60) return best
+  if (!rest) throw Error('No way to extend the white center')
+  return { first, steps, lines: rest.lines, effort }
+}
+
+// Only a few turns are missing.
+function directly(start: string, n: Big, limit: number) {
+  const way = direct(start, n, [[], ['y'], ["y'"], ['y2']], cost)
+  if (!way || way.cost + 10 > limit) return
+  const { centers } = tables.get(n), inner = centers.filter(s => s < n * n)
+  const states = traceBig(turnBig(start, ...way.grip), way.moves)
+  const steps = way.moves.map((move, i): WhiteStep => {
+    const whites = centers.filter(s => states[i][s] === 'U'), to = goes(n, move)
+    const target = inner.filter(s => states[i][s] !== 'U'), moving = whites.filter(s => to[s] !== s)
+    return { goal: 'direct', part: n - 2, side: 0, column: target, target, focus: moving.length ? moving : whites, left: way.moves.length - i }
+  })
+  return { moves: way.moves, states, steps }
+}
+
+export function whiteCenter(start: string, n: Big) {
+  const { first, steps, lines, effort } = byLines(start, n)
+  const moves = first.moves.slice(), states = first.states.slice()
+  const plan = directly(start, n, effort) ?? joinTurns(n, follow(n, lines, moves, states, steps))
+  // Turns of the top may have carried the middles around.
+  const now = plan.states.at(-1)!, result = turnBig(now, ...regrip(now, 'U', 'F'))
+  return { start, n, hold: centerOf(plan.states[0], 'U') + centerOf(plan.states[0], 'F'), first, ...plan, result }
+}
+
+function follow(n: Big, lines: Lines['lines'], moves: string[], states: string[], steps: WhiteStep[]) {
+  for (const next of lines) {
     const path = topFirst(next.path)
     let begins = true
     for (const [i, { pieces, ...step }] of describe(n, next.column, path, next.part).entries()) {
@@ -341,10 +423,7 @@ export function whiteCenter(start: string, n: Big) {
       }
     }
   }
-  const plan = joinTurns(n, { moves, states, steps })
-  // Turns of the top may have carried the middles around.
-  const now = states.at(-1)!, result = turnBig(now, ...regrip(now, 'U', 'F'))
-  return { start, n, hold: centerOf(states[0], 'U') + centerOf(states[0], 'F'), first, ...plan, result }
+  return { moves, states, steps }
 }
 
 export type WhiteCenter = ReturnType<typeof whiteCenter>

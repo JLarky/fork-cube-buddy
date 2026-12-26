@@ -21,26 +21,29 @@ for (const n of [5, 7]) {
   test(`${n}x${n} keeps a finished center and inserts a ready line in one turn`, () => {
     assert.deepEqual(whiteCenter(solved, n).moves, [])
     for (const move of n === 5 ? ["Rw'", 'Lw'] : ["Rw'", 'Lw', "3Rw'", '3Lw']) {
-      const { steps, result } = whiteCenter(turnBig(solved, move), n)
-      assert.deepEqual(steps.map(s => s.goal), ['insert'])
+      // The right hand can do all of them, if the cube is turned around first.
+      const { moves, steps, result } = whiteCenter(turnBig(solved, move), n)
+      assert.match(moves.join(' '), /^3?Rw'?$/)
+      assert.ok(['insert', 'direct'].includes(steps[0].goal))
       assert.equal(result, solved)
     }
     // One turn also gets it from the back.
     const behind = whiteCenter(turnBig(solved, 'Rw'), n)
     assert.deepEqual(behind.moves, ["Rw'"])
-    assert.deepEqual(behind.steps.map(s => s.goal), ['insert'])
+    assert.ok(['insert', 'direct'].includes(behind.steps[0].goal))
     assert.equal(behind.result, solved)
     const sideways = whiteCenter(turnBig(solved, "Rw'", 'F'), n)
-    assert.deepEqual(sideways.steps.map(s => s.goal), ['upright', 'insert'])
+    assert.equal(sideways.moves.length, 2)
+    assert.equal(sideways.result, solved)
   })
 
-  test(`${n}x${n} slides loose pieces to the line in front before lifting it`, () => {
+  test(`${n}x${n} slides loose pieces to the line before lifting it`, () => {
     // Pieces of a line in front went to the sides with the layers below.
     const start = turnBig(solved, "Rw'", `${n - 1}Uw`, `${n - 2}Uw'`)
-    const { steps, states, moves } = whiteCenter(start, n)
-    assert.deepEqual(moves, [`${n - 1}Uw'`, `${n - 2}Uw`, 'Rw'])
-    assert.deepEqual(steps.map(s => s.goal), ['finish', 'finish', 'insert'])
-    assert.deepEqual(steps.map(s => s.slide), [1, 2, undefined])
+    const { states, moves } = whiteCenter(start, n)
+    // The slide, or only its first half if nothing on top minds.
+    assert.ok(moves.length <= 3 && moves.slice(0, -1).every(m => /Uw/.test(m)), moves.join(' '))
+    assert.match(moves.at(-1), /^Rw'?$/)
     assert.ok(columns.at(-1).every(white(states.at(-1))))
   })
 
