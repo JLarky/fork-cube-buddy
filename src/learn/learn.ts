@@ -26,6 +26,15 @@ type Callbacks = {
   shuffle: (start: string, palette: RGB[] | undefined, page: string, hold?: string) => void // mix the real cube
 }
 
+export const letterKey = `<dialog class="letter-key">
+          <h3>How to read turns</h3>
+          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
+          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
+          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
+          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
+          <form method="dialog"><button class="btn secondary">Close</button></form>
+        </dialog>`
+
 // One go at the cross, shared by its pages. Restart begins another, so going
 // back to a page from before brings back how far we were then.
 type Run = { cube?: Cube }
@@ -473,14 +482,7 @@ export class Learn {
         ${fresh ? `<div class="row">${btn('learn-mix', 'Show an example cube', 'Puzzle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
           : ''}
         ${done ? dock(next('learn-shuffle', fresh ? 'Shuffle my cube' : 'Shuffle again')) : ''}
-        <dialog class="letter-key">
-          <h3>How to read turns</h3>
-          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
-          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
-          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
-          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
-          <form method="dialog"><button class="btn secondary">Close</button></form>
-        </dialog>
+        ${letterKey}
       </section>`
       const steps = main.querySelector<HTMLElement>('.lesson-steps')
       if (steps) centerCurrent(steps)

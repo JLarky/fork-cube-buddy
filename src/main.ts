@@ -82,6 +82,7 @@ import { BigStart } from './learn/big-start'
 import { centers } from './learn/centers'
 import { Learn, learnCube } from './learn/learn'
 import { local } from './learn/method'
+import { mountShuffle, ShuffleLive } from './learn/shuffle'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
 import './turn-view.css'
@@ -121,7 +122,7 @@ let hunting: { note?: string; list?: boolean; ready?: boolean; selected?: Trick 
 let huntNext: typeof hunting = {} // how the next search opens
 const transcript = new Transcript()
 let narration: (Cue | LayerMove)[] = []
-let live: Live | Live2 | LiveBig | undefined
+let live: Live | Live2 | LiveBig | ShuffleLive | undefined
 let passing: number | undefined // the timer of a screen that goes on by itself
 let passedAt = -Infinity
 let arrived = -1 // the turn after which we came to a finished stage
@@ -546,8 +547,13 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
+const learnShuffle = () => !!session && session.progress.route?.learn !== undefined && session.progress.start.length === 54
 const startLive = () =>
-  bigSize() ? new LiveBig(render, liveAdvance) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
+  learnShuffle() ? new ShuffleLive(engine, session!.progress.palette, {
+    advance: liveAdvance,
+    redraw: render,
+    found: (start) => startShuffle({ ...fromHere(), start }, fromLearn()),
+  }) : bigSize() ? new LiveBig(render, liveAdvance) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
   live = undefined
@@ -664,6 +670,8 @@ function advance() {
 const liveThroughout = () => !!session && (!!session.progress.route?.shuffle || isBig(session.progress.start))
 function liveAdvance(count = 1) {
   if (view === 'hold') return go('turn')
+  // The next key press was meant for the turn that Live has just seen.
+  if (learnShuffle()) passedAt = performance.now()
   session!.progress.index += count - 1
   advance()
 }
@@ -909,6 +917,11 @@ function render() {
   } = session!
   const state = timeline[index]
   const big = isBig(state)
+  if (learnShuffle() && (view === 'hold' || view === 'turn')) {
+    mountShuffle(engine, session!, view === 'turn', live instanceof ShuffleLive ? live : undefined, show)
+    if (!document.hidden) speak(view === 'turn' ? [turns[index].local] : [])
+    return
+  }
   let display = state
   const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
@@ -1358,6 +1371,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  if (live instanceof ShuffleLive && e.key === 'Escape') return void live.action('learn-cancel-scan')
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
   const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
   if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -1444,7 +1458,7 @@ document.addEventListener('click', (e) => {
   if (!action) return
   // After a mouse click, Space goes on with the lesson instead of pressing
   // the same button again. Keyboard users keep their focus.
-  if ((section instanceof Learn || bigSize()) && e.detail) control.blur()
+  if ((section instanceof Learn || learnShuffle() || bigSize()) && e.detail) control.blur()
   if (action === 'sound') {
     sound = !sound
     localStorage.sound = String(sound)
@@ -1518,6 +1532,14 @@ document.addEventListener('click', (e) => {
     session.progress.index = Number(action.slice(5))
     return go('turn')
   }
+  if (learnShuffle()) {
+    if (action === 'learn-letters') return main.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
+    if (action === 'learn-side-scan' || action === 'learn-enter-current') return openSetup('check')
+    if (action === 'learn-rescan' && !live) {
+      setLive(true)
+      live = startLive()
+    }
+  }
   if (action === 'notation') {
     if (pllSetup) pllSetup.notation = !pllSetup.notation
     else {
@@ -1537,7 +1559,7 @@ document.addEventListener('click', (e) => {
   if (action === 'mirror') return // Camera handles this on the button, not as a lesson action.
   if (action === 'live-replay') return render()
   if (action === 'live-flip') return live?.flip()
-  if (live instanceof LiveBig && live.action(action)) return
+  if ((live instanceof LiveBig || live instanceof ShuffleLive) && live.action(action)) return
   if (action === 'explain' || action === 'teaching') {
     const mode = action === 'explain' ? 'teacher' : 'coach'
     setExplanation(explanation === mode ? 'none' : mode)
@@ -1695,8 +1717,9 @@ document.addEventListener('click', (e) => {
   if (action === 'fast' && bigSize()) return reviewCube(fromHere()).action('big-solve')
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
-  if (action === 'advance') return advance()
+  if (action === 'advance') return live instanceof ShuffleLive && live.did() ? undefined : advance()
   if (action === 'prev') {
+    if (live instanceof ShuffleLive) live.back()
     if (session.progress.index === 0) {
       if (liveThroughout()) {
         live?.reset()
