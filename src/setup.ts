@@ -45,6 +45,7 @@ export type Draft = Painting & {
   retaking: boolean
   lowConfidence: boolean
   tracker?: Tracked
+  noShuffle?: boolean // this draft edits an earlier lesson state
   camera?: boolean // was it scanned with the camera? Unknown for a cube we already had
 }
 
@@ -85,6 +86,7 @@ export class Setup {
     private preferFast = false,
     private pll?: string,
     private use?: string, // what to do with the cube, instead of solving it
+    private noShuffle = false, // the reviewed cube is not necessarily the one in hand
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (source === 'manual') this.live = { on: false }
@@ -99,7 +101,7 @@ export class Setup {
   // Copy the draft, never the active camera, worker or DOM. Captured
   // samples are values, not pictures. A scanner gets a fresh tracker.
   snapshot() {
-    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast, this.pll, this.use), {
+    return Object.assign(new Setup(this.engine, this.cb, this.source, this.check, this.preferFast, this.pll, this.use, this.noShuffle), {
       mode: this.mode,
       face: this.face,
       state: this.state,
@@ -122,7 +124,7 @@ export class Setup {
     const scanning = mode === 'scan' && !retaking
     return {
       ...{ source, mode, face, state, paint, editing, history, beforeRandom },
-      ...{ samples, centers, lowConfidence, retaking },
+      ...{ samples, centers, lowConfidence, retaking, noShuffle: this.noShuffle },
       tracker: scanning ? this.tracker.save() : undefined,
       camera: this.live?.on ?? (this.photos ? false : undefined),
     }
@@ -489,7 +491,7 @@ export class Setup {
       )
     }
     const picking = this.source === 'patterns-scan'
-    const alternatives = valid && !this.check && !picking && !this.pll
+    const alternatives = valid && !this.check && !picking && !this.pll && !this.noShuffle
     const fast = (this.preferFast || this.pll) && !this.check
     const quick = this.pll
       ? t(`Set up ${this.pll}`, `${this.pll} aufbauen`)
@@ -640,7 +642,7 @@ export class Setup {
       this.drawBoard()
     }
     if (a === 'solve' || a === 'accept' || a === 'fast' || a === 'patterns' || a === 'shuffle') {
-      if (a === 'shuffle' && !this.engine.valid(this.state)) return
+      if (a === 'shuffle' && (this.noShuffle || !this.engine.valid(this.state))) return
       this.stopSearch()
       const step = this.matchedStep()
       if (step !== undefined) {

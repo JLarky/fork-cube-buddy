@@ -41,7 +41,9 @@ export function mountShuffle({ progress: { index, route }, timeline, turns }: Se
         <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure></div></div>` : cubes(true)}
     ${dock(turning ? next('advance', undo ? turnedBack() : didIt()) : next('play', ready()))}
     ${big ? '' : letterKey}</section>`
-  live?.show(document.querySelector('.cubes')!)
+  const container = document.querySelector('.cubes')!
+  live?.show(container)
+  if (big) live?.showHands(container)
   if (big) return show(state, {
     steady: true, heads: true, move: turning ? shown as Move : undefined, behind: smallViews().behind,
     after: turning ? { state: turnBig(state, shown), ...restCanvases() } : undefined,

@@ -19,6 +19,7 @@ export type Eyes = {
   leaving(how: string): void
   confirm(hold: string): void
   show(container: Element, screen: Screen, address: string): void
+  showHands?(container: Element): void
   action(name: string): boolean // undefined buttons are someone else's
   flip(): void
   dispose(): void
@@ -163,6 +164,10 @@ export class TurnsLive {
     this.returning = true
     this.slip = together([turns[progress.index - 1].move, ...this.slip])
     this.index = progress.index - 1
+  }
+
+  showHands(container: Element) {
+    this.eyes.showHands?.(container)
   }
 
   show(container: Element) {

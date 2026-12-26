@@ -149,8 +149,9 @@ export class Learn {
     const entered = draft?.setup ?? (cube && review(cube))
     const aimed = entered && aim(entered, path)
     if (!aimed) return
-    this.setup = this.entry(aimed.source)
-    this.setup.restore(aimed)
+    const noShuffle = draft ? !!aimed.noShuffle : !!cube
+    this.setup = this.entry(aimed.source, noShuffle)
+    this.setup.restore({ ...aimed, noShuffle })
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
@@ -292,7 +293,7 @@ export class Learn {
   }
 
   // The scanner, color editor and review of the other modes.
-  private entry(source: string) {
+  private entry(source: string, noShuffle = false) {
     return new Setup(
       this.engine,
       {
@@ -332,6 +333,7 @@ export class Learn {
       false,
       undefined,
       t('Use this cube', 'Diesen Würfel nehmen'),
+      noShuffle,
     )
   }
   private keep() {

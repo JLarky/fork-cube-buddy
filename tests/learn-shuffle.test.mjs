@@ -113,6 +113,7 @@ for (const n of sizes)
     const buttons = () => page.locator('.shuffle button:visible').evaluateAll((all) => all.map((b) => b.dataset.action))
     if (!await page.locator('.live-panel').count()) await page.locator('.learn-live [data-action=live]').click()
     await page.locator('.live-panel').waitFor()
+    if (n > 3) assert.match(await page.locator('.hands').innerText(), /In your hands/)
     assert.deepEqual((await buttons()).filter((b) => b && b !== 'learn-letters').sort(), [
       'advance', 'learn-flip', 'learn-log', 'learn-record', 'learn-rescan', 'live', 'mirror', 'prev'].sort())
     await show(start)

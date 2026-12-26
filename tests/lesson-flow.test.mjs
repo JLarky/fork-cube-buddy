@@ -507,3 +507,15 @@ test('the first turn of the whole cube goes straight to the front that the first
     await page.close()
   }
 })
+
+test('editing the starting cube after turns does not offer a shuffle of the old state', async () => {
+  const page = await open(`#learn/cube/UF/${three}/-/yellow/R`)
+  try {
+    await page.tap('learn-change')
+    await page.waitForSelector('.review')
+    assert.equal(await page.locator('[data-action="shuffle"]').count(), 0)
+    assert.equal(await page.locator('[data-action="accept"]').count(), 1)
+  } finally {
+    await page.close()
+  }
+})

@@ -51,6 +51,10 @@ export class BigEyes implements Eyes {
     this.live.show(container, this.screen, address)
   }
 
+  showHands(container: Element) {
+    if (this.screen) this.live.showHands(container)
+  }
+
   action(name: string) {
     if (name === 'learn-log') this.live.save()
     else if (name === 'learn-record') this.live.record()
