@@ -5,17 +5,25 @@ import { centerOf } from './big-visibility'
 import { goes, regrip, slides, topFirst } from './grips'
 import { whiteLine } from './white-line'
 
+// What we do in one go: a turn of some layers, a slide, a trick that opens some
+// layers, turns a side and closes them again, or a turn of the whole cube.
+type Unit = { moves: string[], to: Uint16Array, from: Uint16Array, mid?: Uint16Array, effort: number, grip: boolean, rigid: Uint8Array }
+
+// The easiest turns are those of the right hand and its index finger: the right
+// side and the top. The front is slower, and the left more so.
+const extra: Record<string, number> = { U: 0, R: 0, F: 20, L: 30 }
+const cost = (move: string) => move[0] === 'y' ? 50 : 20 + extra[move.replace(/^\d/, '')[0]] + (move.endsWith('2') ? 1 : 0)
+const tails = ['', "'", '2']
+
 // The middle piece of a side line tells us where all its other slots
 // are. A turn that moves that piece carries the entire line with it.
 // A turn across the line can fill one or more of its gaps.
 function geometry(n: Big) {
   const count = n * n, half = n >> 1
-  const labels = Array.from({ length: 6 * count }, (_, i) => String.fromCharCode(i)).join('')
-  const permutation = (move: string) => Uint16Array.from(turnBig(labels, move), c => c.charCodeAt(0))
   const lines: number[][] = []
   const centers: number[] = []
   for (const [i, face] of [...faces].entries()) {
-    const rotate = permutation(face)
+    const rotate = goes(n, inverseOf(face))
     for (let c = 1; c < n - 1; c++) {
       let line = Array.from({ length: n - 2 }, (_, r) => i * count + n * (r + 1) + c)
       centers.push(...line)
@@ -26,77 +34,120 @@ function geometry(n: Big) {
       }
     }
   }
-  // White stays on top and any side can be in front. `grip` turns the whole
-  // cube from the first hold. Slides bring pieces around and leave the top as
-  // it was, so the finished white lines stay whole. The bottom never turns.
-  const holds = ['', 'y', 'y2', "y'"].map(g => g ? [g] : [])
-  const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F']
-  const units = [...bases.flatMap(base => ['', "'", '2'].map(tail => [base + tail])), ...slides(n, 2)]
-  const cost = (move: string) => 20 + (move[0] === 'F' ? 6 : move[0] === 'L' ? 4 : 0) + (move.endsWith('2') ? 1 : 0)
-  const turns = holds.map((grip, hold) => {
-    const out = goes(n, ...grip)
-    return { grip, hold, out, moves: units.map(moves => {
-      const path = [...grip, ...moves, ...grip.slice().reverse().map(inverseOf)]
-      const to = goes(n, ...path)
-      return { moves, hold, to, from: goes(n, ...path.slice().reverse().map(inverseOf)), spins: to[0] < count && to[0] > 0,
-        effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length > 1 && moves[0].endsWith('2') ? 6 : 0) }
-    }) }
+  // White stays on top and any side can be in front. Slides bring pieces around
+  // and leave the top as it was, so the finished white lines stay whole. The
+  // bottom never turns. Tricks with the front bring the top down to it first.
+  const wide = ['Rw', 'Lw', '3Rw', '3Lw', ...(n === 7 ? ['4Rw', '4Lw'] : [])]
+  const tricks = wide.flatMap(base => tails.flatMap(tail => ['U', 'F'].flatMap(side =>
+    side === 'F' && tail !== (base.endsWith('Rw') ? "'" : '') ? [] : tails.map(by => [base + tail, side + by, inverseOf(base + tail)]))))
+  const bases = ['R', 'L', 'Rw', 'Lw', ...(n === 7 ? ['3Rw', '3Lw'] : []), 'U', 'F', 'y']
+  const units = [...bases.flatMap(base => tails.map(tail => [base + tail])), ...slides(n, 2), ...tricks].map((moves): Unit => {
+    const to = goes(n, ...moves), rigid = new Uint8Array(6 * count)
+    // Which parts of a line go along with its middle piece.
+    lines.forEach((line, s) => line.forEach((slot, i) => { if (to[slot] === lines[to[s]][i]) rigid[s] |= 1 << i }))
+    return {
+      moves, to, rigid, from: goes(n, ...moves.slice().reverse().map(inverseOf)), grip: moves[0][0] === 'y',
+      mid: moves.length > 2 && moves[1][0] === 'F' ? goes(n, ...moves.slice(0, 2)) : undefined,
+      effort: moves.reduce((sum, m) => sum + cost(m), 0) + (moves.length === 2 && moves[0].endsWith('2') ? 6 : 0),
+    }
   })
-  return { lines, centers, turns }
+  return { lines, centers, units, stages: new Map<string, ReturnType<typeof stage>>() }
 }
-
-type Hold = ReturnType<typeof geometry>['turns'][number]
-type Turn = Hold['moves'][number]
 const tables = new Map<Big, ReturnType<typeof geometry>>()
 
-// Find the easiest way to add one piece without disturbing the ones in place.
+// How far two places in one row or column are from each other.
+function apart(n: number, a: number, b: number) {
+  const across = Math.abs(a - b)
+  return Math.floor(a / n) === Math.floor(b / n) ? across
+    : across % n === 0 && Math.floor(a / n / n) === Math.floor(b / n / n) ? across / n : Infinity
+}
+
+// The easiest ways to add one piece to a line without disturbing the ones in
+// place, for the finished lines `done` on top and `from`…`to` of the new line.
 // Lines grow in front of the learner, from the middle out: the loose piece comes
-// to them. How the cube is held is part of the search: two turns of the whole
-// cube never follow each other. The top may turn, so follow its finished pieces
-// too. A full line stands upright in front and goes up to a free place beside
-// those.
-function join(n: Big, trail: Turn[], lines: number[][], holds: Hold[], start: number, count: number, anchor: number, whites: number[], done: number[], limit: number) {
-  const line = lines[anchor], middle = line.length >> 1
-  const has = (i: number) => whites.includes(line[i])
-  let from = middle, to = middle
-  while (has(from - 1)) from--
-  while (has(to + 1)) to++
-  const filled = line.flatMap((_, i) => i >= from && i <= to ? [i] : [])
-  const full = filled.length === line.length
-  const wanted = [from - 1, to + 1].filter(i => line[i] !== undefined)
+// to them. Or a trick brings the top down to the front, where the pieces meet.
+// The top may turn, so follow its finished pieces too. A full line stands upright
+// in front and goes up to a free place beside those.
+function stage(n: Big, done: number[]) {
+  const { lines, units, centers } = tables.get(n)!
+  const count = n * n, middle = (n - 2) >> 1
+  const top = goes(n, 'U')
   const spins = [done]
-  for (const { to } of Array(3).fill(holds[0].moves.find(t => t.moves.join() === 'U')!)) spins.push(spins.at(-1)!.map(s => to[s]))
-  const usable = holds.map(({ moves }) => spins.map(slots => moves.flatMap(turn => {
-    if (slots.some(s => turn.to[s] >= count)) return []
-    const spin = slots.length ? spins.findIndex(next => next.every(s => slots.some(d => turn.to[d] === s))) : 0
-    return [{ turn, spin }]
-  })))
-  type Place = { hold: number, regripped?: boolean, at: number, piece: number, spin: number, path: Turn[], over?: boolean }
-  const queue: Place[][] = [(full ? [anchor] : whites.filter(s => !filled.some(i => line[i] === s)))
-    .map(piece => ({ hold: start, at: anchor, piece, spin: 0, path: [] }))]
-  const seen = new Set<number>()
-  for (let cost = 0; cost < queue.length && cost < limit; cost++) for (const { hold, regripped, at, piece, spin: now, path, over } of queue[cost] ?? []) {
-    if (over) return { path, cost, hold }
-    const key = ((at * 6 * count + piece) * 4 + now) * 8 + hold
-    if (seen.has(key)) continue
-    seen.add(key)
-    // Nor do we turn it back after a single turn.
-    const [before, last] = [...trail, ...path].slice(-2)
-    if (!regripped) for (const other of holds) if (other.hold !== hold && !(last && before.hold === other.hold && last.hold === hold))
-      (queue[cost + 50] ??= []).push({ hold: other.hold, regripped: true, at, piece, spin: now, path })
-    for (const { turn, spin } of usable[hold][now]) {
-      const next = turn.to[at], incoming = turn.to[piece]
-      if (filled.some(i => turn.to[lines[at][i]] !== lines[next][i])) continue
-      const { out } = holds[hold], inFront = Math.floor(out[next] / count) === 2
-      const upright = () => Math.floor(out[at] / count) === 2 && out[lines[at][0]] % n === out[at] % n
-      const over = full ? next < count && upright() && !lines[next].some(s => spins[spin].includes(s))
-        : inFront && wanted.some(i => lines[next][i] === incoming)
-      // The top is for full lines. Nothing joins anywhere but in front.
-      if (!over && ((next < count && at >= count) || (!full && !inFront && lines[next].includes(incoming)))) continue
-      if (!over && seen.has(((next * 6 * count + incoming) * 4 + spin) * 8 + hold)) continue
-      ;(queue[cost + turn.effort + (over && !full && next !== at ? 10 : 0)] ??= []).push({ hold, at: next, piece: incoming, spin, path: [...path, turn], over })
-    }
+  while (spins.length < 4) spins.push(spins.at(-1)!.map(s => top[s]))
+  const taken = spins.map(slots => new Set(slots))
+  const spinOf = (slots: number[]) => taken.findIndex(set => slots.every(s => set.has(s)))
+  // From the way the top lies now to the way it lies then.
+  const usable = spins.map((slots, now) => spinOf(slots) !== now ? [] : units.flatMap(unit => {
+    const spin = spinOf(slots.map(s => unit.to[s]))
+    return spin < 0 || (unit.moves.length === 3 && spin !== now) ? [] : [{ unit, spin }]
+  }))
+  const before = spins.map((_, spin) => usable.flatMap((list, now) => list.flatMap(u => u.spin === spin ? [{ unit: u.unit, now }] : [])))
+  const inFront = (s: number) => Math.floor(s / count) === 2
+  const anchors = centers.filter(s => lines[s])
+  const orbit = (s: number) => { // everywhere this piece can go
+    const list = [s]
+    for (const at of list) for (const { to, moves } of units) if (moves.length === 1 && !list.includes(to[at])) list.push(to[at])
+    return list
   }
+  const homes = orbit(done.length < 3 * (n - 2) ? middle * n + n + middle + 2 : middle * n + n + middle + 3)
+  const width = centers.length, index = new Uint8Array(6 * count), home = new Uint8Array(6 * count)
+  centers.forEach((s, i) => { index[s] = i })
+  homes.forEach((s, i) => { home[s] = i })
+  const id = (at: number, piece: number, spin: number) => (home[at] * width + index[piece]) * 4 + spin
+
+  // `added`: the next part of the line, or none to lift the whole line.
+  function search(from: number, to: number, added?: number) {
+    let mask = 0
+    for (let i = from; i <= to; i++) mask |= 1 << i
+    const effort = new Uint16Array(homes.length * width * 4).fill(65535)
+    const action = new Uint8Array(effort.length), last = new Uint8Array(effort.length) // the unit to do, and if it's the last one
+    const queue: number[][] = []
+    const reach = (key: number, cost: number, unit: Unit, final = 0) => {
+      if (cost >= effort[key]) return
+      effort[key] = cost
+      action[key] = units.indexOf(unit)
+      last[key] = final
+      ;(queue[cost] ??= []).push(key)
+    }
+    for (const [now, list] of usable.entries()) for (const { unit, spin } of list) for (const at of homes) {
+      if (unit.grip || (unit.rigid[at] & mask) !== mask) continue
+      const next = unit.to[at]
+      if (added === undefined) {
+        const upright = inFront(at) && lines[at][0] % n === at % n
+        if (next < count && upright && !lines[next].some(s => taken[spin].has(s))) reach(id(at, at, now), unit.effort, unit, 1)
+        continue
+      }
+      const piece = unit.from[lines[next][added]]
+      if (lines[at][added] === piece) continue // was there before
+      // With the layers down, pieces may meet in front and go up again.
+      const { mid } = unit
+      const meet = at < count && next < count && mid && inFront(mid[at]) && apart(n, mid[at], mid[piece]) === Math.abs(added - middle)
+      if (inFront(next) || meet) reach(id(at, piece, now), unit.effort + (next !== at && !meet ? 10 : 0), unit, 1)
+    }
+    for (let cost = 0; cost < queue.length; cost++) for (const key of queue[cost] ?? []) {
+      if (effort[key] !== cost) continue
+      const spin = key & 3, piece = centers[(key >> 2) % width], at = homes[Math.floor((key >> 2) / width)]
+      // Whole-cube turns stand alone.
+      const gripped = units[action[key]].grip
+      for (const { unit, now } of before[spin]) {
+        if (gripped && unit.grip) continue
+        const from = unit.from[at], loose = unit.from[piece]
+        if ((unit.rigid[from] & mask) !== mask) continue
+        // The top is for full lines. Nothing joins anywhere but in front.
+        if (at < count && from >= count) continue
+        if (added !== undefined && !inFront(at) && lines[at].includes(piece)) continue
+        reach(id(from, loose, now), cost + unit.effort, unit)
+      }
+    }
+    return { effort, action, last }
+  }
+  const known = new Map<string, ReturnType<typeof search>>()
+  function look(from: number, to: number, added?: number) {
+    const key = [from, to, added].join()
+    if (!known.has(key)) known.set(key, search(from, to, added))
+    return known.get(key)!
+  }
+  return { id, look, spinOf }
 }
 
 // How far a line is from the middle one, given the piece in its middle.
@@ -105,42 +156,83 @@ const distance = (n: Big, s: number) =>
 const missing = (n: Big, done: number[]) => done.length < 3 * (n - 2) ? 1 : 2
 
 // Add the lines on top that happen to be complete, next to the finished ones.
-function withReady(state: string, n: Big, done: number[]): number[] {
+function withReady(whites: number[], n: Big, done: number[]): number[] {
   const { lines } = tables.get(n)!
   const near = missing(n, done)
   const ready = lines.flatMap((line, s) => s < n * n && distance(n, s) === near &&
-    line.every(i => state[i] === 'U' && !done.includes(i)) ? line : [])
-  return ready.length ? withReady(state, n, [...done, ...ready]) : done
+    line.every(i => whites.includes(i) && !done.includes(i)) ? line : [])
+  return ready.length ? withReady(whites, n, [...done, ...ready]) : done
 }
 
-function nextLine(state: string, n: Big, done: number[], start: number) {
-  const count = n * n
-  const { lines, centers, turns } = tables.get(n)!
-  const whites = centers.filter(s => state[s] === 'U' && !done.includes(s))
-  let limit = Infinity
-  function build(anchor: number) {
-    let pieces = whites, top = done, effort = 0, hold = start
-    const path: Turn[] = []
-    do {
-      const add = join(n, path, lines, turns, hold, count, anchor, pieces, top, limit - effort)
-      if (!add) return
-      effort += add.cost
-      hold = add.hold
-      for (const turn of add.path) {
-        path.push(turn)
-        anchor = turn.to[anchor]
-        pieces = pieces.map(s => turn.to[s])
-        top = top.map(s => turn.to[s])
-      }
-    } while (anchor >= count)
-    limit = effort // only a shorter way is of interest now
-    return { path, hold, column: lines[anchor], done: [...top, ...lines[anchor]] }
-  }
-  // Try each remaining line middle, inner lines before outer ones: a wide turn
-  // that brings an inner line up takes the outer one along.
+// A line on its way: where its middle piece, the other loose whites and the
+// finished lines are.
+type Part = { anchor: number, pieces: number[], top: number[], effort: number, path: Unit[] }
+const WIDTH = 20, WAYS = 5, ENDS = 10 // for every length of a line, piece and finished line
+const undone = (path: Unit[]) => path.some((u, i) => i > 1 && u.grip && u.moves[0] === inverseOf(path[i - 2].moves[0]))
+
+// All good ways to make the next line, the easiest first. For every length of
+// the line, go on with the easiest few ways to get there.
+function nextLine(whites: number[], n: Big, done: number[]) {
+  const count = n * n, middle = (n - 2) >> 1
+  const { lines, units, stages } = tables.get(n)!
+  // Finished lines that lie another way are the same table.
+  const now = ['', 'U', 'U2', "U'"].map(m => done.map(s => m ? goes(n, m)[s] : s).sort((a, b) => a - b).join()).sort()[0]
+  if (!stages.has(now)) stages.set(now, stage(n, now.split(',').map(Number)))
+  const { id, look, spinOf } = stages.get(now)!
   const near = missing(n, done)
-  const candidates = whites.filter(s => lines[s] && distance(n, s) === near).flatMap(s => build(s) ?? [])
-  return candidates.at(-1)
+  const span = ({ anchor, pieces }: Part) => {
+    let from = middle, to = middle
+    while (pieces.includes(lines[anchor][from - 1])) from--
+    while (pieces.includes(lines[anchor][to + 1])) to++
+    return { from, to, size: to - from + 1 }
+  }
+  const levels: Part[][] = Array.from({ length: n - 1 }, () => [])
+  const add = (part: Part) => levels[span(part).size].push(part)
+  for (const anchor of whites) if (lines[anchor] && distance(n, anchor) === near) add({ anchor, pieces: whites, top: done, effort: 0, path: [] })
+  const ready: Part[] = []
+  for (const [size, parts] of levels.entries()) {
+    const seen = new Set<string>()
+    for (const part of parts.sort((a, b) => a.effort - b.effort)) {
+      const { anchor, pieces, top, effort, path } = part
+      const key = [anchor, ...pieces.slice().sort((a, b) => a - b)].join()
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (seen.size > WIDTH || effort >= (ready[ENDS - 1]?.effort ?? Infinity)) break
+      const follow = (first: number, table: ReturnType<typeof look>, cost: number) => {
+        const next: Part = { anchor, pieces, top, effort: effort + cost, path: path.slice() }
+        let piece = first
+        for (let more = true; more;) {
+          const key = id(next.anchor, piece, spinOf(next.top)), unit = units[table.action[key]]
+          more = !table.last[key]
+          const move = (s: number) => unit.to[s]
+          next.anchor = move(next.anchor)
+          next.pieces = next.pieces.map(move)
+          next.top = next.top.map(move)
+          next.path.push(unit)
+          piece = move(piece)
+        }
+        if (undone(next.path)) next.effort += 40
+        return next
+      }
+      if (size === n - 2) {
+        const table = anchor < count ? undefined : look(0, size - 1)
+        ready.push(table ? follow(anchor, table, table.effort[id(anchor, anchor, spinOf(top))]) : part)
+        ready.sort((a, b) => a.effort - b.effort)
+        continue
+      }
+      const { from, to } = span(part)
+      const options = [from - 1, to + 1].flatMap(i => {
+        if (lines[anchor][i] === undefined) return []
+        const table = look(from, to, i)
+        return pieces.flatMap(s => {
+          const cost = table.effort[id(anchor, s, spinOf(top))]
+          return cost === 65535 ? [] : [{ s, table, cost }]
+        })
+      }).sort((a, b) => a.cost - b.cost).slice(0, WAYS)
+      for (const { s, table, cost } of options) add(follow(s, table, cost))
+    }
+  }
+  return ready.slice(0, ENDS).map(({ anchor, ...rest }) => ({ ...rest, column: lines[anchor], done: [...rest.top, ...lines[anchor]] }))
 }
 
 type Goal = 'first' | 'align' | 'pair' | 'gap' | 'extend' | 'finish' | 'upright' | 'position' | 'place' | 'insert'
@@ -149,46 +241,61 @@ export type WhiteStep = {
   part: number // which line
   first?: number // turn of the first line
   slide?: 1 | 2 // the two turns of a slide
+  trick?: 1 | 2 | 3 // open some layers, turn a side, close them again
   pieces?: number[] // all pieces of the line, where it begins
 }
 
 // Trace the chosen whites back from their destination. Mark the pieces
-// that move, plus the ones they join when they reach the line. The search
-// keeps white on top: `out` leads from there to how the cube is held.
-function describe(n: Big, column: number[], path: Turn[], part: number) {
-  const { lines, turns } = tables.get(n)!
+// that move, plus the ones they join when they reach the line.
+function describe(n: Big, column: number[], path: Unit[], part: number) {
+  const { lines } = tables.get(n)!
   const count = n * n
   const steps: WhiteStep[] = []
   const middle = column.length >> 1
   const upright = (slots: number[]) => slots[0] % n === slots[1] % n
   let after = column, target = column
-  for (const turn of path.slice().reverse()) {
-    const { out } = turns[turn.hold]
-    const before = after.map(s => turn.from[s])
-    if (turn.spins) target = target.map(s => turn.from[s])
+  for (const unit of path.slice().reverse()) {
+    const before = after.map(s => unit.from[s])
+    if (unit.moves.length === 1 && /^[Uy]/.test(unit.moves[0])) target = target.map(s => unit.from[s])
     const line = lines[after[middle]]
     const joined = before.filter((_, i) => after[i] === line[i])
     const adding = joined.some(s => !lines[before[middle]].includes(s))
     const moved = before.filter((s, i) => s !== after[i])
     const focus = adding ? joined : moved.length ? moved : before
-    let goal: Goal = 'align'
-    if (!moved.length) goal = 'place'
-    else if (after === column) goal = 'insert'
+    let goal: WhiteStep['goal'] = 'align'
+    if (unit.grip) goal = 'grip'
+    else if (!moved.length) goal = 'place'
     else if (joined.length === n - 2) {
       if (adding) goal = 'finish'
-      else goal = !upright(before) && upright(after) ? 'upright' : 'position'
+      else goal = after === column ? 'insert' : !upright(before) && upright(after) ? 'upright' : 'position'
     } else if (adding) {
       const span = before.indexOf(joined.at(-1)!) - before.indexOf(joined[0]) + 1
       goal = span > joined.length ? 'gap' : joined.length === 2 ? 'pair' : 'extend'
     }
-    const held = (slots: number[]) => slots.map(s => out[s]), place = held(target)
-    steps.unshift({
-      column: place, target: place, focus: held(focus), goal, part, pieces: held(before),
-      side: Math.floor(out[adding ? after[middle] : focus[0]] / count),
-    })
+    steps.unshift({ column: target, target, focus, goal, part, pieces: before, side: Math.floor((adding ? after[middle] : focus[0]) / count) })
     after = before
   }
   return steps
+}
+
+// The best ways to make the next line can leave more or less work for the lines
+// after it, so look at a few of them.
+type Lines = { whites: number[], done: number[], effort: number, lines: { path: Unit[], column: number[], part: number }[] }
+function allLines(whites: number[], n: Big, column: number[]) {
+  const levels: Lines[][] = Array.from({ length: n - 1 }, () => [])
+  const add = (plan: Lines) => {
+    const done = withReady(plan.whites, n, plan.done)
+    levels[done.length / (n - 2)].push({ ...plan, done })
+  }
+  add({ whites, done: column, effort: 0, lines: [] })
+  for (const [part, plans] of levels.slice(0, -1).entries()) for (const plan of plans.sort((a, b) => a.effort - b.effort).slice(0, WIDTH)) {
+    const { whites, done, effort, lines } = plan
+    for (const next of nextLine(whites.filter(s => !done.includes(s)), n, done))
+      add({ whites: [...next.pieces, ...next.top], done: next.done, effort: effort + next.effort, lines: [...lines, { ...next, part: part + 1 }] })
+  }
+  const [best] = levels.at(-1)!.sort((a, b) => a.effort - b.effort)
+  if (!best) throw Error('No way to extend the white center')
+  return best.lines
 }
 
 export function whiteCenter(start: string, n: Big) {
@@ -201,44 +308,27 @@ export function whiteCenter(start: string, n: Big) {
     part: 1, first: i, pieces: i ? undefined : first.marks[0],
   }))
   if (!tables.has(n)) tables.set(n, geometry(n))
-  const { turns } = tables.get(n)!
-  let done = column, hold = 0
-  let frame = states.at(-1)! // the same cube, always with white on top
-  for (;;) {
-    done = withReady(frame, n, done)
-    if (done.length === (n - 2) ** 2) break
-    const next = nextLine(frame, n, done, hold)
-    if (!next) throw Error('No way to extend the white center')
-    const part = done.length / (n - 2) + 1
-    done = next.done
-    const path = topFirst(next.path, (a, b) => a.hold === b.hold)
-    const told = describe(n, next.column, path, part)
-    for (const [i, turn] of path.entries()) {
-      const { pieces, ...rest } = told[i], step: WhiteStep = rest
-      if (turn.hold !== hold) {
-        const now = states.at(-1)!, then = turnBig(frame, ...turns[turn.hold].grip)
-        const grip = regrip(now, centerOf(then, 'U'), centerOf(then, 'F'))
-        hold = turn.hold
-        // The first screen already turns the whole cube: go straight there.
-        if (!moves.length) {
-          states[0] = then
-          step.pieces = pieces
-        } else {
-          moves.push(grip.join(' '))
-          states.push(then)
-          const back = goes(n, ...grip.slice().reverse().map(inverseOf))
-          const at = (slots: number[]) => slots.map(s => back[s])
-          steps.push({ ...step, focus: at(step.focus), goal: 'grip', pieces: i ? undefined : at(pieces!) })
-        }
-      } else if (!i) step.pieces = pieces
-      frame = turnBig(frame, ...turns[hold].grip, ...turn.moves, ...turns[hold].grip.slice().reverse().map(inverseOf))
-      moves.push(...turn.moves)
-      states.push(...traceBig(states.at(-1)!, turn.moves).slice(1))
-      if (turn.moves.length === 1) steps.push(step)
-      else {
-        // Only mark what comes along, not the line it goes to.
-        const [over, net] = [goes(n, turn.moves[0]), goes(n, ...turn.moves)], focus = step.focus.filter(s => net[s] !== s)
-        steps.push({ ...step, focus, slide: 1 }, { ...step, focus: focus.map(s => over[s]), slide: 2, pieces: undefined })
+  const { centers } = tables.get(n)!
+  const whites = centers.filter(s => states.at(-1)![s] === 'U')
+  for (const next of allLines(whites, n, column)) {
+    const path = topFirst(next.path)
+    let begins = true
+    for (const [i, { pieces, ...step }] of describe(n, next.column, path, next.part).entries()) {
+      const unit = path[i], now = states.at(-1)!, about = begins ? { ...step, pieces } : step
+      // The first screen already turns the whole cube: go straight there.
+      if (unit.grip && !moves.length) {
+        states[0] = turnBig(now, ...unit.moves)
+        continue
+      }
+      begins = false
+      moves.push(...unit.moves)
+      states.push(...traceBig(now, unit.moves).slice(1))
+      // The layers over, back, or open: follow the pieces that come along.
+      let focus = unit.moves.length > 1 ? step.focus.filter(s => unit.to[s] !== s) : step.focus
+      if (!focus.length) focus = step.focus
+      for (const [k, move] of unit.moves.entries()) {
+        steps.push({ ...k ? step : about, focus, slide: unit.moves.length === 2 ? k ? 2 : 1 : undefined, trick: unit.moves.length === 3 ? k + 1 as 1 | 2 | 3 : undefined })
+        focus = focus.map(s => goes(n, move)[s])
       }
     }
   }

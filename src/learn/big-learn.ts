@@ -31,7 +31,14 @@ function saved(n: Big): { path: string; palette?: RGB[] } | undefined {
   }
 }
 
-function aim({ first, n, states }: CenterPlan, { goal, focus, side, first: turn }: WhiteStep, index: number) {
+function aim(plan: CenterPlan, step: WhiteStep, index: number): string {
+  const { first, n, states, moves } = plan, { goal, focus, side, first: turn, trick } = step
+  if (trick === 1) return t('A trick with three turns: open these layers, turn a side and close them again.',
+    'Ein Trick mit drei Zügen: Öffne diese Ebenen, dreh eine Seite und schließ sie wieder.')
+  if (trick === 2) return moves[index][0] === 'U' ? t('Turn the top while the layers are open.', 'Dreh die Oberseite, solange die Ebenen offen sind.')
+    : t('Turn the front while the layers are open.', 'Dreh die Vorderseite, solange die Ebenen offen sind.')
+  if (trick === 3) return t('Close the layers again.', 'Schließ die Ebenen wieder.') + (goal === 'insert' || goal === 'finish'
+    ? ' ' + t('Now the white line is whole.', 'Jetzt ist die weiße Linie ganz.') : '')
   const color = colorName(states[index][side * n * n + (n * n >> 1)])
   switch (goal) {
     case 'first': return purpose(first!, turn!)
@@ -265,7 +272,7 @@ export class BigLearn {
     const ahead: string[] = []
     for (let i = wait + 1; i < moves.length && ahead.length < 2 && moves[i] && !isGrip(steps[i]); i++) {
       const s = steps[i]
-      if (ahead.length && (!isCenter(s) || s.first)) break
+      if (ahead.length && (isCenter(s) ? s.first : s.trick !== 3)) break
       ahead.push(moves[i])
     }
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]

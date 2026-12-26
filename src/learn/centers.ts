@@ -25,9 +25,10 @@ type Round = { moves: string[], to: Uint16Array, effort: number, undo: number, s
 const back = (moves: string[]) => moves.slice().reverse().map(inverseOf)
 
 // Few kinds of turns, and all of them easy to do: the bottom layer never turns,
-// it lies in our hand. The left is a bit out of sight. The front is awkward, so
-// it has to save other turns, and a trick with it even more.
-const extra: Record<string, number> = { U: 0, R: 10, L: 40, F: 30, y: 80 }
+// it lies in our hand. Easiest are the right hand and its index finger, on the
+// right side and the top. The front is slower and the left more so: a turn there
+// has to save other turns.
+const extra: Record<string, number> = { U: 0, R: 10, L: 150, F: 100, y: 120 }
 const cost = (move: string) => 100 + extra[move.replace(/^\d/, '')[0]] + (!move.endsWith('2') ? 0 : /w/.test(move) ? 25 : 5) + (/^3[RL]/.test(move) ? 150 : 0)
 const tails = ['', "'", '2']
 const down = ["Rw'", 'Lw'] // the top comes to the front
