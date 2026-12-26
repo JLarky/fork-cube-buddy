@@ -78,6 +78,7 @@ export class Learn {
     return (!!this.live && repeat) || at - this.automaticAt < 700
   }
   private setup?: Setup
+  private ofCube = false // `setup` shows the starting cube of the lesson
   private before?: Draft
   private cube?: Cube
   private correction?: PlaceEdge
@@ -149,9 +150,10 @@ export class Learn {
     const entered = draft?.setup ?? (cube && review(cube))
     const aimed = entered && aim(entered, path)
     if (!aimed) return
-    const noShuffle = draft ? !!aimed.noShuffle : !!cube
-    this.setup = this.entry(aimed.source, noShuffle)
-    this.setup.restore({ ...aimed, noShuffle })
+    // After turns the lesson's starting cube is no longer the one to shuffle.
+    this.ofCube = draft ? !!aimed.ofCube : true
+    this.setup = this.entry(aimed.source, this.ofCube && !!cube && turned(cube))
+    this.setup.restore(aimed)
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
@@ -285,6 +287,7 @@ export class Learn {
     this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
     this.setup?.dispose()
+    this.ofCube = false
     this.setup = this.before = this.cube = this.lesson = this.correction = undefined
   }
   private go(path: string) {
@@ -336,14 +339,17 @@ export class Learn {
       noShuffle,
     )
   }
+  private draft(): Draft {
+    return { ...this.setup!.save(), ofCube: this.ofCube || undefined }
+  }
   private keep() {
-    const setup = this.setup!.save()
+    const setup = this.draft()
     this.savedAt = performance.now()
     this.sides = setup.tracker?.tracks.length ?? 0
     if (started(setup) && setup.mode !== 'scan') this.before = undefined
     // Just looking at the saved cube again is not a new one.
     const { cube } = load(this.engine)
-    const same = cube?.setup && JSON.stringify(cube.setup) === JSON.stringify(setup)
+    const same = cube?.setup && JSON.stringify(cube.setup) === JSON.stringify({ ...setup, ofCube: undefined })
     save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
   }
 
@@ -438,7 +444,7 @@ export class Learn {
     if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
 
     if (action === 'scan' || action === 'manual') {
-      const current = this.setup?.save() ?? load(this.engine).draft?.setup
+      const current = this.setup ? this.draft() : load(this.engine).draft?.setup
       this.close()
       this.before = current && started(current) ? current : undefined
       this.setup = this.entry(action)
@@ -572,6 +578,7 @@ const started = (d: Draft) =>
 const abandoned = (d: Draft, path: string) =>
   path === 'review' ? d.mode === 'scan' && !d.retaking : (!path || path.startsWith('cube/')) && !started(d)
 
+const turned = ({ before, made, real = made }: Cube) => before.length + real.length > 0
 const review = (cube: Cube): Draft =>
   cube.setup ?? {
     source: 'manual',

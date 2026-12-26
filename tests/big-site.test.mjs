@@ -127,9 +127,15 @@ test('the scanned 7x7 plays a real worker solution through both stages', async (
   const { route } = await page.evaluate(() => JSON.parse(localStorage.progress))
   const moves = route.moves.split(' ')
   assert.equal(route.target, [...'URFDLB'].map(f => f.repeat(49)).join(''))
-  // The scan keeps Live on; this exercise navigates the solution by hand.
-  if (await button('live').getAttribute('aria-pressed') === 'true') await click('live')
-  assert.equal(await button('live').getAttribute('aria-pressed'), 'false')
+  // The scan keeps Live on. Then Back first shows how to undo the turn on the cube.
+  assert.equal(await button('live').getAttribute('aria-pressed'), 'true')
+  const letters = () => page.locator('.turn-letters').innerText()
+  const undoes = async (move) => {
+    assert.equal(await letters(), (move.endsWith('2') ? move : move.endsWith("'") ? move.slice(0, -1) : move + "'").replace("'", '′'))
+    assert.match(await page.locator('.fix').innerText(), /Undo this turn/)
+    await press('ArrowRight')
+    assert.equal(await letters(), move.replace("'", '′'))
+  }
   await press('Space')
   await click('notation')
   assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), moves)
@@ -140,13 +146,13 @@ test('the scanned 7x7 plays a real worker solution through both stages', async (
     assert.match(await title(), word)
     await press('ArrowRight')
     await press('ArrowLeft')
-    assert.equal(await page.locator('.turn-letters').innerText(), moves[i].replace("'", '′'))
+    await undoes(moves[i])
   }
   await click(`jump-${route.split - 1}`)
   await press('Space')
   assert.match(await title(), /great work/i)
   await press('ArrowLeft')
-  assert.equal(await page.locator('.turn-letters').innerText(), moves[route.split - 1].replace("'", '′'))
+  await undoes(moves[route.split - 1])
   await press('ArrowRight')
   await press('Space')
   assert.match(await page.locator('.goal').innerText(), /finish like a 3×3/i)

@@ -275,9 +275,8 @@ test('a first route can be used while a better one is looked for', async () => {
 })
 
 test('the solve uses the 3x3 screens, turn by turn', async () => {
-  // This test navigates manually; a scanned cube now keeps Live on by default.
-  if (await button('live').getAttribute('aria-pressed') === 'true') await click('live')
-  assert.equal(await button('live').getAttribute('aria-pressed'), 'false')
+  // The scan keeps Live on, and every turn can still be made with a click or key.
+  assert.equal(await button('live').getAttribute('aria-pressed'), 'true')
   await click('play')
   assert.match(await goal(), /make it a 3×3/i)
   assert.equal(await position(), 'Turn 1 of 22')
@@ -303,6 +302,11 @@ test('the solve uses the 3x3 screens, turn by turn', async () => {
       assert.match(await page.locator('.note').innerText(), /look like this/)
       await click('play')
       await page.keyboard.press('ArrowLeft')
+      assert.equal(await position(), 'Turn 2 of 22')
+      // With Live on, their cube is a turn ahead now: first turn it back.
+      assert.match(await page.locator('.fix').innerText(), /Undo this turn/)
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await page.locator('.fix').count(), 0)
       assert.equal(await position(), 'Turn 2 of 22')
       await page.keyboard.press('ArrowRight')
       assert.equal(await position(), 'Turn 3 of 22')

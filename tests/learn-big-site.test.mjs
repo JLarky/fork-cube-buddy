@@ -193,7 +193,7 @@ for (const n of [5, 7]) {
     assert.ok(page.url().endsWith('/hold'), 'upside down')
     // The card from the 3×3 shows the wanted hold beside the cube as we see it.
     assert.equal(await page.locator('.big-cubes.holding .hands canvas').first().isVisible(), true)
-    assert.match(await page.locator('.hands').innerText(), n === 5 ? /In your hands/ : /^/)
+    if (n === 5) assert.match(await page.locator('.hands').innerText(), /In your hands/) // no room for words on a phone
     await click('learn-record')
     await page.waitForSelector('.record.on')
     await show(states[0], 'F')
@@ -206,8 +206,11 @@ for (const n of [5, 7]) {
       await press('Space')
       await step(String(i))
     }
+    // It asks for the side it has seen last, of those that can tell.
+    const center = (state, face) => state[faces.indexOf(face) * n * n + (n * n >> 1)]
+    const sides = new Map([[center(states[0], 'F'), 1], [center(states[at], moves[at][0]), 2]])
     const named = new RegExp({ U: 'white', R: 'red', F: 'green', D: 'yellow', L: 'orange', B: 'blue' }[
-      new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }).prompt().show] + ' center')
+      new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides).prompt().show] + ' center')
     await show(states[at + 1], moves[at].match(/[URFDLB]/)[0])
     await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
     assert.match(await page.locator('.live-status').innerText(), named)
