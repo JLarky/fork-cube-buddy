@@ -1,443 +1,432 @@
-import { inverseOf, sizeOf, turnBig } from '../big-moves'
+import { inverseOf, turnBig } from '../big-moves'
+import { faces } from '../engine'
 import type { Big } from '../size'
-import { goes, regrip } from './grips'
-import { centerOf, grids } from './big-visibility'
+import { rotate } from '../tracker'
+import { centerOf, grids, steady } from './big-visibility'
+import { regrip } from './grips'
 
-export type Candidate = { moves: string[]; state: string }
-export type Reading = { at: number; colors: string | string[] }
-type Pattern = { moves: string[]; map: Uint16Array }
-type Catalog = { prefixes: Pattern[]; endings: Pattern[] }
-const catalogs = new Map<Big, Catalog>()
-const faces = 'URFDLB'
+// The learner finished a line their own way. The cube before that is known, and
+// people nearly always make one turn, two, a trick A B A', or a trick with one
+// more turn before or after it. List all of these, and keep those that fit the
+// sides we have seen. Everything is in the grip in which the middles stay.
 
-// A turn carrying the middles is a complementary turn and a regrip.
-// For the prefix, absorb that regrip by renaming the following axes.
-// Inside a conjugate, normalize only AFTER closing the layers.
-function* build(n: Big) {
-  const cached = catalogs.get(n)
-  if (cached) return cached
+// Where each sticker of the new cube comes from. `rank`: 1 is the most likely.
+type Way = { moves: string[]; map: Uint16Array; rank: number }
+type Family = { before: Way[]; after: Way[] }
+const catalogs = new Map<Big, Family[]>()
+
+const axis = (move: string) => faces.indexOf(move.match(/[URFDLB]/)![0]) % 3
+
+function* catalog(n: Big): Generator<void, Family[]> {
+  const known = catalogs.get(n)
+  if (known) return known
   const labels = Array.from({ length: 6 * n * n }, (_, i) => String.fromCharCode(i)).join('')
-  const index = (s: string) => Uint16Array.from(s, (c) => c.charCodeAt(0))
-  const empty: Pattern = { moves: [], map: index(labels) }
-  const prefixes = [empty],
-    endings = [empty]
-  const turns = new Map<string, Uint16Array>()
-  for (let width = 1; width <= (n === 7 ? 4 : 2); width++) {
-    for (const face of faces)
-      for (const tail of ['', "'", '2']) {
-        const m = (width > 2 ? width : '') + face + (width > 1 ? 'w' : '') + tail
-        const map = index(turnBig(labels, m))
-        turns.set(m, map)
-        yield
-        if (width < n / 2) prefixes.push({ moves: [m], map })
-      }
+  const index = (s: string) => Uint16Array.from(s, c => c.charCodeAt(0))
+  const none: Way = { moves: [], map: index(labels), rank: 0 }
+  const singles: Way[] = []
+  const turns = new Map<string, { map: Uint16Array; back: Uint16Array }>()
+  // A turn with the middle layer is the others turned, and a new grip.
+  for (let k = 1; k <= (n + 1) / 2; k++) for (const f of faces) for (const tail of ['', "'", '2']) {
+    const move = (k > 2 ? k : '') + f + (k > 1 ? 'w' : '') + tail
+    if (k > n / 2 && n === 5) continue // 3Rw is hard to hold, and is Lw' and a regrip
+    const map = index(turnBig(labels, move))
+    turns.set(move, { map, back: index(turnBig(labels, inverseOf(move))) })
+    if (k < n / 2) singles.push({ moves: [move], map, rank: 1 })
     yield
   }
-  // Parallel A and B commute. With a prefix this leaves two turns.
-  endings.push(...prefixes.slice(1))
-  const rotations = new Map<string, Uint16Array>()
-  const top = (n * n) >> 1,
-    front = 2 * n * n + top
+  const tricks: Way[] = []
   const seen = new Set<string>()
-  for (const [a, open] of turns) {
-    const close = turns.get(inverseOf(a))!
-    let batch = 0
-    for (const [b, middle] of turns) {
-      if (++batch % 8 === 0) yield
-      if (faces.indexOf(a.match(/[URFDLB]/)![0]) % 3 === faces.indexOf(b.match(/[URFDLB]/)![0]) % 3) continue
-      const map = new Uint16Array(labels.length)
-      for (let i = 0; i < map.length; i++) map[i] = open[middle[close[i]]]
-      let normalized = map
-      if (map[top] !== top || map[front] !== front) {
-        const hold = String.fromCharCode(map[top], map[front])
-        let rotation = rotations.get(hold)
-        if (!rotation) {
-          const grip = regrip(String.fromCharCode(...map), labels[top], labels[front])
-          rotation = index(turnBig(labels, ...grip))
-          rotations.set(hold, rotation)
-        }
-        normalized = new Uint16Array(map.length)
-        for (let i = 0; i < map.length; i++) normalized[i] = map[rotation[i]]
-      }
-      const key = String.fromCharCode(...normalized)
-      if (seen.has(key)) continue
-      seen.add(key)
-      endings.push({ moves: [a, b, inverseOf(a)], map: normalized })
+  const grips = new Map<string, Uint16Array>()
+  const top = n * n >> 1, front = 2 * n * n + top
+  let work = 0
+  for (const [a, { map: open, back }] of turns) for (const [b, { map: middle }] of turns) {
+    if (axis(a) === axis(b)) continue
+    if (++work % 8 === 0) yield
+    let map = new Uint16Array(labels.length)
+    for (let i = 0; i < map.length; i++) map[i] = open[middle[back[i]]]
+    if (map[top] !== top || map[front] !== front) {
+      const hold = map[top] + ' ' + map[front]
+      let grip = grips.get(hold)
+      if (!grip) grips.set(hold, grip = index(turnBig(labels, ...regrip(String.fromCharCode(...map), labels[top], labels[front]))))
+      map = grip.map(i => map[i])
     }
-    yield
+    const key = String.fromCharCode(...map)
+    if (seen.has(key)) continue
+    seen.add(key)
+    tricks.push({ moves: [a, b, inverseOf(a)], map, rank: 2 })
   }
-  const result = { prefixes, endings }
+  const pairs: Way[] = []
+  for (const a of singles) for (const b of singles) {
+    if (axis(a.moves[0]) === axis(b.moves[0]) && a.moves[0] > b.moves[0]) continue
+    pairs.push({ moves: [...a.moves, ...b.moves], map: b.map.map(i => a.map[i]), rank: 3 })
+  }
+  yield
+  const result = [
+    { before: [none, ...singles], after: [none, ...singles, ...tricks] },
+    { before: tricks, after: singles },
+    // Any three turns. Rare, but they can look like a trick from two sides.
+    { before: pairs, after: singles },
+  ]
   catalogs.set(n, result)
   return result
 }
 
-type Side = { offset: number; rolls: Uint8Array[] }
-function errors(cube: Uint8Array, map: Uint16Array, side: Side, limit: number) {
-  let best = limit
-  for (let r = 0; r < 4; r++) {
-    const cells = side.rolls[r]
-    let wrong = 0
-    for (let j = 0; j < cells.length; j++) {
-      if (cells[j] && cells[j] !== cube[map[side.offset + j]] && ++wrong >= best) break
+const pairAge = 450 // two pictures of a side this close together confirm it
+const quick = 700 // nobody turns a layer AND shows another side in less
+const gap = 2500 // after this long without a side, start again
+const oldest = 12000
+const margin = 3 // every other way must have this many stickers more against it
+
+// One side of the resting cube, from several pictures. `votes` counts colors.
+class Look {
+  private votes: Map<string, number>[]
+  cells: string[]
+  private odd: { at: number; cells: string[] }[] = [] // pictures that differ
+  last: number
+
+  constructor(readonly face: number, at: number, a: string[], b: string[], public fixed: boolean, readonly since = at) {
+    this.last = at
+    this.votes = a.map(() => new Map())
+    this.cells = a
+    this.count(a)
+    this.count(likest(a, b))
+  }
+
+  private count(cells: string[]) {
+    this.votes.forEach((v, i) => cells[i] && v.set(cells[i], (v.get(cells[i]) ?? 0) + 1))
+    this.cells = this.votes.map(v => {
+      const [first, second] = [...v].sort((a, b) => b[1] - a[1])
+      return first && first[1] >= 2 && first[1] > 2 * (second?.[1] ?? 0) ? first[0] : ''
+    })
+  }
+
+  // The same side again: true. Another pattern: the pictures that show it. One
+  // alone may be a bad picture: undefined.
+  see(at: number, cells: string[], fixed: boolean): boolean | [string[], string[]] | undefined {
+    const free = !fixed || !this.fixed
+    const turned = free ? grids(cells) : [cells]
+    const wrong = turned.map(g => clashes(this.cells, g))
+    const least = Math.min(...wrong)
+    this.odd = this.odd.filter(o => at - o.at <= 1000)
+    if (least > 1) {
+      const again = this.odd.find(o => at - o.at >= 60 && clashes(o.cells, cells) <= 1 + cells.length * .06 &&
+        cells.filter((c, i) => c && c === o.cells[i] && this.cells[i] && this.cells[i] !== c).length >= 2) ??
+        // This side's own roll may be unknown: compare in every one.
+        (free ? this.odd.find(o => at - o.at >= 60 && grids(cells).some(g => clashes(o.cells, g) === 0)) : undefined)
+      this.odd.push({ at, cells })
+      if (again) return [cells, again.cells]
+      // A few bad stickers. The good ones still count.
+      if (least <= 1 + cells.length * .06 && !this.odd.some(o => o.at < at && at - o.at <= 200)) this.count(turned[wrong.indexOf(least)])
+      return
     }
-    if (wrong < best) best = wrong
+    this.last = at
+    const k = wrong.indexOf(least)
+    // The first picture with a known roll settles it for all before.
+    if (fixed && !this.fixed) {
+      this.votes = rotate(this.votes, (4 - k) % 4)
+      this.fixed = true
+      this.count(cells)
+    } else this.count(turned[k])
+    return true
+  }
+}
+
+const likest = (a: string[], b: string[]) => grids(b).reduce((best, g) => clashes(a, g) < clashes(a, best) ? g : best, b)
+
+const clashes = (a: string[], b: string[]) => {
+  let sum = 0
+  for (let i = 0; i < a.length; i++) if (a[i] && b[i] && a[i] !== b[i]) sum++
+  return sum
+}
+
+// The stickers of a side in each roll it may have, scattered, so that a wrong
+// way shows after a few.
+type Test = { at: Uint16Array; want: Uint8Array }[]
+function tests({ face, fixed }: { face: number; fixed: boolean }, cells: string[]): Test {
+  const count = cells.length, seen = new Set<string>()
+  const order = Array.from({ length: count }, (_, i) => i * 11 % count).filter(i => i !== count >> 1)
+  return (fixed ? [cells] : grids(cells)).flatMap(g => {
+    if (seen.has(g.join())) return []
+    seen.add(g.join())
+    const known = order.filter(i => g[i])
+    return { at: Uint16Array.from(known, i => face * count + i), want: Uint8Array.from(known, i => g[i].charCodeAt(0)) }
+  })
+}
+
+function errors(cube: Uint8Array, map: Uint16Array, test: Test, limit: number) {
+  let best = limit
+  for (const { at, want } of test) {
+    let wrong = 0
+    for (let j = 0; j < at.length; j++) if (cube[map[at[j]]] !== want[j] && ++wrong >= best) break
+    best = wrong
     if (!best) break
   }
   return best
 }
 
-// The first few stickers usually rule out a permutation. Materialize a
-// state only for a contender, and compare states rather than move names.
-function* search(state: string, readings: Reading[], shortlist?: Candidate[]) {
-  const n = sizeOf(state) as Big,
-    count = n * n
-  const centers = Array.from({ length: 6 }, (_, i) => state[i * count + (count >> 1)])
-  const sides: Side[] = []
-  for (const { colors } of readings) {
-    const face = centers.indexOf(colors[count >> 1])
-    if (face < 0 || colors.length !== count) continue
-    const rolls = grids([...colors]).map((g) =>
-      Uint8Array.from(g, (c) => (c && faces.includes(c) ? c.charCodeAt(0) : 0)),
-    )
-    if (rolls[0].filter(Boolean).length >= 0.78 * count) sides.push({ offset: face * count, rolls })
-  }
-  if (!sides.length) return
-  const { prefixes, endings } = yield* build(n)
-  // A side in each axis exposes strips from every turn. Even a perfect
-  // one- or two-face match is only a hypothesis for the next question.
-  const covered = new Set(sides.map((s) => (s.offset / count) % 3)).size === 3
-  if (!covered && !shortlist) return
-  const margin = 3
-  const budget = 1
-  let best = Infinity,
-    second = Infinity
-  let found: Candidate | undefined
-  for (const prefix of prefixes) {
-    const cube = Uint8Array.from(prefix.map, (i) => state.charCodeAt(i))
-    for (let i = 0; i < endings.length; i++) {
-      if (i % 128 === 0) yield
-      const ending = endings[i]
-      const limit = Math.min(shortlist ? Infinity : second, Math.min(best, budget) + margin)
-      let score = 0
-      for (const side of sides) {
-        score += errors(cube, ending.map, side, limit - score)
-        if (score >= limit) break
-      }
-      if (score >= limit) continue
-      const key = String.fromCharCode(...ending.map.map((i) => cube[i]))
-      if (key === found?.state) continue
-      if (shortlist && score <= budget && score <= best) {
-        if (score < best) shortlist.length = 0
-        if (shortlist.length < 32 && !shortlist.some((c) => c.state === key))
-          shortlist.push({ moves: [...prefix.moves, ...ending.moves], state: key })
-      }
-      if (score < best) {
-        second = found ? best : Infinity
-        best = score
-        found = { moves: [...prefix.moves, ...ending.moves], state: key }
-      } else second = Math.min(second, score)
-      if (!shortlist && second === 0) return
-    }
-    yield
-  }
-  if (!covered || best > budget || second < best + margin || !found?.moves.length) return
+export type Candidate = { moves: string[]; state: string }
+// `show`: the center color of the side that settles most. `beside`: only
+// together with this one. `unknown`: none of the usual ways.
+export type Recovery = { own?: Candidate; show?: string; beside?: string; unknown?: boolean }
 
-  // An unfinished trick can look like a finished one. Arbitrary triples
-  // may veto a match but never win. All turns here keep the middles fixed.
-  const scratch = new Uint8Array(state.length)
-  for (const a of prefixes.slice(1)) {
-    const first = Uint8Array.from(a.map, (i) => state.charCodeAt(i))
-    for (let j = 1; j < prefixes.length; j++) {
-      const middle = prefixes[j].map
-      for (let i = 0; i < scratch.length; i++) scratch[i] = first[middle[i]]
-      for (let k = 1; k < prefixes.length; k++) {
-        const last = prefixes[k].map
-        let score = 0
-        for (const side of sides) {
-          score += errors(scratch, last, side, best + margin - score)
-          if (score >= best + margin) break
-        }
-        if (score < best + margin && String.fromCharCode(...last.map((i) => scratch[i])) !== found.state) return
-      }
-      if (j % 4 === 0) yield
-    }
+type Found = { base: number; family: number; before: number; after: number; errors: number }
+
+// Feed it every picture. One instance per lesson screen.
+export class OwnTurns {
+  private n: Big
+  private count: number
+  private looks = new Map<number, Look>()
+  private loose: { at: number; cells: string[]; fixed: boolean; face: number }[] = []
+  private broken = -Infinity // a turn may have been made just before this
+  private lastSeen = -Infinity
+  private now: { at: number; views: { face: number; cells: string[]; fixed: boolean }[]; odd: boolean } | undefined
+  private settled = -Infinity // when the sides last told us something new
+  private first?: number // the side the pool was found with
+  private pool?: Found[]
+  private scan?: Generator<void, Found[]>
+  private stale = true
+  private choices: (Candidate & { rank: number; errors: number })[] = []
+  private asked?: string
+  private lostSince?: number
+  private middles: string
+
+  // `states`: the cube before the turns. More than one if we aren't sure.
+  constructor(private states: string[]) {
+    this.count = states[0].length / 6
+    this.n = Math.sqrt(this.count) as Big
+    this.middles = [...faces].map(f => centerOf(states[0], f)).join('')
+    this.states = states.map(s => steady(s, states[0]))
   }
-  if (shortlist && sides.length < 6) {
-    const rival = yield* hiddenSlice(found.state, n, sides)
-    if (rival) {
-      shortlist.push(rival)
-      return
-    }
-  }
-  return found
-}
-
-// After a plausible answer, try inner slices and [A,B] on that cube.
-// A rival which changes only unobserved stickers directs the next question.
-// Work on source-to-destination permutations, without building a catalog
-// of five-turn sequences.
-function* hiddenSlice(state:string,n:Big,sides:Side[]) {
-  const moves = [...faces].flatMap(f => (n===7?[2,3]:[2]).flatMap(k=>['',"'",'2'].map(t=>k+f+t)))
-  const visible = new Uint8Array(state.length)
-  for(const side of sides) visible.fill(1,side.offset,side.offset+n*n)
-  for(const a of moves) {
-    const open=goes(n,a),close=goes(n,inverseOf(a))
-    for(const b of ['',...moves]) {
-      const middle=b && goes(n,b),back=b && goes(n,inverseOf(b))
-      let different=false
-      for(let i=0;i<state.length;i++) {
-        const j=middle && back?back[close[middle[open[i]]]]:open[i]
-        if(state[i]===state[j]) continue
-        if(visible[j]) {different=false;break}
-        different=true
-      }
-      if(different) {
-        const turns=b?[a,b,inverseOf(a),inverseOf(b)]:[a]
-        return {state:turnBig(state,...turns), moves:turns}
-      }
-    }
-    yield
-  }
-}
-
-// Use only stickers corroborated in two pictures of the same side.
-// Align by minimum disagreement, leaving symmetric ties undecided.
-// A transient bad side contributes no votes, even if its middle is wrong.
-function confirmed(readings: Reading[], count: number) {
-  // Pair nearby frames of each face independently.
-  const recent = readings.filter((r) => r.colors.length === count).sort((a, b) => b.at - a.at)
-  const result = new Map<string, Reading>()
-  for (const { at, colors } of recent) {
-    const center = colors[count >> 1]
-    if (!center || !faces.includes(center) || result.has(center)) continue
-    for (const other of recent) {
-      if (at - other.at < 60 || at - other.at > 450 || other.colors[count >> 1] !== center) continue
-      const choices = grids([...other.colors])
-        .map((g) => g.map((c, i) => (c === colors[i] ? c : '')))
-        .sort((a, b) => b.filter(Boolean).length - a.filter(Boolean).length)
-      if (choices[0].filter(Boolean).length < 0.78 * count) continue
-      if (
-        choices[0].filter(Boolean).length === choices[1].filter(Boolean).length &&
-        choices[0].join('-') !== choices[1].join('-')
-      )
-        continue
-      result.set(center, { at, colors: choices[0] })
-      break
-    }
-  }
-  return [...result.values()]
-}
-
-function disagreements(a: Reading, b: Reading) {
-  return Math.min(
-    ...grids([...a.colors]).map((roll) =>
-      roll.reduce((sum, c, i) => sum + Number(!!c && !!b.colors[i] && c !== b.colors[i]), 0),
-    ),
-  )
-}
-
-// A regrip may roll a grid but cannot change the pattern around its
-// middle. Only a second picture confirms a change. A single bad grid
-// delays a decision without erasing the other sides.
-class Rest {
-  private pending: Reading[] = []
-  readonly sides = new Map<string, Reading>()
-  revision = 0
-  blocked = false
-
-  constructor(private count: number) {}
 
   reset() {
-    this.sides.clear()
-    this.pending = []
-    this.revision++
+    this.looks.clear()
+    this.loose = []
+    this.now = undefined
+    this.forget()
   }
 
-  add(at: number, readings: Reading[]) {
-    this.pending = this.pending.filter((r) => at - r.at <= 450)
-    this.blocked = false
-    for (const reading of readings) {
-      const middle = reading.colors[this.count >> 1]
-      const known = this.sides.get(middle)
-      const conflict = known && disagreements(known, reading) > 1
-      this.pending.push(reading)
-      const stable = confirmed(
-        this.pending.filter((r) => r.colors[this.count >> 1] === middle),
-        this.count,
-      )[0]
-      if (!stable || stable.at !== at) {
-        if (conflict) this.blocked = true
+  private forget() {
+    this.first = this.pool = this.scan = undefined
+    this.stale = true
+  }
+
+  // How many sides we go by.
+  get sides() { return this.looks.size }
+
+  // `views`: each side as read. `aligned`: those with a neighbor in the same
+  // picture, which tells how each is rolled.
+  observe(at: number, views: string[][], aligned: string[][] = []) {
+    this.now = undefined
+    for (const [face, look] of this.looks) if (at - look.last > oldest) this.drop(face)
+    if (at < this.lastSeen || at - this.lastSeen > gap) this.reset()
+    if (!views.length) return
+    if (at - this.lastSeen > quick) this.broken = at
+    this.lastSeen = at
+    this.loose = this.loose.filter(p => at - p.at <= pairAge)
+    const now = { at, odd: false, views: views.flatMap(cells => {
+      const middle = cells[this.count >> 1], face = this.middles.indexOf(middle)
+      if (!middle || face < 0) return []
+      const roll = aligned.find(g => g[this.count >> 1] === middle)
+      return { face, cells: roll ?? cells, fixed: !!roll }
+    }) }
+    // The same middle twice: one of them is read wrong.
+    now.views = now.views.filter(v => now.views.every(w => w === v || w.face !== v.face))
+    for (const view of now.views) {
+      const look = this.looks.get(view.face)
+      if (look) {
+        const known = look.cells.filter(Boolean).length, fixed = look.fixed
+        const same = look.see(at, view.cells, view.fixed)
+        if (same === true) {
+          if (look.fixed !== fixed || look.cells.filter(Boolean).length > known) this.stale = true
+        } else now.odd = true
+        // Something turned. All we saw before was another cube.
+        if (Array.isArray(same)) {
+          this.reset()
+          this.broken = at
+          this.add(new Look(view.face, at, ...same, false))
+        }
         continue
       }
-      if (known && disagreements(known, stable) > 1) this.reset()
-      else if (known && [...known.colors].filter(Boolean).length >= [...stable.colors].filter(Boolean).length) continue
-      this.sides.set(middle, stable)
-      this.revision++
+      for (const p of this.loose) {
+        if (p.face !== view.face || at - p.at < 60) continue
+        const both = p.fixed && view.fixed
+        const wrong = (both ? [p.cells] : grids(p.cells)).map(g => clashes(view.cells, g))
+        const least = Math.min(...wrong)
+        if (least > this.count * .16 || view.cells.filter(Boolean).length - least < .75 * this.count) continue
+        this.add(new Look(view.face, at, view.cells, p.cells, view.fixed))
+        break
+      }
+      this.loose.push({ at, ...view })
     }
-  }
-}
-
-// Drain in a worker, or pause between batches on the UI thread.
-// The returned state is in the original grip (fixed middle colors).
-export function* recognize(state: string, readings: Reading[]): Generator<void, Candidate | undefined> {
-  const n = sizeOf(state)
-  if ((n !== 5 && n !== 7) || state.length !== 6 * n * n) return
-  const rest = new Rest(n * n)
-  for (const at of [...new Set(readings.map((r) => r.at))].sort((a, b) => a - b))
-    rest.add(
-      at,
-      readings.filter((r) => r.at === at && r.colors.length === n * n),
-    )
-  if (rest.sides.size === 6) return yield* search(state, [...rest.sides.values()])
-}
-
-// Score how many pairs a side separates, independent of camera roll.
-// Completing the requested line only changes the order of questions.
-function question(state: string, seen: Map<string, Reading>, choices: Candidate[], target: number[]) {
-  const count = state.length / 6
-  const axes = new Set([...faces].filter((f) => seen.has(centerOf(state, f))).map((f) => faces.indexOf(f) % 3))
-  const n = sizeOf(state),
-    top = centerOf(state, 'U')
-  const weights = choices.map(({ state }) => {
-    const complete = [...state.slice(0, count)].every(
-      (c, i) => i < n || i >= count - n || i % n === 0 || i % n === n - 1 || c === top,
-    )
-    return complete || (target.length && target.every((i) => state[i] === top)) ? 1.2 : 1
-  })
-  let best = -Infinity,
-    show: string | undefined
-  for (const face of 'FRLBDU') {
-    const color = centerOf(state, face)
-    if (seen.has(color) || (face === 'U' && seen.size < 5)) continue
-    const offset = faces.indexOf(face) * count
-    const patterns = choices.map(
-      (c) =>
-        grids([...c.state.slice(offset, offset + count)])
-          .map((g) => g.join(''))
-          .sort()[0],
-    )
-    let value = axes.has(faces.indexOf(face) % 3) ? 0 : 0.5
-    for (let i = 0; i < patterns.length; i++)
-      for (let j = 0; j < i; j++) if (patterns[i] !== patterns[j]) value += weights[i] * weights[j]
-    if (value > best) {
-      best = value
-      show = color
-    }
-  }
-  return show
-}
-
-export type Recovery = { own?: Candidate; show?: string; unknown?: boolean; pair?: boolean }
-
-// One instance per lesson screen. Keep the CPU budget per camera frame
-// small, and discard unfinished work immediately when evidence changes.
-export class OwnTurns {
-  private rest: Rest
-  private work?: ReturnType<typeof search>
-  private choices: Candidate[] = []
-  private answer?: Recovery
-  private revision = -1
-  constructor(
-    private state: string,
-    private target: number[] = [],
-  ) {
-    this.rest = new Rest(state.length / 6)
+    this.now = now
   }
 
-  private last = -Infinity
-  private began = -Infinity
-  private pairAt = -Infinity
-  private pair = ''
-  private fresh = false
-
-  // aligned contains grids rolled into the lesson axes by the shared edge
-  // of two neighboring detections. A roll alone is otherwise unobservable.
-  observe(at: number, colors: string[][], motion = false, aligned: string[][] = []) {
-    const count = this.state.length / 6
-    const torn = colors.some(c => {
-      const prior = this.rest.sides.get(c[count >> 1])
-      return prior && disagreements(prior, { at, colors: c }) >= 2
-    })
-    if (motion || torn || at - this.last > 1200 || at - this.began > 18000 || at < this.last) {
-      this.began = at
-      this.pair = ''
-      this.fresh = false
-      this.rest.reset()
-      this.work = undefined
-      if (motion || torn) return
-    }
-    if (colors.length) this.last = at
-    const revision = this.rest.revision
-    this.rest.add(
-      at,
-      colors.map((colors) => ({ at, colors })),
-    )
-    this.fresh = false
-    if (revision !== this.rest.revision) this.pair = ''
-    const first = this.rest.sides.keys().next().value
-    if (!first || aligned.length < 2 || !aligned.some(g=>g[count>>1]===first)) return
-    const key = aligned.map(g=>g.join('')).sort().join('/')
-    if (this.pair===key && at-this.pairAt<60) return
-    if (this.pair && this.pair !== key && at-this.pairAt<350) {
-      this.rest.reset()
-      this.work = undefined
-      this.pair = ''
-      return
-    }
-    this.fresh = this.pair===key && at-this.pairAt>=60 && at-this.pairAt<=350
-    this.pair = key
-    this.pairAt = at
+  private add(look: Look) {
+    this.looks.set(look.face, look)
+    this.stale = true
+    this.settled = look.since
   }
 
-  private verified(answer?:Recovery):Recovery|undefined {
-    if (!answer?.own) return answer
-    const state=answer.own.state, count=state.length/6
-    const seen=this.rest.sides
-    // Even a four-move inner-slice commutator can change just two
-    // hidden stickers. Veto every such rival by observing all positions.
-    for (const face of 'FRLBDU') {
-      const color=centerOf(state,face), reading=seen.get(color)
-      if (!reading || [...reading.colors].some(c=>!faces.includes(c) || !c)) return {show:color}
-      const start=faces.indexOf(face)*count
-      if (!grids([...reading.colors]).some(g=>g.join('')===state.slice(start,start+count))) return {unknown:true}
-    }
-    if (!this.fresh) return {show:seen.keys().next().value,pair:true}
-    for (const pattern of this.pair.split('/')) {
-      const offset=[...faces].findIndex(f=>centerOf(state,f)===pattern[count>>1])*count
-      if (offset<0 || pattern!==state.slice(offset,offset+count)) {
-        this.rest.reset()
-        this.pair=''
-        return {unknown:true}
+  private drop(face: number) {
+    this.looks.delete(face)
+    if (face === this.first) this.forget()
+    this.stale = true
+  }
+
+  // All ways that fit one side, a few at a time.
+  private *search(test: Test): Generator<void, Found[]> {
+    const families = yield* catalog(this.n)
+    const found: Found[] = [], limit = margin + 2
+    let work = 0
+    for (const [base, state] of this.states.entries()) for (const [family, { before, after }] of families.entries()) {
+      for (let b = 0; b < before.length; b++) {
+        const cube = Uint8Array.from(before[b].map, i => state.charCodeAt(i))
+        for (let a = 0; a < after.length; a++) {
+          if (++work % 256 === 0) yield
+          const wrong = errors(cube, after[a].map, test, limit)
+          if (wrong < limit) found.push({ base, family, before: b, after: a, errors: 0 })
+        }
       }
     }
-    return answer
+    return found
   }
 
-  get busy() {
-    return !!this.work && !this.rest.blocked
-  }
+  // Bad stickers that stay bad in every picture. Two sides must be perfect, or
+  // three inner layers out of place could pass for them.
+  private budget(sides: number) { return Math.max(0, sides - 2) }
 
-  ask(): Recovery | undefined {
-    const { sides, revision, blocked } = this.rest
-    if (blocked || !sides.size) return
-    if (this.revision !== revision) {
-      this.revision = revision
-      this.answer = undefined
-      this.choices = []
-      this.work = search(this.state, [...sides.values()], this.choices)
+  // Which ways fit all sides, the best first and each cube once.
+  private *match(): Generator<void, void> {
+    const looks = [...this.looks.values()]
+    if (!this.pool) {
+      this.first ??= looks[0].face
+      const look = this.looks.get(this.first)!
+      this.pool = yield* this.search(tests(look, look.cells))
     }
-    if (!this.work) return this.verified(this.answer)
-    const until = performance.now() + 4
-    do {
-      const step = this.work.next()
-      if (!step.done) continue
-      this.work = undefined
-      if (step.value) return this.verified(this.answer = { own: step.value })
-      if (!this.choices.length && sides.size >= 3) return (this.answer = { unknown: true })
-      const show = question(this.state, sides, this.choices, this.target)
-      return (this.answer = show ? { show } : { unknown: true })
-    } while (performance.now() < until)
-    // While the catalog warms up, ask for a missing axis immediately.
-    if (sides.size < 3) return { show: question(this.state, sides, [], this.target) }
+    const all = looks.map(l => tests(l, l.cells))
+    const families = catalogs.get(this.n)!
+    const limit = this.budget(looks.length) + margin + 1
+    let work = 0, best = Infinity
+    let from = '', cube = new Uint8Array(0)
+    for (const f of this.pool) {
+      if (++work % 256 === 0) yield
+      const key = f.base + ' ' + f.family + ' ' + f.before
+      if (key !== from) {
+        from = key
+        cube = Uint8Array.from(families[f.family].before[f.before].map, i => this.states[f.base].charCodeAt(i))
+      }
+      f.errors = 0
+      for (const test of all) {
+        f.errors += errors(cube, families[f.family].after[f.after].map, test, limit - f.errors)
+        if (f.errors >= limit) break
+      }
+      best = Math.min(best, f.errors)
+    }
+    const close = this.pool.filter(f => f.errors < limit && f.errors < best + margin)
+    const way = (f: Found) => [families[f.family].before[f.before], families[f.family].after[f.after]]
+    const rank = (f: Found) => way(f).reduce((sum, w) => sum + w.rank, 0)
+    close.sort((a, b) => a.errors - b.errors || rank(a) - rank(b))
+    const seen = new Set<string>()
+    this.choices = []
+    for (const f of close) {
+      const [a, b] = way(f)
+      const state = this.states[f.base]
+      let cells = ''
+      for (const i of b.map) cells += state[a.map[i]]
+      if (++work % 64 === 0) yield
+      if (seen.has(cells)) continue
+      seen.add(cells)
+      this.choices.push({ moves: [...a.moves, ...b.moves], state: cells, rank: rank(f), errors: f.errors })
+      if (this.choices.length === 60) break
+    }
+  }
+
+  get busy() { return !!this.scan }
+
+  // `time`: how long we may think, in ms.
+  ask(time = 6): Recovery | undefined {
+    if (!this.looks.size) return
+    if (this.stale && !this.scan) {
+      this.stale = false
+      this.scan = this.match() as Generator<void, never>
+    }
+    const until = performance.now() + time
+    while (this.scan) {
+      if (this.scan.next().done) {
+        this.scan = undefined
+        if (this.stale) {
+          this.stale = false
+          this.scan = this.match() as Generator<void, never>
+        }
+      } else if (performance.now() >= until) break
+    }
+    if (this.scan) return
+    return this.answer()
+  }
+
+  private answer(): Recovery | undefined {
+    const looks = [...this.looks.values()], at = this.lastSeen
+    const current = looks.filter(l => l.last >= this.broken)
+    const [best, next] = this.choices
+    if (!best || best.errors > this.budget(looks.length)) {
+      this.lostSince ??= at
+      // Maybe a layer turned out of sight. Then what we saw last counts.
+      const old = looks.length > 1 && looks.find(l => l.last < this.broken)
+      if (old) this.drop(old.face)
+      // One bad sticker: another side can still settle it.
+      else if (best && best.errors <= this.budget(looks.length + 1)) return { show: this.question() ?? this.beside(looks.at(-1)!.face, true) }
+      else if (at - this.lostSince > 2500 && looks.length > 1) {
+        this.reset()
+        return { unknown: true }
+      }
+      return
+    }
+    this.lostSince = undefined
+    if (looks.length < 2 || next) {
+      const show = this.question()
+      return show ? { show } : undefined
+    }
+    // Two sides at once, or right after each other, are one resting cube. After
+    // a pause, a layer may have turned that the last side doesn't show.
+    if (current.length < 2) {
+      const beside = current[0]?.face ?? looks.at(-1)!.face
+      return { show: this.beside(beside), beside: this.middles[beside] }
+    }
+    // Look once more, now that we know what to expect.
+    const fits = this.now && this.now.at - this.settled >= 60 && !this.now.odd && this.now.views.length && this.now.views.every(v =>
+      Math.min(...(v.fixed ? [v.cells] : grids(v.cells)).map(g => clashes(g, this.side(best.state, v.face)))) <= 1 + this.count * .04)
+    if (fits) return { own: { moves: best.moves, state: best.state } }
+  }
+
+  // A neighbor that is easy to show: one we have seen before, or a new one.
+  private beside(face: number, fresh = false) {
+    const near = [...'FRLBDU'].map(f => faces.indexOf(f)).filter(f => f % 3 !== face % 3)
+    return this.middles[near.find(f => fresh ? !this.looks.has(f) : f && this.looks.has(f)) ?? near[0]]
+  }
+
+  private side(state: string, face: number) {
+    return [...state.slice(face * this.count, (face + 1) * this.count)]
+  }
+
+  // Which side tells most of the ways apart. The top comes last: the hands hold
+  // the cube upright.
+  private question() {
+    const weight = this.choices.map(c => 1 / c.rank ** 2 || 2)
+    const value = (face: number) => {
+      const looks = this.choices.map(c => grids(this.side(c.state, face)).map(g => g.join('')).sort()[0])
+      let sum = 0
+      for (let i = 0; i < looks.length; i++) for (let j = 0; j < i; j++) if (looks[i] !== looks[j]) sum += weight[i] * weight[j]
+      return sum
+    }
+    const values = [...'FRLBDU'].flatMap(f => {
+      const face = faces.indexOf(f)
+      return this.looks.has(face) ? [] : { f, show: this.middles[face], value: value(face) * (f === 'B' ? .8 : f === 'D' ? .5 : 1) }
+    }).filter(v => v.value > 0)
+    const easy = values.filter(v => v.f !== 'U')
+    const list = easy.length ? easy : values
+    // Don't change the question while they turn the cube.
+    const kept = list.find(v => v.show === this.asked)
+    return this.asked = (kept ?? list.sort((a, b) => b.value - a.value)[0])?.show
   }
 }
+
