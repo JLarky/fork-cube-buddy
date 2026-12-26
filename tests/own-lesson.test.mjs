@@ -34,7 +34,7 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     await page.waitForSelector('.white-line')
     // Replace only the camera source. Deliver synthetic detector frames
     // through the normal observer, reader, navigation and storage code.
-    await page.evaluate(async () => {
+    const hook = () => page.evaluate(async () => {
       const { Camera } = await import('/src/camera.ts')
       Camera.prototype.start = async () => {}
       const { BigLive } = await import('/src/learn/big-live.ts')
@@ -44,21 +44,35 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
         return show.apply(this, args)
       }
     })
+    await hook()
     await page.click('[data-action=learn-live]')
     const target = turnBig(plan.states[i], ...(n === 7 ? ['4Rw', 'U2', "4Rw'"] : ["Rw'", 'F2', 'Rw']))
     const canonical = turnBig(target, ...regrip(target, 'U', 'F'))
     const full = ['UF', 'FR', 'RB', 'BL'].map(sides => [...sides].map(f => see(camera({ [sides[0]]: 1, [sides[1]]: 1 }, 0), target, f, paints)))
-    const sent = await page.evaluate(async full => {
+    // `then` happens at once, while the new plan is being made.
+    const turnOwn = then => page.evaluate(async ([full, then]) => {
       const live = window.live, first = live.shown
       const later = ms => new Promise(done => setTimeout(done, ms))
-      let at = 0
+      let at = performance.now()
       for (const sides of full) for (let j = 0; j < 25 && live.coach && live.shown === first; j++) {
         live.observe({ at: at += 100, full: sides })
         await later(20)
         if (j > 17 && live.coach?.current.status === 'lost') break
       }
-      return location.href
-    }, full)
+      if (live.coach) throw Error('Live did not find the cube')
+      const here = location.href
+      if (then === 'home') document.querySelector('[data-action=home]').click()
+      else if (then) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))
+      return here
+    }, [full, then])
+    // Going on by hand, or leaving, is stronger than a plan that comes later.
+    await turnOwn('Space')
+    await page.waitForTimeout(1500)
+    assert.equal(page.url(), url.replace(/\d+$/, i + 1))
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForURL(url)
+    assert.ok(await page.evaluate(() => !!window.live.coach), 'Live watches again')
+    const sent = await turnOwn()
     assert.equal(sent, url, 'planning goes on elsewhere')
     await page.waitForURL(u => u.href.endsWith('/' + canonical + '/hold'))
     assert.deepEqual(errors, [])
@@ -78,6 +92,11 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
       await page.keyboard.press(key)
       await page.waitForURL((u) => u.href.endsWith(end))
     }
+    await hook()
+    await page.click('[data-action=learn-live]')
+    await turnOwn('home')
+    await page.waitForTimeout(1500)
+    assert.ok(!page.url().includes('#learn/'), page.url())
     assert.deepEqual(errors, [])
     await page.close()
   }

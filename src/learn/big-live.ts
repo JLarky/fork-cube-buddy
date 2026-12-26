@@ -14,7 +14,8 @@ import { canRecord, download, Recording } from './record'
 import { inverseOf, turnBig } from '../big-moves'
 import { slipWords } from './slip-words'
 
-type Entry = BigFrame & { id: number; screen: BigScreen; decision: Read }
+// `busy`: Live was still thinking about earlier pictures.
+type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
 
 // `made` is what the learner turned, `move` what to turn now, from `state`.
 export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'back'; made: string; move: string; state: string }
@@ -192,8 +193,9 @@ export class BigLive {
     const kind = this.fix?.kind
     if (!coach || document.hidden || this.failed) return
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
+    const busy = coach.busy || undefined
     const decision = coach.read(frame)
-    this.frames.push({ ...frame, screen: coach.screen, id: this.id, decision })
+    this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {

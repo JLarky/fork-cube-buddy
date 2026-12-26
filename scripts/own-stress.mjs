@@ -1,7 +1,7 @@
 // How many sides does Live need to know the cube after the learner's own turns,
 // and how often is it wrong? The cube here is made of pieces in space, on
 // purpose apart from the app's own turns and tables.
-//   node scripts/own-stress.mjs [trials per kind and size] [only this kind]
+//   node scripts/own-stress.mjs [trials per kind and size] [only these kinds: "A B|A B A'"]
 import { runnerImport } from 'vite'
 import { axes, faces, rotate } from '../tests/cube-view.mjs'
 const { OwnTurns } = (await runnerImport('./src/learn/own-turns.ts', { configFile: false })).module
@@ -84,7 +84,7 @@ for (const n of [5, 7]) {
     'white is yellow': people, 'yellow is white': people, 'white, yellow swapped': people, mirrored: people,
   }
   for (const [kind, path] of Object.entries(kinds)) {
-    if (only && !only.split(',').includes(kind)) continue
+    if (only && !only.split('|').includes(kind)) continue
     const count = { right: 0, wrong: 0, original: 0, unknown: 0, none: 0 }, needed = [], pictures = [], examples = []
     for (let i = 0; i < trials; i++) {
       const before = Array.from({ length: 40 }, () => outer(h)).reduce(turn, solved)

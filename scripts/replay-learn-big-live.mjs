@@ -17,6 +17,7 @@ for (const frame of [...(recording.earlier?.frames ?? []), ...frames]) {
     console.log('Screen', id, frame.screen.phase, frame.screen.hold, frame.screen.move ?? '')
     last = ''
   }
+  if (!frame.busy) while (coach.think(1000));
   const result = coach.read(frame)
   const changed = JSON.stringify(result) !== JSON.stringify(frame.decision)
   if (changed) differences++
