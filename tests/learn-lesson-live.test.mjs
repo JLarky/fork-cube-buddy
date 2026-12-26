@@ -59,8 +59,8 @@ function small() {
 async function large(n) {
   const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
   const { hold, moves, states, steps } = centers(start, n)
-  // Upside down at first. A front that lies on top would look the same to one camera.
-  const asked = [{ state: turnBig(states[0], 'z2'), after: states[0], place: 'hold' }]
+  // The expected front lies on top. Its upright grid alone is ambiguous.
+  const asked = [{ state: turnBig(states[0], 'x'), after: states[0], place: 'hold' }]
   for (const [i, move] of moves.entries()) {
     if (move) asked.push({ move: steps[i].goal === 'grip' ? undefined : move, state: states[i], after: states[i + 1], place: String(i) })
   }

@@ -30,11 +30,11 @@ for (const n of [5, 7]) {
     return decision
   }
 
-  test(`${n}x${n} hold uses grid orientation, including a rolled detection and a single front`, () => {
+  test(`${n}x${n} first hold needs more than a lone upright front or top`, () => {
     const coach = () => new BigFollow({ state, hold: 'UF', phase: 'grasp' })
     for (const face of 'UF') {
       const grid = frame(state, face, 3)
-      assert.equal(read(coach(), [grid]).advance, 1)
+      assert.equal(read(coach(), [grid]).advance, undefined)
       grid.points.reverse()
       assert.equal(read(coach(), [grid]).advance, undefined)
     }
@@ -283,10 +283,10 @@ test('5x5 takes a whole trick or slide at once, and nothing less or else', () =>
       }
       if (steps[i].goal !== 'over' || !steps[i].first || steps[i + 1].goal !== 'turn' || !['back', 'switch'].includes(steps[i + 2].goal)) continue
       const screen = { state: states[i], hold: 'UF', move: moves[i], nextMoves: moves.slice(i + 1, i + 3), phase: 'turn' }
-      const got = state => {
+      const got = (state, sides = 'UF') => {
         const coach = new BigFollow(screen, defaultPalette)
         let advance
-        for (let at = 0; at <= 400 && !advance; at += 100) advance = coach.read({ at, full: [...'UF'].map(f => see(cam, state, f, paints, { outer: 1 })) }).advance
+        for (let at = 0; at <= 400 && !advance; at += 100) advance = coach.read({ at, full: [...sides].map(f => see(cam, state, f, paints, { outer: 1 })) }).advance
         return advance
       }
       tricks++
@@ -296,7 +296,8 @@ test('5x5 takes a whole trick or slide at once, and nothing less or else', () =>
       // Only one of the later turns, or the trick with another turn in between.
       for (const wrong of [[moves[i + 1]], [moves[i + 2]], [moves[i], "F'", moves[i + 2]], [moves[i], 'D', moves[i + 2]], [moves[i + 1], moves[i + 2]]])
         if (wrong.join() !== moves[i] && turnBig(states[i], ...wrong) !== states[i + 3])
-        assert.equal(got(turnBig(states[i], ...wrong)), undefined, wrong + ' instead of ' + moves.slice(i, i + 3))
+        for (const sides of ['UF', 'U', 'F']) // one side can fit both, and then says nothing
+          assert.equal(got(turnBig(states[i], ...wrong), sides), undefined, wrong + ' instead of ' + moves.slice(i, i + 3) + ', seen from ' + sides)
     }
   }
   assert.ok(tricks > 100)
