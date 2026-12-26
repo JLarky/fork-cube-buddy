@@ -135,6 +135,7 @@ test('all six centers on 1,000 random cubes', t => {
     add('all turns', moves.length - grips - finds)
     add('front turns', moves.filter(m => m[0] === 'F').length)
     add('whole-cube turns undone after one turn', undone)
+    add('left turns', moves.filter(m => /^\d?L/.test(m)).length)
     add('slides', steps.filter(s => s.slide === 1).length)
     add('tricks', steps.filter(s => s.goal === 'over').length)
     add('kinds of turns', new Set(moves.filter((m, i) => !['grip', 'find'].includes(steps[i].goal)).map(m => m.replace(/['2]+$/, ''))).size)
@@ -145,6 +146,7 @@ test('all six centers on 1,000 random cubes', t => {
   for (const [name, list] of Object.entries(found)) t.diagnostic(`${name}: ${stats(list)}`)
   assert.ok(found['all turns'].reduce((a, b) => a + b) / 1000 < 70)
   assert.ok(Math.max(...found['all turns']) < 90)
+  assert.ok(found['left turns'].reduce((a, b) => a + b) / 1000 < 5)
   assert.ok(found['whole-cube turns undone after one turn'].reduce((a, b) => a + b) <= 5)
 })
 

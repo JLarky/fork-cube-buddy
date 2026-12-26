@@ -50,8 +50,9 @@ function search(n: Big) {
   const next = new Uint32Array(count)
   const action = new Uint8Array(count)
   const cost = new Uint16Array(count).fill(65535)
-  // Break ties in breadth-first order.
-  const effort = turns.map(moves => moves.reduce((sum, m) => sum + 100 + (m[0] === 'F' ? 30 : m[0] === 'y' ? 80 : 0) + (m.endsWith('2') ? 1 : 0), 0))
+  // Break ties in breadth-first order. The right hand and its index finger are
+  // the easiest: a turn of the left or the front has to save other turns.
+  const effort = turns.map(moves => moves.reduce((sum, m) => sum + 100 + (/^3?L/.test(m) ? 150 : m[0] === 'F' ? 90 : m[0] === 'y' ? 80 : 0) + (m.endsWith('2') ? 1 : 0), 0))
   cost[0] = 0 // first pair in each orbit is above and below the fixed white
   let end = 1
   for (let k = 0; k < end; k++) {
