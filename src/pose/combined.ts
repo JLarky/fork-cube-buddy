@@ -131,6 +131,8 @@ class Paint {
     return out
   }
 }
+// How many frames a lost cube must match what we remember of its stickers.
+const patience = 24
 const delta = [0, 1, -1, 0, 0]
 const offsets = [
   [0, 0],
@@ -358,15 +360,21 @@ export class Combined {
     for (const seed of seeds) {
       const first = this.sample(frame, seed)
       if (first.score < 0.3) continue
-      const pose = this.align(frame, seed, first.labels, 4)
-      const e = this.sample(frame, pose)
+      let pose = this.align(frame, seed, first.labels, 4)
+      let e = this.sample(frame, pose)
+      // Sides of one color have no edges inside to line up with: a grid can be
+      // better as it is, and all there is to see is where the sides end.
+      const plain = e.centers.filter((k) => k !== undefined).length === 3 &&
+        [first, e].every(({ labels, centers }) => labels.every((k, i) => k === undefined || k === centers[Math.floor(i / frame.n ** 2)]))
+      if (plain && first.score > e.score) [pose, e] = [seed, first]
       if (e.score <= top) continue
+      const least = plain && e.score > 0.7 ? 1.3 : 2
       const [x, y] = project(pose, new Vector3(), frame.camera)
       const r = -frame.camera.focal / pose.t.z
       if (
         this.outlineScore(frame, pose) < -0.09 ||
         !this.inFrame(frame, x, y, r) ||
-        e.border < Math.min(2, 10 / frame.n)
+        e.border < Math.min(least, 10 / frame.n)
       )
         continue
       let ring = 0
@@ -379,7 +387,7 @@ export class Combined {
       const tr = turns.filter((q) =>
         e.centers.every((k, i) => normal[k].clone().applyQuaternion(q).dot(normal[i]) > 0.99),
       )
-      if (this.memory.length && this.misses < 24) {
+      if (this.memory.length && this.misses < patience) {
         // Resolve an unseen roll with memorized sticker identities.
         const candidates = tr
           .map((r) => {
@@ -544,7 +552,15 @@ export class Combined {
       )
         pose = undefined
     }
-    if (!pose) pose = this.start(frame, grid)
+    if (!pose) {
+      pose = this.start(frame, grid)
+      // Found again only without our memory of the stickers: turns have made
+      // it wrong. Keeping it would drop the cube again in the next frame.
+      if (pose && this.misses >= patience) {
+        this.memory = []
+        this.votes = []
+      }
+    }
 
     this.misses = pose ? 0 : this.misses + 1
     this.prior = dt < 400 ? last : undefined

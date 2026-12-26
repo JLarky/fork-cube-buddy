@@ -13,8 +13,8 @@ function centers(hold: string) {
   return [top, right, front, opposite[top], opposite[right], opposite[front]].join('')
 }
 export const placeOf = (hold: string, face: string) => faces[centers(hold).indexOf(face)]
-export const byCenter = (hold: string, move: string) => centers(hold)[faces.indexOf(move[0])] + move.slice(1)
-export const local = (hold: string, move: string) => placeOf(hold, move[0]) + move.slice(1)
+export const byCenter = (hold: string, move: string) => move.replace(/[URFDLB]/, (f) => centers(hold)[faces.indexOf(f)])
+export const local = (hold: string, move: string) => move.replace(/[URFDLB]/, (f) => placeOf(hold, f)) // 3Rw' too
 
 export const sides = [...around.D]
 export const holds = sides.map((side) => 'D' + side)

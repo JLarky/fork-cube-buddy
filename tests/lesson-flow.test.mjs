@@ -416,6 +416,16 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
         return Math.abs(there.sub(here).normalize().dot(cube.camera.position.clone().sub(here).normalize()))
       })
     }
+    // Does an arrow around the cube end before the cube does, on the left and on the right?
+    const inside = (arrow) => {
+      const mesh = arrow.children[0], at = mesh.geometry.attributes.position, V = cube.camera.position.constructor
+      cube.air.updateWorldMatrix(true, true)
+      cube.camera.updateMatrixWorld()
+      const across = (object, points) => points.map((p) => object.localToWorld(p).project(cube.camera).x)
+      const band = across(mesh, Array.from({ length: at.count }, (_, i) => new V().fromBufferAttribute(at, i)))
+      const box = across(cube.air, [-1.5, 1.5].flatMap((x) => [-1.5, 1.5].flatMap((y) => [-1.5, 1.5].map((z) => new V(x, y, z)))))
+      return Math.min(...band) > Math.min(...box) && Math.max(...band) < Math.max(...box)
+    }
     const result = { whole: {}, turns: {} }
     for (const n of [3, 7]) {
       const state = [...'URFDLB'].map((f) => f.repeat(n * n)).join('')
@@ -429,7 +439,7 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
             end.premultiply(end.clone().setFromAxisAngle(axis, (quarters * Math.PI) / 2))
             cube.orient(0, 0)
             cube.aimWhole({ axis, quarters })
-            return { quarters, heads: heads(cube.whole) }
+            return { quarters, heads: heads(cube.whole), inside: quarters === 1 && axis.y ? inside(cube.whole) : undefined }
           }),
           arrives: end.angleTo(cube.orientation) < 0.01,
         }
@@ -447,7 +457,8 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
     // Turning it over takes one turn, whichever side comes to the front.
     assert.equal(legs.length, name[1] === 'D' ? 1 : legs.length)
     assert.ok(legs.length === 1 || legs.length === 2)
-    for (const { quarters, heads } of legs) {
+    for (const { quarters, heads, inside } of legs) {
+      assert.notEqual(inside, false, `${name}: the arrow stays inside the cube`)
       assert.equal(heads.length, quarters, name)
       if (quarters === 2) assert.ok(Math.min(...heads) > 0.3, `${name}: ${heads}`)
     }
@@ -493,6 +504,18 @@ test('the first turn of the whole cube goes straight to the front that the first
     await page.keyboard.press('ArrowLeft')
     await page.waitForSelector('[data-action="hold-done"]')
     assert.ok((await page.hash()).startsWith('#learn/cube/UF/'))
+    await page.close()
+  }
+})
+
+test('editing the starting cube after turns does not offer a shuffle of the old state', async () => {
+  const page = await open(`#learn/cube/UF/${three}/-/yellow/R`)
+  try {
+    await page.tap('learn-change')
+    await page.waitForSelector('.review')
+    assert.equal(await page.locator('[data-action="shuffle"]').count(), 0)
+    assert.equal(await page.locator('[data-action="accept"]').count(), 1)
+  } finally {
     await page.close()
   }
 })

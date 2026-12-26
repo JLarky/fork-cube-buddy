@@ -5,7 +5,7 @@ import { hero } from '../home'
 import type { Cue } from '../lines'
 import { keepLive, liveOn, loadLive, setLive } from '../live-choice'
 import { usePalette } from '../palette'
-import { centerCurrent } from '../turn-view'
+import { centerCurrent, dock } from '../turn-view'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { back, btn, icon, next, t } from '../ui'
@@ -16,24 +16,48 @@ import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
-import { firstHold, history, turnHold } from './track'
+import { addTurns, firstHold, history, turnHold } from './track'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
   speak: (cues: Cue[]) => void
   redraw: () => void
   restarted: () => void // redraw, as a new stop for browser Back
+  shuffle: (start: string, palette: RGB[] | undefined, page: string, hold?: string) => void // mix the real cube
 }
+
+export const letterKey = `<dialog class="letter-key">
+          <h3>How to read turns</h3>
+          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
+          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
+          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
+          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
+          <form method="dialog"><button class="btn secondary">Close</button></form>
+        </dialog>`
 
 // One go at the cross, shared by its pages. Restart begins another, so going
 // back to a page from before brings back how far we were then.
 type Run = { cube?: Cube }
 let latest: Run = {}
 
-// Begin with this cube. Returns its page.
-export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft) {
-  const cube: Cube = { start, before: [], made: [], hold: 'UF', step: 'yellow', palette, setup: setup && { ...setup, camera: undefined } }
+// The hold in which the first turn of the lesson on this cube comes, if they
+// may just as well begin in it.
+const beginning = (start: string): Cube => ({ start, before: [], made: [], hold: 'UF', step: 'yellow' })
+export function lessonHold(engine: Engine, start: string) {
+  const { startHold } = opening(engine, beginning(start))
+  return startHold ? firstHold(engine, { ...beginning(start), startHold }) : crossHold
+}
+
+// Begin with this cube. Returns its page. After a shuffle we know how they hold it.
+export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?: Draft, hold = 'UF') {
+  const cube: Cube = { ...beginning(start), palette, setup: setup && { ...setup, camera: undefined } }
   Object.assign(cube, opening(engine, cube))
+  if (hold[0] === 'D') {
+    // Yellow is on top already, so begin with the first turns.
+    if (!cube.startHold || hold !== lessonHold(engine, start)) cube.startHold = hold
+    cube.hold = cube.grip = hold
+    cube.step = nextStep(history(engine, cube).at(-1)!)
+  } else if (cube.step === 'yellow') cube.hold = cube.grip = hold
   save(engine, { cube, draft: undefined })
   latest = {}
   keepLive('learn', start)
@@ -48,6 +72,7 @@ export class Learn {
   private live?: LearnLive
   private automaticAt = -Infinity
   private yellowVerified = false
+  private solvedAt?: number // when the end screen came up
 
   blockAdvance(repeat = false, at = performance.now()) {
     return (!!this.live && repeat) || at - this.automaticAt < 700
@@ -124,8 +149,9 @@ export class Learn {
     const entered = draft?.setup ?? (cube && review(cube))
     const aimed = entered && aim(entered, path)
     if (!aimed) return
-    this.setup = this.entry(aimed.source)
-    this.setup.restore(aimed)
+    const noShuffle = draft ? !!aimed.noShuffle : !!cube
+    this.setup = this.entry(aimed.source, noShuffle)
+    this.setup.restore({ ...aimed, noShuffle })
     this.before = draft?.before
   }
   // Which screen follows from the cube, so a reload opens the same one.
@@ -190,7 +216,7 @@ export class Learn {
     const scene = lessonScene(here, ended, cube.step)
     if (finding && active) scene.preview = preview(active, hold)
     return new PlaceEdge(scene, hold, {
-      did: (move) => go([...made, move], cube.step, true),
+      did: (...moves) => go(addTurns(engine, cube, moves), cube.step, true),
       back: () => (old === hold ? back() : this.change({ hold: old })),
       next: () => {
         if ((cross || ended) && here.layers) return this.change({ step: 'layers' })
@@ -267,7 +293,7 @@ export class Learn {
   }
 
   // The scanner, color editor and review of the other modes.
-  private entry(source: string) {
+  private entry(source: string, noShuffle = false) {
     return new Setup(
       this.engine,
       {
@@ -285,8 +311,9 @@ export class Learn {
           if (this.cube) return this.go(address(this.cube))
           this.go(this.setup?.page === 'scan' && this.before?.mode === 'review' ? 'review' : '')
         },
-        begin: (start, palette) => {
+        begin: (start, palette, action) => {
           if (!this.engine.valid(start)) return
+          if (action === 'shuffle') return this.cb.shuffle(start, palette, this.page)
           if (this.cube) {
             this.setup!.dispose()
             this.setup = undefined
@@ -306,6 +333,7 @@ export class Learn {
       false,
       undefined,
       t('Use this cube', 'Diesen Würfel nehmen'),
+      noShuffle,
     )
   }
   private keep() {
@@ -343,7 +371,7 @@ export class Learn {
       this.change({}, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge) {
       if (this.correction) return this.correct(moves[0])
-      const made = [...cube.made, ...moves]
+      const made = addTurns(this.engine, cube, moves)
       const hold = lesson.scene.preview?.target ?? cube.hold
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
     } else if (confirm) {
@@ -364,6 +392,13 @@ export class Learn {
     if (action === 'learn-mix') {
       this.action('manual')
       return this.setup?.action('randomize')
+    }
+    if (action === 'learn-shuffle') {
+      // The press or turn that solved the cube, or a second one right after it, was not meant for this.
+      if (performance.now() - (this.solvedAt ?? 0) < 700) return
+      const { hold, grip, palette, made } = this.cube!
+      // Without a turn, nobody has seen how they hold it.
+      return this.cb.shuffle(now(this.engine, this.cube!), palette, this.page, made.length ? grip ?? hold : undefined)
     }
     if (action === 'learn-return') {
       const cube = this.cube!
@@ -438,6 +473,7 @@ export class Learn {
       const state = now(this.engine, this.correction ? { ...this.cube, made: real! } : this.cube)
       usePalette()
       const done = lesson instanceof PlaceEdge && lesson.scene.solved
+      this.solvedAt = done ? this.solvedAt ?? performance.now() : undefined
       const placed = lesson instanceof PlaceEdge ? lesson.scene.next && !lesson.scene.preview
         : lesson instanceof TurnOver && lesson.held && this.yellowVerified
       if (placed) this.pass()
@@ -455,16 +491,10 @@ export class Learn {
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
         ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live)}
-        ${fresh ? `<div class="row">${btn('learn-mix', 'Mix a cube', 'Shuffle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
+        ${fresh ? `<div class="row">${btn('learn-mix', 'Show an example cube', 'Puzzle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
           : ''}
-        <dialog class="letter-key">
-          <h3>How to read turns</h3>
-          <p><b>U</b> top · <b>D</b> bottom · <b>F</b> front · <b>B</b> back · <b>L</b> left · <b>R</b> right</p>
-          <p>Look straight at that side. A letter means a quarter turn clockwise.</p>
-          <p><b>R′</b> goes counterclockwise. <b>R2</b> goes halfway around.</p>
-          <p>A small letter like <b>f</b> moves two layers together, the front and the middle.</p>
-          <form method="dialog"><button class="btn secondary">Close</button></form>
-        </dialog>
+        ${done ? dock(next('learn-shuffle', fresh ? 'Shuffle my cube' : 'Shuffle again')) : ''}
+        ${letterKey}
       </section>`
       const steps = main.querySelector<HTMLElement>('.lesson-steps')
       if (steps) centerCurrent(steps)
@@ -473,10 +503,12 @@ export class Learn {
         if (lesson instanceof PlaceEdge) {
           if (lesson.scene.move) {
             screen.phase = 'turn'
-            if (lesson.scene.centerMove && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
+            if (lesson.scene.centerMove && !lesson.scene.undo && hold[0] !== 'D' && hold[0] !== 'U') screen.wideGrip = true
             if (lesson.scene.move.startsWith('f')) screen.wideTurn = true
             screen.move = lesson.scene.centerMove ?? byCenter(hold, lesson.scene.move)
             screen.nextMoves = lesson.scene.nextMoves
+            screen.halves = lesson.scene.halves
+            screen.hold = lesson.scene.middle?.hold ?? hold
           } else if (lesson.scene.preview) {
             const { target, move, rest, wide } = lesson.scene.preview
             screen.phase = 'turn'

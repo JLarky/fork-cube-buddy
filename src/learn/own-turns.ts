@@ -75,7 +75,8 @@ const pairAge = 450 // two pictures of a side this close together confirm it
 const quick = 700 // nobody turns a layer AND shows another side in less
 const gap = 2500 // after this long without a side, start again
 const oldest = 12000
-const margin = 3 // every other way must have this many stickers more against it
+const margin = 3 // every other way must have this many stickers more against it,
+const sure = 2 // or this many if ours has none
 
 // One side of the resting cube, from several pictures. `votes` counts colors.
 class Look {
@@ -322,7 +323,7 @@ export class OwnTurns {
       }
       best = Math.min(best, f.errors)
     }
-    const close = this.pool.filter(f => f.errors < limit && f.errors < best + margin)
+    const close = this.pool.filter(f => f.errors < limit && f.errors < best + (best ? margin : sure))
     const way = (f: Found) => [families[f.family].before[f.before], families[f.family].after[f.after]]
     const rank = (f: Found) => way(f).reduce((sum, w) => sum + w.rank, 0)
     close.sort((a, b) => a.errors - b.errors || rank(a) - rank(b))
@@ -362,6 +363,29 @@ export class OwnTurns {
     }
     if (this.scan) return
     return this.answer()
+  }
+
+  // A side in view for this long that fits none of these cubes.
+  odd(states: string[], at: number, time: number) {
+    return [...this.looks.values()].some(l => at - l.last < 500 && at - l.since >= time && states.every(s => this.off(l, s)))
+  }
+
+  // Stickers against each of these cubes, on sides seen well. A turn may still
+  // be going on, so not at once.
+  doubts(states: string[], at: number) {
+    const looks = [...this.looks.values()].filter(l => at - l.since >= 400)
+    return states.every(s => looks.reduce((sum, l) => sum + this.against(l, s), 0) >= 2)
+  }
+
+  private against(l: Look, state: string) {
+    return Math.min(...(l.fixed ? [l.cells] : grids(l.cells)).map(g => clashes(g, this.side(state, l.face))))
+  }
+
+  private off(l: Look, state: string) { return this.against(l, state) > 1 }
+
+  // The sides seen lately don't belong to this cube.
+  contradicts(state: string) {
+    return [...this.looks.values()].some(l => l.last >= this.broken && this.off(l, state))
   }
 
   private answer(): Recovery | undefined {

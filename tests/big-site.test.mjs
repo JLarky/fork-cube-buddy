@@ -127,6 +127,9 @@ test('the scanned 7x7 plays a real worker solution through both stages', async (
   const { route } = await page.evaluate(() => JSON.parse(localStorage.progress))
   const moves = route.moves.split(' ')
   assert.equal(route.target, [...'URFDLB'].map(f => f.repeat(49)).join(''))
+  // The scan keeps Live on; this exercise navigates the solution by hand.
+  if (await button('live').getAttribute('aria-pressed') === 'true') await click('live')
+  assert.equal(await button('live').getAttribute('aria-pressed'), 'false')
   await press('Space')
   await click('notation')
   assert.deepEqual(await page.locator('.transcript code').allInnerTexts(), moves)

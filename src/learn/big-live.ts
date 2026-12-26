@@ -28,7 +28,9 @@ export class BigLive {
   private here?: { address: string; screen: BigScreen }
   shown?: BigScreen
   private frames: Entry[] = []
+  private sides = new Map<string, number>()
   private id = 0
+  private thinking?: ReturnType<typeof setTimeout>
   private failed = false
   private check: CameraCheck
   private sleep = keepAwake()
@@ -81,16 +83,14 @@ export class BigLive {
     this.message({ status: 'lost', unknown: true })
   }
 
-  private message({ status, show, slip, unknown, pair }: Partial<Read> = {}) {
+  private message({ status, show, beside, slip, unknown, different }: Partial<Read> = {}) {
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
       this.notice && performance.now() < this.notice.until ? this.notice.text :
-      pair && show ? t(`Show the ${colorName(show).toLowerCase()} center again with a neighboring side.`,
-        `Zeig die Mitte in ${colorName(show)} noch einmal zusammen mit einer Nachbarseite.`) :
       unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
-      status === 'lost' && show ? t(`Those were other turns. Show me the side with the ${colorName(show).toLowerCase()} center.`,
-        `Das waren andere Züge. Zeig mir die Seite mit ${colorName(show)} in der Mitte.`) :
+      status === 'lost' && show ? this.askWords(show, beside, different) :
+      different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
@@ -101,6 +101,14 @@ export class BigLive {
       status === 'back' ? t('This turn is already done. Turn it back, or go on with Space.', 'Diesen Zug hast du schon gemacht. Dreh ihn zurück oder mach mit der Leertaste weiter.') :
       show ? t(`Show the side with the ${colorName(show).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(show)} in der Mitte.`) :
       t('Watching your turn.', 'Ich beobachte deine Drehung.')
+  }
+
+  private askWords(show: string, beside?: string, different?: boolean) {
+    const [side, other] = [show, beside ?? show].map(c => colorName(c))
+    const why = different ? t('Your cube looks different.', 'Dein Würfel sieht anders aus.') : t('You turned your own way.', 'Du hast anders gedreht.')
+    return why + ' ' + (beside
+      ? t(`Show me the ${side.toLowerCase()} and the ${other.toLowerCase()} center together.`, `Zeig mir die Mitten in ${side} und ${other} zusammen.`)
+      : t(`Show me the side with the ${side.toLowerCase()} center.`, `Zeig mir die Seite mit ${side} in der Mitte.`))
   }
 
   private holdWords({ state, before }: BigScreen) {
@@ -150,7 +158,7 @@ export class BigLive {
     this.here = { screen, address }
     this.recording?.screen(this.here)
     this.id++
-    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette)
+    this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides)
     this.message(this.coach?.current ?? { status: 'done' })
   }
 
@@ -169,9 +177,14 @@ export class BigLive {
   undone() {
     if (!this.coach) return
     this.id++
-    this.coach = new BigFollow(this.coach.screen, this.palette)
+    this.coach = new BigFollow(this.coach.screen, this.palette, this.sides)
     this.message(this.coach.current)
     this.changed()
+  }
+
+  // Between pictures, a little at a time, so that the page stays quick.
+  private think = () => {
+    this.thinking = this.coach?.think(5) ? setTimeout(this.think, 1) : undefined
   }
 
   private observe(frame: BigFrame) {
@@ -185,9 +198,8 @@ export class BigLive {
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
       this.coach = undefined
-      const moves = decision.own.moves.join(' ')
       this.notice = { until: performance.now() + 2800, text: t(
-        `Your cube matches ${moves}. We’ll continue from there.`, `Dein Würfel passt zu ${moves}. Von hier geht’s weiter.`) }
+        'I know your cube again. We’ll go on from here.', 'Ich kenne deinen Würfel wieder. Von hier geht’s weiter.') }
       this.check.pass()
       this.message({ status: 'checking' })
       this.resume(decision.own.state)
@@ -198,6 +210,7 @@ export class BigLive {
       this.advance(decision.advance)
     } else {
       this.message(decision)
+      this.thinking ??= setTimeout(this.think, 1)
       if (this.fix?.kind !== kind) this.changed()
     }
   }
@@ -236,6 +249,7 @@ export class BigLive {
   }
 
   dispose() {
+    clearTimeout(this.thinking)
     document.removeEventListener('visibilitychange', this.visibility)
     this.recording?.stop()
     this.sleep()

@@ -211,6 +211,7 @@ for (const n of [5, 7]) {
     await show(states[at + 1], moves[at].match(/[URFDLB]/)[0])
     await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
     assert.match(await page.locator('.live-status').innerText(), named)
+    assert.match(await page.locator('.live-status').innerText(), /^Show the side with the (?!white)\w+ center\.$/)
     await page.waitForTimeout(650)
     assert.ok(page.url().endsWith('/' + at), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
@@ -306,6 +307,7 @@ for (const n of [5, 7]) {
     await page.waitForSelector('.live-panel')
     await page.goForward()
     await step(end(n))
+    await page.waitForSelector('[data-action=line-review]') // the address changes before the screen
     for (let i = 0; i <= moves.length; i++) await press('ArrowLeft')
     await step('hold')
     await click('learn-rescan')

@@ -400,8 +400,11 @@ function arrow(whole = false, heads = 0, flat = false) {
   const double = heads === 2
   const group = new T.Group()
   // Around one layer, or a longer and wider band around the entire cube.
+  // A quarter turn of the cube stays inside its outline: about one side long.
   const { radius, height, from, length, band, head, tip, gap } = whole
-    ? { radius: 2.26, height: 0, from: double ? -1.25 : -1.15, length: double ? 1.64 : 1.85, band: 0.15, head: 0.34, tip: 0.36, gap: 0.12 }
+    ? double
+      ? { radius: 2.26, height: 0, from: -1.25, length: 1.64, band: 0.15, head: 0.34, tip: 0.36, gap: 0.12 }
+      : { radius: 2.26, height: 0, from: -0.65, length: 1.08, band: 0.09, head: 0.21, tip: 0.22, gap: 0.12 }
     : { radius: 2.19, height: 1, from: double ? -0.7 : -0.5, length: double ? 0.99 : 0.79, band: 0.074, head: 0.22, tip: 0.22, gap: 0.13 }
   // Two heads need a shorter shaft: the last one stays at the tip.
   const shaft = double ? length - tip - gap : length
@@ -775,7 +778,7 @@ export class Cube {
     this.tilted = tilted
     this.behind = behind
     if (progress) this.progress ??= new CrossProgress(this.renderer)
-    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + orientation[1] : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
+    this.progress?.show(progress, state, progressPieces, yellowCross ? 'D' + [orientation[1], orientation[0]].find(f => !'UD'.includes(f)) : undefined, yellowEdges || yellowCorners, yellowCorners, twisting)
     this.twice = twice
     this.orientation = held(orientation, view)
     const grip = carry ? held(carry, view) : undefined

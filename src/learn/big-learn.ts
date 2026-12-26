@@ -150,7 +150,9 @@ export class BigLearn {
     return `learn/${n}x${n}/${hold}/${start}/${this.step}`
   }
   snapshot() {
-    return new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach)
+    const copy = new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach)
+    copy.trust = this.trust
+    return copy
   }
 
   // History can also arrive between two quick Left presses. Stay in
@@ -163,10 +165,15 @@ export class BigLearn {
     return true
   }
 
+  // We went on after the learner's own turns, from this step. For a few more,
+  // look out for a mistake. `earlier`: the cube before those turns.
+  private trust?: { from: number; earlier: string }
   private planning?: Worker
   private cancelPlan() {
-    this.planning?.terminate()
+    if (!this.planning) return
+    this.planning.terminate()
     this.planning = undefined
+    this.screen = undefined // Live starts afresh on this one, too
   }
 
   dispose() {
@@ -175,27 +182,47 @@ export class BigLearn {
     this.live = undefined
   }
 
-  // The planner and lesson URL use the scanner’s white-up, green-front grip.
-  // Keep the old address for Left, even after reloading the new plan.
+  // Live knows the cube after the learner's own turns: plan from there. The
+  // planner and the address use the scanner's hold, white up and green in front.
+  // Keep the old place for Left, even after a reload.
   private resume(state: string) {
     if (this.planning) return
-    const worker = this.planning = new Worker(new URL('./replan-worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<CenterPlan>) => {
-      if (this.planning !== worker) return
+    const upright = (s: string) => turnBig(s, ...regrip(s, 'U', 'F'))
+    const { states, moves, n } = this.plan, now = upright(state)
+    const earlier = this.screen!.screen.state
+    // They were only faster than us.
+    const at = states.findIndex((s, i) => i > this.index && i < moves.length && upright(s) === now)
+    if (at > 0) {
+      this.index = at
+      this.trust = { from: at, earlier }
+      return this.redraw()
+    }
+    const go = (plan: CenterPlan) => {
       this.cancelPlan()
       this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
-      this.plan = data
+      this.plan = plan
       this.index = -1
+      this.trust = { from: -1, earlier }
       this.reach = { index: -1 }
-      this.screen = undefined
       this.redraw()
     }
+    // Planning takes up to half a second, so another thread does it. Whoever
+    // leaves this screen or goes on by hand has stopped waiting for it.
+    const worker = this.planning = new Worker(new URL('./replan-worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<CenterPlan>) => {
+      if (this.planning === worker) go(data)
+    }
+    // Without the worker, better a short wait than no plan.
     worker.onerror = () => {
       if (this.planning !== worker) return
-      this.cancelPlan()
-      this.live?.failedPlan()
+      try {
+        go(centers(now, n))
+      } catch {
+        this.cancelPlan()
+        this.live?.failedPlan()
+      }
     }
-    worker.postMessage({ state: turnBig(state, ...regrip(state, 'U', 'F')), n: this.plan.n })
+    worker.postMessage({ state: now, n })
   }
 
   action(action: string) {
@@ -215,6 +242,7 @@ export class BigLearn {
         if (!prev) return this.exits.back(this.plan.start, this.palette)
         this.previous = this.previous.slice(0, -1)
         this.plan = centers(prev.start, this.plan.n)
+        this.trust = undefined
         this.index = Math.min(prev.index, this.plan.moves.length)
         this.reach = { index: this.index }
         this.screen = undefined
@@ -326,7 +354,7 @@ export class BigLearn {
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
-      verifying: !!this.previous.length && index < 6, lineTarget: waiting?.target, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
+      recover: true, verifying: !!this.trust && this.index >= this.trust.from && this.index < this.trust.from + 6, earlier: this.trust?.earlier, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping || done ? undefined : ahead,
     } }
     if (this.live) {

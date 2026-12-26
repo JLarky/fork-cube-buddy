@@ -47,22 +47,22 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     await page.click('[data-action=learn-live]')
     const target = turnBig(plan.states[i], ...(n === 7 ? ['4Rw', 'U2', "4Rw'"] : ["Rw'", 'F2', 'Rw']))
     const canonical = turnBig(target, ...regrip(target, 'U', 'F'))
-    const full = [...'UFRLBD'].map((f) => [see(camera({ [f]: 1 }, 0), target, f, paints)])
-    full.push([...'UF'].map(f=>see(camera({U:1,F:1},0),target,f,paints)))
-    const immediate = await page.evaluate((full) => {
-      const live = window.live,
-        first = live.shown
-      for (const at of [0, 1000, 4100]) live.observe({ at, full: [] })
-      let at = 4200
-      for (const side of full)
-        for (let j = 0; j < (side.length===2?100:6) && live.shown === first; j++) live.observe({ at: (at += 100), full: side })
+    const full = ['UF', 'FR', 'RB', 'BL'].map(sides => [...sides].map(f => see(camera({ [sides[0]]: 1, [sides[1]]: 1 }, 0), target, f, paints)))
+    const sent = await page.evaluate(async full => {
+      const live = window.live, first = live.shown
+      const later = ms => new Promise(done => setTimeout(done, ms))
+      let at = 0
+      for (const sides of full) for (let j = 0; j < 25 && live.coach && live.shown === first; j++) {
+        live.observe({ at: at += 100, full: sides })
+        await later(20)
+        if (j > 17 && live.coach?.current.status === 'lost') break
+      }
       return location.href
     }, full)
-    console.log(n,errors,await page.evaluate(()=>[document.querySelector('.live-status')?.textContent,window.live?.coach?.recovery?.rest.sides.size,window.live?.coach?.current]))
-    assert.equal(immediate,url,'planning must yield before changing the lesson')
-    await page.waitForURL(u=>u.href.endsWith('/'+canonical+'/hold'))
+    assert.equal(sent, url, 'planning goes on elsewhere')
+    await page.waitForURL(u => u.href.endsWith('/' + canonical + '/hold'))
     assert.deepEqual(errors, [])
-    assert.match(await page.locator('.live-status').innerText(), n === 5 ? /Your cube matches/ : /Dein Würfel passt/)
+    assert.match(await page.locator('.live-status').innerText(), n === 5 ? /I know your cube again/ : /Ich kenne deinen Würfel wieder/)
     assert.ok(page.url().endsWith('/' + canonical + '/hold'), page.url())
     await page.click('[data-action=learn-live]')
     await page.reload()

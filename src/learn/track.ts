@@ -77,11 +77,25 @@ function follow(start: Places, made: string[], startHold = holds[0]) {
       }
     } else if (active && expected(active) === move[0] + '2') {
       path.push({ at, hold, active: { ...active, half: move } })
+    } else if (active && active.plan.part === 'last' && active.plan.shape === 'bottom' && expected(active) === 'D' && move === "D'") {
+      // The long way around gets there, too. Older addresses always went this way.
+      path.push({ at, hold, active: { plan: twistPlan(at, hold)!, step: 0 } })
     } else {
       path.push({ at, hold, active, undo: { move: inverse(move), resume: prev } })
     }
   }
   return path
+}
+
+// The turn that the plan still wants once the wrong one is undone.
+export const wanted = ({ resume }: NonNullable<Here['undo']>) => resume.active && expected(resume.active)
+
+// Undoing a wrong turn and going on at once leaves no trace of the wrong turn.
+export function addTurns(engine: Engine, cube: Cube, moves: string[]) {
+  const path = history(engine, cube)
+  if (moves.length < 2 || moves[0] !== path.at(-1)!.undo?.move) return [...cube.made, ...moves]
+  const right = path.length - 1 - [...path].reverse().findIndex(h => !h.undo)
+  return [...cube.made.slice(0, right), ...moves.slice(1)]
 }
 
 export function history(engine: Engine, cube: Cube) {

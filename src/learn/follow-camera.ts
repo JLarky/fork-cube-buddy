@@ -11,11 +11,13 @@ export type Screen = {
   move?: string // by center
   find?: boolean
   nextMoves?: string[] // by center, before any result or regrasp
+  halves?: string[] // halfway through the last of those
   target?: string // new hold on a regrasp
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
   wideTurn?: boolean
   wideGrip?: boolean // temporary grip between f and f'
   rescan?: boolean
+  idle?: boolean // only keep the picture
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
 export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }
@@ -73,7 +75,7 @@ export class FollowCamera {
   private unexpectedGrid = new Stable()
   private hits: number[] = []
   private voted?: string
-  private ahead: { moves: string; state: string }[] = []
+  private ahead: { moves: string; state: string; half?: boolean }[] = []
   private poseHits: number[] = []
   private poseMove?: string
   private lastClear?: number
@@ -94,6 +96,11 @@ export class FollowCamera {
       for (const move of screen.nextMoves) {
         moves += ' ' + move
         this.ahead.push({ moves, state: engine.apply(screen.state, moves) })
+      }
+      const before = [screen.move, ...screen.nextMoves.slice(0, -1)].join(' ')
+      for (const half of screen.halves ?? []) {
+        const moves = before + ' ' + half
+        this.ahead.push({ moves, state: engine.apply(screen.state, moves), half: true })
       }
     }
     this.anchored = !screen.anchor
@@ -146,7 +153,7 @@ export class FollowCamera {
     this.poseHits.push(at)
     // A brief intermediate quarter of a double turn, or a passing
     // misalignment, should not send the learner to an undo screen.
-    const planned = move === this.screen.move || this.ahead.some(p => p.moves === move)
+    const planned = move === this.screen.move || this.ahead.some(p => p.moves === move && !p.half)
     // During f the front layer can move before the middle catches up.
     if (this.screen.find && !planned && unexpected < 1500) return { status: 'checking' }
     const delay = this.screen.wideTurn && move[0] === (this.screen.target ?? this.screen.hold)[1] ? 1000 : 500
@@ -240,7 +247,7 @@ export class FollowCamera {
     // Ignore gaps and ambiguous frames. Seeing the starting cube resets the vote.
     const [winner] = exact
     if (exact.has('')) this.hits = []
-    const planned = winner === this.screen.move || this.ahead.some(p => p.moves === winner)
+    const planned = winner === this.screen.move || this.ahead.some(p => p.moves === winner && !p.half)
     const unexpected = this.unexpectedGrid.see(!wrong && exact.size === 1 && winner ? winner : '', at)
     if (winner && exact.size === 1 && (!partial || planned)) {
       this.hits = winner === this.voted ? this.hits.filter((t) => at - t <= 1200) : []
