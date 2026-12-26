@@ -117,7 +117,7 @@ for (const n of [5, 7]) {
     // Out of sight, it may be fixed by now.
     const hidden = new BigFollow(screen, defaultPalette)
     assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
-    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'U' })
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F' })
     // Any other turn stays unnamed.
     for (const move of lineTurns(n)) {
       if (move === 'Rw' || list.some(s => s.move === move)) continue
@@ -158,13 +158,59 @@ for (const n of [5, 7]) {
   test(`${n}x${n} keeps a message up for a second`, () => {
     const coach = new BigFollow(screen, defaultPalette), seen = []
     // The top can show the turn, the right side cannot.
-    for (let at = 0; at < 6000; at += 100) {
+    for (let at = 0; at < 8000; at += 100) {
       const { status, show } = coach.read({ at, full: [frame(state, at < 3000 && at % 200 ? 'U' : 'R')] })
       if (status + show !== seen.at(-1)?.text) seen.push({ at, text: status + show })
     }
     assert.ok(seen.length <= 3, JSON.stringify(seen))
     for (let i = 1; i < seen.length; i++) assert.ok(i === 1 || seen[i].at - seen[i - 1].at >= 1000, JSON.stringify(seen))
-    assert.equal(seen.at(-1).text, 'showU')
+    assert.equal(seen.at(-1).text, 'showF')
+  })
+
+  test(`${n}x${n} takes one clear side for the turn, whatever a half-covered one shows, but not against a clear one`, () => {
+    const turn = turnBig(state, 'Rw'), after = frame(turn), red = paints.R, white = paints.U
+    // Some stickers of the second side are misread.
+    const bad = (state, face, count) => {
+      const d = frame(state, face)
+      d.colors = d.colors.map((rgb, i) => i !== n * n >> 1 && i % 3 === 0 && count-- > 0 ? rgb === red ? white : red : rgb)
+      return d
+    }
+    const run = (...full) => {
+      const coach = new BigFollow({ ...screen, nextMoves: [] }, defaultPalette)
+      return [0, 1, 2, 3].map(i => coach.read({ at: i * 100, full }).advance).find(Boolean)
+    }
+    for (const count of [2, 3, 5]) assert.equal(run(after, bad(turn, 'F', count)), 1, count + ' misread')
+    for (const other of ['Rw2', "Rw'", 'R', '2R']) assert.equal(run(after, frame(turnBig(state, other), 'F')), undefined, other)
+    assert.equal(run(after, frame(state, 'F')), undefined, 'not turned')
+  })
+
+  test(`${n}x${n} takes two perfect pictures, and remembers them for two seconds behind the hands`, () => {
+    const good = frame(turnBig(state, 'Rw')), poor = frame(turnBig(state, 'Rw'))
+    poor.colors = poor.colors.map((rgb, i) => i === 1 ? [0, 0, 0] : rgb)
+    const run = (picture, times) => {
+      const coach = new BigFollow({ ...screen, nextMoves: [] }, defaultPalette)
+      return times.map(at => coach.read({ at, full: [picture] }).advance).at(-1)
+    }
+    assert.equal(run(good, [0, 50]), undefined, 'too close together')
+    assert.equal(run(good, [0, 90]), 1)
+    assert.equal(run(poor, [0, 90]), undefined, 'a sticker is missing')
+    assert.equal(run(poor, [0, 900, 1800]), 1)
+    assert.equal(run(poor, [0, 1100, 2200]), undefined, 'the first one is too old')
+  })
+
+  test(`${n}x${n} asks for the side seen last, the top at the very end, and for none that was just there`, () => {
+    const blind = frame(state, 'R')
+    const asks = (sides, from = 10000) => {
+      const coach = new BigFollow(screen, defaultPalette, new Map(sides))
+      for (let at = from; at < from + 9000; at += 100) {
+        const { status, show } = coach.read({ at, full: [blind] })
+        if (status === 'show') return [show, at - from]
+      }
+    }
+    assert.deepEqual(asks([]), ['F', 2000])
+    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['B', 2000])
+    assert.deepEqual(asks([['U', 5500], ['F', 100]]), ['F', 2000])
+    assert.deepEqual(asks([['D', 9500]]), ['D', 3500])
   })
 }
 

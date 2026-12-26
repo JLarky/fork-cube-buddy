@@ -181,7 +181,7 @@ for (const n of [5, 7]) {
     await step('0')
     await show(states[1], moves[0].match(/[URFDLB]/)[0])
     await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
-    assert.match(await page.locator('.live-status').innerText(), /white center/)
+    assert.match(await page.locator('.live-status').innerText(), /^Show the side with the (?!white)\w+ center\.$/)
     await page.waitForTimeout(650)
     assert.ok(page.url().endsWith('/0'), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
