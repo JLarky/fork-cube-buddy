@@ -304,7 +304,10 @@ export class BigLearn {
     }
     // Which line, what this turn of the trick is for, or the turns of the line.
     const part = step?.part, count = center?.parts ?? n - 2
-    const line = !step || (isGrip(step) && !(center?.turn || white)) ? '' : center?.partner ? t(`Round ${part} of ${count}`, `Runde ${part} von ${count}`)
+    const line = !step || (isGrip(step) && !(center?.turn || white)) ? ''
+      : center?.through ? t(`Lines ${part}–${center.through} of ${count}`, `Linien ${part}–${center.through} von ${count}`)
+      : center?.lastRound ? t(`Rounds ${part}–${center.lastRound} of ${count}`, `Runden ${part}–${center.lastRound} von ${count}`)
+      : center?.partner ? t(`Round ${part} of ${count}`, `Runde ${part} von ${count}`)
       : t(`Line ${part} of ${count}`, `Linie ${part} von ${count}`)
     const together = (s: CenterPlan['steps'][number]) => !isCenter(s) && s.part === white?.part && s.goal !== 'grip'
     const told = trick || (slide && center) ? `<span aria-current="step">${centerWords(this.plan, index, center!)}</span>`

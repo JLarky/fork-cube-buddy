@@ -5,6 +5,7 @@ import { runnerImport } from 'vite'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { centers, lastTwo } = await load('learn/centers')
+const { centerWords, findWords } = await load('learn/center-words')
 const { randomTurns } = await load('shuffle')
 const { turnBig, inverseOf } = await load('big-moves')
 
@@ -42,6 +43,11 @@ function check(start, name, strict = false) {
     const before = states[i], after = states[i + 1]
     if (step.goal === 'find') {
       // Look before every line: all of its pieces, and nothing else.
+      assert.ok(steps[i + 1].first, at + ' stopped inside a trick')
+      if (step.lastRound) {
+        assert.ok(step.lastRound > step.part)
+        assert.match(findWords(plan, i, step).title, new RegExp(step.part + '–' + step.lastRound))
+      }
       assert.equal(moves[i], '')
       assert.equal(after, before)
       assert.ok(step.focus.length && step.focus.every(s => before[s] === step.center), at)
@@ -54,6 +60,14 @@ function check(start, name, strict = false) {
       continue
     }
     assert.equal(after, turnBig(before, ...moves[i].split(' ')), at)
+    if (!step.partner && step.goal !== 'grip' && steps[i + 1]?.center === step.center) {
+      assert.ok(steps[i + 1].part <= (step.through ?? step.part) + 1, at)
+    }
+    if (step.through) {
+      assert.ok(step.through > step.part)
+      if (step.finished) assert.ok(lines(after, step.center) >= step.through, at)
+      assert.match(centerWords(plan, i, step), /lines 1 and 2|remaining lines/i)
+    }
     if (step.goal === 'grip') {
       assert.ok(!turned, at + ' two whole-cube turns in a row')
       turned = true
@@ -103,7 +117,7 @@ function check(start, name, strict = false) {
     if (step.goal === 'turn' && step.story) assert.ok(['back', 'switch'].includes(steps[next].goal), at)
     // Lines beside the middle one are built in front, and go up as a whole.
     // (Joined tricks may do so at any of their turns.)
-    if (step.finished && !step.partner && step.part > 1 && step.focus.length === 3 && (step.goal !== 'back' || steps[i - 2]?.goal === 'over')) {
+    if (step.finished && !step.partner && step.part > 1 && step.focus.length === 3 && (step.goal !== 'back' || steps[i - 2]?.goal === 'over' && steps[i - 2].part === step.part)) {
       const start = step.goal === 'back' ? moves[i - 1][0] === 'F' ? i : i - 2 : i
       const line = { L: upright[0], R: upright[1] }[moves[start].replace(/^3/, '')[0]]
       // If it happens to be at the bottom or the back, one turn gets it from there.
@@ -135,9 +149,33 @@ const stats = list => {
 test('all six centers on 1,000 random cubes', t => {
   const random = generator(73)
   const found = {}
+  let spins = 0, changes = 0, doubles = 0, combined = 0, broken = [0, 0]
+  const side = move => move?.match(/[LR]/)?.[0]
   const add = (name, value) => (found[name] ??= []).push(value)
   for (let k = 0; k < 1000; k++) {
-    const { moves, steps, white, order, undone } = check(turnBig(solved, ...randomTurns(5, 60, random)), 'cube ' + k, true)
+    const { moves, steps, states, white, order, undone } = check(turnBig(solved, ...randomTurns(5, 60, random)), 'cube ' + k, true)
+    let previous, color, most, rotations
+    for (const [i, step] of steps.entries()) {
+      if (step.through) doubles++
+      if (step.lastRound) combined++
+      if (step.partner) continue
+      const count = state => lines(state.slice([...faces].findIndex((_, f) => state[f * 25 + 12] === step.center) * 25), step.center)
+      if (color !== step.center) [color, most, rotations] = [step.center, count(states[i]), 0]
+      const next = steps[i + 1]
+      if (!next || next.first) {
+        const made = count(states[i + 1])
+        if (made < most) broken['UD'.includes(color) ? 0 : 1]++
+        most = made
+      }
+      if ('UD'.includes(step.center)) continue
+      if (step.turn) {
+        spins++
+        assert.ok(++rotations <= 1, 'repeated whole-cube turn on cube ' + k)
+      }
+      if (!moves[i]) continue
+      if (side(previous) && side(moves[i]) && side(previous) !== side(moves[i])) changes++
+      previous = moves[i]
+    }
     // White and yellow, two sides, and then two neighbors.
     assert.deepEqual(order.slice(0, 2), ['U', 'D'])
     assert.equal(order.length, 5)
@@ -156,6 +194,9 @@ test('all six centers on 1,000 random cubes', t => {
     add('whole-cube turns after the first hold', grips)
     add('rounds for the last two', steps.at(-1).parts)
   }
+  t.diagnostic(`Later centers: ${spins} extra grips, ${changes} hand changes. ${broken} finished lines broken.`)
+  assert.ok(spins < 200 && changes < 850)
+  assert.ok(doubles && combined)
   for (const [name, list] of Object.entries(found)) t.diagnostic(`${name}: ${stats(list)}`)
   assert.ok(found['all turns'].reduce((a, b) => a + b) / 1000 < 67)
   assert.ok(Math.max(...found['all turns']) < 90)

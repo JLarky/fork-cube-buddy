@@ -64,6 +64,8 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
     const to = goes(n, move)
     if (step.pieces) left = { ...left, part: step.part, pieces: step.pieces.map(s => to[s]) }
     if (!both) {
+      // A cancelled setup turn can leave a standalone lift after a closed trick.
+      if (bare && 'center' in before) left.first = before.first
       // The layers don't go back yet.
       const turn = steps.at(-1)
       if (turn?.goal === 'turn' && 'story' in turn) turn.story = undefined
