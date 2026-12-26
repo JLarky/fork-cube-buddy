@@ -508,13 +508,46 @@ test('the first turn of the whole cube goes straight to the front that the first
   }
 })
 
-test('editing the starting cube after turns does not offer a shuffle of the old state', async () => {
-  const page = await open(`#learn/cube/UF/${three}/-/yellow/R`)
-  try {
-    await page.tap('learn-change')
+test('the starting cube of a lesson is only shuffled while it is the cube in their hands', async () => {
+  const page = await open('#learn')
+  const review = async (offered, why) => {
     await page.waitForSelector('.review')
-    assert.equal(await page.locator('[data-action="shuffle"]').count(), 0)
-    assert.equal(await page.locator('[data-action="accept"]').count(), 1)
+    assert.equal(await page.button('accept').count(), 1)
+    assert.equal(await page.locator('[data-action=shuffle]').count(), offered, why)
+  }
+  const drafts = () => page.evaluate(() => JSON.parse(sessionStorage.learn).draft)
+  try {
+    await scan(page, three)
+    await page.evaluate(() => (window.cube = undefined))
+    await page.tap('accept')
+    await page.waitForSelector('.dock')
+    if (await page.locator('.live-panel').count()) await page.tap('learn-live')
+    const lesson = await page.hash()
+    await page.tap('learn-change')
+    await review(1, 'no turn yet')
+    assert.equal(await drafts(), undefined, 'only looked at')
+    await page.goto(url + lesson)
+    // On to the first turn, and make it.
+    for (let i = 0; !await page.button('edge-did').count(); i++) {
+      assert.ok(i < 8, 'a turn comes soon')
+      await page.locator('.dock .primary').click()
+    }
+    await page.tap('edge-did')
+    const turned = await page.hash()
+    await page.tap('learn-change')
+    await review(0, 'the cube has been turned')
+    assert.equal(await drafts(), undefined, 'only looked at')
+    await page.reload()
+    await review(0, 'after a reload')
+    // A new scan that is given up leads back to the same review.
+    await page.tap('scan')
+    await page.waitForSelector('[data-action=take]')
+    await page.tap('cancel')
+    await review(0, 'after a scan that was given up')
+    // A scan shows the cube as it is now.
+    await scan(page, three)
+    await review(1, 'just scanned')
+    assert.notEqual(turned, lesson)
   } finally {
     await page.close()
   }

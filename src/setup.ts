@@ -45,7 +45,7 @@ export type Draft = Painting & {
   retaking: boolean
   lowConfidence: boolean
   tracker?: Tracked
-  noShuffle?: boolean // this draft edits an earlier lesson state
+  ofCube?: boolean // Learn v2: the cube of the lesson, as it was at the start
   camera?: boolean // was it scanned with the camera? Unknown for a cube we already had
 }
 
@@ -86,7 +86,7 @@ export class Setup {
     private preferFast = false,
     private pll?: string,
     private use?: string, // what to do with the cube, instead of solving it
-    private noShuffle = false, // the reviewed cube is not necessarily the one in hand
+    private noShuffle = false, // the cube in their hands has been turned since
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
     if (source === 'manual') this.live = { on: false }
@@ -124,7 +124,7 @@ export class Setup {
     const scanning = mode === 'scan' && !retaking
     return {
       ...{ source, mode, face, state, paint, editing, history, beforeRandom },
-      ...{ samples, centers, lowConfidence, retaking, noShuffle: this.noShuffle },
+      ...{ samples, centers, lowConfidence, retaking },
       tracker: scanning ? this.tracker.save() : undefined,
       camera: this.live?.on ?? (this.photos ? false : undefined),
     }
