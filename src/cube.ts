@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { outerRow, parse, sizeOf } from './big-moves'
+import { liveBudget } from './learn/live-budget'
 import { COLORS } from './palette'
 
 // A teacher points at more than one thing at a time. Pieces are named by
@@ -1056,6 +1057,14 @@ export class Cube {
     if (this.canvas.isConnected && !this.frame) this.frame = requestAnimationFrame(this.draw)
   }
 
+  // Throttle only animation continuations. A new screen, drag or resize
+  // still draws immediately, and a resting cube schedules no frames.
+  private animate() {
+    const interval = this.size.n > 3 ? liveBudget.drawInterval : 0
+    if (interval && !this.frame) this.wake = window.setTimeout(this.request, interval)
+    else this.request()
+  }
+
   private draw = (now: number) => {
     this.frame = 0
     if (!this.picker && !this.drag && (this.pitch || this.yaw)) {
@@ -1086,12 +1095,12 @@ export class Cube {
         this.aimWhole({ axis, quarters })
         next = Math.max(at, begin)
       })
-      if (next === at) this.request()
+      if (next === at) this.animate()
       else if (!this.frame) this.wake = window.setTimeout(this.request, next - at)
     } else if (this.regrip) {
       const fraction = T.MathUtils.smoothstep(now - this.start, 0, 550)
       grip = this.regrip.clone().slerp(this.orientation, fraction)
-      if (fraction < 1) this.request()
+      if (fraction < 1) this.animate()
       else this.regrip = undefined
     }
     this.orient(this.pitch, this.yaw, grip)
@@ -1114,7 +1123,9 @@ export class Cube {
       const fraction = this.twice ? (part(0, 0.42) + part(0.58, 1)) / 2 : part(0, 1)
       rotation.makeRotationAxis(this.turn.axis, this.turn.angle * fraction)
       progress = fraction
-      if (t >= delay && t < duration + delay) this.request()
+      if (this.size.n > 3 && this.twice && t >= delay + duration * .42 && t < delay + duration * .58 && !this.frame)
+        this.wake = window.setTimeout(this.request, delay + duration * .58 - t)
+      else if (t >= delay && t < duration + delay) this.animate()
       else if (delay && !this.frame)
         this.wake = window.setTimeout(this.request, (t < 900 ? 900 : duration + 1800) - t)
     }

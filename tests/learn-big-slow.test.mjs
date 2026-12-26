@@ -85,3 +85,18 @@ test('Live retries only small cubes and returns to full after one miss', () => {
   miss(.19)
   assert.deepEqual(zoom.look, {})
 })
+
+test('a slow side reader takes priority until the camera recovers', async () => {
+  const { liveBudget } = await load('learn/live-budget')
+  assert.equal(liveBudget.drawInterval, 0)
+  liveBudget.sample(0, 400)
+  assert.equal(liveBudget.trackerInterval(false), Infinity)
+  assert.equal(liveBudget.trackerInterval(true), 250)
+  assert.equal(liveBudget.searchTime, 1)
+  assert.equal(liveBudget.drawInterval, 100)
+  for (let at = 400; at < 2000; at += 100) liveBudget.sample(at, 30)
+  assert.ok(liveBudget.trackerInterval(false) < Infinity)
+  assert.equal(liveBudget.searchTime, 5)
+  liveBudget.reset()
+  assert.equal(liveBudget.drawInterval, 0)
+})

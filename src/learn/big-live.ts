@@ -5,6 +5,7 @@ import type { RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
 import { colorName, mirrorTool, t, tool } from '../ui'
+import { liveBudget } from './live-budget'
 import { Hands } from './hands'
 import { BigFollow, Viewpoint, type BigFrame, type BigScreen, type Read } from './big-follow'
 import { centerOf, holdOf } from './big-visibility'
@@ -30,7 +31,6 @@ export class BigLive {
   shown?: BigScreen
   private frames: Entry[] = []
   private timings: (ScanTiming & { trackerHz: number })[] = []
-  private age = 0
   private viewpoint = new Viewpoint()
   private sides = new Map<string, number>()
   private id = 0
@@ -67,8 +67,7 @@ export class BigLive {
       const oldest = Math.min(sample.at - 180000, this.recording?.began ?? Infinity)
       while (this.timings[0].at < oldest) this.timings.shift()
       if (sample.dropped) return
-      this.age = this.age ? .75 * this.age + .25 * sample.age : sample.age
-      if (this.hands) this.hands.slow = this.age > 150
+      liveBudget.sample(sample.at, sample.age)
     }
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
     this.check = new CameraCheck(this.panel, n)
@@ -83,6 +82,7 @@ export class BigLive {
   private visibility = () => {
     if (document.hidden) {
       this.recording?.stop()
+      liveBudget.reset()
       this.hands?.reset()
       this.coach?.interrupt()
       this.camera.dispose()
@@ -195,7 +195,7 @@ export class BigLive {
 
   // Between pictures, a little at a time, so that the page stays quick.
   private think = () => {
-    this.thinking = this.coach?.think(5) ? setTimeout(this.think, 1) : undefined
+    this.thinking = this.coach?.think(liveBudget.searchTime) ? setTimeout(this.think, liveBudget.searchRest) : undefined
   }
 
   private observe(frame: BigFrame) {
@@ -224,7 +224,7 @@ export class BigLive {
       this.advance(decision.advance)
     } else {
       this.message(decision)
-      this.thinking ??= setTimeout(this.think, 1)
+      this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
       if (this.fix?.kind !== kind) this.changed()
     }
   }
@@ -256,6 +256,7 @@ export class BigLive {
 
   flip() {
     this.recording?.stop()
+    liveBudget.reset()
     this.hands?.reset()
     this.viewpoint.pose = undefined
     this.failed = false
@@ -264,6 +265,7 @@ export class BigLive {
   }
 
   dispose() {
+    liveBudget.reset()
     clearTimeout(this.thinking)
     document.removeEventListener('visibilitychange', this.visibility)
     this.recording?.stop()
