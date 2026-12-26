@@ -364,10 +364,11 @@ export class Combined {
       let e = this.sample(frame, pose)
       // Sides of one color have no edges inside to line up with: a grid can be
       // better as it is, and all there is to see is where the sides end.
-      const plain = [first, e].every(({ labels }) => new Set(labels.filter((k) => k !== undefined)).size < 4)
+      const plain = e.centers.filter((k) => k !== undefined).length === 3 &&
+        [first, e].every(({ labels, centers }) => labels.every((k, i) => k === undefined || k === centers[Math.floor(i / frame.n ** 2)]))
       if (plain && first.score > e.score) [pose, e] = [seed, first]
       if (e.score <= top) continue
-      const least = plain && e.score > 0.7 && e.centers.filter((k) => k !== undefined).length === 3 ? 1.3 : 2
+      const least = plain && e.score > 0.7 ? 1.3 : 2
       const [x, y] = project(pose, new Vector3(), frame.camera)
       const r = -frame.camera.focal / pose.t.z
       if (

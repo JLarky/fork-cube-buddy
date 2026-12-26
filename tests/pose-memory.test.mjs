@@ -61,3 +61,10 @@ test('after turns nobody saw, the tracker finds the cube again and keeps it', ()
   assert(!dim)
   assert(new Quaternion().fromArray(q).angleTo(pose.q) < 0.1)
 })
+
+test('the tracker finds a solved cube, whose sides have no edges inside', () => {
+  const tracker = new Pipeline(engine, ['Combined']), picture = draw(solved)
+  const rows = Array.from({ length: 20 }, (_, i) => tracker.run(picture, 3, 33 * (i + 1), defaultPalette, undefined, undefined, solved)[0])
+  assert(rows.slice(5).every((r) => r.q && !r.dim))
+  assert(new Quaternion().fromArray(rows.at(-1).q).angleTo(pose.q) < 0.1)
+})
