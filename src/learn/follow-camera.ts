@@ -17,6 +17,7 @@ export type Screen = {
   wideTurn?: boolean
   wideGrip?: boolean // temporary grip between f and f'
   rescan?: boolean
+  idle?: boolean // only keep the picture
   anchor?: boolean // require a baseline for recovery after a jump or manual turn
 }
 export type Frame = { at: number; full?: Detection[]; detail?: Detection[]; pose?: string }

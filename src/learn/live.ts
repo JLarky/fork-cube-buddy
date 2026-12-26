@@ -216,6 +216,23 @@ export class LearnLive {
     while (this.log.length && this.log[0].at < oldest) this.log.shift()
   }
 
+  // The buttons of the panel and Re-scan.
+  action(name: string) {
+    if (name === 'learn-log') this.save()
+    else if (name === 'learn-record') this.record()
+    else if (name === 'learn-flip') {
+      this.flip()
+      this.redraw()
+    } else if (name === 'learn-rescan' || name === 'learn-cancel-scan') {
+      const { scanning } = this
+      if (name === 'learn-cancel-scan' && !scanning) return true
+      this.leaving('button or key')
+      this.rescan = name === 'learn-rescan' && !scanning
+      this.redraw()
+    } else return false
+    return true
+  }
+
   save() {
     this.trim(performance.now())
     const data = JSON.stringify({ palette: this.palette, frames: this.log })

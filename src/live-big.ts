@@ -1,79 +1,55 @@
-import type { plan } from './lessons'
+import type { RGB } from './engine'
 import { BigLive } from './learn/big-live'
 import type { BigScreen } from './learn/big-follow'
-import { bigSize, type Big } from './size'
+import type { Decision, Screen } from './learn/follow-camera'
+import type { Eyes } from './live-turns'
+import type { Big } from './size'
 
-type Session = ReturnType<typeof plan>
-
-// Live for the turns of a 5x5 or 7x7, with the matcher of the center lesson.
-export class LiveBig {
-  readonly observed = undefined
-  readonly phase = undefined
-  private live?: BigLive
+// The big cubes' reader, sides only, in the words of the 3x3 one.
+export class BigEyes implements Eyes {
+  readonly rescan = false // that is another page
+  private live: BigLive
+  private address?: string
   private screen?: BigScreen
-  private palette: Session['progress']['palette']
-  private index = -1
-  private rewound = false
 
-  constructor(private render: () => void, private advance: (count: number) => void) {}
-
-  get fix() {
-    return this.screen && this.live?.shown === this.screen ? this.live.fix : undefined
+  constructor(n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
+    this.live = new BigLive(n, palette, (count) => {
+      const { move, nextMoves = [] } = this.screen!
+      see(move ? { status: 'got', moves: [move, ...nextMoves].slice(0, count) } : { status: 'got', confirm: true })
+    }, 'turns', () => {
+      const { fix } = this.live
+      if (fix && fix.kind !== 'back') see({ status: 'got', moves: [fix.made] })
+      else redraw()
+    })
   }
 
-  hold({ progress: { index, palette }, timeline }: Session) {
-    const state = timeline[index]
-    if (this.screen?.phase === 'grasp' && this.screen.state === state) return
-    this.palette = palette
-    this.screen = { phase: 'grasp', state, hold: 'UF' }
+  // Twice the same turn at once is a half turn, which the reader knows anyway.
+  private after({ move, nextMoves: [next] = [] }: Screen) {
+    const layers = (move?: string) => move?.replace(/['2]$/, '')
+    return next && layers(next) !== layers(move) ? [next] : undefined
   }
 
-  prepare({ progress: { index, palette }, timeline, turns }: Session) {
-    if (this.screen?.phase === 'turn' && index === this.index) return
-    // Going back must not count a turn that is still in view.
-    if (this.index >= 0 && index !== this.index) this.rewound = index < this.index
-    this.index = index
-    this.palette = palette
-    const following = turns[index + 1]
-    this.screen = {
-      phase: 'turn', state: timeline[index], hold: 'UF', move: turns[index].move, rewound: this.rewound,
-      // Don't skip the screen between two stages.
-      nextMoves: following?.stage === turns[index].stage ? [following.move] : undefined,
-    }
-  }
-
-  // Keep the picture, without looking for a turn.
-  watch() {
-    this.screen = undefined
-  }
-
-  reset() {
-    this.watch()
-    this.index = -1
-    this.rewound = true
-  }
-
-  show(container: HTMLElement) {
-    this.live ??= new BigLive(bigSize() as Big, this.palette, this.advance, 'turns', this.render)
-    this.live.show(container, this.screen, `turn ${this.index + 1}`)
+  leaving() {}
+  confirm() {}
+  show(container: Element, screen: Screen, address: string) {
+    // A screen drawn again goes on with what it has seen.
+    if (address !== this.address || screen.state !== this.screen?.state)
+      this.screen = screen.idle ? undefined : { ...screen, nextMoves: this.after(screen) }
+    this.address = address
+    this.live.show(container, this.screen, address)
   }
 
   action(name: string) {
-    if (name === 'learn-log') this.live?.save()
-    else if (name === 'learn-record') this.live?.record()
-    else if (name === 'learn-undone') this.live?.undone()
-    else if (name === 'learn-flip') this.live?.flip()
+    if (name === 'learn-log') this.live.save()
+    else if (name === 'learn-record') this.live.record()
+    else if (name === 'learn-flip') this.live.flip()
     else return false
     return true
   }
-
   flip() {
-    this.live?.flip()
+    this.live.flip()
   }
-
-  stop() {
-    this.live?.dispose()
-    this.live = undefined
-    this.watch()
+  dispose() {
+    this.live.dispose()
   }
 }

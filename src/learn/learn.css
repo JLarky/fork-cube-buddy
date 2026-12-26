@@ -221,3 +221,6 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 
 /* The shuffle of a cube from this lesson has one place in the row of steps. */
 .shuffle .lesson-steps span { display:flex; align-items:center; gap:6px; min-height:38px; padding:0 12px; color:var(--muted); font-size:15px; font-weight:800; font-variant-numeric:tabular-nums }
+.shuffle h2 .turn-letters { font-size:.7em; color:#ffd931; white-space:nowrap }
+/* There is less above the cube than in a lesson: keep the picture below it. */
+@media (min-width:901px) { .shuffle .big-cubes.big-cubes .live-panel.big { height:36svh } }
