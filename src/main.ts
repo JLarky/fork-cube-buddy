@@ -34,6 +34,7 @@ import {
   branch,
   canPick,
   explain,
+  gripInstruction,
   instruction,
   isBig,
   inverse,
@@ -66,14 +67,15 @@ import { randomCube, Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
 import { BigSetup, type BigCheck } from './big'
 import { recordButton } from './record-big'
-import { limits3, shuffleBig } from './shuffle'
+import { byCenters } from './shuffle-hold'
+import { easyTurns, layersOnly, limits3, shuffleBig } from './shuffle'
 import { sizeOf, turnBig } from './big-moves'
 import { didIt, ready, restCanvases, restViews, turnedBack, turnLetters } from './turn-view'
 import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
 import { keepLive, liveChoice, liveOn, loadLive, setLive, useChoice } from './live-choice'
-import { applyTurns, correction, stepBack, TurnsLive } from './live-turns'
+import { applyTurns, correction, currentHold, stepBack, TurnsLive } from './live-turns'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
@@ -465,31 +467,29 @@ function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
   }
   render()
 }
-// A scramble is as good in any hold. Without a known one take the hold of the
-// lesson that follows, and otherwise a scramble whose lesson goes on in ours.
-function mixToLearn(start: string, n: Big, hold?: string) {
-  const end = performance.now() + 500
-  for (;;) {
-    const mix = shuffleBig(start, n), first = centers(mix.target, n).hold
-    if (!hold || hold === first || performance.now() > end) return { ...mix, hold: hold ?? first, ask: !hold }
-  }
-}
 // From this cube to a well-mixed one.
 function startShuffle(cube: Progress, from: Kind = {}) {
   const n = bigSize()
-  if (n && from.learn !== undefined)
-    return start({ ...cube, route: { ...from, ...mixToLearn(cube.start, n, from.hold), shuffle: true } })
-  if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n), ...from, shuffle: true } })
-  // Now and then a random cube has a short solution. Pick another one then,
-  // with a turn to spare: the search may do better next time.
-  const target = randomCube(engine)
+  const learning = from.learn !== undefined
+  const hold = from.hold ?? (learning && !n ? 'DF' : 'UF')
+  const kind = { ...from, hold, ask: learning && !from.hold, shuffle: true }
+  if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n, Math.random, hold), ...kind } })
+  const moves = learning ? byCenters(3, hold, easyTurns(3, 24, hold)) : undefined
+  const target = moves ? engine.apply(cube.start, layersOnly(moves).join(' ')) : randomCube(engine)
   searching = {
     shuffle: true,
     leave: leaveShuffle(cube, from),
     retry: () => startShuffle(cube, from),
     cancel: search(target, solved, (route) => {
+      if (moves && !route) {
+        searching!.failed = true
+        return render()
+      }
       if (route && route.moves.split(' ').length <= limits3.well) startShuffle(cube, from)
-      else startFast(cube, target, { ...from, shuffle: true })
+      else if (moves) {
+        searching = undefined
+        start({ ...cube, route: { ...kind, moves: moves.join(' '), target } })
+      } else startFast(cube, target, { ...from, shuffle: true })
     }),
   }
   render()
@@ -502,7 +502,8 @@ function shuffleLearned(start: string, palette: Progress['palette'], learn: stri
   startShuffle({ start, practice: false, index: 0, palette }, { learn, hold })
 }
 const fromLearn = (): Kind | undefined => {
-  const { learn, hold } = session?.progress.route ?? {}
+  const learn = session?.progress.route?.learn
+  const hold = session && currentHold(session)
   return learn === undefined ? undefined : { learn: '', hold }
 }
 // The way back to where Learn v2 started the shuffle.
@@ -711,7 +712,7 @@ function setupCallbacks(mode: string): SetupCallbacks {
           index: 0,
           palette,
         }
-        if (action === 'shuffle') return startShuffle(progress)
+        if (action === 'shuffle') return startShuffle(progress, fromLearn())
         if (action === 'patterns') return showPatterns(progress)
         const route = mode === 'check' ? session?.progress.route : undefined
         if (action === 'fast' || route) startFast(progress, route?.target, { pattern: route?.pattern, shuffle: route?.shuffle, learn: route?.learn, hold: route?.hold })
@@ -937,9 +938,10 @@ function render() {
   const big = isBig(state)
   if (learnShuffle() && (view === 'hold' || view === 'turn')) {
     const shown = mountShuffle(session!, view === 'turn', live instanceof TurnsLive ? live : undefined, show)
-    if (!document.hidden) speak(view === 'turn' ? [shown] : [])
+    if (!document.hidden) speak(view === 'turn' && shown ? [shown] : [])
     return
   }
+  let carry: string | undefined
   let display = state
   const pattern = findPattern(route?.pattern)?.id
   const pllLabel = pllSetup && `${pllSetup.title} · ${pllSetup.id}`
@@ -958,7 +960,7 @@ function render() {
   const trick = turns[index]?.trick
   // The grip is part of the current plan, not an explanation preference.
   const entry = view === 'hold' && guide && canPick(turns, index) && explanation === 'teacher'
-  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? route?.hold ?? 'UF')
+  const hold = view === 'done' && pllSetup ? pllSetup.hold : (trick?.hold ?? currentHold(session!))
   const offer =
     guide &&
     !entry &&
@@ -1235,7 +1237,9 @@ function render() {
     const turn = turns[index] ?? turns.at(-1)!
     const stage = pllLabel ?? stageName(turn.stage, turn.goal)
     const fix = detail === 'play' ? correction(session!) : undefined
-    const title = turnWords(instruction((fix?.move ?? turn.local) as Move | LayerMove))
+    const targetHold = !fix && turn.targetHold
+    const letter = fix ? local(hold, fix.move) as Move : turn.local
+    const title = targetHold ? gripInstruction(targetHold) : turnWords(instruction(letter))
     const why = route || trick ? undefined : explain(turn, state, timeline[index + 1])
     // Count just this stage, so the child sees a reachable goal rather
     // than a hundred turns still to go.
@@ -1291,7 +1295,8 @@ function render() {
         <strong>${t('Just look. Don’t turn yet!', 'Nur schauen. Noch nicht drehen!')}</strong>`
       words = ['coachGoal', cue]
     } else {
-      move = after ? undefined : turn.move
+      move = after || targetHold ? undefined : turn.move
+      if (targetHold && !after) carry = hold
       if (after) display = timeline[index + 1]
       if (fix) {
         display = fix.state!
@@ -1314,7 +1319,7 @@ function render() {
       content = `${goal}
         <div class="progress"><i style="width:${(100 * number) / stageTurns.length}%"></i></div>
         <small>${t('Turn', 'Drehung')} ${number} ${t('of', 'von')} ${stageTurns.length}</small>
-        ${big ? turnLetters(fix?.move ?? turn.move) : activeTrick(turn)}<h2>${title}</h2>
+        ${big ? turnLetters(letter) : activeTrick(turn)}<h2>${title}</h2>
         ${fix ? `<p class="fix">${fix.text}</p>` : ''}
         ${beat || detail !== 'play' ? `<aside class="reason">${trick}<p class="note">${note}</p></aside>` : ''}
         <div class="row explain">
@@ -1322,7 +1327,7 @@ function render() {
           ${beat ? goalLink : ''}
           ${after ? (route ? btn('play', t('Replay', 'Nochmal'), 'RotateCcw', 'link') : '') : resultLink}
         </div>`
-      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : [(fix?.move as LayerMove | undefined) ?? turn.local]
+      words = after ? ['result'] : thinking && why ? [why.cue] : cue ? [cue, turn.move] : targetHold ? [] : [letter]
       if (detail === 'play' && newStage && !pattern && !drill && !pllSetup && !shuffling)
         words.unshift(route ? 'fast' : stages[turn.stage])
     }
@@ -1370,7 +1375,7 @@ function render() {
     action,
   )
   show(display, {
-    move, piece, orientation: hold, glide: guide && view === 'hold',
+    move, piece, carry, orientation: shuffling && view === 'turn' && (carry || detail === 'result') ? turns[index + 1]?.hold ?? session!.endHold : hold, glide: guide && view === 'hold',
     heads: big || (shuffling && state.length === 54),
     after: ahead ? { state: ahead, ...restCanvases() } : undefined,
   })
@@ -1723,7 +1728,7 @@ document.addEventListener('click', (e) => {
   if (action === 'leave-shuffle') return leaveShuffle(session.progress, session.progress.route!)?.()
   if (action === 'record-shuffled') {
     const { timeline, progress } = session
-    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(progress.route!.moves)
+    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(session.turns.map(t => t.local).join(' '))
     return render()
   }
   if (action === 'learn-mixed') {
@@ -1731,11 +1736,9 @@ document.addEventListener('click', (e) => {
     const n = bigSize()
     if (n) {
       const lesson = centers(start, n)
-      // They hold it like that already.
-      const held = session.progress.route?.learn !== undefined && session.progress.route.hold === lesson.hold
-      return openLesson(new BigLearn(lesson, render, lessonExits(n, true), palette, held ? 0 : -1))
+      return openLesson(new BigLearn(lesson, render, lessonExits(n, true), palette).fromHold(currentHold(session)))
     }
-    return openAnchor(`learn/${learnCube(engine, start, palette, undefined, session.progress.route?.hold)}`)
+    return openAnchor(`learn/${learnCube(engine, start, palette, undefined, currentHold(session))}`)
   }
   // A big cube's search has a screen of its own.
   if (action === 'fast' && bigSize()) return reviewCube(fromHere()).action('big-solve')

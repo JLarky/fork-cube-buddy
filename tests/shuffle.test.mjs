@@ -2,16 +2,20 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
-import { striped } from './cube-view.mjs'
+import { camera, see, striped } from './cube-view.mjs'
 
 // Mixing a cube: the turns, where they lead, and what they are called.
 globalThis.localStorage = { language: 'en' }
 globalThis.document = { createElementNS: () => ({ setAttribute() {}, append() {}, appendChild() {} }) }
 const load = async (file) => (await runnerImport(file, { configFile: false })).module
-const { shuffleBig, randomTurns, grade3, limits3 } = await load('./src/shuffle.ts')
+const { easyTurns, shuffleBig, layersOnly, randomTurns, grade3, limits3 } = await load('./src/shuffle.ts')
 const { gradeBig, shortfall } = await load('./src/big-grade.ts')
-const { traceBig } = await load('./src/big-moves.ts')
+const { traceBig, turnBig } = await load('./src/big-moves.ts')
 const { phrase } = await load('./src/lines.ts')
+const { afterHold, fixed, rotated, rotation, rotations } = await load('./src/shuffle-hold.ts')
+const { byCenter, local } = await load('./src/learn/method.ts')
+const { inHold } = await load('./src/learn/in-hold.ts')
+
 const faces = 'URFDLB'
 
 let seed = 7
@@ -26,9 +30,9 @@ for (const [n, count] of [[5, 30], [7, 50]])
     for (const start of [solved, traceBig(solved, ['R', 'Uw']).at(-1), fixture])
       for (let i = 0; i < 5; i++) {
         const { moves, target } = shuffleBig(start, n, random)
-        const turns = moves.split(' ')
+        const turns = layersOnly(moves.split(' '))
         assert.equal(turns.length, count)
-        assert.equal(traceBig(start, turns).at(-1), target)
+        assert.equal(traceBig(start, turns.map(m => fixed(n, m))).at(-1), target)
         assert.equal(gradeBig(target, n).grade, 'well')
       }
   })
@@ -76,3 +80,91 @@ test('three-layer turns say so', () => {
       assert.match(de, /drei (Reihen|Ebenen)/)
     }
 })
+
+test('whole turns agree with the physical cube from every hold', () => {
+  const state = [...faces].map(f => f.repeat(9)).join('')
+  for (const up of faces) for (const front of faces) {
+    if (axis(up) === axis(front)) continue
+    const hold = up + front
+    for (const move of rotations)
+      assert.equal(inHold(state, rotated(hold, move)), turnBig(inHold(state, hold), move))
+  }
+})
+
+for (const [n, count, grips] of [[3, 24, 2], [5, 30, 0], [7, 50, 0]])
+  test(`${n}x${n} turns fit the hands in every block and regrips stay evenly spaced`, () => {
+    const seen = new Set()
+    for (let i = 0; i < 40; i++) {
+      let hold = 'RB', last = '', length = 0
+      const blocks = []
+      for (const move of easyTurns(n, count, hold, random)) {
+        if (rotation(move)) {
+          hold = rotated(hold, move)
+          blocks.push(length)
+          length = 0
+          continue
+        }
+        const shown = move.replace(/['2]$/, '')
+        seen.add(shown)
+        const canonical = byCenter(hold, move)
+        assert.notEqual(axis(canonical), last)
+        last = axis(canonical)
+        hold = afterHold(n, hold, move)
+        length++
+      }
+      blocks.push(length)
+      assert.equal(blocks.length, grips + 1)
+      assert.ok(blocks.every(k => k > 0 && Math.abs(k - count / blocks.length) < 1))
+      if (n === 3) assert.equal(hold[0], 'D')
+    }
+    assert.deepEqual(seen, new Set(['U', 'R', 'F', 'L', ...(n > 3 ? ['Uw', 'Rw', 'Lw', '3Uw', '3Rw', '4Uw', '4Rw'] : []), ...(n === 7 ? ['5Uw', '5Rw', '6Uw', '6Rw'] : [])]))
+  })
+
+test('planning from solved fits the phone budget on average', () => {
+  for (const n of [5, 7]) {
+    const solved = [...faces].map(f => f.repeat(n * n)).join('')
+    const start = performance.now()
+    for (let i = 0; i < 10; i++) shuffleBig(solved, n, random)
+    assert.ok((performance.now() - start) / 10 < 200)
+  }
+})
+
+const { BigFollow } = await load('./src/learn/big-follow.ts')
+const { defaultPalette } = await load('./src/palette.ts')
+const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+for (const n of [5, 7]) {
+  test(`Live distinguishes neighboring widths and names both slips on ${n}x${n}`, async () => {
+    const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+    const cam = camera({ U: 1, F: 2 }, Math.PI)
+    for (const side of 'UR') for (let k = 2; k < n; k++) {
+      const wide = w => (w > 2 ? w : '') + side + (w > 1 ? 'w' : '')
+      const move = wide(k)
+      for (const width of [k - 1, k, k + 1].filter(w => w < n)) {
+        const coach = new BigFollow({ state, hold: 'UF', move, phase: 'turn' })
+        const after = turnBig(state, wide(width))
+        const full = ['F', 'U'].map(f => see(cam, after, f, paints, { outer: n === 7 ? 1.5 : 1 }))
+        let decision
+        for (let at = 0; at <= 1200; at += 100) {
+          decision = coach.read({ at, full })
+          if (decision.advance || decision.slip) break
+        }
+        if (width === k) assert.equal(decision.advance, 1, move)
+        else assert.deepEqual(decision.slip, { move: wide(width), kind: width < k ? 'fewer' : 'more' }, move + ' vs ' + wide(width))
+      }
+    }
+  })
+
+  test(`each ${n}x${n} step agrees with physically moving the cube, including centers`, async () => {
+    const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+    let hold = 'RB', state = start, held = inHold(start, hold)
+    const { moves, target } = shuffleBig(start, n, random, hold)
+    for (const move of moves.split(' ')) {
+      const shown = local(hold, move)
+      held = turnBig(held, shown)
+      state = turnBig(state, fixed(n, move))
+      hold = afterHold(n, hold, shown)
+      assert.equal(inHold(state, hold), held, shown)
+    }
+    assert.equal(state, target)
+  })
+}

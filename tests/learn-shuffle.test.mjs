@@ -41,6 +41,9 @@ for (const n of sizes)
     page.on('pageerror', (e) => errors.push(e))
     const start = [...faces].map((f) => f.repeat(n * n)).join('')
     const moves = shuffles[n].split(' '), states = traceBig(start, moves)
+    moves.splice(6, 0, 'y2')
+    const wide = n === 5 ? '4Rw' : '6Rw'
+    if (n > 3) moves.splice(7, 1, wide, 'D')
     await page.addInitScript(({ progress, n }) => {
       localStorage.size = String(n)
       localStorage.progress ??= JSON.stringify(progress)
@@ -51,7 +54,7 @@ for (const n of sizes)
       setInterval(() => window.picture && pen.putImageData(window.picture, 0, 0), 45)
       navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
       navigator.mediaDevices.enumerateDevices = async () => []
-    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: states.at(-1), shuffle: true, learn: '', hold, ask: true } } })
+    }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: n === 3 ? states.at(-1) : turnBig(states[6], 'L', 'D'), shuffle: true, learn: '', hold, ask: true } } })
     const show = (state, held = hold) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
     }, (n === 3 ? pose(state, held) : flat(inHold(state, held), n)).toString('base64'))
@@ -129,10 +132,69 @@ for (const n of sizes)
     await show(states[6])
     await at(7)
     await settle()
+    assert.match(await page.locator('.shuffle h2').innerText(), /whole cube/)
+    await show(states[6], 'UF')
+    await at(8)
+    await settle()
+    if (n > 3) {
+      await show(turnBig(states[6], (n - 2) + 'Rw'), 'UF')
+      await says('one layer too few')
+      await settle()
+      await show(states[6], 'UF')
+      await at(8)
+      await settle()
+      await show(turnBig(states[6], 'L'), 'FD')
+      await at(9)
+      assert.equal(await page.locator('.turn-letters').innerText(), 'F')
+      await settle()
+    }
     // The last turn with a key, once it no longer counts as meant for this one.
     await settle()
     await page.keyboard.press('Space')
     await page.waitForFunction(() => /Well mixed!|Shuffled!/.test(document.querySelector('main h2')?.textContent))
+    assert.deepEqual(errors, [])
+    await page.close()
+  })
+
+for (const n of sizes)
+  test(`Space alone completes a generated Learn shuffle on ${n}x${n}`, async () => {
+    const page = await browser.newPage({ locale: 'en-US' })
+    page.setDefaultTimeout(12000)
+    const errors = []
+    page.on('pageerror', e => errors.push(e))
+    const start = [...faces].map(f => f.repeat(n * n)).join('')
+    await page.addInitScript(({ progress, n }) => {
+      localStorage.size = String(n)
+      localStorage.progress ??= JSON.stringify(progress)
+    }, { n, progress: { start, practice: false, index: 0, route: { moves: 'R', target: turnBig(start, 'R'), shuffle: true, learn: '', hold } } })
+    await page.goto(url + (n === 3 ? '#solve' : `#${n}x${n}/solve`))
+    await page.waitForSelector('.shuffle')
+    await page.keyboard.press('Space')
+    await page.locator('[data-action=shuffle]').click()
+    await page.waitForSelector('.shuffle')
+    const route = await page.evaluate(() => JSON.parse(localStorage.progress).route)
+    assert.equal(route.hold, hold)
+    if (n === 3) {
+      const length = await page.evaluate(async target => {
+        const { solved } = await import('/src/engine.ts')
+        const { search } = await import('/src/search.ts')
+        const result = await new Promise(done => search(target, solved, done))
+        return result.moves.split(' ').length
+      }, route.target)
+      assert.ok(length >= 16)
+    }
+    const moves = route.moves.split(' ')
+    let grips = 0
+    for (const [index, move] of moves.entries()) {
+      assert.match(await page.locator('.lesson-steps').innerText(), new RegExp(`turn ${index + 1} of ${moves.length}`))
+      if (/^[xyz]/.test(move)) {
+        grips++
+        assert.match(await page.locator('.shuffle h2').innerText(), /whole cube/)
+      }
+      await page.keyboard.press('Space')
+    }
+    assert.equal(grips, n === 3 ? 2 : 0)
+    await page.waitForSelector('[data-action=learn-mixed]')
     assert.deepEqual(errors, [])
     await page.close()
   })

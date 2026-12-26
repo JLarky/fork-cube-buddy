@@ -1,9 +1,10 @@
+import { afterHold, byCenters } from './shuffle-hold'
 import type { RGB } from './engine'
 import { BigLive } from './learn/big-live'
 import type { BigScreen } from './learn/big-follow'
 import type { Decision, Screen } from './learn/follow-camera'
 import { inHold } from './learn/in-hold'
-import { byCenter, local } from './learn/method'
+import { local } from './learn/method'
 import type { Eyes } from './live-turns'
 import type { Big } from './size'
 
@@ -16,7 +17,7 @@ export class BigEyes implements Eyes {
   private hold = 'UF'
   private screen?: BigScreen
 
-  constructor(n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
+  constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
     this.live = new BigLive(n, palette, (count) => {
       const { move, nextMoves = [] } = this.screen!
       if (move) see({ status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) })
@@ -29,7 +30,7 @@ export class BigEyes implements Eyes {
   }
 
   private seen(moves: string[]) {
-    return moves.map((move) => byCenter(this.hold, move))
+    return byCenters(this.n, this.hold, moves)
   }
   // Twice the same turn at once is a half turn, which the reader knows anyway.
   private after({ move, nextMoves: [next] = [] }: Screen) {
@@ -41,12 +42,15 @@ export class BigEyes implements Eyes {
   confirm() {}
   show(container: Element, screen: Screen, address: string) {
     // A screen drawn again goes on with what it has seen.
-    const state = inHold(screen.state, screen.hold)
+    const hold = screen.target ?? screen.hold
+    const state = inHold(screen.state, hold)
+    const before = hold !== screen.hold ? inHold(screen.state, screen.hold) : undefined
     if (address !== this.address || state !== this.screen?.state) {
-      this.hold = screen.hold
-      const turned = (move: string) => local(screen.hold, move)
+      this.hold = hold
+      const move = screen.move && local(hold, screen.move)
+      const nextHold = move ? afterHold(this.n, hold, move) : hold
       this.screen = screen.idle ? undefined :
-        { ...screen, state, hold: 'UF', move: screen.move && turned(screen.move), nextMoves: this.after(screen)?.map(turned) }
+        { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)) }
     }
     this.address = address
     this.live.show(container, this.screen, address)
