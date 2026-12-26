@@ -42,3 +42,46 @@ export function candidates(n: Big, state: string): Candidate[] {
   }
   return [...unique.values()]
 }
+
+export type Reading = { at: number; colors: string | string[] }
+type Score = { candidate: Candidate; support: number; times: Set<number>; errors: number[]; total: number }
+
+// A camera side may be any face and may be rolled in any direction.
+export function match(options: Candidate[], readings: Reading[]): Candidate | undefined {
+  if (!options.length || !readings.length) return
+  const n = Math.sqrt(options[0].state.length / 6), count = n * n
+  const valid = readings.filter(r => r.colors.length === count)
+  if (valid.length < 3) return
+  const rotations = valid.map(({ colors }) => {
+    let cells = [...colors]
+    return Array.from({ length: 4 }, () => {
+      const current = cells
+      cells = Array.from({ length: count }, (_, i) => current[(n - 1 - i % n) * n + Math.floor(i / n)])
+      return current
+    })
+  })
+  const scores: Score[] = options.map(candidate => {
+    const errors = rotations.map(grids => {
+      let best = count
+      for (let face = 0; face < 6; face++) for (const grid of grids) {
+        let misses = 0
+        for (let i = 0; i < count; i++) if (grid[i] !== candidate.state[face * count + i]) misses++
+        if (misses < best) best = misses
+      }
+      return best
+    })
+    return { candidate, errors, support: 0, times: new Set<number>(), total: 0 }
+  })
+  const useful = valid.map((_, i) => scores.some(s => s.errors[i] <= count * .15))
+  for (const score of scores) for (let i = 0; i < valid.length; i++) {
+    if (!useful[i]) continue
+    score.total += score.errors[i]
+    if (score.errors[i] <= count * .08) { score.support++; score.times.add(valid[i].at) }
+  }
+  scores.sort((a, b) => b.support - a.support || a.total - b.total)
+  const best = scores[0], runner = scores[1]
+  if (best.support < 3 || best.times.size < 2) return
+  // A single extra vote is insufficient: transient readings must not decide.
+  if (runner && best.support - runner.support < 2 && runner.total - best.total < 3) return
+  return best.candidate
+}
