@@ -60,6 +60,12 @@ export function isRear(track?: MediaStreamTrack) {
   return (track?.getSettings().facingMode || cameraFacing(track?.label ?? '', fallback)) === 'environment'
 }
 
+// Milliseconds on the capture clock. Wait includes worker dispatch and return.
+export type ScanTiming = {
+  at: number; crop: number; wait: number; scan: number; age: number
+  dropped?: 'screen' | 'camera'; facingMode: string; width: number; height: number; zoom: boolean
+}
+
 // A 2x2 is read one corner at a time (Corner) instead of whole sides.
 export class Camera<T extends Detection | Corner = Detection> {
   private video = document.createElement('video')
@@ -74,6 +80,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   private latest: T[] = []
   private latestAt = 0
   zoom?: Zoom
+  timing?: (sample: ScanTiming) => void
 
   constructor(
     private preview: (
@@ -93,7 +100,7 @@ export class Camera<T extends Detection | Corner = Detection> {
     // Only film, with sound if there is a microphone. Nothing is read.
     private film = false,
   ) {
-    if (big) this.zoom = new Zoom(big)
+    if (big) this.zoom = new Zoom(big, undefined, !!liveTurn)
     this.video.playsInline = true
     this.video.muted = true
   }
@@ -182,13 +189,16 @@ export class Camera<T extends Detection | Corner = Detection> {
     let turn: object | undefined
     let busy = false
     let capturedAt = -Infinity
-    let lastFrame = -1
+    let lastFrame = -1, cropped = 0
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; scan?: number }>) => {
       busy = false
       // A seek or preview can replace the turn while the worker is busy.
-      if (id !== this.request || turn !== this.liveTurn?.()) return
-      if (live && performance.now() - capturedAt > maxLiveAge) return
+      const dropped = id !== this.request ? 'camera' : turn !== this.liveTurn?.() ? 'screen' : undefined
+      const age = performance.now() - capturedAt, scan = data.scan ?? 0
+      this.timing?.({ at: capturedAt, crop: cropped, wait: Math.max(0, age - cropped - scan), scan, age, dropped,
+        facingMode: this.facing, width: video.videoWidth, height: video.videoHeight, zoom: !!this.zoom?.look.area })
+      if (dropped || live && !this.big && age > maxLiveAge) return
       // Looking near and far in turn, keep a side for Capture a little longer.
       if (data.full.length || !this.zoom || capturedAt - this.latestAt > 400) {
         this.latest = data.full
@@ -214,6 +224,7 @@ export class Camera<T extends Detection | Corner = Detection> {
         const detail = live && !corners && !big ? crop(video, true, liveSize, { x: 0.5, y: 0.5, side: 0.5 }) : undefined
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
+        cropped = performance.now() - capturedAt
         worker.postMessage({ frame, live, detail, corners, big, look }, transfer)
       } catch {
         fail()

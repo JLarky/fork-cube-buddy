@@ -9,8 +9,9 @@ self.onmessage = async ({ data: { frame, live, detail, corners, big, look } }: M
   const engine = await ready
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
+    const start = performance.now()
     const seen = scanBig(engine, frame, big, look ?? {})
-    return self.postMessage({ full: seen.full, seen })
+    return self.postMessage({ full: seen.full, seen, scan: performance.now() - start })
   }
   const full = engine.detectAll(frame, live)
   // Even two good grids can be mostly covered or miscolored. Let Live

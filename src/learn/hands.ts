@@ -11,6 +11,13 @@ const tracker: Name = 'Combined'
 // The cube in someone's hands, with an arrow if they hold it differently from
 // the big one. Says when they hold it right.
 export class Hands {
+  slow = false
+  private shownAt = -Infinity
+  private captured?: number
+  private samples: number[] = []
+  get trackerHz() {
+    return this.samples.filter(t => performance.now() - t < 2000).length / 2
+  }
   scanning = false
   centersOnly = false
   wide = false
@@ -57,8 +64,14 @@ export class Hands {
       this.video,
       this.n,
       ([row], at) => {
+        if (this.n > 3 && at !== undefined) {
+          if (at < this.shownAt) return
+          this.captured = at
+          this.samples = this.samples.filter(t => performance.now() - t < 2000)
+          this.samples.push(performance.now())
+        }
         if (!row?.q || row.dim) {
-          if (this.n === 3 || !this.learned || performance.now() - this.seen > 300) this.unsure()
+          if (this.n === 3 || !this.learned || performance.now() - this.seen > (this.slow ? 600 : 300)) this.unsure()
         }
         display(this.pair, this.n, row, this.view, this.colors, this.around)
         if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
@@ -68,6 +81,7 @@ export class Hands {
       () => this.centersOnly ? undefined : { state: this.state, wide: this.wide },
       // Another reader follows the turns of a big cube, and needs its time.
       () => this.n > 3 && !this.asked,
+      () => !this.slow ? 0 : this.asked ? 250 : Infinity,
     )
   }
 
@@ -86,9 +100,9 @@ export class Hands {
   private around = (near: Quaternion) => {
     const { guide } = this
     if (!guide || this.scanning) return
-    const now = performance.now()
+    const now = this.captured ?? performance.now()
     const arrow = guide.update(near)
-    if (this.n > 3 && this.learned && now - this.seen > 300) this.since = undefined
+    if (this.n > 3 && this.learned && now - this.seen > (this.slow ? 1200 : 300)) this.since = undefined
     this.seen = now
     this.near = near.clone()
     if (!this.aligned) return
@@ -117,6 +131,7 @@ export class Hands {
     this.state = state
     this.colors = [...state].map((c) => defaultPalette[faces.indexOf(c)])
     if (hold !== this.hold || asked !== this.asked || !this.guide) {
+      if (this.n > 3) this.shownAt = performance.now()
       this.hold = hold ?? ''
       this.asked = asked
       this.guide = hold ? new Guide(hold, half) : undefined
@@ -156,6 +171,8 @@ export class Hands {
     this.stop?.()
     this.stop = undefined
     this.learned = false
+    this.samples = []
+    this.captured = undefined
     this.aligned = true
     this.unsure()
     display(this.pair, this.n, undefined, this.view, this.colors, this.around)

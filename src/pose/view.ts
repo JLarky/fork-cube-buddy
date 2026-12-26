@@ -12,6 +12,7 @@ export function watch(
   palette?: RGB[],
   lesson?: () => { state?: string; wide: boolean } | undefined,
   gentle?: () => boolean, // leave half of the time to others
+  interval?: () => number,
 ) {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   // One bitmap in flight. Keep its capture clock separate from media time,
@@ -39,6 +40,7 @@ export function watch(
   async function next(at: number, metadata?: VideoFrameCallbackMetadata) {
     schedule()
     if (busy || performance.now() < rest || video.readyState < 2 || previous === video.currentTime) return
+    if (interval && performance.now() - sent < interval()) return
     previous = video.currentTime
     busy = true
     sent = performance.now()

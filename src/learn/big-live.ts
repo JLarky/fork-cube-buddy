@@ -1,6 +1,6 @@
 import type { Quaternion } from 'three'
 import { keepAwake } from '../awake'
-import { Camera, isRear } from '../camera'
+import { Camera, isRear, type ScanTiming } from '../camera'
 import type { RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
@@ -29,6 +29,8 @@ export class BigLive {
   private here?: { address: string; screen: BigScreen }
   shown?: BigScreen
   private frames: Entry[] = []
+  private timings: (ScanTiming & { trackerHz: number })[] = []
+  private age = 0
   private viewpoint = new Viewpoint()
   private sides = new Map<string, number>()
   private id = 0
@@ -60,6 +62,14 @@ export class BigLive {
       },
       () => this.coach, false, n,
     )
+    this.camera.timing = sample => {
+      this.timings.push({ ...sample, trackerHz: this.hands?.trackerHz ?? 0 })
+      const oldest = Math.min(sample.at - 180000, this.recording?.began ?? Infinity)
+      while (this.timings[0].at < oldest) this.timings.shift()
+      if (sample.dropped) return
+      this.age = this.age ? .75 * this.age + .25 * sample.age : sample.age
+      if (this.hands) this.hands.slow = this.age > 150
+    }
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
     this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
@@ -195,6 +205,7 @@ export class BigLive {
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const busy = coach.busy || undefined
     if (coach.screen.phase === 'grasp') frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
+    if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
     const decision = coach.read(frame)
     this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
@@ -219,7 +230,7 @@ export class BigLive {
   }
 
   save() {
-    const data = JSON.stringify({ n: this.n, palette: this.palette, frames: this.frames })
+    const data = JSON.stringify({ n: this.n, palette: this.palette, frames: this.frames, timings: this.timings })
     download(new Blob([data], { type: 'application/json' }), 'learn-big-live.json')
   }
 
@@ -239,8 +250,8 @@ export class BigLive {
       this.button('learn-record').classList.toggle('on', time !== undefined)
       this.recordLabel(time ?? '')
     }, since => ({
-      n: this.n, palette: this.palette, began: since, frames: this.frames.filter(f => f.at >= since),
-    }), { frames: this.frames.slice() }, this.name)
+      n: this.n, palette: this.palette, began: since, timings: this.timings.filter(t => t.at >= since), frames: this.frames.filter(f => f.at >= since),
+    }), { frames: this.frames.slice(), timings: this.timings.slice() }, this.name)
   }
 
   flip() {

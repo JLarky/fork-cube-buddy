@@ -10,7 +10,7 @@ import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
 import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
 
-export type BigFrame = { at: number; full: Detection[]; opposite?: boolean }
+export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done.
 // `recover`: go on after the learner's own turns. `verifying`: we just did, and
@@ -149,7 +149,7 @@ function turnedOver({ state, before }: BigScreen, views: View[]) {
 }
 
 // Three pictures, and none against them in between. `lasting`: how long hands may
-// hide the cube before a picture is forgotten. Two are enough if both are perfect.
+// hide the cube before a picture is forgotten. At low rates two clear matches suffice.
 class Votes {
   candidate = 0
   private times: number[] = []
@@ -158,9 +158,9 @@ class Votes {
   constructor(private lasting = 1000) {}
 
   // `agrees`: the picture can't tell, but fits the candidate.
-  enough(at: number, candidate: number, agrees: boolean, perfect = false) {
+  enough(at: number, candidate: number, agrees: boolean, perfect = false, slow = false) {
     if (candidate ? candidate !== this.candidate : !agrees) this.times = this.perfect = []
-    const lasts = (t: number) => at - t < this.lasting
+    const lasts = (t: number) => slow ? at - t <= 2000 : at - t < this.lasting
     this.times = this.times.filter(lasts)
     this.perfect = this.perfect.filter(lasts)
     if (!candidate) return false
@@ -184,6 +184,7 @@ export class BigFollow {
   private slips: { slip: Slip; state: string; others: string[] }[] = []
   private votes = new Votes(2000)
   private wrong = new Votes()
+  private slow = false
   private slip?: { slip: Slip; state: string } // the wrong turn we named
   private slipAt = 0 // when a picture last showed it
   private mismatch?: number
@@ -263,7 +264,7 @@ export class BigFollow {
     })
     let k = name(views)
     if (k < 0 && sure) k = name(sure)
-    if (this.wrong.enough(at, k + 1, wrong[this.wrong.candidate - 1] <= 1)) this.slip = this.slips[k]
+    if (this.wrong.enough(at, k + 1, wrong[this.wrong.candidate - 1] <= 1, this.slow && wrong[k] === 0, this.slow)) this.slip = this.slips[k]
     if (!this.slip) return false
     if (this.slip === this.slips[k]) this.slipAt = at
     const fits = score(this.slip.state, views) <= 1
@@ -349,7 +350,8 @@ export class BigFollow {
 
   get busy() { return !!this.own?.busy }
 
-  read({ at, full, opposite }: BigFrame): Read {
+  read({ at, full, opposite, slow }: BigFrame): Read {
+    this.slow = !!slow
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
     const planned = this.planned(at, seen, opposite)
     const { recover, phase, move, verifying, state, earlier } = this.screen
@@ -362,7 +364,7 @@ export class BigFollow {
     if (!this.own && (strange.length || off)) this.own = new OwnTurns(earlier && verifying ? [state, earlier] : [state])
     if (!this.own) return planned
     for (const v of seen) if (score(state, [v]) > 1) this.changed.add(v.face)
-    this.own.observe(at, seen.map(v => v.grids[0]), joined(seen)?.map(v => v.grids[0]))
+    this.own.observe(at, seen.map(v => v.grids[0]), joined(seen)?.map(v => v.grids[0]), this.slow)
     const answer = this.own.ask()
     if (planned.advance && !(this.astray && this.own.contradicts(this.states[planned.advance]))) return planned
     // After going on from their own turns, two stickers are enough to doubt it.
@@ -373,7 +375,7 @@ export class BigFollow {
     if (!this.astray) return planned
     // A side that was different is as it was before their turns.
     const restored = seen.some(v => this.changed.has(v.face)) && !score(state, seen)
-    if (answer?.own?.state === state || this.restored.enough(at, restored ? 1 : 0, !seen.length)) {
+    if (answer?.own?.state === state || this.restored.enough(at, restored ? 1 : 0, !seen.length, this.slow, this.slow)) {
       this.home()
       this.since = at
       return this.last = this.prompt(seen)
@@ -417,14 +419,14 @@ export class BigFollow {
       const far = opposite && !this.screen.before && pose && farSide.some(q => pose.angleTo(q) < .72)
       const right = known ? pose && pose.angleTo(known) < .72 :
         far || scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
-      if (this.votes.enough(at, right ? advance + 1 : 0, !pose)) return { status: 'got', advance: advance + 1 }
+      if (this.votes.enough(at, right ? advance + 1 : 0, !pose, this.slow && scores[advance] === 0, this.slow)) return { status: 'got', advance: advance + 1 }
       return this.say(at, { status: this.votes.recent(at) ? 'checking' : 'hold' })
     }
     if (before <= 1 && scores[1] > 1) this.rewound = false
     if (advance && this.rewound) return this.say(at, { status: 'back' })
     // A side that can't tell says nothing against the turn. Any other does.
     if (this.votes.enough(at, advance, !this.against(this.votes.candidate, views),
-      !!advance && this.perfect(advance, views))) {
+      !!advance && (this.perfect(advance, views) || this.slow && scores[advance] === 0), this.slow)) {
       // Wide layers can carry the centers. Learn in the plan's actual
       // hold, before steady() undoes that rotation for sticker matching.
       const after = this.actual[advance - 1]

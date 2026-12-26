@@ -216,14 +216,14 @@ export class OwnTurns {
 
   // `views`: each side as read. `aligned`: those with a neighbor in the same
   // picture, which tells how each is rolled.
-  observe(at: number, views: string[][], aligned: string[][] = []) {
+  observe(at: number, views: string[][], aligned: string[][] = [], slow = false) {
     this.now = undefined
     for (const [face, look] of this.looks) if (at - look.last > oldest) this.drop(face)
     if (at < this.lastSeen || at - this.lastSeen > gap) this.reset()
     if (!views.length) return
     if (at - this.lastSeen > quick) this.broken = at
     this.lastSeen = at
-    this.loose = this.loose.filter(p => at - p.at <= pairAge)
+    this.loose = this.loose.filter(p => at - p.at <= (slow ? 1200 : pairAge))
     const now = { at, odd: false, views: views.flatMap(cells => {
       const middle = cells[this.count >> 1], face = this.middles.indexOf(middle)
       if (!middle || face < 0) return []
