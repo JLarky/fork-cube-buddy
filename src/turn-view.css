@@ -50,6 +50,10 @@ main:has(.turn-views) { justify-content:start }
   .big-cubes:has(.hands) .small-views :is(.behind,.before-turn) { display:none }
   .big-cubes:has(.hands) .small-views,.big-cubes:has(.hands) .small-views:not(.with-after) { grid-template-rows:auto }
   .learn .big-cubes:not(.holding) .hands { width:min(39.5svh,420px,50% - min(41svh,460px)/2 - 14px) }
+  /* On a screen about the hold, one larger cube still leaves room for the top. */
+  .learn .big-cubes.holding .small-views { display:grid }
+  .big-cubes.holding .hands canvas { width:min(100%,20svh - 32px); margin:auto }
+  .big-cubes.holding .hands .pose-pair span { display:none }
   body:has(.white-line) main { padding-bottom:4px }
   .work.learn.white-line { gap:7px }
   .white-line h2 { max-width:none; font-size:36px; min-height:1lh }
@@ -80,12 +84,12 @@ main:has(.turn-views) { justify-content:start }
   /* "In your hands" shares the corner below the camera with the top. */
   .learn .big-cubes.big-cubes.big-cubes:has(.hands) { padding:0 0 68px }
   .learn .big-cubes.big-cubes.big-cubes .hands { position:static; grid-area:2/2; align-self:center; justify-self:start; width:56% }
-  .learn .big-cubes.big-cubes.big-cubes.holding .hands { width:100% }
-  .learn .big-cubes.big-cubes.big-cubes.holding .small-views { display:none }
+  .learn.shuffle .big-cubes.big-cubes.big-cubes .hands { width:100% }
+  .learn.shuffle .big-cubes.big-cubes.big-cubes .hands canvas { width:min(55%,19svh); margin:auto }
   .big-cubes .hands .pose-pair { grid-template-columns:1fr }
   .big-cubes .hands .pose-pair > :last-child,.big-cubes .hands .pose-pair span { display:none }
   .learn .big-cubes.big-cubes.big-cubes .hands canvas { width:min(100%,19svh) }
-  .big-cubes.big-cubes:not(.holding):has(.hands) .small-views { width:42%; justify-self:end }
+  .learn .big-cubes.big-cubes:has(.hands) .small-views { display:grid; width:42%; justify-self:end }
   .big-cubes.big-cubes:has(.hands) .small-views figure { width:100% }
 
   .turn-views .live-panel.big,.learn .big-cubes .live-panel.big { container-type:normal; position:static; width:100%; border:0; background:none; overflow:visible; display:block; order:0 }
@@ -125,11 +129,4 @@ body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-
 @media (max-width:480px) {
   .dock [data-action=learn-mixed] { font-size:15px; padding:0 6px; gap:6px; white-space:nowrap }
   .solve .ways:has([data-action=fast]) .btn { font-size:15px; padding:0 12px; white-space:nowrap }
-}
-
-/* Keep the top reference visible while Live shows a hold. */
-.learn .big-cubes.holding .small-views { display:grid }
-@media (max-width:1000px) {
-  .learn .big-cubes.big-cubes.big-cubes.holding .small-views { display:grid; width:42%; justify-self:end }
-  .learn .big-cubes.big-cubes.big-cubes.holding .hands { width:56% }
 }
