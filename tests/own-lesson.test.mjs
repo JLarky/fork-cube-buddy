@@ -47,18 +47,22 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     await page.click('[data-action=learn-live]')
     const target = turnBig(plan.states[i], ...(n === 7 ? ['4Rw', 'U2', "4Rw'"] : ["Rw'", 'F2', 'Rw']))
     const canonical = turnBig(target, ...regrip(target, 'U', 'F'))
-    const full = [...'UFR'].map((f) => see(camera({ [f]: 1 }, 0), target, f, paints))
-    const text = await page.evaluate((full) => {
+    const full = [...'UFRLBD'].map((f) => [see(camera({ [f]: 1 }, 0), target, f, paints)])
+    full.push([...'UF'].map(f=>see(camera({U:1,F:1},0),target,f,paints)))
+    const immediate = await page.evaluate((full) => {
       const live = window.live,
         first = live.shown
       for (const at of [0, 1000, 4100]) live.observe({ at, full: [] })
       let at = 4200
       for (const side of full)
-        for (let j = 0; j < 120 && live.shown === first; j++) live.observe({ at: (at += 100), full: [side] })
-      return document.querySelector('.live-status')?.textContent
+        for (let j = 0; j < (side.length===2?100:6) && live.shown === first; j++) live.observe({ at: (at += 100), full: side })
+      return location.href
     }, full)
+    console.log(n,errors,await page.evaluate(()=>[document.querySelector('.live-status')?.textContent,window.live?.coach?.recovery?.rest.sides.size,window.live?.coach?.current]))
+    assert.equal(immediate,url,'planning must yield before changing the lesson')
+    await page.waitForURL(u=>u.href.endsWith('/'+canonical+'/hold'))
     assert.deepEqual(errors, [])
-    assert.match(text, n === 5 ? /Your cube matches/ : /Dein Würfel passt/)
+    assert.match(await page.locator('.live-status').innerText(), n === 5 ? /Your cube matches/ : /Dein Würfel passt/)
     assert.ok(page.url().endsWith('/' + canonical + '/hold'), page.url())
     await page.click('[data-action=learn-live]')
     await page.reload()

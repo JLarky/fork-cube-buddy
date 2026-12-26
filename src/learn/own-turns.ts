@@ -1,6 +1,6 @@
 import { inverseOf, sizeOf, turnBig } from '../big-moves'
 import type { Big } from '../size'
-import { regrip } from './grips'
+import { goes, regrip } from './grips'
 import { centerOf, grids } from './big-visibility'
 
 export type Candidate = { moves: string[]; state: string }
@@ -162,7 +162,42 @@ function* search(state: string, readings: Reading[], shortlist?: Candidate[]) {
       if (j % 4 === 0) yield
     }
   }
+  if (shortlist && sides.length < 6) {
+    const rival = yield* hiddenSlice(found.state, n, sides)
+    if (rival) {
+      shortlist.push(rival)
+      return
+    }
+  }
   return found
+}
+
+// After a plausible answer, try inner slices and [A,B] on that cube.
+// A rival which changes only unobserved stickers directs the next question.
+// Work on source-to-destination permutations, without building a catalog
+// of five-turn sequences.
+function* hiddenSlice(state:string,n:Big,sides:Side[]) {
+  const moves = [...faces].flatMap(f => (n===7?[2,3]:[2]).flatMap(k=>['',"'",'2'].map(t=>k+f+t)))
+  const visible = new Uint8Array(state.length)
+  for(const side of sides) visible.fill(1,side.offset,side.offset+n*n)
+  for(const a of moves) {
+    const open=goes(n,a),close=goes(n,inverseOf(a))
+    for(const b of ['',...moves]) {
+      const middle=b && goes(n,b),back=b && goes(n,inverseOf(b))
+      let different=false
+      for(let i=0;i<state.length;i++) {
+        const j=middle && back?back[close[middle[open[i]]]]:open[i]
+        if(state[i]===state[j]) continue
+        if(visible[j]) {different=false;break}
+        different=true
+      }
+      if(different) {
+        const turns=b?[a,b,inverseOf(a),inverseOf(b)]:[a]
+        return {state:turnBig(state,...turns), moves:turns}
+      }
+    }
+    yield
+  }
 }
 
 // Use only stickers corroborated in two pictures of the same side.
@@ -253,7 +288,7 @@ export function* recognize(state: string, readings: Reading[]): Generator<void, 
       at,
       readings.filter((r) => r.at === at && r.colors.length === n * n),
     )
-  return yield* search(state, [...rest.sides.values()])
+  if (rest.sides.size === 6) return yield* search(state, [...rest.sides.values()])
 }
 
 // Score how many pairs a side separates, independent of camera roll.
@@ -292,7 +327,7 @@ function question(state: string, seen: Map<string, Reading>, choices: Candidate[
   return show
 }
 
-export type Recovery = { own?: Candidate; show?: string; unknown?: boolean }
+export type Recovery = { own?: Candidate; show?: string; unknown?: boolean; pair?: boolean }
 
 // One instance per lesson screen. Keep the CPU budget per camera frame
 // small, and discard unfinished work immediately when evidence changes.
@@ -309,16 +344,73 @@ export class OwnTurns {
     this.rest = new Rest(state.length / 6)
   }
 
-  observe(at: number, colors: string[][], motion = false) {
-    if (motion) {
+  private last = -Infinity
+  private began = -Infinity
+  private pairAt = -Infinity
+  private pair = ''
+  private fresh = false
+
+  // aligned contains grids rolled into the lesson axes by the shared edge
+  // of two neighboring detections. A roll alone is otherwise unobservable.
+  observe(at: number, colors: string[][], motion = false, aligned: string[][] = []) {
+    const count = this.state.length / 6
+    const torn = colors.some(c => {
+      const prior = this.rest.sides.get(c[count >> 1])
+      return prior && disagreements(prior, { at, colors: c }) >= 2
+    })
+    if (motion || torn || at - this.last > 1200 || at - this.began > 18000 || at < this.last) {
+      this.began = at
+      this.pair = ''
+      this.fresh = false
       this.rest.reset()
       this.work = undefined
-      return
+      if (motion || torn) return
     }
+    if (colors.length) this.last = at
+    const revision = this.rest.revision
     this.rest.add(
       at,
       colors.map((colors) => ({ at, colors })),
     )
+    this.fresh = false
+    if (revision !== this.rest.revision) this.pair = ''
+    const first = this.rest.sides.keys().next().value
+    if (!first || aligned.length < 2 || !aligned.some(g=>g[count>>1]===first)) return
+    const key = aligned.map(g=>g.join('')).sort().join('/')
+    if (this.pair===key && at-this.pairAt<60) return
+    if (this.pair && this.pair !== key && at-this.pairAt<350) {
+      this.rest.reset()
+      this.work = undefined
+      this.pair = ''
+      return
+    }
+    this.fresh = this.pair===key && at-this.pairAt>=60 && at-this.pairAt<=350
+    this.pair = key
+    this.pairAt = at
+  }
+
+  private verified(answer?:Recovery):Recovery|undefined {
+    if (!answer?.own) return answer
+    const state=answer.own.state, count=state.length/6
+    const seen=this.rest.sides
+    // Even a four-move inner-slice commutator can change just two
+    // hidden stickers. Veto every such rival by observing all positions.
+    for (const face of 'FRLBDU') {
+      const color=centerOf(state,face), reading=seen.get(color)
+      if (!reading || [...reading.colors].some(c=>!faces.includes(c) || !c)) return {show:color}
+      const start=faces.indexOf(face)*count
+      if (!grids([...reading.colors]).some(g=>g.join('')===state.slice(start,start+count))) return {unknown:true}
+    }
+    if (!this.fresh) return {show:seen.keys().next().value,pair:true}
+    for (const pattern of this.pair.split('/')) {
+      const offset=[...faces].findIndex(f=>centerOf(state,f)===pattern[count>>1])*count
+      if (offset<0 || pattern!==state.slice(offset,offset+count)) {
+        this.rest.reset()
+        this.pair=''
+        return {unknown:true}
+      }
+    }
+    return answer
   }
 
   get busy() {
@@ -334,13 +426,13 @@ export class OwnTurns {
       this.choices = []
       this.work = search(this.state, [...sides.values()], this.choices)
     }
-    if (!this.work) return this.answer
+    if (!this.work) return this.verified(this.answer)
     const until = performance.now() + 4
     do {
       const step = this.work.next()
       if (!step.done) continue
       this.work = undefined
-      if (step.value) return (this.answer = { own: step.value })
+      if (step.value) return this.verified(this.answer = { own: step.value })
       if (!this.choices.length && sides.size >= 3) return (this.answer = { unknown: true })
       const show = question(this.state, sides, this.choices, this.target)
       return (this.answer = show ? { show } : { unknown: true })

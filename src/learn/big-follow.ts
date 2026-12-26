@@ -12,7 +12,7 @@ export type BigFrame = { at: number; full: Detection[]; motion?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done.
 // Only center lessons supply lineTarget and opt into recovery.
-export type BigScreen = Screen & { before?: string; rewound?: boolean; lineTarget?: number[] }
+export type BigScreen = Screen & { before?: string; rewound?: boolean; lineTarget?: number[]; verifying?: boolean }
 export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
@@ -229,20 +229,46 @@ export class BigFollow {
 
   private recovery?: OwnTurns
   private recoveryAt = 0
+  private changedFaces = new Set<string>()
+  private original = new Votes()
+  private conflict = new Votes()
+
+  interrupt() {
+    this.recovery = undefined
+    this.changedFaces.clear()
+    this.original = new Votes()
+    this.conflict = new Votes()
+    this.votes = new Votes()
+  }
 
   read({ at, full, motion }: BigFrame): Read {
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
+    if (motion) this.interrupt()
     const planned = this.planned(at, seen)
+    if (this.screen.verifying && !planned.advance && !this.votes.any) {
+      const bad = seen.find(v => v.grids[0].every(Boolean) &&
+        this.states.every(s => score(s,[v]) >= 3) && this.slips.every(s=>score(s.state,[v]) >= 3))
+      if (this.conflict.enough(at, bad ? faces.indexOf(bad.face)+1 : 0, false))
+        return { status: 'lost', unknown: true }
+    }
+    if (this.recovery && this.original.enough(at, seen.some(v => this.changedFaces.has(v.face)) && !score(this.screen.state,seen) ? 1 : 0, false)) {
+      this.interrupt()
+      this.mismatch = undefined
+      return this.last = this.prompt(seen)
+    }
     if (!this.screen.lineTarget || !this.screen.move || this.rewound || planned.advance || planned.status === 'slip' || this.votes.any) {
       this.recovery = undefined
       return planned
     }
     if (!this.recovery) {
       if (planned.status !== 'lost' || !seen.length || this.states.some(s => score(s, seen) <= 1)) return planned
+      this.changedFaces.clear()
+      this.original = new Votes()
       this.recovery = new OwnTurns(this.screen.state, this.screen.lineTarget)
       this.recoveryAt = at
     }
-    this.recovery.observe(at, seen.map(v => v.grids[0]), motion)
+    for (const v of seen) if (score(this.screen.state, [v]) > 1) this.changedFaces.add(v.face)
+    this.recovery.observe(at, seen.map(v => v.grids[0]), motion, joined(seen)?.map(v => v.grids[0]))
     const answer = this.recovery.ask()
     // A planned sequence can still be in progress as the cube reappears.
     if (at - this.recoveryAt < 350) return planned

@@ -70,15 +70,24 @@ export class BigLive {
     if (document.hidden) {
       this.recording?.stop()
       this.hands?.reset()
+      this.coach?.interrupt()
       this.camera.dispose()
     } else if (!this.failed) void this.camera.start()
   }
 
-  private message({ status, show, slip, unknown }: Partial<Read> = {}) {
+  failedPlan() {
+    this.notice = undefined
+    this.coach = undefined
+    this.message({ status: 'lost', unknown: true })
+  }
+
+  private message({ status, show, slip, unknown, pair }: Partial<Read> = {}) {
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
       this.notice && performance.now() < this.notice.until ? this.notice.text :
+      pair && show ? t(`Show the ${colorName(show).toLowerCase()} center again with a neighboring side.`,
+        `Zeig die Mitte in ${colorName(show)} noch einmal zusammen mit einer Nachbarseite.`) :
       unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
       status === 'lost' && show ? t(`Those were other turns. Show me the side with the ${colorName(show).toLowerCase()} center.`,
         `Das waren andere Züge. Zeig mir die Seite mit ${colorName(show)} in der Mitte.`) :
@@ -132,7 +141,7 @@ export class BigLive {
     const mirror = this.button('mirror')
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
     if (canRecord()) this.recordLabel()
-    if (screen && screen === this.shown) return this.message(this.coach!.current)
+    if (screen && screen === this.shown) return this.message(this.coach?.current)
     this.shown = screen
     if (!screen) {
       this.coach = undefined
@@ -175,10 +184,12 @@ export class BigLive {
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
+      this.coach = undefined
       const moves = decision.own.moves.join(' ')
       this.notice = { until: performance.now() + 2800, text: t(
         `Your cube matches ${moves}. We’ll continue from there.`, `Dein Würfel passt zu ${moves}. Von hier geht’s weiter.`) }
       this.check.pass()
+      this.message({ status: 'checking' })
       this.resume(decision.own.state)
     } else if (decision.advance) {
       this.check.pass()
@@ -220,6 +231,7 @@ export class BigLive {
     this.recording?.stop()
     this.hands?.reset()
     this.failed = false
+    this.coach?.interrupt()
     void this.camera.flip()
   }
 

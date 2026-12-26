@@ -31,7 +31,7 @@ function simulate(n, trials, unrelated) {
   }
   const solved = [...faces].map((f) => f.repeat(k)).join('')
   const times = []
-  for (const views of [1, 2, 3])
+  for (const views of [1, 2, 3, 6])
     for (const noise of unrelated ? [0] : [0, 0.05, 0.1]) {
       let recognized = 0,
         wrong = 0
@@ -47,6 +47,7 @@ function simulate(n, trials, unrelated) {
         const target = steady(turnBig(state, ...path), state)
         const first = pick([...faces])
         const visible = [first, pick([...faces].filter((f) => faces.indexOf(f) % 3 !== faces.indexOf(first) % 3))]
+        if (views === 6) visible.push(...[...faces].filter(f=>!visible.includes(f)))
         if (views === 3)
           visible.push(
             pick([...faces].filter((f) => visible.every((v) => faces.indexOf(f) % 3 !== faces.indexOf(v) % 3))),
@@ -84,7 +85,7 @@ function simulate(n, trials, unrelated) {
 function benchmark() {
   const state = readFileSync('tests/fixtures/big/7/state.txt', 'utf8').trim()
   const target = turnBig(state, '4Rw', 'U2', "4Rw'")
-  const readings = [0, 100].flatMap((at) => [0, 1, 2].map((f) => ({ at, colors: target.slice(f * 49, (f + 1) * 49) })))
+  const readings = [0, 100].flatMap((at) => [0, 1, 2, 3, 4, 5].map((f) => ({ at, colors: target.slice(f * 49, (f + 1) * 49) })))
   const batches = [],
     elapsed = [],
     decisions = []

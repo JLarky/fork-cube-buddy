@@ -157,12 +157,20 @@ export class BigLearn {
   // the running camera session while navigating within this same lesson.
   restoreLive(saved: BigLearn) {
     if (!this.live || saved.plan !== this.plan) return false
+    this.cancelPlan()
     this.index = saved.index
     this.redraw()
     return true
   }
 
+  private planning?: Worker
+  private cancelPlan() {
+    this.planning?.terminate()
+    this.planning = undefined
+  }
+
   dispose() {
+    this.cancelPlan()
     this.live?.dispose()
     this.live = undefined
   }
@@ -170,12 +178,24 @@ export class BigLearn {
   // The planner and lesson URL use the scanner’s white-up, green-front grip.
   // Keep the old address for Left, even after reloading the new plan.
   private resume(state: string) {
-    this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
-    this.plan = centers(turnBig(state, ...regrip(state, 'U', 'F')), this.plan.n)
-    this.index = -1
-    this.reach = { index: -1 }
-    this.screen = undefined
-    this.redraw()
+    if (this.planning) return
+    const worker = this.planning = new Worker(new URL('./replan-worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<CenterPlan>) => {
+      if (this.planning !== worker) return
+      this.cancelPlan()
+      this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
+      this.plan = data
+      this.index = -1
+      this.reach = { index: -1 }
+      this.screen = undefined
+      this.redraw()
+    }
+    worker.onerror = () => {
+      if (this.planning !== worker) return
+      this.cancelPlan()
+      this.live?.failedPlan()
+    }
+    worker.postMessage({ state: turnBig(state, ...regrip(state, 'U', 'F')), n: this.plan.n })
   }
 
   action(action: string) {
@@ -188,6 +208,7 @@ export class BigLearn {
       if (this.live) this.dispose()
       return this.redraw()
     }
+    if (action.startsWith('line-')) this.cancelPlan()
     if (action === 'line-back') {
       if (this.index < 0) {
         const prev = this.previous.at(-1)
@@ -220,6 +241,7 @@ export class BigLearn {
     // The camera isn't needed at the end.
     if (done) this.dispose()
     else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+      this.cancelPlan()
       // On a Find screen they already made the turn after it.
       this.index += count + Number(isFind(this.plan.steps[this.index]))
       this.redraw()
@@ -304,7 +326,7 @@ export class BigLearn {
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
-      lineTarget: waiting?.target, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
+      verifying: !!this.previous.length && index < 6, lineTarget: waiting?.target, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping || done ? undefined : ahead,
     } }
     if (this.live) {
