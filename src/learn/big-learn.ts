@@ -9,6 +9,7 @@ import { turnBig } from '../big-moves'
 import type { BigScreen } from './big-follow'
 import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
+import { regrip } from './grips'
 import { BigLive } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, isCenter, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
@@ -22,7 +23,8 @@ export type Exits = { back: Exit; review: Exit; solve: Exit }
 
 // The last lesson of each size: its address after learn/5x5/, and the colors.
 const key = (n: Big) => `learn${n}`
-function saved(n: Big): { path: string; palette?: RGB[] } | undefined {
+type Previous = { start: string; index: number }
+function saved(n: Big): { path: string; palette?: RGB[]; previous?: Previous[] } | undefined {
   try {
     const last = JSON.parse(localStorage.getItem(key(n)) ?? 'null')
     if (typeof last?.path === 'string') return last
@@ -73,6 +75,7 @@ export class BigLearn {
     private exits: Exits,
     readonly palette?: RGB[],
     private index = -1,
+    private previous: Previous[] = [],
     private reach = { index }, // how far we have been, for the header
   ) {}
 
@@ -83,6 +86,10 @@ export class BigLearn {
     // 'done' is where white is done. It ends the 7×7 lesson, and once ended all.
     const index = step === 'hold' ? -1 : step === 'done' ? plan.white : step === 'centers' ? plan.moves.length : Number(step)
     const lesson = new BigLearn(plan, redraw, exits, last?.path.split('/')[1] === start ? last.palette : undefined, index)
+    if (last?.path.split('/')[1] === start && Array.isArray(last.previous)) {
+      lesson.previous = last.previous.filter(p => typeof p?.start === 'string' && p.start.length === 6*n*n &&
+        !/[^URFDLB]/.test(p.start) && !engine.bigProblems(p.start).length && Number.isInteger(p.index) && p.index >= 0)
+    }
     if (hold === plan.hold && Number.isInteger(index) && index >= -1 && index <= plan.moves.length &&
       (step === 'done' || lesson.step === step)) return lesson
   }
@@ -93,7 +100,7 @@ export class BigLearn {
   }
   private remember() {
     const { n } = this.plan
-    localStorage.setItem(key(n), JSON.stringify({ path: this.page.slice(`learn/${n}x${n}/`.length), palette: this.palette }))
+    localStorage.setItem(key(n), JSON.stringify({ path: this.page.slice(`learn/${n}x${n}/`.length), palette: this.palette, previous: this.previous }))
   }
   // Where we are, for the button that leads back here.
   get place() {
@@ -142,7 +149,7 @@ export class BigLearn {
     return `learn/${n}x${n}/${hold}/${start}/${this.step}`
   }
   snapshot() {
-    return new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.reach)
+    return new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach)
   }
 
   // History can also arrive between two quick Left presses. Stay in
@@ -159,6 +166,17 @@ export class BigLearn {
     this.live = undefined
   }
 
+  // The planner and lesson URL use the scanner’s white-up, green-front grip.
+  // Keep the old address for Left, even after reloading the new plan.
+  private resume(state: string) {
+    this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
+    this.plan = centers(turnBig(state, ...regrip(state, 'U', 'F')), this.plan.n)
+    this.index = -1
+    this.reach = { index: -1 }
+    this.screen = undefined
+    this.redraw()
+  }
+
   action(action: string) {
     if (action === 'learn-log') return this.live?.save()
     if (action === 'learn-record') return this.live?.record()
@@ -170,8 +188,15 @@ export class BigLearn {
       return this.redraw()
     }
     if (action === 'line-back') {
-      if (this.index < 0) return this.exits.back(this.plan.start, this.palette)
-      this.index--
+      if (this.index < 0) {
+        const prev = this.previous.at(-1)
+        if (!prev) return this.exits.back(this.plan.start, this.palette)
+        this.previous = this.previous.slice(0, -1)
+        this.plan = centers(prev.start, this.plan.n)
+        this.index = Math.min(prev.index, this.plan.moves.length)
+        this.reach = { index: this.index }
+        this.screen = undefined
+      } else this.index--
     } else if (action === 'line-next') {
       if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
       this.index++
@@ -195,9 +220,9 @@ export class BigLearn {
     if (done) this.dispose()
     else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
       // On a Find screen they already made the turn after it.
-      this.index += count + Number(isFind(steps[this.index]))
+      this.index += count + Number(isFind(this.plan.steps[this.index]))
       this.redraw()
-    }, undefined, () => this.redraw())
+    }, undefined, () => this.redraw(), state => this.resume(state))
     const center = isCenter(step) ? step : undefined, white = isCenter(step) ? undefined : step
     const find = isFind(step) ? step : undefined
     const grip = isGrip(step) ? step : undefined
@@ -278,7 +303,7 @@ export class BigLearn {
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
-      state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
+      lineTarget: waiting?.target, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping || done ? undefined : ahead,
     } }
     if (this.live) {

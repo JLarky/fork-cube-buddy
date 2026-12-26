@@ -4,14 +4,16 @@ import { daylight, difference, hue } from '../palette'
 import type { Big } from '../size'
 import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
+import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
 import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
 
-export type BigFrame = { at: number; full: Detection[] }
+export type BigFrame = { at: number; full: Detection[]; motion?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done.
-export type BigScreen = Screen & { before?: string; rewound?: boolean }
-export type Read = {
+// Only center lessons supply lineTarget and opt into recovery.
+export type BigScreen = Screen & { before?: string; rewound?: boolean; lineTarget?: number[] }
+export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
   show?: string // center color, not the local face
@@ -225,11 +227,34 @@ export class BigFollow {
     return 0
   }
 
-  read({ at, full }: BigFrame): Read {
+  private recovery?: OwnTurns
+  private recoveryAt = 0
+
+  read({ at, full, motion }: BigFrame): Read {
+    const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
+    const planned = this.planned(at, seen)
+    if (!this.screen.lineTarget || !this.screen.move || this.rewound || planned.advance || planned.status === 'slip' || this.votes.any) {
+      this.recovery = undefined
+      return planned
+    }
+    if (!this.recovery) {
+      if (planned.status !== 'lost' || !seen.length || this.states.some(s => score(s, seen) <= 1)) return planned
+      this.recovery = new OwnTurns(this.screen.state, this.screen.lineTarget)
+      this.recoveryAt = at
+    }
+    this.recovery.observe(at, seen.map(v => v.grids[0]), motion)
+    const answer = this.recovery.ask()
+    // A planned sequence can still be in progress as the cube reappears.
+    if (at - this.recoveryAt < 350) return planned
+    if (!answer) return this.recovery.busy ? { status: 'checking' } : planned
+    if (answer.own && this.states.includes(answer.own.state)) return planned
+    return { status: 'lost', ...answer }
+  }
+
+  private planned(at: number, seen: View[]): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
     // No turn makes most of a side wrong: then the grid sits beside the side.
-    const views = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
-      .filter(v => this.states.some(s => score(s, [v]) <= full[0].colors.length / 2))
+    const views = seen.filter(v => this.states.some(s => score(s, [v]) <= v.grids[0].length / 2))
     this.lastSeen ??= at
     // It may be fixed by now, out of sight. Then ask for a side again.
     if (at - this.slipAt > 5000) this.slip = undefined

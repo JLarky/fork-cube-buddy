@@ -33,8 +33,9 @@ export class BigLive {
   private check: CameraCheck
   private sleep = keepAwake()
   private hands?: Hands
+  private notice?: { until: number; text: string }
 
-  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}) {
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}, private resume?: (state: string) => void) {
     this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
@@ -73,10 +74,14 @@ export class BigLive {
     } else if (!this.failed) void this.camera.start()
   }
 
-  private message({ status, show, slip }: Partial<Read> = {}) {
+  private message({ status, show, slip, unknown }: Partial<Read> = {}) {
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
+      this.notice && performance.now() < this.notice.until ? this.notice.text :
+      unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
+      status === 'lost' && show ? t(`Those were other turns. Show me the side with the ${colorName(show).toLowerCase()} center.`,
+        `Das waren andere Züge. Zeig mir die Seite mit ${colorName(show)} in der Mitte.`) :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
@@ -169,7 +174,13 @@ export class BigLive {
     this.frames.push({ ...frame, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
-    if (decision.advance) {
+    if (decision.own && this.resume) {
+      const moves = decision.own.moves.join(' ')
+      this.notice = { until: performance.now() + 2800, text: t(
+        `Your cube matches ${moves}. We’ll continue from there.`, `Dein Würfel passt zu ${moves}. Von hier geht’s weiter.`) }
+      this.check.pass()
+      this.resume(decision.own.state)
+    } else if (decision.advance) {
       this.check.pass()
       if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
       this.recording?.add({ advance: decision.advance })
