@@ -71,7 +71,7 @@ export function ends(n: Big, cost: (move: string) => number) {
   return backwards.get(n)!
 }
 
-export function direct(start: string, n: Big, grips: string[][], cost: (move: string) => number) {
+export function* direct(start: string, n: Big, grips: string[][], cost: (move: string) => number): Slices<(Way & { grip: string[] }) | undefined> {
   const { slots } = geometries(n)
   const cellsOf = (state: string) => slots.map(s => state[s])
   if (atLeast(cellsOf(start), n) > REACH) return
@@ -81,14 +81,13 @@ export function direct(start: string, n: Big, grips: string[][], cost: (move: st
     const state = turnBig(start, ...grip)
     // White belongs on top, unless it's done. Otherwise prefer a small turn.
     const extra = cost('y') / 20 * quarters(grip) + (state[n * n >> 1] !== 'U' ? cost('y') / 2 : 0)
-    const all = within(cellsOf(state), n, cost, (cells, way) => {
+    yield* within(cellsOf(state), n, cost, (cells, way) => {
       if (way.cost + extra >= (best?.cost ?? Infinity)) return
       const end = known.get(pattern(cells))
       if (!end) return
       const { list, saved } = join(way.moves, end.moves, cost), total = way.cost + end.cost - saved + extra
       if (total < (best?.cost ?? Infinity)) best = { grip, moves: list, cost: total }
     })
-    while (!all.next().done);
   }
   return best
 }

@@ -1,6 +1,6 @@
 import { inverseOf } from '../big-moves'
 import type { Big } from '../size'
-import { lastTwo } from './centers'
+import { lastTwo } from './last-five'
 import { goes } from './grips'
 import { sliced, type Slices } from './slices'
 
@@ -17,8 +17,11 @@ export type LastRound = {
   moves: string[] // open some layers, turn a side, close them. Or the trick for the last piece
 }
 
+export function* lastTwoSlices(state: string, n: Big): Slices<LastRound[]> {
+  return n === 5 ? five(state) : yield* seven(state)
+}
 export function lastTwoCenters(state: string, n: Big): LastRound[] {
-  return n === 5 ? five(state) : seven(state)
+  return sliced(() => lastTwoSlices(state, n)).value
 }
 
 // On a 5×5 all 4,900 cases are in one table.
@@ -168,9 +171,16 @@ type Place = { at: number[], cost: number, guess: number, barred: boolean, befor
 // How many ways to follow at once, and what we would rather not have: the trick for
 // the last piece while rounds still help, and a bar through the middle that is broken
 // for a moment.
-const WIDTH = 300, TRICK = 10, BROKEN = 10
+const WIDTH = 300, LONG = 38, TRICK = 10, BROKEN = 10
+// A long way is worth a second look at more of them.
+function* seven(state: string): Slices<LastRound[]> {
+  const path = yield* search(state, WIDTH), turns = path.reduce((sum, r) => sum + r.setup.length + r.moves.length, 0)
+  if (turns <= LONG) return path
+  const other = yield* search(state, 4 * WIDTH), count = other.reduce((sum, r) => sum + r.setup.length + r.moves.length, 0)
+  return count < turns ? other : path
+}
 const layers = (move?: string) => move?.replace(/['2]$/, '')
-function seven(state: string, joined = false): LastRound[] {
+function* search(state: string, width: number, joined = false): Slices<LastRound[]> {
   const { rounds, tricked, all, bars, far: [a, b, c, d] } = prepared.value
   const color = state[middle]
   const start = kinds.map(slots => caseOf.get(slots.reduce((sum, s, i) => state[s] === color ? sum | 1 << i : sum, 0))!)
@@ -183,8 +193,9 @@ function seven(state: string, joined = false): LastRound[] {
   while (layer.length) {
     const next = new Map<number, Place>()
     let limit = Infinity
-    const nearest = () => [...next.entries()].sort(([, a], [, b]) => a.guess - b.guess).slice(0, WIDTH)
-    for (const place of layer) {
+    const nearest = () => [...next.entries()].sort(([, a], [, b]) => a.guess - b.guess).slice(0, width)
+    for (const [i, place] of layer.entries()) {
+      if (i % 20 === 19) yield
       const { at: [p, q, r, s, t, u], cost: spent, barred } = place
       if (barred && [p, q, r, s, t, u].every(v => v === DONE)) {
         if (!best || spent < best.cost) best = place
@@ -210,7 +221,7 @@ function seven(state: string, joined = false): LastRound[] {
         const key = ((((((p2 * ALL + q2) * ALL + r2) * ALL + s2) * ALL + t2) * ALL + u2) * 3) + Number(done) + Number(!!unit.last)
         const known = next.get(key)
         if (!known || known.cost > cost) next.set(key, { at: [p2, q2, r2, s2, t2, u2], cost, guess: sum, barred: done, before: place, unit })
-        if (next.size < 8 * WIDTH) continue
+        if (next.size < 8 * width) continue
         const kept = nearest()
         limit = kept.at(-1)![1].guess
         next.clear()
@@ -221,7 +232,7 @@ function seven(state: string, joined = false): LastRound[] {
   }
   if (!best) {
     if (joined) throw Error('No way to solve the last two centers')
-    return seven(state, true)
+    return yield* search(state, width, true)
   }
   const path: LastRound[] = []
   for (let place = best; place.unit; place = place.before!) {

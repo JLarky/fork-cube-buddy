@@ -23,8 +23,8 @@ function where(slots: number[], n: number) {
 }
 
 // Before a line: which pieces, and on which sides to look.
-export function findWords({ n, steps }: CenterPlan, index: number, { center, partner, part, parts, focus, lastRound }: CenterStep) {
-  const color = lower(center), { parts: sides, text } = where(focus, n)
+export function findWords({ n, steps }: CenterPlan, index: number, { center, partner, part, parts, focus, lastRound, kind, color: marked = center }: CenterStep) {
+  const color = lower(marked), { parts: sides, text } = where(focus, n)
   const one = focus.length === 1
   const look = sides.length === 1 && !one
     ? t(`${focus.length === 2 ? 'Both' : 'All of them'} are ${text.replace(/^\S+ /, '')}.`, `${focus.length === 2 ? 'Beide' : 'Alle'} sind ${text.replace(/^\S+ /, '')}.`)
@@ -32,6 +32,17 @@ export function findWords({ n, steps }: CenterPlan, index: number, { center, par
   if (lastRound) return {
     title: t(`Find the ${color} pieces for rounds ${part}–${lastRound}`, `Finde ${colorName(center)} für die Runden ${part}–${lastRound}`),
     text: `${look} ${t('Do these rounds in one go.', 'Mach diese Runden am Stück.')}`,
+  }
+  if (kind === 'middle') return {
+    title: marked === center ? t(`Find the ${color} ${one ? 'piece' : 'pieces'} for the middle line`, `Finde ${colorName(marked)} für die mittlere Linie`)
+      : t(`Find the ${color} pieces for the middle line in front`, `Finde ${colorName(marked)} für die mittlere Linie vorne`),
+    text: `${look} ${t('First both sides get a line through the middle.', 'Zuerst bekommen beide Seiten eine Linie durch die Mitte.')}`,
+  }
+  if (kind === 'last') return {
+    title: one ? t(`Find the ${color} piece that is still in front`, `Finde den Stein in ${colorName(marked)}, der noch vorne ist`)
+      : t(`Find the ${color} pieces that are still in front`, `Finde die Steine in ${colorName(marked)}, die noch vorne sind`),
+    text: `${one ? t('It belongs on top.', 'Er gehört nach oben.') : t('They belong on top.', 'Sie gehören nach oben.')} ${
+      t('For the last pieces there is a longer trick: two layers go over and back, one after the other.', 'Für die letzten Steine gibt es einen längeren Trick: Zwei Ebenen gehen nacheinander hinüber und zurück.')}`,
   }
   if (partner) return {
     title: t(`Find the ${color} ${one ? 'piece' : 'pieces'} for round ${part}`, `Finde ${colorName(center)} für Runde ${part}`),
@@ -162,6 +173,7 @@ export function centerWords(plan: CenterPlan, index: number, step: CenterStep) {
 
 function purpose({ n, moves }: CenterPlan, index: number, step: CenterStep) {
   const { goal, center, partner, part, parts, focus, face, repaired, finished, wrong } = step
+  if (step.trick) return lastWords(step, moves[index], n)
   const it = focus.length > 1 ? t('the marked pieces', 'die markierten Steine') : t('the marked piece', 'den markierten Stein')
   const side = face === 'F' ? t('front', 'Vorderseite') : face === 'R' ? t('right side', 'rechte Seite') : t('top', 'Oberseite')
   const width = parse(moves[index] || 'U', n)?.depths.length ?? 1
@@ -194,6 +206,8 @@ function purpose({ n, moves }: CenterPlan, index: number, step: CenterStep) {
         t('Put the layers back.', 'Dreh die Ebenen zurück.'),
         repaired && t(`${list(repaired)} ${are(repaired)} whole again.`, `${list(repaired)} ${are(repaired)} wieder ganz.`),
         !repaired && step.lines && t('The finished lines are whole again.', 'Die fertigen Linien sind wieder ganz.'),
+        step.lined && !finished && (step.lined === 2 ? t('Both sides have their middle line now.', 'Beide Seiten haben jetzt ihre mittlere Linie.')
+          : t('One middle line is done.', 'Eine mittlere Linie ist fertig.')),
         finished && !step.through && (partner ? t('Both centers are done!', 'Beide Mitten sind fertig!')
           : part === parts ? t(`The ${colorName(center).toLowerCase()} center is done!`, `Die Mitte in ${colorName(center)} ist fertig!`)
           : t(`Line ${part} of ${parts} is done.`, `Linie ${part} von ${parts} ist fertig.`)),
@@ -201,5 +215,28 @@ function purpose({ n, moves }: CenterPlan, index: number, step: CenterStep) {
           : wrong && (left === 1 ? t('One more round.', 'Noch eine Runde.') : t(`${left} more rounds.`, `Noch ${left} Runden.`)),
       ].filter(Boolean).join(' ')
     }
+  }
+}
+
+// The trick for the last pieces, part by part.
+function lastWords({ trick, again, face, wrong, finished, parts, part }: CenterStep, move: string, n: number) {
+  const many = parse(move, n)!.depths.length, left = move.includes('L')
+  const count = [t('two', 'zwei'), t('three', 'drei'), t('four', 'vier')][many - 2]
+  const layers = t(`${count} layers on the ${left ? 'left' : 'right'}`, `${count} Ebenen ${left ? 'links' : 'rechts'}`)
+  const side = face === 'F' ? t('front', 'Vorderseite') : t('top', 'Oberseite')
+  switch (trick!) {
+    case 1: case 3: return again ? t('Now put the others back. Only one layer stays over.', 'Jetzt die anderen zurück. Nur eine Ebene bleibt drüben.')
+      : trick === 1 ? t(`Bring ${layers} over.`, `Hol ${layers} herüber.`)
+      : t(`Bring ${layers} over, too.`, `Hol auch ${layers} herüber.`)
+    case 2: return t(`Turn the ${side} while the layer is over.`, `Dreh die ${side}, solange die Ebene drüben ist.`)
+    case 4: return t(`Turn the ${side} back.`, `Dreh die ${side} zurück.`)
+    case 5: return again ? t('Now the first layer is back.', 'Jetzt ist die erste Ebene zurück.') : t('Take the first layer back the same way.', 'Bring die erste Ebene genauso zurück.')
+    case 6: return t(`Turn the ${side} once more.`, `Dreh die ${side} noch einmal.`)
+    case 7: return [
+      finished || wrong ? t('Now the last layer is back, and everything is repaired.', 'Jetzt ist auch die letzte Ebene zurück und alles wieder ganz.')
+        : t('Take the second layer back the same way.', 'Bring auch die zweite Ebene genauso zurück.'),
+      finished && t('Both centers are done!', 'Beide Mitten sind fertig!'),
+      wrong && (parts - part === 1 ? t('One more round.', 'Noch eine Runde.') : t(`${parts - part} more rounds.`, `Noch ${parts - part} Runden.`)),
+    ].filter(Boolean).join(' ')
   }
 }

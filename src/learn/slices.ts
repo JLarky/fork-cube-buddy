@@ -20,11 +20,11 @@ export function sliced<T>(make: () => Slices<T>) {
 export type Sliced = { step: () => boolean }
 
 const SLICE = 8 // ms, so that nothing stutters
-export function ahead(list: Iterator<Sliced>, done: () => void) {
+export function ahead(list: Iterator<Sliced>, done: () => void, slice = SLICE) {
   const idle = (run: () => void) => typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 200 }) : setTimeout(run, 16)
   let now = list.next()
   const run = () => {
-    const end = performance.now() + SLICE
+    const end = performance.now() + slice
     while (!now.done && performance.now() < end) if (now.value.step()) now = list.next()
     if (now.done) done()
     else idle(run)

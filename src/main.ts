@@ -81,7 +81,9 @@ import { Speed } from './speed'
 import { Library } from './library'
 import { BigLearn, type Exits } from './learn/big-learn'
 import { BigStart } from './learn/big-start'
-import { centers, prepare as prepareLesson } from './learn/centers'
+import { cubeOf } from './learn/big-address'
+import { planLink, whenPlanned } from './learn/big-wait'
+import { centers, planned, prepare as prepareLesson } from './learn/centers'
 import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
@@ -206,6 +208,8 @@ function openAnchor(name: string) {
   if (place === 'pose' && ['3','5','7'].includes(path[0])) section = new PosePage(Number(path[0]))
   if (place === 'learn' && bigSize()) {
     const n = bigSize()!
+    const cube = cubeOf(path.slice(1), n)
+    if (n === 7 && cube && !planned(cube, n) && !engine.bigProblems(cube).length) return planLink(cube, n, () => openAnchor(name))
     loadLive(`learn${n}`, path[2] ?? '')
     section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length > 1)
   } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted, shuffle: shuffleLearned }, path.join('/'))
@@ -283,7 +287,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) 
   const shuffle = (start: string, palette?: Progress['palette']) =>
     startShuffle({ start, practice: false, index: 0, palette }, leave ? { learn: '' } : fromLearn())
   const learn = (state: string, palette?: Progress['palette']) => {
-    openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette))
+    whenPlanned(state, n, () => openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette)))
   }
   prepareLesson(n) // while they scan
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual, !!leave)
@@ -1735,8 +1739,8 @@ document.addEventListener('click', (e) => {
     const { start, palette } = fromHere()
     const n = bigSize()
     if (n) {
-      const lesson = centers(start, n)
-      return openLesson(new BigLearn(lesson, render, lessonExits(n, true), palette).fromHold(currentHold(session)))
+      const hold = currentHold(session)
+      return whenPlanned(start, n, () => openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette).fromHold(hold)))
     }
     return openAnchor(`learn/${learnCube(engine, start, palette, undefined, currentHold(session))}`)
   }

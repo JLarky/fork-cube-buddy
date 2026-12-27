@@ -86,7 +86,7 @@ export class BigLearn {
   // Where we are, for the button that leads back here.
   get place() {
     const { moves, steps } = this.plan, step = steps[this.index]
-    if (this.index === moves.length) return whole(this.plan.result).length === 6 ? t('all centers done', 'alle Mitten fertig') : t('four centers done', 'vier Mitten fertig')
+    if (this.index === moves.length) return t('all centers done', 'alle Mitten fertig')
     if (step?.partner) return t('last two centers', 'die letzten zwei Mitten')
     const color = colorName(step?.center ?? 'U')
     return t(`${color.toLowerCase()} center`, `Mitte in ${color}`)
@@ -143,16 +143,30 @@ export class BigLearn {
   // We went on after the learner's own turns, from this step. For a few more,
   // look out for a mistake. `earlier`: the cube before those turns.
   private trust?: { from: number; earlier: string }
-  private planning?: Worker
+  // Another thread plans from the learner's own turns. It gets ready with Live.
+  private planner?: Worker
+  private planning = false
+  private getPlanner() {
+    if (this.planner) return this.planner
+    const planner = this.planner = new Worker(new URL('./replan-worker.ts', import.meta.url), { type: 'module' })
+    planner.onerror = () => this.planner === planner && this.endPlanner()
+    planner.postMessage({ n: this.plan.n })
+    return planner
+  }
+  private endPlanner() {
+    this.planner?.terminate()
+    this.planner = undefined
+  }
   private cancelPlan() {
     if (!this.planning) return
-    this.planning.terminate()
-    this.planning = undefined
+    this.endPlanner()
+    this.planning = false
     this.screen = undefined // Live starts afresh on this one, too
   }
 
   dispose() {
     this.cancelPlan()
+    this.endPlanner()
     this.live?.dispose()
     this.live = undefined
   }
@@ -173,7 +187,8 @@ export class BigLearn {
       return this.redraw()
     }
     const go = (plan: CenterPlan) => {
-      this.cancelPlan()
+      this.planning = false
+      this.screen = undefined
       this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
       this.initialHold = undefined
       this.plan = plan
@@ -182,15 +197,17 @@ export class BigLearn {
       this.reach = { index: -1 }
       this.redraw()
     }
-    // Planning takes up to half a second, so another thread does it. Whoever
+    // Planning takes a second or more on a phone, so another thread does it. Whoever
     // leaves this screen or goes on by hand has stopped waiting for it.
-    const worker = this.planning = new Worker(new URL('./replan-worker.ts', import.meta.url), { type: 'module' })
+    const worker = this.getPlanner()
+    this.planning = true
     worker.onmessage = ({ data }: MessageEvent<CenterPlan>) => {
-      if (this.planning === worker) go(data)
+      if (this.planning && this.planner === worker) go(data)
     }
     // Without the worker, better a short wait than no plan.
     worker.onerror = () => {
-      if (this.planning !== worker) return
+      if (!this.planning || this.planner !== worker) return
+      this.endPlanner()
       try {
         go(centers(now, n))
       } catch {
@@ -255,6 +272,7 @@ export class BigLearn {
       this.index = from + count + Number(count === 2 && this.screen?.screen.phase === 'grasp' && isFind(this.plan.steps[from + 1]))
       this.redraw()
     }, undefined, () => this.redraw(), state => this.resume(state))
+    if (this.live) this.getPlanner()
     const find = isFind(step) ? step : undefined
     const grip = isGrip(step) ? step : undefined
     const coming = steps[index + 1] // what comes after Find
@@ -269,16 +287,15 @@ export class BigLearn {
     const middle = (n * n - 1) / 2
     const front = colorName(facing)
     const showFront = !done && !holding && Math.floor(step.target[0] / (n * n)) === 2
-    const all = done && whole(this.plan.result).length === 6
     const trick = fix || first ? undefined : trickWords(this.plan, index)
     const slide = fix || first ? undefined : slideWords(this.plan, index)
     const words = first ? holdWords(this.plan)
       : grip ? grip.turn ? turnWords(this.plan, index) : gripWords(this.plan, index, grip)
       : find && !fix ? findWords(this.plan, index, find)
       : slide ?? (done ? {
-        title: all ? t('All six centers are done!', 'Alle sechs Mitten sind fertig!') : t('Four centers are done!', 'Vier Mitten sind fertig!'),
-        text: all ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')
-          : t('The last two centers are still to come.', 'Die letzten zwei Mitten kommen später.'),
+        title: t('All six centers are done!', 'Alle sechs Mitten sind fertig!'),
+        text: moves.length ? t('Every side has one color in the middle.', 'Jede Seite hat in der Mitte nur noch eine Farbe.')
+          : t('Your centers are already complete.', 'Deine Mitten sind schon fertig.'),
       } : {
         title: instruction(move as Move | LayerMove),
         text: fix ? fixWords(fix.kind) : trick ?? centerWords(this.plan, index, step),

@@ -110,7 +110,7 @@ test('a Find screen never comes before turning the whole cube', () => {
       if (step.goal !== 'find') return
       assert.notEqual(steps[i + 1].goal, 'grip')
       if (steps[i - 1]?.goal === 'grip') turned++
-      assert.ok(step.focus.every(s => states[i][s] === step.center), 'marks its pieces in the new hold')
+      assert.ok(step.focus.every(s => states[i][s] === (step.color ?? step.center)), 'marks its pieces in the new hold')
     })
   }
   assert.ok(turned > 5)

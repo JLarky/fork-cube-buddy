@@ -7,6 +7,7 @@ import type { Cue } from './lines'
 import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
 import { useChoice, type Choice } from './live-choice'
 import { FilmScreen, recordButton, type Origin } from './record-big'
+import { planAhead } from './learn/centers'
 import { Scanner, pairPrompt } from './scanner'
 import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
 import { Tracker, centerOf, ring, rotate } from './tracker'
@@ -323,6 +324,7 @@ export class BigSetup {
       : this.flagged
         ? t('A legal cube. Double-check the marked sides.', 'Ein gültiger Würfel. Prüf die markierten Seiten noch mal.')
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
+    if (this.learning && !problems.length) planAhead(this.state, this.n) // while they look at it
     const size = `${this.n}×${this.n}`
     const found = problems.length ? -1 : this.place
     const solve = t('Solve it', 'Lösen'), use = t('Use this cube', 'Diesen Würfel nehmen')
@@ -336,7 +338,7 @@ export class BigSetup {
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
       ${problems.length || this.check ? (this.learning ? next('big-learn', use, !!problems.length) : '') : mixCard(this.mix(), [this.learning ? ['big-learn', use] : ['big-solve', solve]], '', this.learning)}
-      ${problems.length || this.check || this.learning ? '' : btn('big-learn', this.n === 5 ? t('Learn v2 · Centers', 'Learn v2 · Mitten') : t('Learn v2 · White center', 'Learn v2 · Weiße Mitte'), 'BookOpen', 'link')}
+      ${problems.length || this.check || this.learning ? '' : btn('big-learn', t('Learn v2 · Centers', 'Learn v2 · Mitten'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
         ${!this.learning && (problems.length || this.check) ? onward() : ''}

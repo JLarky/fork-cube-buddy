@@ -7,7 +7,8 @@ import { direct, ends } from './direct'
 import { goes, grips, quarters, regrip } from './grips'
 import { joinTurns } from './joins'
 import { lastPlaces, lastTwo } from './last-five'
-import { ahead, type Sliced } from './slices'
+import { lastTwoSlices, prepareLastTwo, type LastKind } from './last-two'
+import { ahead, sliced, type Sliced, type Slices } from './slices'
 
 export { lastTwo }
 
@@ -20,6 +21,11 @@ export type CenterStep = {
   front?: boolean // build on top, place in front
   middle?: boolean // the line through the fixed middle
   partner?: string // solved together with it, at the very end
+  kind?: LastKind // what a round for the last two is for
+  color?: string // of the marked pieces, if it isn't the one of `center`
+  trick?: 1 | 2 | 3 | 4 | 5 | 6 | 7 // the parts of the trick for the last pieces
+  lined?: 1 | 2 // sides with a middle line now, after a round that made one
+  again?: boolean // second turn of such a part: all but one of the layers go back
   part: number // line of this center, or round of the last two
   parts: number
   joins?: Joins // two turns that became one
@@ -66,7 +72,7 @@ export function whole(state: string) {
   return done
 }
 
-type About = Pick<CenterStep, 'center' | 'partner' | 'part' | 'parts' | 'front' | 'middle'>
+type About = Pick<CenterStep, 'center' | 'partner' | 'part' | 'parts' | 'front' | 'middle' | 'kind' | 'color'>
 const between = (n: number, a: number, b: number) => Math.abs(a - b) === 1 || Math.abs(a - b) === n
 const pairs = (n: number, pieces: number[]) => pieces.filter((s, i) => i && between(n, s, pieces[i - 1])).length
 
@@ -163,37 +169,66 @@ function hold(plan: CenterPlan, grip: string[], about: About) {
   steps.push({ ...about, goal: 'grip', first: true, focus: target.map(s => goes(n, ...grip).indexOf(s)), target, repaired: '' })
 }
 
-// Only two neighboring sides are left. Single turns prepare the next
-// exchange, so already mark the pieces that will cross in that round.
-function solvePair(plan: CenterPlan, open: string[]) {
+// The bars through the middle of the top and of the front that this round finishes,
+// or gets closest to, without the fixed middle piece.
+function middleBar(state: string, n: Big, colors: string[]) {
+  const half = n >> 1, away = Array.from({ length: half - 1 }, (_, i) => i + 1).flatMap(d => [-d, d])
+  return [0, 2].map((side, i) => [1, n].map(step => away.map(d => side * n * n + (n * n >> 1) + d * step))
+    .sort((a, b) => b.filter(s => state[s] === colors[i]).length - a.filter(s => state[s] === colors[i]).length)[0])
+}
+
+// Only two neighboring sides are left. The turns that line pieces up already
+// mark the ones that will cross in that round.
+function* solvePair(plan: CenterPlan, open: string[]): Slices<void> {
   const { n, states } = plan, state = states.at(-1)!
   const [grip] = open.map((c, i) => regrip(state, c, open[1 - i])).sort((a, b) => quarters(a) - quarters(b))
   const start = turnBig(state, ...grip)
-  // Integration point for lastTwoCenters(start, n) in ./last-two.
-  if (n === 7) return
-  const path = lastTwo(start)
-  const parts = path.filter(r => r.moves.length > 1).length
-  const about = { center: centerOf(start, 'U'), partner: centerOf(start, 'F'), parts, part: 1 }
+  const path = yield* lastTwoSlices(start, n), colors = [centerOf(start, 'U'), centerOf(start, 'F')]
+  const [center, partner] = colors, about = { center, partner, parts: path.length, part: 1 }
   hold(plan, grip, about)
-  let first = 0
-  for (const [k, round] of path.entries()) {
-    if (round.moves.length === 1) continue
-    const setup = path.slice(first, k).flatMap(r => r.moves)
-    const then = turnBig(states.at(-1)!, ...setup)
-    const crossing = tiles(n, 2).filter(s => then[s] === about.center && round.to[s] < n * n)
-    const target = crossing.map(s => round.to[s])
-    let at = crossing.map(s => goes(n, ...setup).indexOf(s))
-    for (const [i, move] of setup.entries()) at = describe(plan, [move], at, target, about, !i, false)
-    describe(plan, round.moves, at, target, about, !setup.length, k === path.length - 1)
-    if (k < path.length - 1) {
-      const straight = (f: number, color: string) => {
-        const wrong = tiles(n, f).filter(s => states.at(-1)![s] !== color)
-        return wrong.length === 3 && [1, n].some(d => wrong[1] - wrong[0] === d && wrong[2] - wrong[1] === d)
+  for (const [k, { kind, setup, moves }] of path.entries()) {
+    const before = states.at(-1)!, net = goes(n, ...setup, ...moves), after = turnBig(before, ...setup, ...moves)
+    let color = center, lined: CenterStep['lined']
+    let at = tiles(n, 2).filter(s => before[s] === center && net[s] < n * n)
+    if (kind === 'middle') {
+      // Follow the new bar, whichever side it is on.
+      const full = (state: string) => middleBar(state, n, colors).map((bar, i) => bar.every(s => state[s] === colors[i]))
+      const was = full(before), is = full(after), side = is.findIndex((done, i) => done && !was[i])
+      if (side >= 0) {
+        lined = is[0] && is[1] ? 2 : 1
+        color = colors[side]
+        at = middleBar(after, n, colors)[side].map(s => net.indexOf(s))
       }
-      plan.steps.at(-1)!.wrong = straight(0, about.center) && straight(2, about.partner) ? 'line' : 'mixed'
     }
-    first = k + 1
-    about.part++
+    if (!at.length) at = tiles(n, 2).filter(s => before[s] === center && net[s] !== s)
+    const target = at.map(s => net[s]), last = k === path.length - 1
+    const round = { ...about, part: k + 1, kind, ...color === center ? {} : { color } }
+    for (const [i, move] of setup.entries()) at = describe(plan, [move], at, target, round, !i, false)
+    const from = plan.steps.length
+    describe(plan, moves, at, target, round, !setup.length, last)
+    if (kind === 'last') describeTrick(plan, from)
+    plan.steps.at(-1)!.lined = lined
+    if (last) continue
+    const straight = (f: number, color: string) => {
+      const wrong = tiles(n, f).filter(s => after[s] !== color)
+      return wrong.length === n - 2 && [1, n].some(d => wrong.every((s, i) => s === wrong[0] + i * d))
+    }
+    plan.steps.at(-1)!.wrong = straight(0, center) && straight(2, partner) ? 'line' : 'mixed'
+  }
+}
+
+// The trick for the last pieces: a first layer over, turn, a second one over, turn
+// back, the first one back, turn, the second one back.
+function describeTrick({ moves, steps }: CenterPlan, from: number) {
+  let phase = 1
+  for (let i = from; i < steps.length; i++) {
+    const step = steps[i], side = /^[UF]/.test(moves[i])
+    if (i > from && (side || /^[UF]/.test(moves[i - 1]))) phase++
+    step.goal = side ? 'turn' : phase < 5 ? 'over' : 'back'
+    step.trick = phase as CenterStep['trick']
+    step.again = !side && i > from && !/^[UF]/.test(moves[i - 1])
+    step.story = undefined
+    step.face = moves[i][0]
   }
 }
 
@@ -201,7 +236,7 @@ function solvePair(plan: CenterPlan, open: string[]) {
 // ends, choose the fullest side. Tip it down afterwards: the next neighbor
 // is now in front, the completed center is underneath, and the last two
 // will meet on top and in front with one more tip.
-function nextCenter(plan: CenterPlan, open: string[], borrow = false): void {
+function* nextCenter(plan: CenterPlan, open: string[], borrow = false): Slices<void> {
   const { n } = plan, state = plan.states.at(-1)!
   const colorAt = (s: string, f: number) => s[f * n * n + (n * n >> 1)]
   const front = !open.some(c => 'UD'.includes(c))
@@ -221,7 +256,7 @@ function nextCenter(plan: CenterPlan, open: string[], borrow = false): void {
   for (const { center, start, grip, fixed } of holds) {
     if (best && (n === 7 || filled(center) < filled(best.center))) break
     const protect = borrow ? fixed.filter(f => front ? [1, 4, 3].includes(f) : f === 3) : fixed
-    const found = bars(start, n, front, protect)
+    const found = yield* bars(start, n, front, protect)
     if (!found) continue
     const cost = found.cost + (plan.moves.length ? quarters(grip) * 2 : 0)
     if (!best || cost < best.cost) best = { center, grip, result: found.result, cost }
@@ -229,7 +264,7 @@ function nextCenter(plan: CenterPlan, open: string[], borrow = false): void {
   // Replanning can leave only two opposite sides unfinished. If there
   // is no workspace, borrow the adjacent side and finish it with its
   // neighbor. White and yellow stay on the ends throughout.
-  if (!best && !borrow && open.length <= 4) return nextCenter(plan, open, true)
+  if (!best && !borrow && open.length <= 4) return yield* nextCenter(plan, open, true)
   if (!best) throw Error('No way to solve ' + open.join('') + ' in ' + state)
   const { center, grip, result } = best
   const first = result[0]
@@ -244,8 +279,8 @@ function nextCenter(plan: CenterPlan, open: string[], borrow = false): void {
 
 // A nearly finished cube may need only one or two turns to put everything
 // back. Count all six centers on both sizes.
-function directly(start: string, n: Big): CenterPlan | undefined {
-  const way = direct(start, n, grips, effort)
+function* directly(start: string, n: Big): Slices<CenterPlan | undefined> {
+  const way = yield* direct(start, n, grips, effort)
   if (!way?.moves.length) return
   const states = traceBig(turnBig(start, ...way.grip), way.moves)
   const steps = way.moves.map((move, i): CenterStep => {
@@ -286,8 +321,8 @@ function withFinds(plan: CenterPlan): CenterPlan {
     if (step.pieces && step.first && !(turnFirst && plan.steps[i + 1].pieces)) {
       let pieces = turnFirst ? step.pieces.map(s => goes(plan.n, plan.moves[i])[s]) : step.pieces
       if (step.middle) pieces = pieces.filter(s => s % (plan.n * plan.n) !== (plan.n * plan.n >> 1))
-      const { center, partner, part, parts, front, middle } = step
-      const about = { center, partner, part, parts, front, middle }
+      const { center, partner, part, parts, front, middle, kind, color } = step
+      const about = { center, partner, part, parts, front, middle, kind, color }
       // Trace later rounds back to this Find screen when their first
       // move was joined to the previous round's last move.
       let lastRound: number | undefined
@@ -311,34 +346,52 @@ function withFinds(plan: CenterPlan): CenterPlan {
   return { ...plan, moves, states, steps, white }
 }
 
-// Build the tables that nearly every cube needs while the learner is still busy
-// with the first screens. `done` tells when a plan won't take long any more.
-const prepared = new Map<Big, 'soon' | 'ready'>()
-export const ready = (n: Big) => prepared.get(n) === 'ready'
-export function prepare(n: Big, done = () => {}) {
+// Build the tables that every cube needs while the learner is still busy with the
+// first screens.
+const prepared = new Set<Big>()
+export function prepare(n: Big) {
   if (prepared.has(n)) return
-  prepared.set(n, 'soon')
-  ahead(prepareAll(n), () => {
-    prepared.set(n, 'ready')
-    done()
-  })
+  prepared.add(n)
+  ahead(prepareAll(n), () => {})
+}
+// All of it at once, where nobody waits.
+export function prepareNow(n: Big) {
+  for (const part of prepareAll(n)) while (!part.step());
 }
 function* prepareAll(n: Big): Generator<Sliced> {
   yield ends(n, effort)
   yield board(n, false)
   yield board(n, true)
-  if (n === 5) yield lastPlaces
+  yield n === 5 ? lastPlaces : prepareLastTwo
 }
 
 // Step numbers in a saved lesson belong to one version of the planner.
 export const PLAN = 'v5'
-let latest: CenterPlan | undefined
-export function centers(start: string, n: Big) {
-  if (latest?.start !== start || latest.n !== n) latest = plan(start, n)
-  return latest
+// The page and the lesson ask for the same one. Left can lead back to the one before.
+type Lesson = { start: string, n: Big, work: ReturnType<typeof sliced<CenterPlan>>, done?: boolean }
+let lessons: Lesson[] = []
+function lesson(start: string, n: Big) {
+  const known = lessons.find(l => l.start === start && l.n === n) ?? { start, n, work: sliced(() => plan(start, n)) }
+  lessons = [known, ...lessons.filter(l => l !== known)].slice(0, 3)
+  return known
 }
-function plan(start: string, n: Big): CenterPlan {
-  const short = whole(start).length < 6 && directly(start, n)
+export const planned = (start: string, n: Big) => lessons.some(l => l.done && l.start === start && l.n === n)
+export function centers(start: string, n: Big) {
+  const wanted = lesson(start, n), plan = wanted.work.value
+  wanted.done = true
+  return plan
+}
+// Plan this cube while the page has nothing else to do, so that nobody has to wait
+// for the lesson. Another cube takes over.
+export function planAhead(start: string, n: Big, done = () => {}, slice?: number) {
+  const wanted = lesson(start, n), old = () => lessons[0] !== wanted
+  ahead((function* () {
+    for (const part of prepareAll(n)) yield { step: () => old() || part.step() }
+    yield { step: () => old() || (wanted.done = wanted.work.step()) }
+  })(), () => wanted.done && !old() && done(), slice)
+}
+function* plan(start: string, n: Big): Slices<CenterPlan> {
+  const short = whole(start).length < 6 && (yield* directly(start, n))
   if (short) return short
   const plan: CenterPlan = { start, n, states: [start], moves: [], steps: [], white: 0, result: start, hold: '' }
   for (;;) {
@@ -346,10 +399,10 @@ function plan(start: string, n: Big): CenterPlan {
     const open = [...faces].filter(c => !solved.includes(c))
     if (!open.length) break
     if (open.length === 2 && opposite(open[0]) !== open[1] && solved.includes('U') && solved.includes('D')) {
-      solvePair(plan, open)
+      yield* solvePair(plan, open)
       break
     }
-    nextCenter(plan, open)
+    yield* nextCenter(plan, open)
   }
   const result = plan.states.at(-1)!
   const plain = joinTurns(n, plan)

@@ -5,7 +5,8 @@ import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { next, t } from '../ui'
 import { BigLearn, type Exits } from './big-learn'
-import { prepare, ready } from './centers'
+import { whenPlanned } from './big-wait'
+import { planAhead, planned, prepare } from './centers'
 
 type Callbacks = {
   enter: (manual: boolean) => void
@@ -29,24 +30,28 @@ export class BigStart {
     return BigLearn.last(this.engine, this.n, this.cb.redraw, this.cb.exits)
   }
 
+  private get cube() {
+    const cube = BigLearn.lastCube(this.n)
+    return cube && !this.engine.bigProblems(cube).length ? cube : undefined
+  }
+
   action(action: string) {
     if (action === 'scan' || action === 'manual') return this.cb.enter(action === 'manual')
-    const { last } = this
-    if (action === 'learn-cube' && last) this.cb.open(last)
+    const cube = action === 'learn-cube' && this.cube
+    if (cube) whenPlanned(cube, this.n, () => this.last && this.cb.open(this.last))
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
-    // Planning takes a moment the first time. Get ready for it, and show the page now.
-    const waiting = !ready(this.n) && BigLearn.lastCube(this.n)
-    prepare(this.n, () => document.querySelector('[data-action=learn-cube]') && this.cb.redraw())
+    // Planning takes a moment. Show the page now, and the name of the step later.
+    const { cube } = this, waiting = cube && !planned(cube, this.n) ? cube : undefined
+    if (waiting) planAhead(waiting, this.n, () => document.querySelector('[data-action=learn-cube]') && this.cb.redraw())
+    else prepare(this.n)
     const last = waiting ? undefined : this.last
     usePalette(last?.palette)
     document.querySelector('main')!.innerHTML = hero(
       'Learn <br><em>v2</em>',
       (this.invalid ? t('This cube link is invalid. ', 'Dieser Link zu einem Würfel stimmt nicht. ') : '') +
-        (this.n === 5
-          ? t('Solve all six centers, one line at a time. The edges come later.', 'Löse alle sechs Mitten, Linie für Linie. Die Kanten kommen später.')
-          : t('Solve the first four centers, one line at a time.', 'Löse die ersten vier Mitten, Linie für Linie.')),
+        t('Solve all six centers, one line at a time. The edges come later.', 'Löse alle sechs Mitten, Linie für Linie. Die Kanten kommen später.'),
       '',
       waiting ? next('learn-cube', t('Continue', 'Weiter')) : last && next('learn-cube', t(`Continue: ${last.place}`, `Weiter: ${last.place}`)),
     )

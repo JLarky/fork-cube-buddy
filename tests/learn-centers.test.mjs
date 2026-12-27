@@ -26,7 +26,7 @@ function check(start, n) {
   assert.equal(states.length, moves.length + 1)
   assert.equal(states[0], turnBig(start, ...regrip(start, ...plan.hold)))
   assert.equal(result, turnBig(states.at(-1), ...regrip(states.at(-1), 'U', 'F')))
-  assert.ok(whole(result).length >= (n === 5 ? 6 : 4))
+  assert.equal(whole(result).length, 6)
   assert.ok(whole(states[white]).includes('U'))
   let done, last, pieces, inserted, ends = false
   const order = []
@@ -34,7 +34,7 @@ function check(start, n) {
     const before = states[i], after = states[i + 1], move = moves[i]
     const { center, partner, front, focus, goal } = step
     const why = n + 'x' + n + ' step ' + i + ' ' + move + ' on ' + start
-    assert.ok(focus.length && focus.every(s => before[s] === center), why)
+    assert.ok(focus.length && focus.every(s => before[s] === (step.color ?? center)), why)
     if (center !== order.at(-1)) {
       done = [...whole(before)]
       order.push(center)
@@ -70,10 +70,13 @@ function check(start, n) {
       assert.ok('UD'.includes(at(after, 4)))
     }
     if (partner) {
-      assert.equal(n, 5)
-      assert.ok(step.parts <= 4)
-      assert.equal(at(after, 0), center)
-      assert.equal(at(after, 2), partner)
+      assert.ok(step.parts <= (n === 5 ? 4 : 10))
+      if (step.trick) assert.equal(step.kind, 'last')
+      // Four layers carry the middles along, until they go back.
+      if (!steps[i + 1] || steps[i + 1].first) {
+        assert.equal(at(after, 0), center)
+        assert.equal(at(after, 2), partner)
+      }
     } else if (step.pieces) {
       pieces = step.pieces
       assert.equal(pieces.length, n - 2)
@@ -110,6 +113,7 @@ for (const n of [5, 7]) {
       const start = turnBig(plain(n), ...randomTurns(n, n === 5 ? 60 : 100, random))
       const order = check(start, n)
       assert.deepEqual(order.slice(0, 2), ['U', 'D'])
+      assert.equal(order.length, 5)
       assert.notEqual(Math.abs(faces.indexOf(order[2]) - faces.indexOf(order[3])), 3)
       const { steps, states } = centers(start, n)
       const side = states[steps.findIndex(s => s.front)]
@@ -180,4 +184,30 @@ test('all 4,900 cases of the last two centers', t => {
   // The owner's way for two and one, held with the second side in front.
   const wrong = turnBig(solved, 'Lw\'', 'U2', 'Lw', 'U', 'Lw\'', 'U2', 'Lw')
   assert.equal(lastTwo(wrong).filter(r => r.moves.length > 1).length, 2)
+})
+
+// Both sizes, from any cube to the end. CUBES=1000 for real numbers.
+for (const n of [5, 7]) test(n + 'x' + n + ' solves all six centers in a reasonable number of turns', t => {
+  const random = generator(5), found = {}, size = Number(process.env.CUBES) || 24
+  const add = (name, value) => (found[name] ??= []).push(value)
+  for (let k = 0; k < size; k++) {
+    const start = turnBig(plain(n), ...randomTurns(n, 100, random)), from = performance.now()
+    const { moves, steps, result } = centers(start, n)
+    if (k) add('ms', Math.round(performance.now() - from)) // the first one builds the tables
+    assert.equal(whole(result).length, 6)
+    const turns = moves.map((m, i) => m && steps[i].goal !== 'grip' ? steps[i] : undefined).filter(Boolean)
+    const names = [...new Set(steps.map(s => s.center))]
+    add('turns', turns.length)
+    names.forEach((c, i) => add(i < 4 ? `center ${i + 1}` : 'last two', turns.filter(s => s.center === c).length))
+    add('screens', moves.length)
+    add('new holds inside a line', steps.filter(s => s.turn).length)
+    let run = 0, long = 0
+    for (const m of moves) if ((run = /^\d?Uw/.test(m) ? run + 1 : 0) === 3) long++
+    add('three wide turns of the top in a row', long)
+  }
+  for (const [name, list] of Object.entries(found)) t.diagnostic(name + ': ' + stats(list))
+  const mean = name => found[name].reduce((a, b) => a + b) / size
+  assert.ok(mean('turns') < (n === 5 ? 84 : 250))
+  assert.ok(mean('new holds inside a line') < 1.5)
+  assert.ok(mean('three wide turns of the top in a row') < 1)
 })
