@@ -3,8 +3,8 @@ import { faces } from '../engine'
 import type { Big } from '../size'
 import { centerOf } from './big-visibility'
 import { direct, ends } from './direct'
-import { goes, regrip, slides, topFirst, tops } from './grips'
-import { join, joinTurns } from './joins'
+import { goes, regrip, slides, tops } from './grips'
+import { fewest, join, joinTurns } from './joins'
 import { sliced, type Slices } from './slices'
 import { firstLines, whiteLine, type WhiteLine } from './white-line'
 
@@ -13,9 +13,10 @@ import { firstLines, whiteLine, type WhiteLine } from './white-line'
 type Unit = { moves: string[], to: Uint16Array, from: Uint16Array, mid?: Uint16Array, effort: number, grip: boolean, rigid: Uint8Array }
 
 // The easiest turns are those of the right hand and its index finger: the right
-// side and the top. The front is slower, and the left more so.
-const extra: Record<string, number> = { U: 0, R: 0, F: 20, L: 30 }
-const cost = (move: string) => move[0] === 'y' ? 50 : 20 + extra[move.replace(/^\d/, '')[0]] + (move.endsWith('2') ? 1 : 0)
+// side and the top. The front is slower, and the left much more so: a top slide and a
+// right turn usually do the same. Half turns are a bit harder.
+const extra: Record<string, number> = { U: 0, R: 0, F: 20, L: 35 }
+const cost = (move: string) => move[0] === 'y' ? 50 : 20 + extra[move.replace(/^\d/, '')[0]] + (move.endsWith('2') ? 4 : 0)
 const tails = ['', "'", '2']
 
 // The middle piece of a side line tells us where all its other slots
@@ -402,7 +403,9 @@ export function whiteCenter(start: string, n: Big) {
 
 function follow(n: Big, lines: Lines['lines'], moves: string[], states: string[], steps: WhiteStep[]) {
   for (const next of lines) {
-    const path = topFirst(next.path)
+    // Pieces still have to meet in front.
+    const beside = (path: Unit[]) => describe(n, next.column, path, next.part).filter(s => ['pair', 'gap', 'extend', 'finish'].includes(s.goal) && s.side !== 2).length
+    const most = beside(next.path), path = fewest(next.path, moves.slice(-3), path => beside(path) <= most)
     let begins = true
     for (const [i, { pieces, ...step }] of describe(n, next.column, path, next.part).entries()) {
       const unit = path[i], now = states.at(-1)!, about = begins ? { ...step, pieces } : step

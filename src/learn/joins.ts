@@ -28,6 +28,26 @@ export function join(trail: string[], moves: string[], cost: (move: string) => n
   return { list, saved }
 }
 
+// Turns of the top and of layers below it can go in any order. Take the one with
+// the fewest turns, after joining those of the same layers. `trail`: turns before. `fine`: may the path
+// be like this?
+const top = (unit: { moves: string[] }) => unit.moves.every(m => /^\d?U/.test(m))
+const orders = <T>(list: T[]): T[][] => list.length < 2 ? [list] :
+  list.flatMap((first, i) => orders(list.filter((_, k) => k !== i)).map(rest => [first, ...rest]))
+export function fewest<T extends { moves: string[] }>(path: T[], trail: string[], fine: (path: T[]) => boolean) {
+  let best = path
+  const count = (units: T[]) => join(trail, units.flatMap(u => u.moves), () => 1).list.length
+  for (let i = 0, end = 0; i < path.length; i = end + 1) {
+    for (end = i; end < path.length && top(path[end]);) end++
+    if (end - i < 2 || end - i > 5) continue
+    for (const order of orders(path.slice(i, end))) {
+      const other = [...best.slice(0, i), ...order, ...best.slice(end)]
+      if (count(other) < count(best) && fine(other)) best = other
+    }
+  }
+  return best
+}
+
 // Join them in a finished plan, across tricks and lines. Never across a turn of
 // the whole cube: after that the same letters are other layers.
 type Step = WhiteStep | CenterStep
@@ -64,6 +84,8 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
     const to = goes(n, move)
     if (step.pieces) left = { ...left, part: step.part, pieces: step.pieces.map(s => to[s]) }
     if (!both) {
+      // The line now begins with the next turn. Its pieces lie as they did.
+      if (before.pieces && before.part === step.part) left = { ...left, first: true, part: before.part, pieces: before.pieces }
       // A cancelled setup turn can leave a standalone lift after a closed trick.
       if (bare && 'center' in before) left.first = before.first
       // The layers don't go back yet.

@@ -56,7 +56,7 @@ for (const n of [5, 7]) {
       plan = centers(await state(), n)
     } while (!plan.moves.length)
     await click('big-learn')
-    const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/v3/`
+    const prefix = `#learn/${n}x${n}/${plan.hold}/${plan.start}/v4/`
     assert.ok(page.url().endsWith(prefix + 'hold'))
     for (const [i, move] of plan.moves.entries()) {
       await press('Space')
@@ -99,7 +99,7 @@ for (const n of [5, 7]) {
   test(`${n}x${n} lesson links, reload, Back and arrow keys`, async () => {
     const start = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
     const { hold, moves, white, result } = centers(start, n)
-    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/`
+    const url = server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v4/`
     await page.goto(url + 'hold')
     await page.waitForSelector('.white-line')
     await press('ArrowRight')
@@ -177,7 +177,7 @@ for (const n of [5, 7]) {
       }, { colors, outer, n })
     }
 
-    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/hold`)
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v4/hold`)
     await page.waitForSelector('.white-line')
     await page.evaluate(() => {
       const canvas = document.createElement('canvas')
@@ -290,7 +290,7 @@ for (const n of [5, 7]) {
     assert.ok(log.log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
     await click('line-review')
     await step('review')
-    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v3/hold`)
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v4/hold`)
     await show(states[0], 'F', 2)
     // Live was on for this cube, so it starts again.
     await page.waitForSelector('.live-panel')

@@ -270,8 +270,17 @@ test('lines of yellow the way a person makes them', () => {
 
 // From another cube: a line at the bottom took two quarter turns, on two screens.
 test('two quarter turns of the same layers are a half turn', () => {
-  const { moves, steps } = centers('FFFBUBBLDBDDURRFFLBLURDRBUUBRRDDLBBFBRFRDLUDLDBUFURDLFLRRLULLRFDRRRFFLDLFBLLBUDBBUBLRDUDBBLRUDDBFBULRLFRFUFFUUBULDURLRBURFRUFBDLUDUUBRLURBFLFLDFDFFDDD', 5)
+  const { moves, steps } = centers('BFDUFLFBRDDFULDUDLBRBRLLFLBLFDLUFDBULRRRDUUFRUDRLUUUFDUUFBDUBLFFBULBRLLLUDFFBLBRUBRUBBRDFURUUBFBBFRRLFFFLFLDRLRULRLDRDFBRBRRDRFBDDUBBLRFDBDDFDULRBDULD', 5)
   const last = steps.findIndex(s => s.center === 'U' && s.part === 3 && s.finished)
   assert.equal(moves[last], 'Rw2')
   assert.equal(steps[last].goal, 'lift')
+})
+
+// Someone showed on this cube how they like to build a bar: slide the gap shut, so
+// it stands upright in front on the right, and lift it with the right hand.
+test('builds a white bar with a top slide instead of the left hand', () => {
+  const { moves, white } = centers('RDFRFLDLRUDRUBURBULRDLBLBUDRFRDLDFBUFRLDFDLBDDURBFRUUFLBUBUFDDFFFUFBRLFDFFFRRRULFRDURLRDFBRDLRDDULFUUDRBBLLBBLLULRFUBFURLFBDDUBLBBULDDBBRBUDLFUFBLRULB', 5)
+  const turns = moves.slice(0, white).filter(Boolean)
+  assert.equal(turns.slice(0, 8).join(' '), "3Uw' U' Rw R 3Uw Uw U' Rw")
+  assert.ok(turns.every(m => !/L/.test(m)), turns.join(' '))
 })
