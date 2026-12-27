@@ -250,10 +250,10 @@ function ambiguous(start: string, n: 5 | 7, moves: string[]) {
 const enough = { 5: 30, 7: 50 }
 const tries = 150
 const patience = 200 // milliseconds, for slow phones
-export function shuffleBig(state: string, n: 5 | 7, random = Math.random, hold = 'UF') {
+export function shuffleBig(state: string, n: 5 | 7, random = Math.random, hold = 'UF', time = patience) {
   const start = inHold(state, hold)
   for (let count = enough[n]; ; count += 5) {
-    const end = performance.now() + patience
+    const end = performance.now() + time
     let best = { moves: [] as string[], target: state, off: Infinity }
     // If no clear sequence fits the time budget, Live can ask for another side.
     let fallback: typeof best | undefined

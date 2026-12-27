@@ -69,6 +69,20 @@ for (const n of [5, 7]) {
     assert.equal(coach.current.slip, undefined)
     assert.notEqual(coach.read({ at: 9000, full: [] }).status, 'slip')
     assert.notEqual(coach.read({ at: 9100, full: [] }).status, 'lost', 'it has only just come back')
+    // Back on this screen with later turns done as well, it stays; after other turns it looks for them.
+    const later = turnBig(state, 'Rw', 'Fw', 'U'), own = turnBig(state, 'U', 'R', 'F')
+    const follow = shown => {
+      const coach = new BigFollow({ ...screen, recover: true, rewound: true, passed: [turnBig(state, 'Rw'), turnBig(state, 'Rw', 'Fw'), later] }, defaultPalette)
+      let read
+      for (let at = 0; at < 5000 && !read?.own && !read?.advance; at += 100) {
+        read = coach.read({ at, full: [...'UF'].map(f => frame(shown, f)) })
+        while (coach.think(1000));
+      }
+      return read
+    }
+    assert.ok(!follow(later).own && !follow(later).advance)
+    assert.ok(!follow(turnBig(state, 'Rw')).advance)
+    assert.ok(follow(own).own || follow(own).show, 'finds their own turns, or asks for another side')
     // Going back still asks for the turn to be undone.
     const back = new BigFollow({ ...screen, rewound: true }), after = [frame(turnBig(state, 'Rw'))]
     back.interrupt()

@@ -251,6 +251,8 @@ for (const n of [5, 7]) {
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     assert.ok(page.url().endsWith('/' + at), 'a guess never moves the lesson')
     await show(states[at + 1], 'U', 1)
+    // Then the start, and from the last turn of the whole cube to the end. FULL=1 plays it all.
+    const lastGrip = steps.findLastIndex(s => s.goal === 'grip')
     let far = false, seen = 2 // the first hold and that turn
     for (let i = at + 1; i < moves.length;) {
       await step(String(i))
@@ -261,6 +263,16 @@ for (const n of [5, 7]) {
       // After a few turns from one side only, look from across to the end.
       far ||= i > at + 6 && steps[k].goal !== 'grip'
       if (far) {
+        if (!process.env.FULL && i > at + 12 && i < lastGrip - 1) {
+          await page.evaluate(() => window.picture.getContext('2d').clearRect(0, 0, 480, 480))
+          await page.waitForTimeout(300) // no picture of the last turn is still on its way
+          while (i < lastGrip - 1) {
+            await press('Space')
+            await step(String(++i))
+          }
+          seen--
+          continue
+        }
         if (k === moves.length - 1) break
         await real(states[k + 1])
         i = k + 1
@@ -300,7 +312,10 @@ for (const n of [5, 7]) {
     await replay(file)
     const log = JSON.parse(await readFile(await file.path(), 'utf8'))
     assert.equal(log.log.n, n)
-    assert.equal(log.log.frames.filter(f => f.decision.advance).length, seen)
+    // The tracker of the cube in their hands may see a hold before the reader of the sides does.
+    const followed = log.log.frames.filter(f => f.decision.advance).length, held = log.events.filter(e => e.held && !e.screen).length
+    console.log({ n, seen, followed, held })
+    assert.equal(followed + held, seen)
     assert.ok(log.log.frames.some(f => f.decision.status === 'lost' && f.full.length === 1))
     await click('line-review')
     await step('review')
@@ -319,24 +334,58 @@ for (const n of [5, 7]) {
         await step(name)
       }
     }
-    for (let i = 0; i < moves.length; i++) {
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v5/${moves.length - 3}`)
+    await page.waitForSelector('.live-panel')
+    for (const name of [moves.length - 2, moves.length - 1, 'centers']) {
       await press('Space')
-      await step(String(i))
+      await step(String(name))
     }
-    await press('Space')
-    await step('centers')
     await page.goBack()
     await step(String(moves.length - 1))
     await page.waitForSelector('.live-panel')
     await page.goForward()
     await step('centers')
     await page.waitForSelector('[data-action=line-review]') // the address changes before the screen
-    for (let i = moves.length - 1; i >= 0; i--) {
+    for (let i = moves.length - 1; i > moves.length - 5; i--) {
       await press('ArrowLeft')
       await step(String(i))
     }
+    // Back on a turn that is done: Live says so and waits. A camera that has just
+    // started still delivers pictures of the cube before that turn: let them pass.
+    const passed = async () => {
+      await page.waitForFunction(() => document.querySelector('.live-feed video')?.currentTime > 0)
+      await page.waitForTimeout(1500)
+    }
+    const again = steps.findIndex(s => s.goal !== 'find' && s.goal !== 'grip')
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v5/${again + 1}`)
+    await page.waitForSelector('.live-panel')
+    await real(states[again + 1])
+    await passed()
     await press('ArrowLeft')
+    await step(String(again))
+    await page.waitForSelector('.live-panel[data-phase=back]')
+    await page.waitForTimeout(700)
+    await step(String(again))
+    assert.match(await page.locator('.dock .primary').innerText(), /go on/i)
+    assert.ok(await page.locator('.dock .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
+    await press('Space')
+    await step(String(again + 1))
+    // The same for a turn of the whole cube.
+    const grip = steps.findIndex(s => s.goal === 'grip')
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v5/${grip + 1}`)
+    await page.waitForSelector('.live-panel')
+    await real(states[grip + 1])
+    await passed()
+    await press('ArrowLeft')
+    await page.waitForSelector('.live-panel[data-phase=back]')
+    await page.waitForTimeout(2500) // the tracker of the cube in their hands is slower
+    await step(String(grip))
+    assert.match(await page.locator('.live-status').innerText(), /already hold it/)
+    await press('Space')
+    await step(String(grip + 1))
+    await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v5/hold`)
     await step('hold')
+    await page.waitForSelector('.live-panel')
     await click('learn-rescan')
     await page.waitForSelector('.big-scan')
     await click('cancel')

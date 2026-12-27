@@ -15,7 +15,8 @@ import { BigLive } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { address, cubeOf, stepIn, stepName } from './big-address'
-import { centers, whole, type CenterPlan } from './centers'
+import { whenPlanned } from './big-wait'
+import { centers, PLAN, whole, type CenterPlan } from './centers'
 
 type Exit = (state: string, palette?: RGB[]) => void
 // `back` leads to the cube we started with, the others go on with the result.
@@ -53,7 +54,8 @@ export class BigLearn {
     readonly palette?: RGB[],
     private index = -1,
     private previous: Previous[] = [],
-    private reach = { index }, // how far we have been, for the header
+    // How far we have been, for the header, and the step shown last.
+    private reach: { index: number; last?: number } = { index },
   ) {}
 
   static open(engine: Engine, n: Big, path: string[], redraw: () => void, exits: Exits) {
@@ -65,8 +67,11 @@ export class BigLearn {
     const lesson = new BigLearn(plan, redraw, exits, same ? last!.palette : undefined, index)
     if (same) lesson.initialHold = last!.initialHold
     if (same && Array.isArray(last!.previous)) {
+      // Steps of another version mean something else: begin those cubes again.
+      const known = last!.path.split('/')[2] === PLAN
       lesson.previous = last!.previous.filter(p => typeof p?.start === 'string' && p.start.length === 6*n*n &&
-        !/[^URFDLB]/.test(p.start) && !engine.bigProblems(p.start).length && Number.isInteger(p.index) && p.index >= 0)
+        !/[^URFDLB]/.test(p.start) && !engine.bigProblems(p.start).length && Number.isInteger(p.index) && p.index >= -1)
+        .map(p => known ? p : { start: p.start, index: -1 })
     }
     return lesson
   }
@@ -85,8 +90,8 @@ export class BigLearn {
   }
   // Where we are, for the button that leads back here.
   get place() {
-    const { moves, steps } = this.plan, step = steps[this.index]
-    if (this.index === moves.length) return t('all centers done', 'alle Mitten fertig')
+    const { moves, steps } = this.plan, step = steps[Math.max(0, this.index)] // the first hold is for the first step
+    if (this.index === moves.length || !moves.length) return t('all centers done', 'alle Mitten fertig')
     if (step?.partner) return t('last two centers', 'die letzten zwei Mitten')
     const color = colorName(step?.center ?? 'U')
     return t(`${color.toLowerCase()} center`, `Mitte in ${color}`)
@@ -165,6 +170,7 @@ export class BigLearn {
   }
 
   dispose() {
+    this.returning = undefined
     this.cancelPlan()
     this.endPlanner()
     this.live?.dispose()
@@ -175,7 +181,7 @@ export class BigLearn {
   // planner and the address use the scanner's hold, white up and green in front.
   // Keep the old place for Left, even after a reload.
   private resume(state: string) {
-    if (this.planning) return
+    if (this.planning || this.returning) return
     const upright = (s: string) => turnBig(s, ...regrip(s, 'U', 'F'))
     const { states, moves, n } = this.plan, now = upright(state)
     const earlier = this.screen!.screen.state
@@ -228,18 +234,16 @@ export class BigLearn {
       if (this.live) this.dispose()
       return this.redraw()
     }
-    if (action.startsWith('line-')) this.cancelPlan()
+    if (action === 'line-back' && this.returning) return
+    if (action.startsWith('line-')) {
+      this.returning = undefined
+      this.cancelPlan()
+    }
     if (action === 'line-back') {
       if (this.index < 0) {
         const prev = this.previous.at(-1)
         if (!prev) return this.exits.back(this.plan.start, this.palette)
-        this.previous = this.previous.slice(0, -1)
-        this.initialHold = undefined
-        this.plan = centers(prev.start, this.plan.n)
-        this.trust = undefined
-        this.index = Math.min(prev.index, this.plan.moves.length)
-        this.reach = { index: this.index }
-        this.screen = undefined
+        return this.goBack(prev)
       } else this.index--
     } else if (action === 'line-next') {
       if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
@@ -254,6 +258,24 @@ export class BigLearn {
     this.redraw()
   }
 
+  // After a reload that lesson has to be planned again. They may do something else
+  // until it's there.
+  private returning?: Previous
+  private goBack(prev: Previous) {
+    this.returning = prev
+    whenPlanned(prev.start, this.plan.n, 'line-back', () => {
+      this.returning = undefined
+      this.previous = this.previous.slice(0, -1)
+      this.initialHold = undefined
+      this.plan = centers(prev.start, this.plan.n)
+      this.trust = undefined
+      this.index = Math.min(prev.index, this.plan.moves.length)
+      this.reach = { index: this.index }
+      this.screen = undefined
+      this.redraw()
+    }, () => this.returning === prev, () => (this.returning = undefined))
+  }
+
   mount(show: (state: string, options?: CubeOptions) => void) {
     this.remember()
     this.reach.index = Math.max(this.reach.index, this.index)
@@ -266,6 +288,7 @@ export class BigLearn {
     // The camera isn't needed at the end.
     if (done) this.dispose()
     else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+      this.returning = undefined
       this.cancelPlan()
       // On a Find screen they already made the turn after it.
       const from = this.index + Number(isFind(this.plan.steps[this.index]))
@@ -288,7 +311,8 @@ export class BigLearn {
     const front = colorName(facing)
     // The side with the line: the last one can end up in front, or below for a while.
     const shownSide = done || holding ? 0 : Math.floor(step.target[0] / (n * n))
-    const shownName = [t('Your top', 'Deine Oberseite'), '', t('Your front', 'Deine Vorderseite'), t('Your bottom', 'Deine Unterseite')][shownSide]
+    const shownName = [t('Your top', 'Deine Oberseite'), t('Your right side', 'Deine rechte Seite'), t('Your front', 'Deine Vorderseite'),
+      t('Your bottom', 'Deine Unterseite'), t('Your left side', 'Deine linke Seite'), t('Your back', 'Deine Rückseite')][shownSide]
     const trick = fix || first ? undefined : trickWords(this.plan, index)
     const slide = fix || first ? undefined : slideWords(this.plan, index)
     const words = first ? holdWords(this.plan)
@@ -354,9 +378,11 @@ export class BigLearn {
     const following = moves[afterHold] && !isGrip(steps[afterHold]) ? [moves[afterHold]] : undefined
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
+      ...this.index < (this.reach.last ?? -1) ? { rewound: true, passed: [...new Set(states.slice(wait + 1, wait + 9))].slice(0, 6) } : {}, // the turn may still be done
       recover: true, verifying: !!this.trust && this.index >= this.trust.from && this.index < this.trust.from + 6, earlier: this.trust?.earlier, state: aimed, before, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping ? following : done ? undefined : ahead,
     } }
+    this.reach.last = this.index
     if (this.live) {
       const cubes = $('.white-line .cubes')
       this.live.show(cubes, this.screen.screen, this.page)

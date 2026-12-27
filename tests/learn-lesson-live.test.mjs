@@ -120,7 +120,9 @@ for (const n of sizes)
       if (!left.size) break
       await until(`step ${i} is next`, ({ next, wrong }) => next === i && !wrong)
       const first = !i // before that Live can't know where the camera is
-      await show(state, hold, first)
+      // Live only takes a hold as a camera across from them sees it.
+      const far = first || n > 3 && !move
+      await show(state, hold, far)
       await page.waitForTimeout(700)
       assert.equal((await place()).next, i, 'nothing happens by itself')
       const kind = !move ? cases[0] : move.endsWith('2') ? cases[2] : cases.slice(3).find((c) => left.has(c) && !left.has(cases[1])) ?? cases[1]
@@ -136,7 +138,7 @@ for (const n of sizes)
           await page.waitForTimeout(500)
         }
       }
-      await show(after, then, first)
+      await show(after, then, far)
       await until(`${kind}: ${move ?? 'hold'} is done`, ({ next, wrong }) => !wrong && next === i + 1)
     }
     assert.deepEqual([...left], [], 'the lesson had all cases')

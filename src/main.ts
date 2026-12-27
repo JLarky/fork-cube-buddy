@@ -287,7 +287,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) 
   const shuffle = (start: string, palette?: Progress['palette']) =>
     startShuffle({ start, practice: false, index: 0, palette }, leave ? { learn: '' } : fromLearn())
   const learn = (state: string, palette?: Progress['palette']) => {
-    whenPlanned(state, n, () => openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette)))
+    whenPlanned(state, n, 'big-learn', () => openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette)))
   }
   prepareLesson(n) // while they scan
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual, !!leave)
@@ -1452,7 +1452,9 @@ document.addEventListener('keydown', (e) => {
   // This press was meant for the screen that has just gone on by itself.
   if (!prev && performance.now() - passedAt < 700) return e.preventDefault()
   const shuffling = !!session?.progress.route?.shuffle
-  const selector = big && !setup && view === 'home'
+  const selector = main.querySelector('.planning')
+    ? prev ? '.planning > .back' : '.planning .primary'
+    : big && !setup && view === 'home'
     ? prev ? '.welcome .back' : '[data-action=solver]'
     : big && !setup && view === 'solver'
     ? prev ? '.hero .back' : '.hero .primary'
@@ -1750,7 +1752,7 @@ document.addEventListener('click', (e) => {
   if (action === 'leave-shuffle') return leaveShuffle(session.progress, session.progress.route!)?.()
   if (action === 'record-shuffled') {
     const { timeline, progress } = session
-    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(session.turns.map(t => t.local).join(' '))
+    setup = scanBig(bigSize() as Big, true).open(timeline.at(-1)!, progress.palette).record(session.turns.map(t => t.local).join(' '), progress.route?.hold ?? 'UF')
     return render()
   }
   if (action === 'learn-mixed') {
@@ -1758,7 +1760,7 @@ document.addEventListener('click', (e) => {
     const n = bigSize()
     if (n) {
       const hold = currentHold(session)
-      return whenPlanned(start, n, () => openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette).fromHold(hold)))
+      return whenPlanned(start, n, 'learn-mixed', () => openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette).fromHold(hold)))
     }
     return openAnchor(`learn/${learnCube(engine, start, palette, undefined, currentHold(session))}`)
   }

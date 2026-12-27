@@ -14,7 +14,8 @@ type Part = (typeof parts)[number]
 const partName = (part: Part) =>
   part === 'centers' ? t('Centers', 'Mitten') : part === 'edges' ? t('Edges', 'Kanten') : t('3x3 part', '3x3-Teil')
 
-export type Origin = { from: 'scan' | 'entered' | 'shuffle'; turns?: string }
+// `turns` as the learner made them, beginning in `hold`: top and front.
+export type Origin = { from: 'scan' | 'entered' | 'shuffle'; turns?: string; hold?: string }
 export const recordButton = (action: string) =>
   canRecord() ? btn(action, t('Record my solve', 'Meine Lösung aufnehmen'), 'Video') : ''
 

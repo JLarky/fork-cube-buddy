@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
 
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { centers, PLAN, whole } = await load('learn/centers')
-const { holdWords } = await load('learn/center-words')
+const { centerWords, findWords, holdWords } = await load('learn/center-words')
 const { address, cubeOf, stepIn, stepName } = await load('learn/big-address')
 const { randomTurns } = await load('shuffle')
 const { turnBig } = await load('big-moves')
@@ -70,7 +71,7 @@ test('a nearly solved cube takes only the turns it needs', () => {
     assert.equal(whole(result).includes('U'), true)
     assert.equal(whole(result).length, 6)
     way.forEach((move, i) => move && assert.equal(states[i + 1], turnBig(states[i], move)))
-    steps.forEach((s, i) => assert.ok(s.focus.length && s.focus.every(slot => states[i][slot] === (s.center ?? 'U'))))
+    steps.forEach((s, i) => assert.ok(s.focus.length && s.focus.every(slot => states[i][slot] === (s.color ?? s.center))))
   }
   // Any few easy turns can be taken back.
   for (const n of [5, 7]) {
@@ -81,6 +82,70 @@ test('a nearly solved cube takes only the turns it needs', () => {
       assert.ok(layerTurns(moves).length <= mix.length + 1, `${n}: ${mix} takes ${moves}`)
     }
   }
+})
+
+test('two sides left are solved as a pair, and every turn has something marked to do', () => {
+  const pairs = ["z' Rw U Rw' z", "z' Rw U2 Rw' z"], slices = ['Uw', 'Rw', 'Uw2 Rw2', "Rw U Rw'", 'Lw2', "Uw F Uw'"]
+  for (const n of [5, 7]) for (const moves of [...pairs, ...slices]) {
+    const { steps, states } = centers(cube(n, moves), n)
+    if (pairs.includes(moves)) {
+      assert.ok(steps.every(s => s.partner), 'the last two')
+      assert.ok(states.every(s => /^(UD|DU)$/.test(['R', 'L'].map(f => s['URFDLB'.indexOf(f) * n * n + (n * n >> 1)]).join(''))), 'white and yellow stay on the ends')
+    }
+    for (const [i, s] of steps.entries()) if (s.goal !== 'grip') {
+      assert.ok(s.target.length, `${n} ${moves}: step ${i} has a place to go`)
+      const side = Math.floor(s.focus[0] / n / n)
+      assert.ok(s.focus.length < (n - 2) ** 2 - 1 || s.focus.some(slot => Math.floor(slot / n / n) !== side), 'not a whole side that is done')
+    }
+  }
+})
+
+test('a round that finishes no middle line does not promise one', () => {
+  const start = cube(7, "z' Rw U Rw' 4Rw U' 4Rw' Rw' F2 Rw 4Rw' F 4Rw F 3Rw' F' 3Rw 3Rw U2 3Rw' 3Rw' F' 3Rw z")
+  const full = (state, color) => { // sides of this color with a line through the middle
+    const side = [...'URFDLB'].findIndex((_, f) => state[f * 49 + 24] === color) * 49 + 24
+    return [1, 7].some(d => [-2, -1, 1, 2].every(k => state[side + k * d] === color))
+  }
+  let ready = 0, middle = 0
+  for (const start7 of [start, ...Array.from({ length: 12 }, (_, k) => turnBig(solved(7), ...randomTurns(7, 60, generator(90 + k))))]) {
+    const plan = centers(start7, 7)
+    plan.steps.forEach((s, i) => {
+      if (s.goal !== 'find' || !['middle', 'ready'].includes(s.kind) || s.lastRound) return
+      const { title, text } = findWords(plan, i, s), color = s.color ?? s.center
+      if (s.kind === 'ready') {
+        ready++
+        assert.doesNotMatch(title, /middle/)
+        assert.match(text, /only gets both sides ready/)
+        return
+      }
+      middle++
+      assert.match(title, /middle line/)
+      const end = plan.steps.findIndex((next, j) => j > i && next.lined)
+      assert.ok(full(plan.states[end + 1], color), 'that line is there now')
+    })
+  }
+  assert.equal(centers(start, 7).steps[0].kind, 'ready')
+  assert.ok(ready && middle > 10)
+})
+
+test('the last trick speaks of a group when more than one layer is open', () => {
+  const start = turnBig(readFileSync(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8').trim(), ...randomTurns(7, 50, generator(777)))
+  let groups = 0, singles = 0
+  for (const cube7 of [start, ...Array.from({ length: 12 }, (_, k) => turnBig(solved(7), ...randomTurns(7, 60, generator(90 + k))))]) {
+    const plan = centers(cube7, 7)
+    plan.steps.forEach((s, i) => {
+      if (s.trick !== 2) return
+      // Which layers are over while the side turns.
+      let from = i
+      while (plan.steps[from - 1].trick === 1) from--
+      const open = plan.moves.slice(from, i), words = centerWords(plan, i, s)
+      open.length > 1 ? singles++ : groups++
+      assert.match(words, open.length > 1 ? /while the layer is over/ : /while the layers are over/, open.join(' '))
+      const back = plan.steps.findIndex((next, j) => j > i && next.trick === 5)
+      assert.match(centerWords(plan, back, plan.steps[back]), open.length > 1 ? /first layer back/ : /first (two|three|four) layers back together/)
+    })
+  }
+  assert.ok(groups && singles, `${groups} groups, ${singles} single layers`)
 })
 
 test('white is only called done when it is', () => {

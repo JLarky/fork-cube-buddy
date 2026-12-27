@@ -42,7 +42,7 @@ test('a shuffle is as mixed as a typical random cube, not just within the limit'
     const solved = [...faces].map((f) => f.repeat(n * n)).join('')
     const stripes = n === 7 ? striped : traceBig(solved, ['Rw2', 'R2', 'Lw2', 'L2']).at(-1)
     for (const start of [solved, stripes]) {
-      const all = Array.from({ length: 30 }, () => shuffleBig(start, n, random).target)
+      const all = Array.from({ length: 30 }, () => shuffleBig(start, n, random, 'UF', Infinity).target) // however slow this machine is
       assert.ok(all.filter((s) => shortfall(s, n) === 0).length >= 27)
       assert.ok(all.reduce((sum, s) => sum + gradeBig(s, n).neighbors, 0) / all.length <= neighbors)
     }

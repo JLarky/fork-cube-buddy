@@ -37,5 +37,5 @@ export const fixWords = (kind: Fix['kind']) =>
   : t('Turn it back first, then try again.', 'Dreh das erst zurück, dann nochmal.')
 export const fixButton = (kind: Fix['kind']) =>
   kind === 'half' || kind === 'extra' || kind === 'missing' ? undefined
-  : kind === 'back' ? t('Go on', 'Weiter')
+  : kind === 'back' ? next('line-next', t('Go on', 'Weiter'))
   : next('learn-undone', turnedBack())

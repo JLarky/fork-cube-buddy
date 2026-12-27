@@ -91,8 +91,8 @@ export class BigSetup {
     return this
   }
   // Go straight to recording a shuffled cube, and back to where we came from.
-  record(turns: string) {
-    this.shuffled = { from: 'shuffle', turns }
+  record(turns: string, hold: string) {
+    this.shuffled = { from: 'shuffle', turns, hold }
     this.mode = 'record'
     return this
   }

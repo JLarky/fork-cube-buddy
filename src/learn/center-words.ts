@@ -38,11 +38,15 @@ export function findWords({ n, steps }: CenterPlan, index: number, { center, par
       : t(`Find the ${color} pieces for the middle line in front`, `Finde ${colorName(marked)} für die mittlere Linie vorne`),
     text: `${look} ${t('First both sides get a line through the middle.', 'Zuerst bekommen beide Seiten eine Linie durch die Mitte.')}`,
   }
+  if (kind === 'ready') return {
+    title: t(`Find the ${color} ${one ? 'piece' : 'pieces'} for round ${part}`, `Finde ${colorName(marked)} für Runde ${part}`),
+    text: `${look} ${t('This round only gets both sides ready for the lines through the middle.', 'Diese Runde bereitet beide Seiten nur auf die Linien durch die Mitte vor.')}`,
+  }
   if (kind === 'last') return {
     title: one ? t(`Find the ${color} piece that is still in front`, `Finde den Stein in ${colorName(marked)}, der noch vorne ist`)
       : t(`Find the ${color} pieces that are still in front`, `Finde die Steine in ${colorName(marked)}, die noch vorne sind`),
     text: `${one ? t('It belongs on top.', 'Er gehört nach oben.') : t('They belong on top.', 'Sie gehören nach oben.')} ${
-      t('For the last pieces there is a longer trick: two layers go over and back, one after the other.', 'Für die letzten Steine gibt es einen längeren Trick: Zwei Ebenen gehen nacheinander hinüber und zurück.')}`,
+      t('For the last pieces there is a longer trick: some layers go over, then others, and they come back in the same order.', 'Für die letzten Steine gibt es einen längeren Trick: Erst gehen einige Ebenen hinüber, dann andere, und sie kommen in derselben Reihenfolge zurück.')}`,
   }
   if (partner) return {
     title: t(`Find the ${color} ${one ? 'piece' : 'pieces'} for round ${part}`, `Finde ${colorName(center)} für Runde ${part}`),
@@ -219,21 +223,25 @@ function purpose({ n, moves }: CenterPlan, index: number, step: CenterStep) {
 }
 
 // The trick for the last pieces, part by part.
-function lastWords({ trick, again, face, wrong, finished, parts, part }: CenterStep, move: string, n: number) {
+function lastWords({ trick, again, single, face, wrong, finished, parts, part }: CenterStep, move: string, n: number) {
   const many = parse(move, n)!.depths.length, left = move.includes('L')
   const count = [t('two', 'zwei'), t('three', 'drei'), t('four', 'vier')][many - 2]
   const layers = t(`${count} layers on the ${left ? 'left' : 'right'}`, `${count} Ebenen ${left ? 'links' : 'rechts'}`)
   const side = face === 'F' ? t('front', 'Vorderseite') : t('top', 'Oberseite')
   switch (trick!) {
-    case 1: case 3: return again ? t('Now put the others back. Only one layer stays over.', 'Jetzt die anderen zurück. Nur eine Ebene bleibt drüben.')
+    case 1: case 3: return again ? t('Now put the others back. Only one of them stays over.', 'Jetzt die anderen zurück. Nur eine davon bleibt drüben.')
       : trick === 1 ? t(`Bring ${layers} over.`, `Hol ${layers} herüber.`)
       : t(`Bring ${layers} over, too.`, `Hol auch ${layers} herüber.`)
-    case 2: return t(`Turn the ${side} while the layer is over.`, `Dreh die ${side}, solange die Ebene drüben ist.`)
+    case 2: return single ? t(`Turn the ${side} while the layer is over.`, `Dreh die ${side}, solange die Ebene drüben ist.`)
+      : t(`Turn the ${side} while the layers are over.`, `Dreh die ${side}, solange die Ebenen drüben sind.`)
     case 4: return t(`Turn the ${side} back.`, `Dreh die ${side} zurück.`)
-    case 5: return again ? t('Now the first layer is back.', 'Jetzt ist die erste Ebene zurück.') : t('Take the first layer back the same way.', 'Bring die erste Ebene genauso zurück.')
+    case 5: return again ? t('Now the first layer is back.', 'Jetzt ist die erste Ebene zurück.')
+      : single ? t('Take the first layer back the same way.', 'Bring die erste Ebene genauso zurück.')
+      : t(`Take the first ${count} layers back together.`, `Dreh die ersten ${count} Ebenen zusammen zurück.`)
     case 6: return t(`Turn the ${side} once more.`, `Dreh die ${side} noch einmal.`)
     case 7: return [
-      finished || wrong ? t('Now the last layer is back, and everything is repaired.', 'Jetzt ist auch die letzte Ebene zurück und alles wieder ganz.')
+      finished || wrong ? single ? t('Now the last layer is back, and everything is repaired.', 'Jetzt ist auch die letzte Ebene zurück und alles wieder ganz.')
+        : t(`Take the other ${count} layers back together, and everything is repaired.`, `Dreh die anderen ${count} Ebenen zusammen zurück, dann ist alles wieder ganz.`)
         : t('Take the second layer back the same way.', 'Bring auch die zweite Ebene genauso zurück.'),
       finished && t('Both centers are done!', 'Beide Mitten sind fertig!'),
       wrong && (parts - part === 1 ? t('One more round.', 'Noch eine Runde.') : t(`${parts - part} more rounds.`, `Noch ${parts - part} Runden.`)),

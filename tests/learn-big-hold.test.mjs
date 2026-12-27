@@ -73,6 +73,34 @@ async function run(n) {
   assert.equal(both, total)
 }
 
+test('without a camera angle, a hold must be the one asked for as seen from across', async () => {
+  const { centers } = await load('learn/centers')
+  const state = (await readFile(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8')).trim()
+  const { states, steps, moves } = centers(state, 7), cams = [camera({ B: 2, U: 1 }, Math.PI), camera({ B: 1, U: 1 }, Math.PI)]
+  const read = (i, cube, cam, screen = {}, frames = 25) => {
+    const coach = new BigFollow({ phase: 'grasp', hold: 'UF', before: states[i], state: states[i + 1], nextMoves: [moves[i + 1] || moves[i + 2]], recover: true, ...screen }, defaultPalette)
+    const full = [...'BU'].map(f => see(cam, cube, f, paints, { outer: 1.5 }))
+    let read
+    for (let at = 0; at < frames * 100 && !read?.advance; at += 100) read = coach.read({ at, full, opposite: true })
+    return { read, coach }
+  }
+  let grips = 0
+  for (const [i, step] of steps.entries()) if (step.goal === 'grip') for (const cam of cams) {
+    grips++
+    assert.equal(read(i, states[i + 1], cam).read.advance, 1, `step ${i}, held right`)
+    for (const turn of ['y2', 'y', "y'", 'x', "x'", 'x2', 'z', "z'", 'z2'])
+      assert.equal(read(i, turnBig(states[i + 1], turn), cam).read.advance, undefined, `step ${i}, ${turn} away`)
+    // Back on this screen with the cube still held like this: wait for another hold.
+    const { read: still, coach } = read(i, states[i + 1], cam, { rewound: true })
+    assert.equal(still.advance, undefined)
+    assert.equal(still.status, 'back')
+    const show = (cube, from) => [0, 100, 200, 300, 400].map(at => coach.read({ at: from + at, opposite: true, full: [...'BU'].map(f => see(cam, cube, f, paints, { outer: 1.5 })) }).advance).find(Boolean)
+    assert.equal(show(states[i], 3000), undefined)
+    assert.equal(show(states[i + 1], 4000), 1, 'and then this one again')
+  }
+  assert.ok(grips >= 10)
+})
+
 test('a pair resolves a symmetric side, even with gaps, until the camera changes', () => {
   const state = [...faces].map(f => f.repeat(25)).join('')
   const cam = camera({ B: 2, U: 1 }, Math.PI)

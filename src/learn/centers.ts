@@ -21,11 +21,12 @@ export type CenterStep = {
   front?: boolean // build on top, place in front
   middle?: boolean // the line through the fixed middle
   partner?: string // solved together with it, at the very end
-  kind?: LastKind // what a round for the last two is for
+  kind?: LastKind | 'ready' // what a round for the last two is for
   color?: string // of the marked pieces, if it isn't the one of `center`
   trick?: 1 | 2 | 3 | 4 | 5 | 6 | 7 // the parts of the trick for the last pieces
   lined?: 1 | 2 // sides with a middle line now, after a round that made one
   again?: boolean // second turn of such a part: all but one of the layers go back
+  single?: boolean // only one layer stays over in this part of the trick, not a group
   part: number // line of this center, or round of the last two
   parts: number
   joins?: Joins // two turns that became one
@@ -202,7 +203,8 @@ function* solvePair(plan: CenterPlan, open: string[]): Slices<void> {
     }
     if (!at.length) at = tiles(n, 2).filter(s => before[s] === center && net[s] !== s)
     const target = at.map(s => net[s]), last = k === path.length - 1
-    const round = { ...about, part: k + 1, kind, ...color === center ? {} : { color } }
+    // A round that finishes no line yet only gets the sides ready for one.
+    const round = { ...about, part: k + 1, kind: kind === 'middle' && !lined ? 'ready' as const : kind, ...color === center ? {} : { color } }
     for (const [i, move] of setup.entries()) at = describe(plan, [move], at, target, round, !i, false)
     const from = plan.steps.length
     describe(plan, moves, at, target, round, !setup.length, last)
@@ -221,6 +223,7 @@ function* solvePair(plan: CenterPlan, open: string[]): Slices<void> {
 // back, the first one back, turn, the second one back.
 function describeTrick({ moves, steps }: CenterPlan, from: number) {
   let phase = 1
+  const split = new Set<number>() // openings that leave only one layer over
   for (let i = from; i < steps.length; i++) {
     const step = steps[i], side = /^[UF]/.test(moves[i])
     if (i > from && (side || /^[UF]/.test(moves[i - 1]))) phase++
@@ -229,7 +232,9 @@ function describeTrick({ moves, steps }: CenterPlan, from: number) {
     step.again = !side && i > from && !/^[UF]/.test(moves[i - 1])
     step.story = undefined
     step.face = moves[i][0]
+    if (step.again && phase < 5) split.add(phase)
   }
+  for (const step of steps.slice(from)) step.single = split.has(step.trick! > 6 || step.trick === 3 ? 3 : 1)
 }
 
 // White and yellow each have four possible fronts. Once they are on the
@@ -282,13 +287,16 @@ function* nextCenter(plan: CenterPlan, open: string[], borrow = false): Slices<v
 function* directly(start: string, n: Big): Slices<CenterPlan | undefined> {
   const way = yield* direct(start, n, grips, effort)
   if (!way?.moves.length) return
-  const states = traceBig(turnBig(start, ...way.grip), way.moves)
+  const states = traceBig(turnBig(start, ...way.grip), way.moves), left = [...faces].filter(c => !whole(start).includes(c))
   const steps = way.moves.map((move, i): CenterStep => {
-    const state = states[i], center = centerOf(state, 'U'), net = goes(n, move)
-    const own = [...faces].flatMap((_, f) => tiles(n, f)).filter(s => state[s] === center)
-    const moving = own.filter(s => net[s] !== s)
-    return { center, part: 1, parts: 1, goal: 'direct', first: !i, focus: moving.length ? moving : own, repaired: '',
-      target: tiles(n, 0).filter(s => state[s] !== center), left: way.moves.length - i, finished: i === way.moves.length - 1 }
+    // Mark what is still missing: on a side they see, if there is one.
+    const state = states[i], net = goes(n, move)
+    const wrong = (f: number) => tiles(n, f).filter(s => state[s] !== centerOf(state, faces[f]))
+    const side = [0, 2, 1, 3, 4, 5].find(f => wrong(f).length)!, color = centerOf(state, faces[side])
+    const away = [...faces].flatMap((_, f) => f === side ? [] : tiles(n, f)).filter(s => state[s] === color)
+    const moving = away.filter(s => net[s] !== s)
+    return { center: left[0], color, part: 1, parts: 1, goal: 'direct', first: !i, focus: moving.length ? moving : away, repaired: '',
+      target: wrong(side), left: way.moves.length - i, finished: i === way.moves.length - 1 }
   })
   const result = states.at(-1)!
   const white = states.findIndex((_, i) => states.slice(i).every(s => whole(s).includes('U')))
@@ -352,7 +360,10 @@ const prepared = new Set<Big>()
 export function prepare(n: Big) {
   if (prepared.has(n)) return
   prepared.add(n)
-  ahead(prepareAll(n), () => {})
+  ahead(prepareAll(n), () => {}, false, error => {
+    prepared.delete(n)
+    reportError(error)
+  })
 }
 // All of it at once, where nobody waits.
 export function prepareNow(n: Big) {
@@ -383,15 +394,18 @@ export function centers(start: string, n: Big) {
 }
 // Plan this cube while the page has nothing else to do, so that nobody has to wait
 // for the lesson. Another cube takes over.
-export function planAhead(start: string, n: Big, done = () => {}, hurry = false) {
+export function planAhead(start: string, n: Big, done = () => {}, hurry = false, failed?: (error: unknown) => void) {
   const wanted = lesson(start, n), old = () => lessons[0] !== wanted
   ahead((function* () {
     for (const part of prepareAll(n)) yield { step: () => old() || part.step() }
     yield { step: () => old() || (wanted.done = wanted.work.step()) }
-  })(), () => wanted.done && !old() && done(), hurry)
+  })(), () => wanted.done && !old() && done(), hurry, failed)
 }
 function* plan(start: string, n: Big): Slices<CenterPlan> {
-  const short = whole(start).length < 6 && (yield* directly(start, n))
+  // The last two have their own short rounds, with white and yellow on the ends.
+  const left = [...faces].filter(c => !whole(start).includes(c))
+  const pair = left.length === 2 && opposite(left[0]) !== left[1] && !left.includes('U') && !left.includes('D')
+  const short = left.length && !pair && (yield* directly(start, n))
   if (short) return short
   const plan: CenterPlan = { start, n, states: [start], moves: [], steps: [], white: 0, result: start, hold: '' }
   for (;;) {

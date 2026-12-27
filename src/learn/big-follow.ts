@@ -12,10 +12,11 @@ import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big
 
 export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
-// `rewound`: the learner went back, so the turn may still be done.
+// `rewound`: the learner went back, so the turn may still be done, and so may
+// those after it: `passed` are the next cubes of the plan.
 // `recover`: go on after the learner's own turns. `verifying`: we just did, and
 // may be wrong. `earlier` is the cube before those turns.
-export type BigScreen = Screen & { before?: string; rewound?: boolean; recover?: boolean; verifying?: boolean; earlier?: string }
+export type BigScreen = Screen & { before?: string; rewound?: boolean; passed?: string[]; recover?: boolean; verifying?: boolean; earlier?: string }
 export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
@@ -186,6 +187,7 @@ export class BigFollow {
   private slips: { slip: Slip; state: string; others: string[] }[] = []
   private votes = new Votes(2000)
   private wrong = new Votes()
+  private votesAway = new Votes() // another hold than the one asked for
   private slow = false
   private slip?: { slip: Slip; state: string } // the wrong turn we named
   private slipAt = 0 // when a picture last showed it
@@ -196,12 +198,15 @@ export class BigFollow {
   private since?: number // when the message last changed
   private usefulAt?: number
   private rewound: boolean
+  private passed: string[]
+  private elsewhere?: number // since when it has been none of those
 
   // `sides`: when each center color was last in the picture, on any screen.
   constructor(readonly screen: BigScreen, private palette?: RGB[], private sides = new Map<string, number>(), private camera = new Viewpoint()) {
     const { state, nextMoves } = screen
     const move = screen.move ?? nextMoves?.[0]
     this.rewound = !!screen.rewound
+    this.passed = (screen.passed ?? []).map(s => steady(s, state))
     const n = sizeOf(state) as Big
     this.centers = [...faces].map(f => side(state, f)[n * n >> 1]).join('')
     this.states = [state]
@@ -237,6 +242,8 @@ export class BigFollow {
   }
 
   get current() { return this.last }
+  // They went back here, and what is asked for may be done already.
+  get waiting() { return this.rewound }
 
   prompt(seen: View[] = []): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
@@ -340,7 +347,7 @@ export class BigFollow {
     this.camera.pose = undefined
     this.votes = new Votes(2000)
     this.wrong = new Votes()
-    this.slip = this.since = this.lastSeen = this.usefulAt = undefined
+    this.slip = this.since = this.lastSeen = this.usefulAt = this.elsewhere = undefined
     this.home()
     this.last = this.initial
   }
@@ -369,6 +376,12 @@ export class BigFollow {
     const planned = this.planned(at, seen, opposite)
     const { recover, phase, move, verifying, state, earlier } = this.screen
     if (!move && planned.advance) return planned
+    // They went back and then turned something else: look out for that again.
+    if (this.rewound && move && seen.length) {
+      const odd = seen.some(v => [...this.states, ...this.passed].every(s => score(s, [v]) > 1))
+      this.elsewhere = odd ? this.elsewhere ?? at : undefined
+      if (odd && at - this.elsewhere! >= 1600) this.rewound = false
+    }
     if (!recover || phase === 'done' || !move && !verifying || this.rewound) return planned
     // Look out for other turns from the first side that fits none of ours.
     const strange = seen.filter(v => this.states.every(s => score(s, [v]) > 1))
@@ -429,12 +442,18 @@ export class BigFollow {
       // Distinct cube holds are at least 90 degrees apart. Stay short of
       // halfway, so no other hold (including the previous one) can fit.
       const known = this.camera.pose
-      // On a first hold a camera across from them must see the cube from there:
-      // the front below the top would be the front turned away from them.
-      const first = opposite && !this.screen.before
+      // A camera across from them must see the cube from there: the front below
+      // the top would be the front turned away from them.
       const far = pose && farSide.some(q => pose.angleTo(q) < .72)
       const right = known ? pose && pose.angleTo(known) < .72 :
-        first ? far : scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
+        opposite ? far : scores[advance] <= 1 && turnedOver({ ...this.screen, state }, views)
+      // They went back to this screen and may still hold it this way. Go on by
+      // itself only after another hold.
+      if (this.rewound) {
+        const away = !!pose && !right && (!!known || !!opposite || views.length > 1)
+        if (!this.votesAway.enough(at, away ? 1 : 0, !right, false, this.slow)) return this.say(at, { status: right ? 'back' : 'hold' })
+        this.rewound = false
+      }
       if (this.votes.enough(at, right ? advance + 1 : 0, !pose, this.slow && scores[advance] === 0, this.slow)) return { status: 'got', advance: advance + 1 }
       return this.say(at, { status: this.votes.recent(at) ? 'checking' : 'hold' })
     }

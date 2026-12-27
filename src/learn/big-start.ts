@@ -26,6 +26,7 @@ export class BigStart {
     return new BigStart(this.engine, this.n, this.cb)
   }
   dispose() {}
+  private opening = false
   private get last() {
     return BigLearn.last(this.engine, this.n, this.cb.redraw, this.cb.exits)
   }
@@ -38,13 +39,16 @@ export class BigStart {
   action(action: string) {
     if (action === 'scan' || action === 'manual') return this.cb.enter(action === 'manual')
     const cube = action === 'learn-cube' && this.cube
-    if (cube) whenPlanned(cube, this.n, () => this.last && this.cb.open(this.last))
+    if (cube) {
+      this.opening = true // don't draw the name of the step now
+      whenPlanned(cube, this.n, 'learn-cube', () => this.last && this.cb.open(this.last), undefined, () => (this.opening = false))
+    }
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
     // Planning takes a moment. Show the page now, and the name of the step later.
     const { cube } = this, waiting = cube && !planned(cube, this.n) ? cube : undefined
-    if (waiting) planAhead(waiting, this.n, () => document.querySelector('[data-action=learn-cube]') && this.cb.redraw())
+    if (waiting) planAhead(waiting, this.n, () => !this.opening && document.querySelector('[data-action=learn-cube]') && this.cb.redraw())
     else prepare(this.n)
     const last = waiting ? undefined : this.last
     usePalette(last?.palette)
