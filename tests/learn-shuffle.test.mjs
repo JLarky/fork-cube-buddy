@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { faces } from './cube-view.mjs'
-import { flat, pose } from './live-pictures.mjs'
+import { across, flat, pose } from './live-pictures.mjs'
 
 // A shuffle started from Learn v2 goes through the same Live on every cube.
 // The same story for all three sizes: one that behaves differently fails.
@@ -55,9 +55,9 @@ for (const n of sizes)
       navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
       navigator.mediaDevices.enumerateDevices = async () => []
     }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: n === 3 ? states.at(-1) : turnBig(states[6], 'L', 'D'), shuffle: true, learn: '', hold, ask: true } } })
-    const show = (state, held = hold) => page.evaluate((d) => {
+    const show = (state, held = hold, far = false) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
-    }, (n === 3 ? pose(state, held) : flat(inHold(state, held), n)).toString('base64'))
+    }, (n === 3 ? pose(state, held) : (far ? across : flat)(inHold(state, held), n)).toString('base64'))
     const at = (i) => page.waitForFunction((words) => document.querySelector('.shuffle .lesson-steps')?.textContent.includes(words) && !document.querySelector('.shuffle > p'), `turn ${i} of ${moves.length}`)
     const says = (words) => page.waitForFunction((words) => document.querySelector('.shuffle > p')?.textContent.includes(words), words)
     const shot = async (name) => shots && page.screenshot({ path: `${shots}/learn-shuffle-${n}-${name}.png` })
@@ -133,7 +133,8 @@ for (const n of sizes)
     await at(7)
     await settle()
     assert.match(await page.locator('.shuffle h2').innerText(), /whole cube/)
-    await show(states[6], 'UF')
+    // Live only takes a hold as a camera across from them sees it.
+    await show(states[6], 'UF', true)
     await at(8)
     await settle()
     if (n > 3) {
