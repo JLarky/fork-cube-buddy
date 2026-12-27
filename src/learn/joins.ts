@@ -1,7 +1,6 @@
 import { turnBig } from '../big-moves'
 import type { CenterStep } from './centers'
 import { goes } from './grips'
-import type { WhiteStep } from './white-center'
 
 // Two turns of the same layers, one right after the other, are one turn for the
 // hand: two quarter turns make a half turn, and opposite ones cancel out.
@@ -28,32 +27,9 @@ export function join(trail: string[], moves: string[], cost: (move: string) => n
   return { list, saved }
 }
 
-// Turns of the top and of layers below it can go in any order. Take the one with
-// the fewest turns, after joining those of the same layers. `trail`: turns before. `fine`: may the path
-// be like this?
-const top = (unit: { moves: string[] }) => unit.moves.every(m => /^\d?U/.test(m))
-const orders = <T>(list: T[]): T[][] => list.length < 2 ? [list] :
-  list.flatMap((first, i) => orders(list.filter((_, k) => k !== i)).map(rest => [first, ...rest]))
-export function fewest<T extends { moves: string[] }>(path: T[], trail: string[], fine: (path: T[]) => boolean) {
-  let best = path
-  const count = (units: T[]) => join(trail, units.flatMap(u => u.moves), () => 1).list.length
-  for (let i = 0, end = 0; i < path.length; i = end + 1) {
-    for (end = i; end < path.length && top(path[end]);) end++
-    if (end - i < 2 || end - i > 5) continue
-    for (const order of orders(path.slice(i, end))) {
-      const other = [...best.slice(0, i), ...order, ...best.slice(end)]
-      if (count(other) < count(best) && fine(other)) best = other
-    }
-  }
-  return best
-}
-
 // Join them in a finished plan, across tricks and lines. Never across a turn of
 // the whole cube: after that the same letters are other layers.
-type Step = WhiteStep | CenterStep
-const trick = (step: Step) => 'trick' in step ? step.trick : undefined
-const closing = (step: Step) => step.goal === 'back' || trick(step) === 3
-export function joinTurns<S extends Step>(n: number, plan: { moves: string[], states: string[], steps: S[] }) {
+export function joinTurns<S extends CenterStep>(n: number, plan: { moves: string[], states: string[], steps: S[] }) {
   const moves: string[] = [], steps: S[] = [], states = [plan.states[0]]
   // What the next step takes over from one that is gone.
   let left: { pieces?: number[], part?: number, first?: boolean, whole?: boolean } = {}
@@ -98,7 +74,7 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
       }
       continue
     }
-    const closes = closing(before), opens = step.goal === 'over' || trick(step) === 1
+    const closes = before.goal === 'back', opens = step.goal === 'over'
     // The pieces of the first turn, or those of the second where they were then.
     const same = before.part === step.part, there = goes(n, last!)
     const back = (slots: number[]) => slots.map(s => there.indexOf(s))
@@ -108,10 +84,10 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
       ...step, first: before.first || before.slide === 2, part: before.part, pieces: before.pieces,
       focus: same ? back(step.focus) : before.focus,
       target: same && /^\d?U/.test(move) ? back(step.target) : same ? step.target : before.target,
-      ...turn ? { goal: 'switch' } : step.goal === 'first' ? { goal: 'align' } : {},
+      ...turn ? { goal: 'switch' } : {},
       joins: !turn ? undefined : closes && opens ? same ? 'tricks' : 'lines' : closes ? 'close' : opens ? 'open' : 'both',
       finished: same && 'finished' in step && step.finished,
-      face: between ? both[0] : undefined, story: undefined, slide: undefined, trick: undefined,
+      face: between ? both[0] : undefined, story: undefined, slide: undefined,
     } as S)
     moves.push(both)
     states.push(turnBig(states.at(-1)!, both))

@@ -3,8 +3,8 @@ import { PLAN, type CenterPlan } from './centers'
 
 // The end of a lesson's address: hold, cube, version of the plan and step.
 export const address = ({ hold, start }: Pick<CenterPlan, 'hold' | 'start'>, step: string) => `${hold}/${start}/${PLAN}/${step}`
-export const stepName = ({ moves, n }: CenterPlan, index: number) =>
-  index < 0 ? 'hold' : index < moves.length ? String(index) : n === 5 ? 'centers' : 'done'
+export const stepName = ({ moves }: CenterPlan, index: number) =>
+  index < 0 ? 'hold' : index < moves.length ? String(index) : 'centers'
 
 export function cubeOf(path: string[], n: Big) {
   const [hold, start] = path, step = path.at(-1)!
@@ -17,7 +17,7 @@ export function cubeOf(path: string[], n: Big) {
 export function stepIn(path: string[], plan: CenterPlan) {
   const step = path.at(-1)!
   if (path[2] !== PLAN) return -1
-  // 'done' is where white is done. It ends the 7×7 lesson, and once ended all.
+  // 'done' is where white is done.
   const index = step === 'hold' ? -1 : step === 'done' ? plan.white : step === 'centers' ? plan.moves.length : Number(step)
   return path[0] === plan.hold && index <= plan.moves.length && (step === 'done' || stepName(plan, index) === step) ? index : undefined
 }

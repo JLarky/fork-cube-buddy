@@ -46,7 +46,7 @@ export class BigStart {
       (this.invalid ? t('This cube link is invalid. ', 'Dieser Link zu einem Würfel stimmt nicht. ') : '') +
         (this.n === 5
           ? t('Solve all six centers, one line at a time. The edges come later.', 'Löse alle sechs Mitten, Linie für Linie. Die Kanten kommen später.')
-          : t('Solve the white center, one line at a time. The rest comes later.', 'Löse die weiße Mitte, Linie für Linie. Der Rest kommt später.')),
+          : t('Solve the first four centers, one line at a time.', 'Löse die ersten vier Mitten, Linie für Linie.')),
       '',
       waiting ? next('learn-cube', t('Continue', 'Weiter')) : last && next('learn-cube', t(`Continue: ${last.place}`, `Weiter: ${last.place}`)),
     )
