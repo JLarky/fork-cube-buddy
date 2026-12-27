@@ -9,6 +9,7 @@ import { turnBig } from '../big-moves'
 import type { BigScreen } from './big-follow'
 import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
+import { inHold } from './in-hold'
 import { regrip } from './grips'
 import { BigLive } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
@@ -25,7 +26,7 @@ export type Exits = { back: Exit; review: Exit; solve: Exit }
 // The last lesson of each size: its address after learn/5x5/, and the colors.
 const key = (n: Big) => `learn${n}`
 type Previous = { start: string; index: number }
-function saved(n: Big): { path: string; palette?: RGB[]; previous?: Previous[] } | undefined {
+function saved(n: Big): { path: string; initialHold?: string; palette?: RGB[]; previous?: Previous[] } | undefined {
   try {
     const last = JSON.parse(localStorage.getItem(key(n)) ?? 'null')
     if (typeof last?.path === 'string') return last
@@ -69,6 +70,12 @@ function aim(plan: CenterPlan, step: WhiteStep, index: number): string {
 // layers or, before every center after white, of the whole cube.
 // The deterministic plan and all its pictures are shared across snapshots.
 export class BigLearn {
+  private initialHold?: string
+  fromHold(hold: string) {
+    this.initialHold = hold
+    if (hold === this.plan.hold) this.index = 0
+    return this
+  }
   private live?: BigLive
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
 
@@ -89,6 +96,7 @@ export class BigLearn {
     if (index === undefined) return
     const same = last?.path.split('/')[1] === start
     const lesson = new BigLearn(plan, redraw, exits, same ? last!.palette : undefined, index)
+    if (same) lesson.initialHold = last!.initialHold
     if (same && Array.isArray(last!.previous)) {
       lesson.previous = last!.previous.filter(p => typeof p?.start === 'string' && p.start.length === 6*n*n &&
         !/[^URFDLB]/.test(p.start) && !engine.bigProblems(p.start).length && Number.isInteger(p.index) && p.index >= 0)
@@ -106,7 +114,7 @@ export class BigLearn {
   }
   private remember() {
     const { n } = this.plan
-    localStorage.setItem(key(n), JSON.stringify({ path: this.page.slice(`learn/${n}x${n}/`.length), palette: this.palette, previous: this.previous }))
+    localStorage.setItem(key(n), JSON.stringify({ path: this.page.slice(`learn/${n}x${n}/`.length), palette: this.palette, initialHold: this.initialHold, previous: this.previous }))
   }
   // Where we are, for the button that leads back here.
   get place() {
@@ -153,6 +161,7 @@ export class BigLearn {
   }
   snapshot() {
     const copy = new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach)
+    copy.initialHold = this.initialHold
     copy.trust = this.trust
     return copy
   }
@@ -202,6 +211,7 @@ export class BigLearn {
     const go = (plan: CenterPlan) => {
       this.cancelPlan()
       this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
+      this.initialHold = undefined
       this.plan = plan
       this.index = -1
       this.trust = { from: -1, earlier }
@@ -243,6 +253,7 @@ export class BigLearn {
         const prev = this.previous.at(-1)
         if (!prev) return this.exits.back(this.plan.start, this.palette)
         this.previous = this.previous.slice(0, -1)
+        this.initialHold = undefined
         this.plan = centers(prev.start, this.plan.n)
         this.trust = undefined
         this.index = Math.min(prev.index, this.plan.moves.length)
@@ -354,25 +365,27 @@ export class BigLearn {
       ahead.push(moves[i])
     }
     const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
+    const before = isGrip(waiting) ? states[wait] : first && this.initialHold && this.initialHold !== this.plan.hold
+      ? inHold(this.plan.start, this.initialHold) : undefined
     const followingStep = first ? 0 : wait + 1
     const afterHold = followingStep + Number(isFind(steps[followingStep]))
     const following = moves[afterHold] && !isGrip(steps[afterHold]) ? [moves[afterHold]] : undefined
     if (this.screen?.index !== this.index) this.screen = { index: this.index, screen: {
       phase: gripping ? 'grasp' : done ? 'done' : 'turn',
-      recover: true, verifying: !!this.trust && this.index >= this.trust.from && this.index < this.trust.from + 6, earlier: this.trust?.earlier, state: aimed, before: isGrip(waiting) ? states[wait] : undefined, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
+      recover: true, verifying: !!this.trust && this.index >= this.trust.from && this.index < this.trust.from + 6, earlier: this.trust?.earlier, state: aimed, before, hold: centerOf(aimed, 'U') + centerOf(aimed, 'F'),
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping ? following : done ? undefined : ahead,
     } }
     if (this.live) {
       const cubes = $('.white-line .cubes')
       this.live.show(cubes, this.screen.screen, this.page)
-      this.live.showHands(cubes, isGrip(waiting) ? halfway(holdOf(states[wait]), holdOf(aimed)) : undefined)
+      this.live.showHands(cubes, before ? halfway(holdOf(before), holdOf(aimed)) : undefined)
     }
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : (center ?? white)!.target
     for (const s of targets) tiles[s]?.classList.add('target') // the others aren't on top
     // The sides that were on top and in front, as we hold the cube now.
-    const from = grip && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(states[index], f))).join('')
+    const from = before && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(before, f))).join('')
     show(state, {
       steady: true, heads: true, move: shown, carry: holding ? from ?? 'BU' : undefined,
       markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix
