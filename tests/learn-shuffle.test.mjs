@@ -190,6 +190,9 @@ for (const n of sizes)
       if (/^[xyz]/.test(move)) {
         grips++
         assert.match(await page.locator('.shuffle h2').innerText(), /whole cube/)
+      } else {
+        const letter = await page.locator('.shuffle h2 .letter, .shuffle h2 .turn-letters').innerText()
+        assert.match(letter, /^[3-6]?[URL]w?[2′']*$/)
       }
       await page.keyboard.press('Space')
     }

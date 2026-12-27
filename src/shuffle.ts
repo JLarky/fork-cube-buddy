@@ -115,14 +115,15 @@ export function randomTurns(n: number, count: number, random = Math.random) {
 
 // Tune the face weights here. Each entry is [face, weight, widest layer count].
 // Widths share the weight, so adding a width doesn't make a face more frequent.
+// A camera across from the learner cannot see F. Keep L in the mix to separate edge pairs.
 const comfortable: Record<3 | 5 | 7, [string, number, number][]> = {
-  3: [['U', 3, 1], ['R', 3, 1], ['F', 2, 1], ['L', 1, 1]],
-  5: [['U', 3, 4], ['R', 3, 4], ['F', 2, 1], ['L', 1, 2]],
-  7: [['U', 3, 6], ['R', 3, 6], ['F', 2, 1], ['L', 1, 2]],
+  3: [['U', 3, 1], ['R', 3, 1], ['L', 1, 1]],
+  5: [['U', 3, 4], ['R', 3, 4], ['L', 1, 2]],
+  7: [['U', 3, 6], ['R', 3, 6], ['L', 1, 2]],
 }
 
 // Alternate axes and favor widths used less often on that side. Bring the
-// least worked centers to the two wide-turn positions at regular intervals.
+// least worked centers to U, R and L when changing the 3x3 hold.
 export function easyTurns(n: 3 | 5 | 7, count: number, hold = 'UF', random = Math.random) {
   const moves: string[] = []
   const used: Record<string, number> = {}
@@ -137,7 +138,7 @@ export function easyTurns(n: 3 | 5 | 7, count: number, hold = 'UF', random = Mat
         // The cross lesson begins with yellow up.
         if (n === 3 && b === blocks - 1 && next[0] !== 'D') continue
         const cost = (used[next[0]] ?? 0) + (used[byCenter(next, 'R')] ?? 0) +
-          (used[next[1]] ?? 0) * 0.6 + random()
+          (used[byCenter(next, 'L')] ?? 0) * 0.6 + random()
         if (cost < low) { low = cost; best = move }
       }
       moves.push(best)
@@ -186,16 +187,16 @@ function shuffled(state: string, n: 5 | 7, moves: string[]) {
 // At least one visible side must distinguish the turn, even if the camera
 // can't tell how the learner rolled that side.
 function ambiguous(start: string, n: 5 | 7, moves: string[]) {
-  let before = start, count = 0
+  let before = start
   for (const move of moves) {
     const after = turnBig(before, move)
     const neighbors = slips(n, move).filter(s => s.kind === 'more' || s.kind === 'fewer')
       .map(s => steady(turnBig(before, s.move), after))
     const sameHold = steady(before, after)
-    if (![...'FRU'].some(f => checkable(f, sameHold, after, neighbors))) count++
+    if (![...'BLRU'].some(f => checkable(f, sameHold, after, neighbors))) return true
     before = after
   }
-  return count
+  return false
 }
 
 // The usual number of turns after which a solved cube is well mixed. Try many
@@ -209,9 +210,11 @@ export function shuffleBig(state: string, n: 5 | 7, random = Math.random, hold =
   for (let count = enough[n]; ; count += 5) {
     const end = performance.now() + patience
     let best = { moves: [] as string[], target: state, off: Infinity }
+    // If no clear sequence fits the time budget, Live can ask for another side.
+    let fallback: typeof best | undefined
     for (let i = 0; i < tries && best.off && (i < 10 || performance.now() < end); i++) {
       // A different angle on just one or two turns can break the last stripes.
-      const refine = i >= 8 && i % 4 !== 0
+      const refine = best.moves.length > 0 && i >= 8 && i % 4 !== 0
       const moves = refine ? best.moves.slice() : easyTurns(n, count, hold, random)
       if (refine) {
         for (let j = 0; j <= i % 3; j++) {
@@ -220,10 +223,13 @@ export function shuffleBig(state: string, n: 5 | 7, random = Math.random, hold =
         }
       }
       const target = shuffled(start, n, moves)
-      let off = shortfall(target, n)
-      if (!off) off += ambiguous(start, n, moves) / 100
-      if (off < best.off) best = { moves, target, off }
+      const off = shortfall(target, n)
+      if (off >= best.off) continue
+      if (gradeBig(target, n).grade === 'well' && ambiguous(start, n, moves)) {
+        if (!fallback || off < fallback.off) fallback = { moves, target, off }
+      } else best = { moves, target, off }
     }
-    if (gradeBig(best.target, n).grade === 'well') return { moves: byCenters(n, hold, best.moves).join(' '), target: steady(best.target, state) }
+    const chosen = best.moves.length && gradeBig(best.target, n).grade === 'well' ? best : fallback
+    if (chosen) return { moves: byCenters(n, hold, chosen.moves).join(' '), target: steady(chosen.target, state) }
   }
 }

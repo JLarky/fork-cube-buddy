@@ -117,7 +117,7 @@ for (const [n, count, grips] of [[3, 24, 2], [5, 30, 0], [7, 50, 0]])
       assert.ok(blocks.every(k => k > 0 && Math.abs(k - count / blocks.length) < 1))
       if (n === 3) assert.equal(hold[0], 'D')
     }
-    assert.deepEqual(seen, new Set(['U', 'R', 'F', 'L', ...(n > 3 ? ['Uw', 'Rw', 'Lw', '3Uw', '3Rw', '4Uw', '4Rw'] : []), ...(n === 7 ? ['5Uw', '5Rw', '6Uw', '6Rw'] : [])]))
+    assert.deepEqual(seen, new Set(['U', 'R', 'L', ...(n > 3 ? ['Uw', 'Rw', 'Lw', '3Uw', '3Rw', '4Uw', '4Rw'] : []), ...(n === 7 ? ['5Uw', '5Rw', '6Uw', '6Rw'] : [])]))
   })
 
 test('planning from solved fits the phone budget on average', () => {
@@ -135,14 +135,14 @@ const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]
 for (const n of [5, 7]) {
   test(`Live distinguishes neighboring widths and names both slips on ${n}x${n}`, async () => {
     const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-    const cam = camera({ U: 1, F: 2 }, Math.PI)
+    const cam = camera({ U: 1, B: 2 }, Math.PI)
     for (const side of 'UR') for (let k = 2; k < n; k++) {
       const wide = w => (w > 2 ? w : '') + side + (w > 1 ? 'w' : '')
       const move = wide(k)
       for (const width of [k - 1, k, k + 1].filter(w => w < n)) {
         const coach = new BigFollow({ state, hold: 'UF', move, phase: 'turn' })
         const after = turnBig(state, wide(width))
-        const full = ['F', 'U'].map(f => see(cam, after, f, paints, { outer: n === 7 ? 1.5 : 1 }))
+        const full = ['B', 'U'].map(f => see(cam, after, f, paints, { outer: n === 7 ? 1.5 : 1 }))
         let decision
         for (let at = 0; at <= 1200; at += 100) {
           decision = coach.read({ at, full })
@@ -160,6 +160,7 @@ for (const n of [5, 7]) {
     const { moves, target } = shuffleBig(start, n, random, hold)
     for (const move of moves.split(' ')) {
       const shown = local(hold, move)
+      assert.match(shown, /^[1-6]?[URL]w?['2]?$/)
       held = turnBig(held, shown)
       state = turnBig(state, fixed(n, move))
       hold = afterHold(n, hold, shown)
