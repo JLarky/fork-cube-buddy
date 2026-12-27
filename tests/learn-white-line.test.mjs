@@ -3,62 +3,52 @@ import { test } from 'node:test'
 import { runnerImport } from 'vite'
 
 globalThis.localStorage = { language: 'en' }
-const load = async file => (await runnerImport(file, { configFile: false })).module
-const { whiteLine } = await load('./src/learn/white-line.ts')
-const { checkable, rivals, steady } = await load('./src/learn/big-visibility.ts')
-const { randomTurns } = await load('./src/shuffle.ts')
-const { turnBig } = await load('./src/big-moves.ts')
+const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
+const { centers } = await load('learn/centers')
+const { randomTurns } = await load('shuffle')
+const { turnBig } = await load('big-moves')
 
+// Both directions count. A completed outer line doesn't make the
+// adjacent lines optional, even if they have fewer pieces in place.
 for (const n of [5, 7]) {
   const solved = [...'URFDLB'].map(f => f.repeat(n * n)).join('')
-  const middle = (n * n - 1) / 2
-  const column = Array.from({ length: n - 2 }, (_, i) => (i + 1) * n + (n >> 1))
+  const h = n >> 1, inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
+  const column = inner.map(r => r * n + h), row = inner.map(c => h * n + c)
+  const distance = line => Math.min(...line.map(s => Math.abs(s % n - h) + Math.abs(Math.floor(s % (n * n) / n) - h)))
 
-  test(`first white line on 1,000 random ${n}x${n} cubes`, t => {
-    let seed = 73
-    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
-    let total = 0, max = 0, ms = 0, cold = 0, worst = 0
-    for (let k = 0; k < 1000; k++) {
-      const state = turnBig(solved, ...randomTurns(n, n === 5 ? 60 : 100, random))
-      const before = performance.now()
-      const { states, moves, marks, focus, hold, result } = whiteLine(state, n)
-      const time = performance.now() - before
-      if (!k) cold = time
-      else worst = Math.max(worst, time)
-      ms += time
-      total += moves.length
-      max = Math.max(max, moves.length)
-      assert.equal(hold, 'U' + states[0][2 * n * n + middle])
-      assert.ok(moves.every(m => /^(y|3?[RL]w|[RLUF]|[3-6]?Uw)['2]?$/.test(m)), moves.join(' '))
-      for (const [i, at] of states.entries()) {
-        assert.ok(marks[i].every(s => at[s] === 'U'))
-        assert.equal(at[middle], 'U')
-        if (i) {
-          assert.equal(at, turnBig(states[i - 1], moves[i - 1]))
-          if (moves[i - 1][0] === 'y') continue
-          const others = rivals(n, states[i - 1], moves[i - 1])
-          assert.ok(['U', 'F'].some(face => checkable(face, states[i - 1], steady(at, states[i - 1]), others)),
-            `cube ${k}, turn ${i} needs a hidden side`)
-          const onTop = s => s < n * n
-          if (n === 5) assert.ok(marks[i].filter(onTop).length >= marks[i - 1].filter(onTop).length)
-          assert.ok(focus[i - 1].length && focus[i - 1].every(s => marks[i - 1].includes(s)))
+  test(n + 'x' + n + ' starts with the middle, then fills both sides from the inside out', () => {
+    let seed = 21
+    const random = () => (seed = seed * 48271 % 2147483647) / 2147483647
+    for (let k = 0; k < 14; k++) {
+      const start = turnBig(solved, ...randomTurns(n, 60, random))
+      const { steps, states } = centers(start, n)
+      const first = steps.find(s => s.goal === 'find')
+      assert.equal(first.center, 'U')
+      if (![row, column].some(line => line.every(s => states[0][s] === 'U'))) {
+        assert.ok(first.middle)
+        assert.equal(first.focus.length, n - 3)
+        assert.ok(!first.focus.includes(n * n >> 1))
+      }
+      for (const [i, step] of steps.entries()) {
+        if (!step.finished || step.partner) continue
+        const dist = distance(step.target)
+        assert.equal(step.middle, dist === 0)
+        const vertical = Math.abs(step.target[1] - step.target[0]) === n
+        const line = vertical ? column : row, offset = step.front ? 2 * n * n : 0
+        for (let d = 1 - dist; d < dist; d++) {
+          assert.ok(line.every(s => states[i + 1][offset + s + d * (vertical ? 1 : n)] === step.center))
         }
       }
-      assert.ok(column.every(s => states.at(-1)[s] === 'U'))
-      const grip = { F: [], R: ['y'], B: ['y2'], L: ["y'"] }[hold[1]]
-      assert.equal(states[0], turnBig(state, ...grip))
-      assert.equal(states.at(-1), turnBig(result, ...grip, ...moves.filter(m => m[0] === 'y')))
     }
-    t.diagnostic(`${total / 1000} mean, ${max} max turns. ${cold.toFixed(2)} ms cold, ${(ms / 1000).toFixed(3)} ms mean, ${worst.toFixed(2)} ms worst warm.`)
   })
 
-  test(`a completed row or column on the ${n}x${n} counts immediately`, () => {
-    for (const m of ['Rw', 'Fw']) {
-      const state = turnBig(solved, m)
-      const plan = whiteLine(state, n)
-      assert.deepEqual(plan.moves, [])
-      assert.equal(plan.result, state)
-      assert.ok(column.every(s => plan.states[0][s] === 'U'))
+  test(n + 'x' + n + ' counts a completed row or column straight away', () => {
+    for (const turn of ['Rw', 'Fw']) {
+      const start = turnBig(solved, turn, 'U', 'Uw', 'F', "Uw'", 'R', 'Uw')
+      const { steps } = centers(start, n)
+      const first = steps.find(s => s.goal === 'find')
+      assert.ok(first && first.part > 1)
+      assert.equal(first.middle, false)
     }
   })
 }

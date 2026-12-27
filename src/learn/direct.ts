@@ -7,7 +7,7 @@ import { sliced, type Slices } from './slices'
 
 // A nearly solved cube may only be a few turns away. No lesson with lines finds
 // that, so look for it first: up to two turns from here, and up to two back from
-// the end. On a 7×7 only white counts.
+// the end.
 export const REACH = 4
 type Way = { moves: string[], cost: number }
 type Turn = { move: string, from: number[] }
@@ -28,8 +28,7 @@ const known = new Map<Big, ReturnType<typeof geometry>>(), backwards = new Map<B
 const geometries = (n: Big) => known.get(n) ?? known.set(n, geometry(n)).get(n)!
 
 // Without colors: a solved cube looks the same from everywhere.
-function pattern(cells: string[], n: Big) {
-  if (n === 7) return cells.map(c => c === 'U' ? 'U' : '-').join('')
+function pattern(cells: string[]) {
   const names = new Map<string, number>()
   return cells.map(c => names.get(c) ?? (names.set(c, names.size), names.size - 1)).join('')
 }
@@ -38,15 +37,13 @@ function pattern(cells: string[], n: Big) {
 // between colors tell how many turns it takes at least.
 function atLeast(cells: string[], n: Big) {
   const width = n - 2
-  const look = n === 7 ? cells.map(c => c === 'U') : cells
   let borders = 0
-  for (const [i, c] of look.entries()) {
+  for (const [i, c] of cells.entries()) {
     const at = i % (width * width)
-    if (at % width < width - 1 && look[i + 1] !== c) borders++
-    if (at < width * (width - 1) && look[i + width] !== c) borders++
+    if (at % width < width - 1 && cells[i + 1] !== c) borders++
+    if (at < width * (width - 1) && cells[i + width] !== c) borders++
   }
-  // White alone has fewer of them: never more than 10 for a turn on a 7×7.
-  return Math.ceil(borders / (n === 7 ? 10 : 12))
+  return Math.ceil(borders / (4 * width))
 }
 
 function* within(cells: string[], n: Big, cost: (move: string) => number, visit: (cells: string[], way: Way) => void): Slices<void> {
@@ -66,7 +63,7 @@ export function ends(n: Big, cost: (move: string) => number) {
   if (!backwards.has(n)) backwards.set(n, sliced(function* () {
     const map = new Map<string, Way>(), solved = [...faces].map(f => f.repeat(n * n)).join('')
     yield* within(geometries(n).slots.map(s => solved[s]), n, cost, (cells, { moves, cost }) => {
-      const key = pattern(cells, n)
+      const key = pattern(cells)
       if (cost < (map.get(key)?.cost ?? Infinity)) map.set(key, { moves: moves.slice().reverse().map(inverseOf), cost })
     })
     return map
@@ -83,10 +80,10 @@ export function direct(start: string, n: Big, grips: string[][], cost: (move: st
   for (const grip of grips) {
     const state = turnBig(start, ...grip)
     // White belongs on top, unless it's done. Otherwise prefer a small turn.
-    const extra = cost('y') / 20 * quarters(grip) + (n === 5 && state[n * n >> 1] !== 'U' ? cost('y') / 2 : 0)
+    const extra = cost('y') / 20 * quarters(grip) + (state[n * n >> 1] !== 'U' ? cost('y') / 2 : 0)
     const all = within(cellsOf(state), n, cost, (cells, way) => {
       if (way.cost + extra >= (best?.cost ?? Infinity)) return
-      const end = known.get(pattern(cells, n))
+      const end = known.get(pattern(cells))
       if (!end) return
       const { list, saved } = join(way.moves, end.moves, cost), total = way.cost + end.cost - saved + extra
       if (total < (best?.cost ?? Infinity)) best = { grip, moves: list, cost: total }

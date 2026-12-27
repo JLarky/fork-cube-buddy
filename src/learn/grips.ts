@@ -31,9 +31,3 @@ export function regrip(state: string, top: string, front: string) {
 const wide = (k: number) => (k > 2 ? k : '') + (k > 1 ? 'Uw' : 'U')
 // All turns of the top and more layers below it, except the bottom.
 export const tops = (n: number) => Array.from({ length: n - 2 }, (_, i) => wide(i + 2))
-export function slides(n: number, most: number) {
-  const list: string[][] = []
-  for (let deep = 2; deep < n; deep++) for (let keep = Math.max(1, deep - most); keep < deep; keep++)
-    for (const tail of ['', "'", '2']) list.push([wide(deep) + tail, inverseOf(wide(keep) + tail)])
-  return list
-}
