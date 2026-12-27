@@ -60,6 +60,40 @@ test('no turn is wasted, and each size has its layers', () => {
   }
 })
 
+test('3x3 Learn shuffles turn every axis and at least five faces, ending yellow up', () => {
+  for (const holdStart of ['DF', 'DR', 'DB', 'DL']) {
+    for (let sample = 0; sample < 60; sample++) {
+      let hold = holdStart
+      const turns = easyTurns(3, 24, hold, random)
+      const axes = [0, 0, 0]
+      const turned = new Set()
+      let rotationsSeen = 0
+      let blockLength = 0
+      for (const move of turns) {
+        if (rotation(move)) {
+          assert.equal(blockLength, 8)
+          rotationsSeen++
+          blockLength = 0
+          hold = rotated(hold, move)
+          continue
+        }
+        assert.match(move, /^[URL]['2]?$/)
+        const canonical = byCenter(hold, move)
+        const f = face(canonical)
+        axes[axis(canonical)]++
+        turned.add(f)
+        hold = afterHold(3, hold, move)
+        blockLength++
+      }
+      assert.equal(blockLength, 8)
+      assert.equal(rotationsSeen, 2)
+      assert.ok(axes.every(count => count >= 4), `axis turns: ${axes}`)
+      assert.ok(turned.size >= 5, `turned faces: ${[...turned]}`)
+      assert.equal(hold[0], 'D')
+    }
+  }
+})
+
 test('the 3x3 grades', () => {
   assert.equal(grade3(0), 'solved')
   assert.equal(grade3(1), 'barely')

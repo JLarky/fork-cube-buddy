@@ -124,16 +124,40 @@ const comfortable: Record<3 | 5 | 7, [string, number, number][]> = {
 
 // Alternate axes and favor widths used less often on that side. Bring the
 // least worked centers to U, R and L when changing the 3x3 hold.
-export function easyTurns(n: 3 | 5 | 7, count: number, hold = 'UF', random = Math.random) {
+function makeEasyTurns(n: 3 | 5 | 7, count: number, hold: string, random: () => number, attempt: number) {
+  const startHold = hold
   const moves: string[] = []
   const used: Record<string, number> = {}
   // On big cubes the wider turns already carry the centers around.
   const blocks = n === 3 ? 3 : 1
   let last = -1
+  // A 3x3 Learn shuffle must work all three axes. Pick the two regrips as a
+  // pair so the final yellow-up hold cannot leave an axis untouched.
+  const candidates = n === 3 ? rotations.flatMap(first => {
+    const middle = rotated(hold, first)
+    const endings = rotations.filter(second => {
+      const end = rotated(middle, second)
+      const axes = new Set([hold, middle, end].flatMap(h =>
+        ['U', 'R', 'L'].map(f => axis(byCenter(h, f)))))
+      return end[0] === 'D' && axes.size === 3
+    })
+    const faceCount = (ending: string) => new Set([hold, middle, rotated(middle, ending)]
+      .flatMap(h => ['U', 'R', 'L'].map(f => byCenter(h, f)))).size
+    const mostFaces = Math.max(0, ...endings.map(faceCount))
+    const bestEndings = endings.filter(ending => faceCount(ending) === mostFaces)
+    return bestEndings.length ? [{ first, middle, endings: bestEndings, faceCount: mostFaces }] : []
+  }) : []
+  const bestFaceCount = Math.max(0, ...candidates.map(plan => plan.faceCount))
+  const plans = candidates.filter(plan => plan.faceCount === bestFaceCount)
   for (let b = 0; b < blocks; b++) {
     if (b) {
       let best = '', low = Infinity
-      for (const move of rotations) {
+      const choices = n === 3 && b === 1
+        ? plans.map(plan => plan.first)
+        : n === 3
+          ? plans.filter(plan => plan.middle === hold).flatMap(plan => plan.endings)
+          : rotations
+      for (const move of choices) {
         const next = rotated(hold, move)
         // The cross lesson begins with yellow up.
         if (n === 3 && b === blocks - 1 && next[0] !== 'D') continue
@@ -164,7 +188,28 @@ export function easyTurns(n: 3 | 5 | 7, count: number, hold = 'UF', random = Mat
       last = axis(face)
     }
   }
+  if (n === 3) {
+    let current = startHold
+    const turned = new Set<string>()
+    const axes = [0, 0, 0]
+    let rotationCount = 0
+    for (const move of moves) {
+      if (rotation(move)) { current = rotated(current, move); rotationCount++ }
+      else {
+        const face = byCenter(current, move)[0]
+        turned.add(face)
+        axes[axis(face)]++
+        current = afterHold(n, current, move)
+      }
+    }
+    if ((turned.size < 5 || current[0] !== 'D' || rotationCount !== 2 || axes.some(total => total < 4)) && attempt < 20)
+      return makeEasyTurns(n, count, startHold, random, attempt + 1)
+  }
   return moves
+}
+
+export function easyTurns(n: 3 | 5 | 7, count: number, hold = 'UF', random = Math.random) {
+  return makeEasyTurns(n, count, hold, random, 0)
 }
 
 export const layersOnly = (moves: string[]) => moves.filter(m => !rotation(m))
