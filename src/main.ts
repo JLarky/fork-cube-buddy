@@ -478,23 +478,41 @@ function startShuffle(cube: Progress, from: Kind = {}) {
   const hold = from.hold ?? (learning && !n ? 'DF' : 'UF')
   const kind = { ...from, hold, ask: learning && !from.hold, shuffle: true }
   if (n) return start({ ...cube, route: { ...shuffleBig(cube.start, n, Math.random, hold), ...kind } })
-  const moves = learning ? byCenters(3, hold, easyTurns(3, 24, hold)) : undefined
-  const target = moves ? engine.apply(cube.start, layersOnly(moves).join(' ')) : randomCube(engine)
+  const target = learning ? '' : randomCube(engine)
   searching = {
     shuffle: true,
     leave: leaveShuffle(cube, from),
     retry: () => startShuffle(cube, from),
-    cancel: search(target, solved, (route) => {
-      if (moves && !route) {
-        searching!.failed = true
-        return render()
-      }
+    cancel: () => {},
+  }
+  if (learning) {
+    const learnLimit = 19
+    let attempts = 0
+    let best: { moves: string[]; target: string; turns: number } | undefined
+    const next = () => {
+      attempts++
+      const moves = byCenters(3, hold, easyTurns(3, 24, hold))
+      const target = engine.apply(cube.start, layersOnly(moves).join(' '))
+      searching!.cancel = search(target, solved, (route) => {
+        if (!route) {
+          searching!.failed = true
+          return render()
+        }
+        const turns = route.moves.split(' ').length
+        if (!best || turns > best.turns) best = { moves, target, turns }
+        if (turns >= learnLimit || attempts >= 10) {
+          searching = undefined
+          const chosen = turns >= learnLimit ? { moves, target } : best!
+          start({ ...cube, route: { ...kind, moves: chosen.moves.join(' '), target: chosen.target } })
+        } else next()
+      })
+    }
+    next()
+  } else {
+    searching.cancel = search(target, solved, (route) => {
       if (route && route.moves.split(' ').length <= limits3.well) startShuffle(cube, from)
-      else if (moves) {
-        searching = undefined
-        start({ ...cube, route: { ...kind, moves: moves.join(' '), target } })
-      } else startFast(cube, target, { ...from, shuffle: true })
-    }),
+      else startFast(cube, target, { ...from, shuffle: true })
+    })
   }
   render()
 }
