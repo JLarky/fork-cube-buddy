@@ -81,7 +81,7 @@ export function trickWords({ moves, steps }: CenterPlan, index: number) {
   const turnList = chain.map(i => { const text = moves[i].replace("'", '′'); return i === index ? `<b aria-current="step">${text}</b>` : text }).join(' ')
   const tricks = 1 + chain.filter(i => ['tricks', 'lines'].includes(on(i)!.joins!)).length
   if (tricks > 1) return t(`${[, , 'Two', 'Three', 'Four', 'Five'][tricks] ?? tricks} tricks in one go: ${turnList}`, `${[, , 'Zwei', 'Drei', 'Vier', 'Fünf'][tricks] ?? tricks} Tricks am Stück: ${turnList}`)
-  const [one, count] = turns.length === 1 ? [t('turn', 'Zug'), t('one', 'ein')] : [t('turns', 'Züge'), [, , t('two', 'zwei'), t('three', 'drei'), t('four', 'vier')][turns.length] ?? turns.length]
+  const [one, count] = turns.length === 1 ? [t('turn', 'Zug'), t('one', 'ein')] : [t('turns', 'Züge'), [, , t('two', 'zwei'), t('three', 'drei'), t('four', 'vier'), t('five', 'fünf'), t('six', 'sechs'), t('seven', 'sieben'), t('eight', 'acht'), t('nine', 'neun')][turns.length] ?? turns.length]
   return t(`One trick, ${count} ${one}: ${turnList}`, `Ein Trick, ${count} ${one}: ${turnList}`)
 }
 

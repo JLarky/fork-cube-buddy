@@ -20,8 +20,12 @@ export function sliced<T>(make: () => Slices<T>) {
 export type Sliced = { step: () => boolean }
 
 const SLICE = 8 // ms, so that nothing stutters
-export function ahead(list: Iterator<Sliced>, done: () => void, slice = SLICE) {
-  const idle = (run: () => void) => typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 200 }) : setTimeout(run, 16)
+// Beside a moving cube the page is hardly ever idle: don't wait for that for long.
+// `hurry`: somebody waits for it, so take longer slices with only a breath between them.
+const HURRY = 40
+export function ahead(list: Iterator<Sliced>, done: () => void, hurry = false) {
+  const slice = hurry ? HURRY : SLICE
+  const idle = (run: () => void) => !hurry && typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 32 }) : setTimeout(run, hurry ? 0 : 16)
   let now = list.next()
   const run = () => {
     const end = performance.now() + slice

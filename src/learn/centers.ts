@@ -383,12 +383,12 @@ export function centers(start: string, n: Big) {
 }
 // Plan this cube while the page has nothing else to do, so that nobody has to wait
 // for the lesson. Another cube takes over.
-export function planAhead(start: string, n: Big, done = () => {}, slice?: number) {
+export function planAhead(start: string, n: Big, done = () => {}, hurry = false) {
   const wanted = lesson(start, n), old = () => lessons[0] !== wanted
   ahead((function* () {
     for (const part of prepareAll(n)) yield { step: () => old() || part.step() }
     yield { step: () => old() || (wanted.done = wanted.work.step()) }
-  })(), () => wanted.done && !old() && done(), slice)
+  })(), () => wanted.done && !old() && done(), hurry)
 }
 function* plan(start: string, n: Big): Slices<CenterPlan> {
   const short = whole(start).length < 6 && (yield* directly(start, n))

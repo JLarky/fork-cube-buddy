@@ -286,7 +286,9 @@ export class BigLearn {
     const move = holding ? undefined : fix?.move ?? (moves[this.index] || undefined)
     const middle = (n * n - 1) / 2
     const front = colorName(facing)
-    const showFront = !done && !holding && Math.floor(step.target[0] / (n * n)) === 2
+    // The side with the line: the last one can end up in front, or below for a while.
+    const shownSide = done || holding ? 0 : Math.floor(step.target[0] / (n * n))
+    const shownName = [t('Your top', 'Deine Oberseite'), '', t('Your front', 'Deine Vorderseite'), t('Your bottom', 'Deine Unterseite')][shownSide]
     const trick = fix || first ? undefined : trickWords(this.plan, index)
     const slide = fix || first ? undefined : slideWords(this.plan, index)
     const words = first ? holdWords(this.plan)
@@ -327,7 +329,7 @@ export class BigLearn {
         <div class="small-views${shown ? ' with-after' : ''}">
           ${shown ? restViews() : ''}
           <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure>
-          <figure class="line-top">${grid(side(state, showFront ? 'F' : 'U'))}<figcaption>${showFront ? t('Your front', 'Deine Vorderseite') : t('Your top', 'Deine Oberseite')}</figcaption></figure>
+          <figure class="line-top">${grid(side(state, faces[shownSide]))}<figcaption>${shownName}</figcaption></figure>
         </div>
       </div>
       <div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}</div>
@@ -363,7 +365,7 @@ export class BigLearn {
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : step.target
-    for (const s of targets) tiles[s - (showFront ? 2 * n * n : 0)]?.classList.add('target')
+    for (const s of targets) tiles[s - shownSide * n * n]?.classList.add('target')
     // The sides that were on top and in front, as we hold the cube now.
     const from = before && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(before, f))).join('')
     show(state, {
