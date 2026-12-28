@@ -14,6 +14,12 @@ main:has(.turn-views) { justify-content:start }
 .small-views.with-after { grid-template-rows:repeat(2,auto); grid-auto-flow:column }
 .with-after figcaption { font-size:13px }
 
+/* How to show Live another side. It lies on the picture and moves nothing. */
+.side-hint { position:absolute; z-index:4; inset:auto 0 0; margin:auto; width:fit-content; max-width:100%; padding:8px 14px; border-radius:6px; background:#17213cf2; border:2px solid #ffda32; color:#fff; font-size:19px; line-height:1.25; font-weight:700; text-align:center; text-wrap:balance; pointer-events:none }
+.side-hint.seen { display:flex; gap:8px; align-items:center; border-color:#58d08a }
+/* On a phone it takes the place of Live's own line, which says the same. */
+@media (max-width:1000px) { .stage:has(> .side-hint) { z-index:2 } .side-hint { inset:calc(100% + 4px) 0 auto; width:auto; min-height:62px; display:grid; align-content:center; font-size:16px; line-height:1.15; padding:4px 8px } .side-hint.seen { justify-content:center } }
+
 /* The letters stay on one line, around the current turn. */
 .work.white-line .plan { min-height:1lh; margin:0; max-width:100%; font-size:17px; white-space:nowrap; overflow:hidden; padding-inline:12px; mask:linear-gradient(90deg,#0000,#000 10px calc(100% - 10px),#0000) }
 

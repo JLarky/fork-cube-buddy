@@ -119,15 +119,15 @@ for (const n of [5, 7]) {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     const picture = frame(turnBig(state, 'U'))
     hidden.read({ at: 0, full: [picture] })
-    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F' })
+    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F', tip: { side: 'F', turn: 'x', fits: false } })
   })
 
-  test(`${n}x${n} waits two seconds before asking for another side on a new screen`, () => {
+  test(`${n}x${n} waits three seconds before asking for another side when it can't tell`, () => {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     const picture = frame(turnBig(state, 'U'))
     assert.deepEqual(hidden.read({ at: 500, full: [picture] }), { status: 'watching' })
-    assert.deepEqual(hidden.read({ at: 2400, full: [picture] }), { status: 'watching' })
-    assert.deepEqual(hidden.read({ at: 2500, full: [picture] }), { status: 'show', show: 'F' })
+    assert.deepEqual(hidden.read({ at: 3400, full: [picture] }), { status: 'watching' })
+    assert.equal(hidden.read({ at: 3500, full: [picture] }).show, 'F')
   })
 
   test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
@@ -188,7 +188,7 @@ for (const n of [5, 7]) {
     // Out of sight, it may be fixed by now.
     const hidden = new BigFollow(screen, defaultPalette)
     assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
-    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F' })
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F', tip: { side: 'F', turn: "y'", fits: false } })
     // Any other turn stays unnamed.
     for (const move of lineTurns(n)) {
       // On the 5x5, Lw and 3Rw differ only by the hold.
@@ -316,19 +316,19 @@ for (const n of [5, 7]) {
     assert.equal(run(poor, [0, 1100, 2200]), undefined, 'the first one is too old')
   })
 
-  test(`${n}x${n} asks for the side seen last, the top at the very end, and for none that was just there`, () => {
+  test(`${n}x${n} asks for the side this camera sees best, and for none that was just there`, () => {
     const blind = frame(state, 'R')
-    const asks = (sides, from = 10000) => {
+    const asks = (sides, opposite, from = 10000) => {
       const coach = new BigFollow(screen, defaultPalette, new Map(sides))
       for (let at = from; at < from + 9000; at += 100) {
-        const { status, show } = coach.read({ at, full: [blind] })
+        const { status, show } = coach.read({ at, full: [blind], opposite })
         if (status === 'show') return [show, at - from]
       }
     }
-    assert.deepEqual(asks([]), ['F', 2000])
-    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['B', 2000])
-    assert.deepEqual(asks([['U', 5500], ['F', 100]]), ['F', 2000])
-    assert.deepEqual(asks([['D', 9500]]), ['D', 3500])
+    assert.deepEqual(asks([]), ['F', 3000])
+    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['F', 3000])
+    assert.deepEqual(asks([['F', 5000]], true), ['B', 3000])
+    assert.deepEqual(asks([['D', 9500]], true), ['B', 3000])
   })
 }
 

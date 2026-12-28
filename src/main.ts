@@ -79,6 +79,7 @@ import { applyTurns, correction, currentHold, stepBack, TurnsLive } from './live
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
+import { look } from './learn/look'
 import { BigLearn, type Exits } from './learn/big-learn'
 import { BigStart } from './learn/big-start'
 import { cubeOf } from './learn/big-address'
@@ -378,7 +379,15 @@ function speak(cues: (Cue | LayerMove)[]) {
   narration = cues
   narrate(sound ? cues : [])
 }
+let drawn: [state: string, options: CubeOptions] | undefined
+look.at = (other) => {
+  if (!drawn || !model) return
+  const [state, options] = drawn
+  if (other) model.show(other.state, { interactive: true, behind: options.behind, ...other.options })
+  else show(state, options)
+}
 function show(state: string, options: CubeOptions = {}) {
+  drawn = [state, options]
   $('#model').append(holder)
   try {
     model ??= new Cube(holder, cubeStyle())
