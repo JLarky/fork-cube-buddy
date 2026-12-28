@@ -1,6 +1,8 @@
 import type { Detection, RGB } from '../engine'
 import type { Look } from '../locate'
+import { defaultPalette } from '../palette'
 import { Boxes, brightness, facing, Lens, tiles } from './box'
+import { neighbors } from './neighbors'
 import { project, rows, sides, type Pixel } from './geometry'
 
 // What Live sees of a big cube: the edges of its visible sides and each tile
@@ -22,14 +24,14 @@ export class BoxReader {
 
   // `full` are the sides the scanner found in this picture. `look` is the part
   // of the camera picture that `image` shows.
-  read(image: ImageData, full: Detection[], { area }: Look, at: number, time = 30): BoxView | undefined {
+  read(image: ImageData, full: Detection[], { area }: Look, at: number, time = 30, palette = defaultPalette): BoxView | undefined {
     const start = performance.now(), w = image.width, { x, y, side } = area ?? { x: .5, y: .5, side: 1 }
     const left = (x - side / 2) * w, top = (y - side / 2) * w
     const frame = (focal: number, outer: number) =>
       ({ n: this.n, outer, camera: { cx: (w / 2 - left) / side, cy: (w / 2 - top) / side, focal: focal * w / side } })
     const now = frame(this.lens.focal, this.lens.outer), light = brightness(image)
     const near = area ? full.map(d => ({ ...d, points: d.points.map(([u, v]) => [(u - left) / side, (v - top) / side] as Pixel) })) : full
-    const box = this.boxes.update(image, now, near, at, light, start + time)
+    const box = this.boxes.update(image, now, near, at, light, start + time, neighbors(image, light, now, palette))
     if (!box) return
     const whole = ([u, v]: Pixel): Pixel => [left + u * side, top + v * side]
     const view = {

@@ -21,7 +21,7 @@ const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0)
 
 // A simple picture: colored tiles, dark lines and darker holes between them.
-function draw(state, sides, { roll = Math.PI, focal = 1.05, outer, move = 0 } = {}) {
+function draw(state, sides, { roll = Math.PI, focal = 1.05, outer, move = 0, hand } = {}) {
   const n = Math.sqrt(state.length / 6), w = 480, far = 6.5, data = new Uint8ClampedArray(w * w * 4).fill(40)
   const cam = camera({ U: 1.1 + move, B: .9, R: .6 }, roll, w * focal / far, far), at = middles(n, outer), points = []
   for (const f of sides) {
@@ -42,6 +42,18 @@ function draw(state, sides, { roll = Math.PI, focal = 1.05, outer, move = 0 } = 
       const c = palette[faces.indexOf(state[faces.indexOf(f) * n * n + j * n + i])]
       for (let k = 0; k < 3; k++) data[4 * (y * w + x) + k] = c[k] * light
     }
+  }
+  const spot = p => {
+    const z = far - dot(p, cam.to) / far
+    return [240 + dot(p, cam.x) * cam.scale / z, 240 + dot(p, cam.y) * cam.scale / z]
+  }
+  const { out, right, down } = axes('U'), on = (u, v) => spot(out.map((o, k) => o + u * right[k] + v * down[k]))
+  draw.top = (u, v) => Array.from({ length: n * n }, (_, i) => on(at[i % n] + u, at[Math.floor(i / n)] + v))
+  draw.corners = [on(-1, -1), on(1, -1), on(1, 1), on(-1, 1)]
+  // Skin beside the cube and over a corner of it.
+  if (hand) {
+    const [cx, cy] = on(1.25, 1.1)
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) if (Math.hypot(x - cx, y - cy) < 45) data.set([205, 150, 125], 4 * (y * w + x))
   }
   return { image: new ImageData(data, w, w), top: { points, colors: points.map(() => [0, 0, 0]), confidence: 1, outer } }
 }
@@ -66,6 +78,41 @@ for (const n of [5, 7]) test(`${n}x${n} reads the sides next to the one the scan
   // Nothing there: say nothing.
   const empty = new ImageData(new Uint8ClampedArray(480 * 480 * 4).fill(90), 480, 480)
   assert.equal(reader.read(empty, [], {}, 400, 1e9), undefined)
+})
+
+for (const n of [5, 7]) test(`${n}x${n} never keeps an outline one tile off, not even where neighbor rows look the same`, () => {
+  const outer = n === 5 ? 1.2 : 1.5, tile = 2 / (n - 2 + 2 * outer), spare = 'UBR'
+  let kept = 0
+  const cubes = [['Rw'], ['Uw', 'Rw2'], ['F2', 'Rw', 'U'], ['Lw', 'Bw2'], ['3Rw', 'Uw2']]
+  for (const [k, turns] of cubes.entries()) {
+    const state = turnBig(solved(n), ...turns), { image, top } = draw(state, spare, { outer, hand: k % 2 })
+    const right = view => {
+      if (!view) return
+      const tiles = new BoxTiles([...spell(view, n)].flatMap((c, i) => c === '.' ? [] : { i, c }))
+      // Where the top's middle really is, a tile of the outline must be.
+      const off = Math.min(...view.tiles.map(t => Math.hypot(t.x - top.points[n * n >> 1][0], t.y - top.points[n * n >> 1][1])))
+      assert.ok(off < 5 && tiles.misses(state) <= 1, `${turns}: ${tiles.misses(state)} of ${tiles.count} wrong`)
+      const ends = view.sides.flat(), corners = draw.corners, [a, b] = corners
+      const half = Math.hypot(a[0] - b[0], a[1] - b[1]) * tile / 4
+      assert.ok(corners.every(([x, y]) => ends.some(([u, v]) => Math.hypot(x - u, y - v) < half)), `${turns}: ends where the cube ends`)
+      kept++
+    }
+    // The scanner took one row too far, any way.
+    for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const reader = new BoxReader(n), wrong = { ...top, points: draw.top(u * tile, v * tile) }
+      for (let i = 0; i < 2; i++) right(reader.read(image, [wrong], {}, i * 100, 1e9, palette))
+    }
+    // The last picture left it one tile off, along any edge of the cube.
+    const first = new BoxReader(n)
+    first.read(image, [top], {}, 0, 1e9, palette)
+    const { last } = first.boxes
+    if (last) for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const reader = new BoxReader(n), t = last.t.clone().set(x * tile, y * tile, z * tile).applyQuaternion(last.q).add(last.t)
+      Object.assign(reader.boxes, { last: { ...last, t }, at: 0 })
+      for (let i = 1; i < 3; i++) right(reader.read(image, [], {}, i * 100, 1e9, palette))
+    }
+  }
+  assert.ok(kept > 50, `${kept} outlines`)
 })
 
 test('white needs the tint of the scanned white: not skin, nor glare on blue', () => {

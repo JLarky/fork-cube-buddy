@@ -1,4 +1,4 @@
-import type { Corner, Detection, Engine } from './engine'
+import type { Corner, Detection, Engine, RGB } from './engine'
 import { scanBig, Zoom, type Area, type Seen } from './locate'
 import type { BoxView } from './pose/box-reader'
 
@@ -86,6 +86,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   pair = false
   timing?: (sample: ScanTiming) => void
   tiles?: () => number // milliseconds to look for single tiles, 0 for none
+  palette?: RGB[]
 
   constructor(
     private preview: (
@@ -246,7 +247,7 @@ export class Camera<T extends Detection | Corner = Detection> {
       capturedAt = now
       lastFrame = frameId
       try {
-        const { corners, big } = this
+        const { corners, big, palette } = this
         const look = this.pair ? { ...this.zoom?.look, pair: true } : this.zoom?.look
         const tiles = big ? this.tiles?.() : undefined
         if (transferVideo) {
@@ -254,7 +255,7 @@ export class Camera<T extends Detection | Corner = Detection> {
           try {
             source = new VideoFrame(video)
             cropped = performance.now() - capturedAt
-            worker.postMessage({ source, live, big, look, tiles }, [source])
+            worker.postMessage({ source, live, big, look, tiles, palette }, [source])
             return
           } catch {
             source?.close()
@@ -268,7 +269,7 @@ export class Camera<T extends Detection | Corner = Detection> {
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
         cropped = performance.now() - capturedAt
-        worker.postMessage({ frame, live, detail, corners, big, look, tiles }, transfer)
+        worker.postMessage({ frame, live, detail, corners, big, look, tiles, palette }, transfer)
       } catch {
         fail()
       }

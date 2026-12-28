@@ -2,6 +2,7 @@ import { Quaternion } from 'three'
 import type { Detection, RGB } from '../engine'
 import { seeds } from './grid'
 import { turns } from './outline'
+import type { Check } from './neighbors'
 import { fit, project, rows, sides, type Frame, type Match, type Pixel, type Pose } from './geometry'
 
 // Where a big cube is, from the dark holes where four pieces meet. They lie on
@@ -304,7 +305,7 @@ export class Boxes {
     this.last = this.before = undefined
   }
 
-  update(image: ImageData, frame: Look, found: Detection[], at: number, light = brightness(image), until = Infinity): Box | undefined {
+  update(image: ImageData, frame: Look, found: Detection[], at: number, light = brightness(image), until = Infinity, check?: Check): Box | undefined {
     let best: Box | undefined
     const tried = (pose: Pose) => {
       if (best && performance.now() > until) return
@@ -333,7 +334,9 @@ export class Boxes {
     this.before = last && passed < 350 ? named(last, best) : undefined
     this.gap = passed
     this.at = at
-    return this.last = best
+    const { box, sure } = check?.(best) ?? { box: best, sure: true }
+    this.last = box
+    return sure ? box : undefined
   }
 }
 

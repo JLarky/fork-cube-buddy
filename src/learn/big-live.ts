@@ -85,6 +85,7 @@ export class BigLive {
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
     this.outline = new Outline(this.panel, n)
     this.camera.tiles = () => this.outline.time
+    this.camera.palette = palette
     this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
     if (!document.hidden) void this.camera.start()

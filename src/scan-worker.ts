@@ -1,4 +1,4 @@
-import { createEngine } from './engine'
+import { createEngine, type RGB } from './engine'
 import { LiveScan, scanBig, type Look } from './locate'
 import { BoxReader } from './pose/box-reader'
 
@@ -16,9 +16,9 @@ function crop(source: VideoFrame, { area = { x: .5, y: .5, side: 1 } }: Look = {
   return surface.getImageData(0, 0, 480, 480)
 }
 
-type Sample = { source?: VideoFrame; frame?: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look; tiles?: number }
+type Sample = { source?: VideoFrame; frame?: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look; tiles?: number; palette?: RGB[] }
 
-self.onmessage = async ({ data: { frame, source, live, detail, corners, big, look, tiles } }: MessageEvent<Sample>) => {
+self.onmessage = async ({ data: { frame, source, live, detail, corners, big, look, tiles, palette } }: MessageEvent<Sample>) => {
   let elapsed = 0
   if (source) {
     const start = performance.now()
@@ -43,7 +43,7 @@ self.onmessage = async ({ data: { frame, source, live, detail, corners, big, loo
     let box
     if (tiles) {
       if (reader?.n !== big) reader = new BoxReader(big)
-      box = reader.read(frame, seen.full, look ?? {}, start, tiles)
+      box = reader.read(frame, seen.full, look ?? {}, start, tiles, palette)
     }
     return self.postMessage({ full: seen.full, seen, box, crop: elapsed, scan: performance.now() - start })
   }
