@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
-import { camera, faces, axes, middles } from './cube-view.mjs'
+import { camera, faces, axes, middles, see } from './cube-view.mjs'
 
 globalThis.localStorage = { language: 'en' }
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }) } }
@@ -151,6 +151,58 @@ for (const n of [5, 7]) test(`${n}x${n} takes a turn from single tiles of two si
     assert.equal(slip.current.slip?.move, 'U')
     assert.equal(play(state, 'U2', text(after, 3), { rewound: true }).current.status, 'back')
   }
+})
+
+// Two sides of it, `rows` of the second one.
+const twoSides = (state, a, b, rows = 9) => {
+  const count = state.length / 6, n = Math.sqrt(count)
+  return [...state].map((c, i) => {
+    const face = faces[i / count | 0], row = i % count / n | 0
+    return face === a || face === b && row < rows ? c : '.'
+  }).join('')
+}
+
+for (const n of [5, 7]) test(`${n}x${n} a covered row at the bottom doesn't hold up a wide turn for long`, () => {
+  for (let k = 0; k < 3; k++) {
+    const state = turnBig(solved(n), ...randomTurns(n, 40, random)), wide = n === 5 ? 'Dw2' : '3Dw2'
+    const asked = (move, made) => {
+      const c = new BigFollow({ state, hold: 'UF', phase: 'turn', move, nextMoves: [] }, palette), box = twoSides(steady(turnBig(state, made), state), 'U', 'F', n - 1)
+      for (let at = 0; at <= 4000; at += 100) if (c.read({ at, full: [], opposite: true, box }).advance) return at
+    }
+    const at = asked(wide, wide)
+    assert.ok(at >= 200 && at <= 1500, `${at} ms`)
+    assert.equal(asked(wide, 'D2'), undefined)
+    assert.equal(asked(wide, 'Uw2'), undefined)
+    assert.equal(asked(wide, 'y'), undefined)
+  }
+})
+
+for (const n of [5, 7]) test(`${n}x${n} a side that looks right is not enough on a cube one turn further, and it names that turn`, () => {
+  const state = turnBig(solved(n), ...randomTurns(n, 40, random)), cam = camera({ F: 3, U: 1 }, Math.PI), paints = Object.fromEntries([...faces].map((f, i) => [f, palette[i]]))
+  const play = (move, made, { box = true, ...more } = {}) => {
+    const c = new BigFollow({ state, hold: 'UF', phase: 'turn', move, nextMoves: ['Rw'], ...more }, palette), now = turnBig(state, ...made)
+    // The front alone doesn't show the turn at the back.
+    for (let at = 0; at <= 3000; at += 100) {
+      const read = c.read({ at, full: [see(cam, now, 'F', paints, { outer: n === 7 ? 1.5 : 1 })], opposite: true, box: box ? twoSides(now, 'U', 'R') : undefined })
+      if (read.advance) return { advance: read.advance }
+      if (read.status === 'slip') return { ...read.slip, at }
+    }
+    return {}
+  }
+  assert.deepEqual(play('U2', ['U2']), { advance: 1 })
+  for (const extra of ['B', "B'", 'B2']) {
+    assert.deepEqual(play('U2', ['U2', extra], { box: false }), { advance: 1 }, 'the front can’t know')
+    const { advance, kind, move, at } = play('U2', ['U2', extra])
+    assert.deepEqual([advance, kind, move], [undefined, 'after', extra])
+    assert.ok(at <= 2500, `${at} ms`)
+    // Another turn instead of the one asked for.
+    assert.deepEqual({ ...play('U2', [extra]), at: 0 }, { kind: 'other', move: extra, at: 0 })
+    // Lessons go on from there by themselves, and after going back it may be right.
+    for (const more of [{ recover: true }, { rewound: true }]) assert.notEqual(play('U2', ['U2', extra], more).kind, 'after')
+  }
+  // On the way, not wrong.
+  for (const made of [['U2', 'Rw'], ['U'], ["U'"]]) assert.ok(!['after', 'other'].includes(play('U2', made).kind), made.join(' '))
+  assert.ok(!play('U2', ['U2', 'Rw2']).kind, 'more of the next turn')
 })
 
 // The same six sides, but one of them sits another way round.
@@ -318,5 +370,39 @@ for (const [viewport, locale, says] of [
   await button.click()
   await page.locator('.live-panel').waitFor({ state: 'detached' })
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}-scan.png` })
+  assert.deepEqual(page.errors, [])
+})
+
+for (const [viewport, locale, says] of [
+  [{ width: 1280, height: 800 }, 'en-US', /That was a different turn\. Turn it back, and we go on\./],
+  [{ width: 390, height: 844 }, 'de-DE', /Das war ein anderer Zug\. Dreh ihn zurück, dann geht’s weiter\./],
+]) test(`Live shows the way back after one turn too many, ${viewport.width} wide`, async t => {
+  const start = turnBig(solved(5), ...randomTurns(5, 40, random)), page = await open(t, viewport, start, ['U2', 'Rw', 'U', 'F'], locale)
+  const step = k => page.waitForFunction(k => document.querySelector('.lesson-steps').innerText.match(/\d+/)[0] === String(k), k, { timeout: 15000 })
+  const words = page.locator('.words'), told = () => page.waitForFunction(text => new RegExp(text).test(document.querySelector('.words').innerText), says.source, { timeout: 15000 })
+  await page.show(start)
+  await step(1)
+  await page.waitForTimeout(1000)
+  const steady = await page.layout()
+  // Two turns at once: the one asked for and another one.
+  await page.show(turnBig(start, 'U2', 'B'))
+  await told()
+  await step(2)
+  assert.match(await page.locator('h2').innerText(), /B′/)
+  const same = (a, b) => assert.deepEqual(a.slice(0, 16), b.slice(0, 16), 'nothing jumps')
+  same(await page.layout(), steady)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/extra-${viewport.width}.png` })
+  // Turned back, it goes on by itself.
+  await page.show(turnBig(start, 'U2'))
+  await page.waitForFunction(text => !new RegExp(text).test(document.querySelector('.words').innerText), says.source, { timeout: 15000 })
+  await step(2)
+  // Another turn instead of the next one. Here Space says that it is back.
+  await page.show(turnBig(start, 'U2', 'F2'))
+  await told()
+  await page.keyboard.press('Space')
+  assert.doesNotMatch(await words.innerText(), says)
+  await step(2)
+  await page.show(turnBig(start, 'U2', 'Rw'))
+  await step(3)
   assert.deepEqual(page.errors, [])
 })

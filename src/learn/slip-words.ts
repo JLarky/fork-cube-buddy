@@ -25,6 +25,8 @@ export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
   const what = kind === 'half' ? t('That was a half turn.', 'Das war eine halbe Drehung.')
     : kind === 'reverse' ? t('That was the wrong way.', 'Das war die falsche Richtung.')
     : kind === 'more' ? t('That was one layer too many.', 'Das war eine Ebene zu viel.')
+    : kind === 'other' ? t('That was a different turn.', 'Das war ein anderer Zug.')
+    : kind === 'after' ? t('That was one turn too many.', 'Das war ein Zug zu viel.')
     : t('That was one layer too few.', 'Das war eine Ebene zu wenig.')
   if (expected) {
     const fix = sliceFix({ kind, move }, expected, n)
@@ -36,6 +38,7 @@ export function slipWords({ kind, move }: Slip, n: Big, expected?: string) {
       return `${amount} ${t(...phrase(fix.move as LayerMove))} (${fix.move})`
     }
     const correction = inverseOf(kind === 'half' ? expected : move)
+    if (kind === 'after') return `${what} ${t(`Turn ${which} back (${correction}), and we go on.`, `Dreh ${which} zurück (${correction}), dann geht’s weiter.`)}`
     return kind === 'half'
       ? `${what} ${t(`Turn ${which} once (${correction}).`, `Dreh ${which} einmal (${correction}).`)}`
       : `${what} ${t(`Turn ${which} back (${correction}), then do the step again.`, `Dreh ${which} zurück (${correction}) und mach den Schritt nochmal.`)}`

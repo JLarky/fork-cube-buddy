@@ -284,7 +284,7 @@ export class BigFollow {
       const others = this.rivals[0].filter(s => !this.twins.includes(s))
       this.useful = [...'FRLDBU'].filter(face => checkable(face, state, this.states[1], others))
     }
-    if (move && screen.move) this.box = new BoxFollow(this.states, this.rivals, this.slips)
+    if (move && screen.move) this.box = new BoxFollow(this.states, this.rivals, this.slips, [move, ...nextMoves ?? []], this.actual[0])
     this.last = this.initial
   }
 
@@ -591,7 +591,7 @@ export class BigFollow {
     if (at - this.slipAt > 5000) this.slip = undefined
     const partial = box && this.box?.read(at, box)
     if (partial) {
-      const { advance, slip, tells } = partial
+      const { advance, slip, tells, other } = partial
       if (advance && !this.against(advance, views)) return this.rewound ? this.say(at, { status: 'back' }) : this.got(advance, views)
       if (tells) {
         if (tells === 'before') this.rewound = false
@@ -603,6 +603,14 @@ export class BigFollow {
         this.slip = this.slips[slip]
         this.slipAt = this.lastSeen = at
         if (!views.length) return this.say(at, { status: 'slip', slip: this.slip.slip })
+      }
+      // In a lesson we go on from there. After going back they may be further on.
+      if (other && !this.rewound && !this.screen.recover) {
+        const { move, after, state } = other
+        this.slip = { slip: { kind: after ? 'after' : 'other', move }, state }
+        this.slipAt = this.lastSeen = at
+        this.calm()
+        return this.say(at, { status: 'slip', slip: this.slip.slip })
       }
     }
     if (!views.length) {
@@ -643,8 +651,10 @@ export class BigFollow {
     if (nearly && this.rewound) return this.say(at, { status: 'back' })
     if (advance && this.rewound) return this.say(at, { status: 'back' })
     // A side that can't tell says nothing against the turn. Any other does.
-    if (nearly || this.votes.enough(at, advance, placed >= 0 && !this.against(this.votes.candidate, views),
-      !!advance && (this.perfect(advance, views) || this.slow && scores[advance] === 0), this.slow)) {
+    const enough = nearly || this.votes.enough(at, advance, placed >= 0 && !this.against(this.votes.candidate, views),
+      !!advance && (this.perfect(advance, views) || this.slow && scores[advance] === 0), this.slow)
+    // One side can look right on a cube that is a turn further.
+    if (enough && !this.box?.denies(at)) {
       return this.got(nearly ? 1 : advance, views)
     }
     if (advance) this.mismatch = undefined

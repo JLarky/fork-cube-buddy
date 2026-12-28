@@ -34,6 +34,7 @@ export const fixWords = (kind: Fix['kind']) =>
   : kind === 'missing' ? t('One layer too few. Turn just the missing layer.', 'Eine Ebene zu wenig. Dreh nur die fehlende Ebene.')
   : kind === 'half' ? t('That was a half turn. Go back once.', 'Das war eine halbe Drehung. Dreh einmal zurück.')
   : kind === 'back' ? t('You already did this turn. Turn it back first.', 'Diesen Zug hast du schon gemacht. Dreh ihn erst zurück.')
+  : kind === 'after' ? t('One turn too many. Turn it back, and we go on.', 'Ein Zug zu viel. Dreh ihn zurück, dann geht’s weiter.')
   : t('Turn it back first, then try again.', 'Dreh das erst zurück, dann nochmal.')
 export const fixButton = (kind: Fix['kind']) =>
   kind === 'half' || kind === 'extra' || kind === 'missing' ? undefined

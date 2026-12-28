@@ -23,8 +23,8 @@ import { tipWords } from './side-words'
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
 
-// `made` is what the learner turned, `move` what to turn now, from `state`.
-export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back'; made: string; move: string; state: string }
+// `made` is all the learner turned, `move` what to turn now, from `state`.
+export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back' | 'other' | 'after'; made: string[]; move: string; state: string }
 
 export class BigLive {
   private camera: Camera
@@ -259,11 +259,12 @@ export class BigLive {
     const { screen, current } = this.coach ?? {}
     if (!screen?.move || !current) return
     const { state, move } = screen, { status, slip } = current
-    if (status === 'back') return { kind: 'back', made: move, move: inverseOf(move), state: turnBig(state, move) }
+    if (status === 'back') return { kind: 'back', made: [move], move: inverseOf(move), state: turnBig(state, move) }
     if (status !== 'slip' || !slip) return
     const slice = sliceFix(slip, move, this.n)
-    if (slice) return { ...slice, made: slip.move, state: turnBig(state, slip.move) }
-    return { kind: slip.kind, made: slip.move, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, slip.move) }
+    if (slice) return { ...slice, made: [slip.move], state: turnBig(state, slip.move) }
+    const made = slip.kind === 'after' ? [move, slip.move] : [slip.move]
+    return { kind: slip.kind, made, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, ...made) }
   }
 
   // The learner says it is turned back: look for the turn afresh.

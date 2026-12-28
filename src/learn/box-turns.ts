@@ -1,6 +1,8 @@
 import { sizeOf, turnBig } from '../big-moves'
 import { faces } from '../engine'
 import { places } from '../pose/box'
+import type { Big } from '../size'
+import { lineTurns, steady } from './big-visibility'
 
 // Single tiles of up to three sides, each at its place on the outline of the
 // cube. Which side is which isn't known: `i` counts on from an unnamed one.
@@ -20,7 +22,7 @@ export function holds(state: string) {
   if (!all) {
     const codes = [...state].map(c => faces.indexOf(c))
     all = Uint8Array.from(places(sizeOf(state)).flatMap(place => place.map(i => codes[i])))
-    if (drawn.size > 400) drawn.clear()
+    if (drawn.size > 900) drawn.clear()
     drawn.set(state, all)
   }
   return all
@@ -66,11 +68,10 @@ export class BoxTiles {
   }
 }
 
-// Turns of a middle layer alone, which no plan asks for but hands can make.
-const middles = (state: string) => {
-  const k = (sizeOf(state) + 1) / 2
-  return [...'FRU'].flatMap(f => ['', "'", '2'].map(tail => turnBig(state, k + f + tail)))
-}
+// Any single turn. Those of an inner layer alone are hard to make by mistake.
+const singles = (n: Big) => [
+  ...lineTurns(n), ...[...'FRU'].flatMap(f => ['', "'", '2'].map(tail => (n + 1) / 2 + f + tail)),
+].map(move => ({ move, inner: /^\d[A-Z](?!w)/.test(move) }))
 
 // Pictures that agree, without one against them in between.
 class Agreed {
@@ -90,9 +91,13 @@ class Agreed {
   }
 }
 
+// They made another turn than the one asked for, or one more after it.
+export type Other = { move: string; after: boolean; state: string }
+
 export type BoxRead = {
   advance?: number // as many turns are made
   slip?: number // this wrong turn is
+  other?: Other // or this one, which we didn't think of
   tells?: 'before' | 'after' // this picture alone
 }
 
@@ -100,21 +105,57 @@ export type BoxRead = {
 // on which two cubes differ can decide between them, two at least.
 export class BoxFollow {
   private rivals: string[][]
+  // Cubes that differ from the asked one by an inner layer. A hand over one row
+  // can hide that for long. Then time decides: nobody turns only that by mistake.
+  private hidden = new Set<string>()
   private made = new Agreed(3, 160)
+  private slowly = new Agreed(6, 1200)
   private wrong = new Agreed(5, 500)
+  private astray = new Agreed(5, 1500)
+  private others?: (Other & { inner: boolean; known: boolean })[]
+  private odd: number[] = [] // when it was a cube further on than asked
   private least: number
+  private n: Big
 
   // `states`: before the turn, after it, after the next one. `rivals`: what else
-  // it could be instead of each turn. `slips`: likely wrong turns.
-  constructor(private states: string[], rivals: string[][], private slips: { state: string; others: string[] }[]) {
-    this.rivals = rivals.map((group, i) => [...new Set(i ? group : [...group, ...middles(states[0])])].filter(s => !states.includes(s, 1)))
-    this.least = Math.ceil(.55 * sizeOf(states[0]) ** 2)
+  // it could be instead of each turn. `slips`: likely wrong turns. `moves`: the
+  // turn itself and the one after it. `held`: the cube as it is held after it.
+  constructor(private states: string[], rivals: string[][], private slips: { state: string; others: string[] }[], private moves: string[], private held: string) {
+    const n = this.n = sizeOf(states[0]) as Big
+    const made = singles(n).map(t => ({ ...t, state: steady(turnBig(states[0], t.move), states[0]) }))
+    this.rivals = rivals.map((group, i) => [...new Set(i ? group : [...group, ...made.map(t => t.state)])].filter(s => !states.includes(s, 1)))
+    if (!/^\d[A-Z](?!w)/.test(moves[0])) {
+      for (const t of made) if (t.inner) this.hidden.add(t.state)
+      // The same cube may take a likelier turn.
+      for (const t of made) if (!t.inner) this.hidden.delete(t.state)
+      for (const s of slips) this.hidden.delete(s.state)
+    }
+    this.least = Math.ceil(.55 * n ** 2)
   }
 
   reset() {
-    this.made.reset()
-    this.wrong.reset()
+    for (const votes of [this.made, this.slowly, this.wrong, this.astray]) votes.reset()
+    this.odd = []
   }
+
+  // Every cube one turn from the one before, or from the one asked for.
+  private get further() {
+    if (this.others) return this.others
+    const [before] = this.states, layers = this.moves.map(m => m.replace(/['2]$/, ''))
+    const seen = new Set(this.states)
+    this.others = [false, true].flatMap(late => singles(this.n).sort((a, b) => +a.inner - +b.inner).flatMap(({ move, inner }) => {
+      const state = steady(turnBig(late ? this.held : before, move), before)
+      if (seen.has(state)) return []
+      seen.add(state)
+      // Half of a half turn is on the way, and the likely wrong turns have a name.
+      const known = layers[+late] === move.replace(/['2]$/, '') || this.slips.some(s => s.state === state)
+      return [{ move, after: late, state, inner, known }]
+    }))
+    return this.others
+  }
+
+  // Lately another cube, one turn away, fitted clearly better than this one.
+  denies(at: number) { return this.odd.filter(t => at - t < 1200).length > 1 }
 
   // `text`: a letter for each tile of the outline, '.' for one we can't read.
   read(at: number, text: string): BoxRead {
@@ -129,9 +170,28 @@ export class BoxFollow {
     for (let i = 1; i < errors.length && !turns; i++)
       if (errors.slice(1, i).every(e => e > 1) && errors[0] > 1 &&
         clear(this.states[i], [this.states[0], ...this.rivals.slice(0, i).flat()])) turns = i
-    const slip = turns ? -1 : this.slips.findIndex(({ state, others }) => clear(state, [this.states[0], ...others]))
-    const advance = this.made.enough(at, turns, errors[1] <= 1) ? turns : undefined
+    // Only a layer inside could still be otherwise, and doesn't fit better.
+    const nearly = turns === 1 || !turns && clear(this.states[1], [this.states[0], ...this.rivals[0].filter(s => !this.hidden.has(s))]) &&
+      [...this.hidden].every(s => tiles.misses(s) >= errors[1])
+    const slip = turns || nearly ? -1 : this.slips.findIndex(({ state, others }) => clear(state, [this.states[0], ...others]))
+    // Not where it should be: another turn may explain it.
+    let other = 0
+    if (errors.every(e => e > 1)) {
+      const fits = this.further.filter(o => tiles.fits(o.state, 4))
+      const better = (state: string) => {
+        const most = tiles.misses(state)
+        return errors.every((e, i) => e >= Math.max(2 * most, most + (i === 1 ? 1.5 : 2)))
+      }
+      if (fits.some(o => better(o.state))) this.odd = [...this.odd.slice(-9), at]
+      const likely = fits.filter(o => tiles.misses(o.state) <= 2).filter((o, _, all) => !o.inner || all.every(p => p.inner))
+      if (slip < 0 && errors.every(e => e >= 2) && likely.length === 1 && !likely[0].known && tiles.misses(likely[0].state) <= 1) other = 1 + this.further.indexOf(likely[0])
+    } else if (errors[1] <= 1) this.odd = []
+    const advance = this.made.enough(at, turns, errors[1] <= 1) || this.slowly.enough(at, nearly ? 1 : 0, false) ? turns || 1 : undefined
     const wrong = this.wrong.enough(at, slip + 1, false) ? slip : undefined
-    return { advance, slip: wrong, tells: turns ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined }
+    const found = this.astray.enough(at, other, false) ? this.further[other - 1] : undefined
+    return {
+      advance, slip: wrong, other: found,
+      tells: turns ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
+    }
   }
 }
