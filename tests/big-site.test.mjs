@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { faces } from './cube-view.mjs'
+import { solidPicture } from './solid-picture.mjs'
 
 // Big cubes end to end: the 5x5 and 7x7 buttons, the camera scan of all six
 // sides, the review, fixing a tile, and the state as text. The pictures are
@@ -260,4 +262,55 @@ test('five solid faces go straight to an editable review with a rescan', async (
   assert.match(await page.locator('.big-review [role=status]').innerText(), /can’t be a real cube/i)
   await click('big-rescan')
   await page.waitForSelector('.big-scan')
+})
+
+test('two sides that cannot be read never keep the scan waiting', async () => {
+  const day = { U: [239, 239, 231], R: [211, 25, 31], F: [15, 168, 80], D: [246, 209, 29], L: [247, 105, 14], B: [19, 82, 219] }
+  // One U turn from solved.
+  const state = [...faces].map((f) => [...f.repeat(25)]).map((side, i) => {
+    const next = { R: 'B', F: 'R', L: 'F', B: 'L' }[faces[i]]
+    return next ? next.repeat(5) + side.slice(5).join('') : side.join('')
+  }).join('')
+  const show = (weights, options) => {
+    const { data } = solidPicture(state, weights, day, options)
+    return page.evaluate(async (text) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      const pixels = Uint8ClampedArray.from(atob(text), (c) => c.charCodeAt(0))
+      canvas.getContext('2d').putImageData(new ImageData(pixels, 480), 0, 0)
+      await window.showPicture(canvas.toDataURL())
+    }, Buffer.from(data).toString('base64'))
+  }
+  async function sixSides() {
+    await page.goto(server.resolvedUrls.local[0] + '#5x5')
+    await page.reload()
+    await click('solver')
+    await click('scan')
+    await page.waitForSelector('.big-scan .feed video')
+    for (const [i, f] of [...'FRBLUD'].entries()) {
+      await show({ [f]: 1 })
+      await page.waitForFunction((i) => document.querySelectorAll('.thumbnail.saved').length > i, i)
+    }
+    assert.equal(await title(), 'Show two sides at once')
+    assert.equal(await button('review-rotation').count(), 0)
+  }
+  await sixSides()
+  await show({ U: 1, R: 0.8 })
+  await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), state)
+
+  await sixSides()
+  await page.waitForFunction(() => /show both sides equally/.test(document.querySelector('.status').textContent))
+  await button('review-rotation').waitFor({ timeout: 15000 })
+  await page.keyboard.press('ArrowLeft')
+  await button('scan').waitFor()
+
+  await sixSides()
+  await button('review-rotation').waitFor({ timeout: 15000 })
+  await page.keyboard.press('Space')
+  await page.waitForSelector('.big-review')
+  assert.ok(await page.locator('.faces .unsure').count())
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /Double-check the marked sides/)
+  await page.keyboard.press('ArrowLeft')
+  await button('scan').waitFor()
 })

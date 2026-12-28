@@ -1470,7 +1470,7 @@ document.addEventListener('keydown', (e) => {
     // Every screen has one way forward. The scanner takes a picture, unless
     // it has seen enough to go on.
     const button = main.querySelector<HTMLButtonElement>(
-      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : '[data-action=review-scan]',
+      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : '#scan-help [data-action^=review-]',
     ) ?? (e.key === 'ArrowLeft' ? null : main.querySelector<HTMLButtonElement>(
       '[data-action=take], :is(.learn, .hero, .work) .primary:not(:disabled)'))
     if (!button) return
@@ -1491,7 +1491,7 @@ document.addEventListener('keydown', (e) => {
     : big && !setup && view === 'solver'
     ? prev ? '.hero .back' : '.hero .primary'
     : setup instanceof BigSetup && setup.page.endsWith('/scan') && !prev
-    ? main.querySelector('[data-action=review-scan]') ? '[data-action=review-scan]' : '[data-action=take]'
+    ? main.querySelector('#scan-help [data-action^=review-]') ? '#scan-help [data-action^=review-]' : '[data-action=take]'
     : reviewing || ((shuffling || big) && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
     : (shuffling || big) && view === 'done' && !prev

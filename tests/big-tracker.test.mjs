@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
 import { axes, camera, faces, project, see, striped } from './cube-view.mjs'
+import { solidPicture } from './solid-picture.mjs'
 
 // Scanning a 7x7 from what a camera would find in each picture, up to the
 // review: which cubes one side at a time is enough for, and what to ask then.
@@ -276,3 +277,70 @@ test('Live tries junctions after two misses, keeps confirming and respects the f
   engine.detectBig = () => []
   assert.deepEqual(read(), [])
 })
+
+for (const n of [5, 7]) {
+  // One turn from solved: single sides fit two cubes.
+  const start = traceBig([...faces].map((f) => f.repeat(n * n)).join(''), 'U').at(-1)
+  const look = (weights, options, pair, state = start) =>
+    scanBig(engine, solidPicture(state, weights, day, options), n, { area: options?.area, pair }).full
+  function almost() {
+    const nothing = () => {}
+    const s = new BigSetup(engine, { changed: nothing, speak: nothing, cancel: nothing, show: nothing }, n)
+    s.render = nothing
+    for (const f of 'FRBLUD')
+      for (const roll of [0.2, 0.25]) {
+        s.nextAttempt = 0
+        s.observe(look({ [f]: 1 }, { roll }), false)
+      }
+    assert.equal(s.mode, 'scan')
+    assert.ok(s.draft.seam && s.draft.alternatives > 1)
+    return s
+  }
+
+  test(`the side beside a solid one on a ${n}x${n} is read with any lens, crop and outer rows`, () => {
+    const crop = { x: 0.56, y: 0.44, side: 0.5 }
+    for (const options of [{}, { lens: 0.72 }, { lens: 0.9 }, { lens: 1.7 }, { area: crop }, { area: crop, lens: 0.9 },
+      ...(n === 7 ? [{ outer: 1.3 }, { outer: 1.65 }, { outer: 1.3, lens: 0.9 }] : [])]) {
+      const views = look({ U: 1, R: 0.8 }, options, true)
+      assert.equal(views.length, 2, JSON.stringify(options))
+      assert.ok(views[1].neighbor)
+      // Centers and colors are those of the two sides, whichever way up.
+      for (const d of views) {
+        const colors = d.colors.map((c) => Object.keys(day).find((f) => difference(day[f], c) < 14))
+        const f = colors[(n * n - 1) / 2]
+        assert.ok(f === 'U' || f === 'R')
+        const real = [...start.slice(faces.indexOf(f) * n * n).slice(0, n * n)]
+        assert.deepEqual([...colors].sort(), real.sort())
+      }
+    }
+    assert.ok(look({ U: 1, R: 0.8 }, {}, false).length < 2, 'only when two sides are asked for')
+    assert.equal(look({ R: 1 }, {}, true).length, 1, 'no neighbor in view')
+  })
+
+  test(`two pictures of a pair settle an almost solved ${n}x${n}, one or a wrong one does not`, () => {
+    const s = almost()
+    const pair = look({ U: 1, R: 0.8 }, { roll: 0.3 }, true)
+    s.observe(pair, false)
+    s.observe(pair, true) // Capture repeats the last frame
+    assert.equal(s.mode, 'scan')
+    const letters = [...start]
+    letters[faces.indexOf('R') * n * n + n * n - 2] = 'L'
+    const wrong = look({ U: 1, R: 0.8 }, { roll: 0.32 }, true, letters.join(''))
+    assert.equal(wrong.length, 2)
+    s.observe(wrong, false)
+    s.observe(look({ U: 1, R: 0.8 }, { roll: 0.34 }, true), false)
+    assert.equal(s.mode, 'scan', 'the wrong picture starts it over')
+    s.observe(look({ U: 1, R: 0.8 }, { roll: 0.36 }, true), false)
+    assert.equal(s.mode, 'review')
+    assert.equal(s.state, start)
+    assert.equal(s.flagged, '')
+  })
+
+  test(`an almost solved ${n}x${n} can go to the review with the unsure sides marked`, () => {
+    const s = almost(), { loose } = s.draft
+    s.action('review-rotation')
+    assert.equal(s.mode, 'review')
+    assert.equal(s.flagged, loose)
+    assert.deepEqual(engine.bigProblems(s.state), [])
+  })
+}

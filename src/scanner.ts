@@ -132,6 +132,11 @@ export class Scanner {
   private lastSeen = performance.now()
   private lastFound = performance.now()
   private found = ''
+  // Two sides at once: how long without, and is there another way out yet?
+  private pairTimer?: number
+  private stuck = false
+  private lastPair = 0
+  private both = false
   private advise?: Prompt['advice']
   private lastFace = ''
   private angle = 0
@@ -215,7 +220,7 @@ export class Scanner {
       for (const file of files) {
         let detections: Detection[] = []
         try {
-          detections = big ? await bigPhoto(file, engine, big) : engine.detectAll(await photo(file))
+          detections = big ? await bigPhoto(file, engine, big, this.camera.pair) : engine.detectAll(await photo(file))
         } catch {
           /* skip unreadable images */
         }
@@ -233,6 +238,7 @@ export class Scanner {
     }
   }
   dispose() {
+    clearTimeout(this.pairTimer)
     this.closed = true
     this.camera.dispose()
   }
@@ -240,8 +246,12 @@ export class Scanner {
     $('.status').textContent = text
     this.holdUntil = performance.now() + duration
   }
+  private pairHint() {
+    return t('Move closer and show both sides equally.', 'Komm näher und zeig beide Seiten gleich gut.')
+  }
   // Why is there no side of a big cube?
   private advice() {
+    if (this.both) return this.pairHint()
     const cube = this.camera.zoom?.cube
     if (!cube) return t('Hold one side flat to the camera.', 'Halte eine Seite gerade vor die Kamera.')
     return cube === 'far'
@@ -251,6 +261,7 @@ export class Scanner {
   private overlay(detections: Detection[]) {
     const now = performance.now()
     if (detections.length) this.lastSeen = now
+    if (detections.length > 1) this.lastPair = now
     const advice = detections.length ? this.advise?.(!!$('.feed').classList.contains('mirrored')) : undefined
     if (detections.length || now - this.lastSeen > 150)
       $('.samples').innerHTML = detections
@@ -269,6 +280,7 @@ export class Scanner {
         .join('') + (advice?.edge ? `<polyline points="${advice.edge.map((p) => p.join(',')).join(' ')}"/>` : '')
     if (now < this.holdUntil) return
     // Long enough to read, even if a side is lost for a moment.
+    if (this.both && now - this.lastPair > 5000) return this.notice(this.pairHint(), 700)
     if (advice) return advice.text === $('.status').textContent ? undefined : this.notice(advice.text, 700)
     this.notice(
       now - this.lastSeen > 3500
@@ -289,6 +301,18 @@ export class Scanner {
   }
   update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', asked = '', advice, several, loose = '' }: Prompt) {
     this.advise = advice
+    const pair = !!this.big && !!(both || (several && loose))
+    this.both = !!this.big && !!both
+    if (this.camera.pair !== pair) {
+      this.camera.pair = pair
+      if (this.camera.zoom) this.camera.zoom.look = {}
+      this.lastPair = performance.now()
+    }
+    // Never ask for the same two sides forever, even if nothing is found.
+    if (pair) this.pairTimer ??= window.setTimeout(() => {
+      this.stuck = true
+      if (this.camera.pair) this.offerReview()
+    }, 12_000)
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace[0] || 'F'
@@ -337,5 +361,11 @@ export class Scanner {
       : uncertain && !several
         ? btn('review-scan', t('Check colors', 'Farben prüfen'), 'Palette')
         : btn('switch-manual', t('Enter colors instead', 'Farben selbst wählen'), 'Palette', 'link')
+    if (pair && this.stuck) this.offerReview()
+  }
+  // One of the cubes that fit, with the sides that may be turned marked.
+  private offerReview() {
+    $('#scan-help').insertAdjacentHTML('afterbegin',
+      btn('review-rotation', t('Check a possible match', 'Eine Möglichkeit prüfen'), 'RotateCcw'))
   }
 }
