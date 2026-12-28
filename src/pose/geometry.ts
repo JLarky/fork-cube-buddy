@@ -21,13 +21,13 @@ export const sides = normal.map((out, face) => {
 })
 export type Side = (typeof sides)[number]
 
-// The outer rows of a 6x6 or bigger are often wider, `outer` times the inner
+// The outer rows of a 5x5 or bigger are often wider, `outer` times the inner
 // ones. All trackers place tiles and seams as if the rows were equal. These
 // sides take such a position to the real one.
 const stretched = new Map<string, Side[]>()
 export function rows({ n, outer = 1 }: { n: number; outer?: number }) {
   outer = Math.round(outer * 50) / 50
-  if (n < 6 || outer === 1) return sides
+  if (n < 5 || outer === 1) return sides
   const key = `${n} ${outer}`
   let result = stretched.get(key)
   if (!result) {

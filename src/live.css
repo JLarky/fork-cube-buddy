@@ -74,3 +74,9 @@
   .solve .big .live-tools .tool { width:30px; height:34px; min-height:34px; flex:none }
   .solve .big .live-tools [data-action=learn-log] { font-size:11px; line-height:1.1; white-space:normal; padding:0; width:min-content }
 }
+.live-feed .live-outline { inset:auto; pointer-events:none }
+.live-outline polygon { fill:none; stroke:#66ffc8; stroke-width:2; stroke-linejoin:round; opacity:.85 }
+.live-outline circle { stroke:#161618; stroke-width:1 }
+.outline-switch { position:absolute; top:0; left:0; width:40px; height:40px; color:#f5efe2 }
+.outline-switch svg { width:28px; height:28px; padding:5px; border-radius:50%; background:#0f0f10a8 }
+.outline-switch:not([aria-pressed=true]) { opacity:.45 }

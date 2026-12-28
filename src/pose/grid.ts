@@ -54,7 +54,7 @@ export function gridRotation(d: Pick<Detection, 'points' | 'outer'>, face: numbe
   return basis(right, up).multiply(basis(side.right, side.up).invert())
 }
 
-function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
+export function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
   const { right, up, origin } = axes(d, points, side, camera)
   const normal = right.clone().cross(up)
   const ray = origin.clone().normalize()

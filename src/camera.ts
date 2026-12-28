@@ -1,5 +1,6 @@
 import type { Corner, Detection, Engine } from './engine'
 import { scanBig, Zoom, type Area, type Seen } from './locate'
+import type { BoxView } from './pose/box-reader'
 
 export const size = 360
 export const liveSize = 480
@@ -84,6 +85,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   zoom?: Zoom
   pair = false
   timing?: (sample: ScanTiming) => void
+  tiles?: () => number // milliseconds to look for single tiles, 0 for none
 
   constructor(
     private preview: (
@@ -91,6 +93,7 @@ export class Camera<T extends Detection | Corner = Detection> {
       snapshot: boolean,
       capturedAt: number,
       detail?: T[],
+      box?: BoxView,
     ) => void,
     private devices: (inputs: MediaDeviceInfo[], current: string) => void,
     private failed: () => void,
@@ -199,7 +202,7 @@ export class Camera<T extends Detection | Corner = Detection> {
     let lastFrame = -1, cropped = 0
     let transferVideo = live && !!this.big && typeof VideoFrame !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
     worker.onerror = fail
-    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; scan?: number; crop?: number; fallback?: boolean }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ full: T[]; detail?: T[]; seen?: Seen; box?: BoxView; scan?: number; crop?: number; fallback?: boolean }>) => {
       busy = false
       if (data.fallback) {
         transferVideo = false
@@ -231,7 +234,7 @@ export class Camera<T extends Detection | Corner = Detection> {
           compactTrack = undefined
         }
       }
-      this.preview(data.full, false, capturedAt, data.detail)
+      this.preview(data.full, false, capturedAt, data.detail, data.box)
     }
     const sample = (frameId = video.currentTime) => {
       if (id !== this.request || busy || video.readyState < 2 || !video.videoWidth) return
@@ -245,12 +248,13 @@ export class Camera<T extends Detection | Corner = Detection> {
       try {
         const { corners, big } = this
         const look = this.pair ? { ...this.zoom?.look, pair: true } : this.zoom?.look
+        const tiles = big ? this.tiles?.() : undefined
         if (transferVideo) {
           let source: VideoFrame | undefined
           try {
             source = new VideoFrame(video)
             cropped = performance.now() - capturedAt
-            worker.postMessage({ source, live, big, look }, [source])
+            worker.postMessage({ source, live, big, look, tiles }, [source])
             return
           } catch {
             source?.close()
@@ -264,7 +268,7 @@ export class Camera<T extends Detection | Corner = Detection> {
         const transfer = [frame.data.buffer]
         if (detail) transfer.push(detail.data.buffer)
         cropped = performance.now() - capturedAt
-        worker.postMessage({ frame, live, detail, corners, big, look }, transfer)
+        worker.postMessage({ frame, live, detail, corners, big, look, tiles }, transfer)
       } catch {
         fail()
       }
