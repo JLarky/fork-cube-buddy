@@ -55,6 +55,15 @@ export class BoxTiles {
     this.known.set(state, best /= 2)
     return best
   }
+
+  // Quicker, for a cube we ask about only once.
+  fits(state: string, most: number) {
+    return places(sizeOf(state)).some(place => {
+      let sum = 0
+      for (let j = 0; j < this.at.length && sum <= 2 * most; j++) sum += cost[this.code[j] + faces.indexOf(state[place[this.at[j]]])]
+      return sum <= 2 * most
+    })
+  }
 }
 
 // Turns of a middle layer alone, which no plan asks for but hands can make.

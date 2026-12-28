@@ -17,6 +17,7 @@ import { sliceFix } from './big-slips'
 import { slipWords } from './slip-words'
 import { SideHint } from './side-hint'
 import { Outline } from './outline'
+import { Stranger } from './stranger'
 import { tipWords } from './side-words'
 
 // `busy`: Live was still thinking about earlier pictures.
@@ -42,6 +43,7 @@ export class BigLive {
   private failed = false
   private check: CameraCheck
   private outline: Outline
+  private stranger = new Stranger()
   private sleep = keepAwake()
   private hands?: Hands
   private hint = new SideHint()
@@ -136,7 +138,30 @@ export class BigLive {
     this.message(this.coach.current)
   }
 
+  // Our cube before this turn, after it and after those we know of.
+  private cubes({ state, move, nextMoves = [], passed = [], earlier }: BigScreen) {
+    const states = [state]
+    for (const m of [...move ? [move] : [], ...nextMoves]) states.push(turnBig(states.at(-1)!, m))
+    return [...states, ...passed, ...earlier ? [earlier] : []]
+  }
+
+  // Two sides say it is another cube. Keep the button as it is while they aim.
+  private strange() {
+    const text = t('This doesn’t look like the cube I know.', 'Das sieht nicht nach dem Würfel aus, den ich kenne.')
+    const again = t('Scan it again?', 'Neu scannen?')
+    this.hint.show(undefined, '')
+    this.panel.dataset.phase = 'strange'
+    this.panel.classList.add('manual')
+    if (this.status.textContent === text + again) return
+    const button = document.createElement('button')
+    // The page has one for this already, by either name.
+    button.dataset.action = document.querySelector('[data-action="learn-rescan"]') ? 'learn-rescan' : 'check'
+    button.textContent = again
+    this.status.replaceChildren(text, button)
+  }
+
   private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
+    if (this.stranger.seen && !this.failed && this.coach && status !== 'slip' && status !== 'got') return this.strange()
     const asking = this.failed ? undefined : tip, screen = this.here?.screen
     this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
@@ -221,6 +246,7 @@ export class BigLive {
       return this.message()
     }
     this.here = { screen, address }
+    this.stranger = new Stranger()
     this.recording?.screen(this.here)
     this.id++
     this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides, this.viewpoint)
@@ -263,6 +289,7 @@ export class BigLive {
     frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
     const decision = coach.read(frame)
+    if (frame.box) this.stranger.read(frame.at, frame.box, this.cubes(coach.screen))
     if (coach.readable) this.readable = performance.now()
     this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)

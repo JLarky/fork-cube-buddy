@@ -11,6 +11,8 @@ const { BoxReader } = await load('pose/box-reader')
 const { paint } = await load('pose/box-colors')
 const { BoxTiles } = await load('learn/box-turns')
 const { BigFollow } = await load('learn/big-follow')
+const { Stranger } = await load('learn/stranger')
+const { rotate } = await load('tracker')
 const { lineTurns, steady } = await load('learn/big-visibility')
 const { turnBig } = await load('big-moves')
 const { randomTurns } = await load('shuffle')
@@ -151,7 +153,39 @@ for (const n of [5, 7]) test(`${n}x${n} takes a turn from single tiles of two si
   }
 })
 
-for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) test(`Live draws what it sees, ${viewport.width} wide`, async t => {
+// The same six sides, but one of them sits another way round.
+const joinedOtherwise = state => {
+  const count = state.length / 6
+  return state.slice(0, count) + rotate([...state.slice(count, 2 * count)], 1).join('') + state.slice(2 * count)
+}
+
+for (const n of [5, 7]) test(`${n}x${n} notices a cube that isn't ours by two sides, and no turn is taken for one`, () => {
+  const count = n * n, state = turnBig(solved(n), ...randomTurns(n, 40, random)), states = [state, turnBig(state, 'Rw'), turnBig(state, 'Rw', 'U')]
+  // The top, the back and the right, with a few tiles covered.
+  const text = state => [...state].map((c, i) => [0, 1, 5].includes(Math.floor(i / count)) && i % 7 ? c : '.').join('')
+  const seenAt = (texts, times = 150) => {
+    const w = new Stranger()
+    for (let i = 0; i < times; i++) if (w.read(i * 100, texts[i % texts.length], states)) return i * 100
+  }
+  const other = text(joinedOtherwise(state)), at = seenAt([other])
+  assert.ok(at >= 3000 && at < 12000, `${at} ms`)
+  assert.equal(seenAt([...Array(9).fill(other), text(state)]), undefined, 'ours in between')
+  assert.equal(seenAt([other], 30), undefined, 'not at once')
+  for (const s of states) assert.equal(seenAt([text(s)]), undefined)
+  for (const move of lineTurns(n)) assert.equal(seenAt([text(turnBig(state, move))], 60), undefined, move)
+  // Nearly solved, single sides look right after wrong turns as well.
+  const near = turnBig(solved(n), 'Rw2', 'Uw2'), next = [near, turnBig(near, 'F2')]
+  for (const moves of [['U'], ['Uw2'], ['R2'], ['Rw2', 'F2'], ['Lw', 'U2'], ['2R2', 'Uw2'], ['3Rw', 'B2']]) {
+    const w = new Stranger()
+    for (let i = 0; i < 300; i++) assert.equal(w.read(i * 100, text(turnBig(near, ...moves)), next), false, moves.join(' '))
+  }
+  // One tile off, a side doesn't look like ours.
+  const off = [...text(state)].map((_, i) => i % n ? text(state)[i - 1] : '.').join('')
+  assert.equal(seenAt([off]), undefined)
+})
+
+// The page with Live on, at the first of these turns.
+async function open(t, viewport, start, moves, locale = 'en-US') {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
   t.after(() => server.close())
   await server.listen()
@@ -160,10 +194,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'],
   })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport }), errors = []
+  const page = await browser.newPage({ viewport, locale }), errors = []
   page.setDefaultTimeout(9000)
   page.on('pageerror', e => errors.push(e))
-  const start = turnBig(solved(5), ...randomTurns(5, 40, random)), moves = ["U2", "Rw", "U", "F"]
   await page.addInitScript(progress => {
     localStorage.size = '5'
     localStorage['cameraCheck:user'] = '1'
@@ -182,19 +215,29 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     }, Buffer.from(image.data).toString('base64'))
     return top.points[12]
   }
-  const turn = k => page.waitForFunction(text => document.querySelector('.lesson-steps')?.textContent.includes(text), `Shuffle · turn ${k} of 4`)
-  const count = selector => page.locator(selector).count()
   const layout = () => page.evaluate(() => ['.stage', '.primary', '.live-panel', '.live-tools', 'h2'].flatMap(s => {
     const { x, y, width, height } = document.querySelector(s).getBoundingClientRect()
     return [x, y, width, height].map(Math.round)
   }))
   await page.goto(server.resolvedUrls.local[0] + '#5x5')
   await page.locator('[data-action=resume]').click()
-  if (!await count('.live-panel')) await page.locator('[data-action=live]').click()
+  if (!await page.locator('.live-panel').count()) await page.locator('[data-action=live]').click()
   await page.locator('.live-panel video').waitFor()
-  if (/ready/i.test(await page.locator('.primary').innerText())) await page.keyboard.press('Space')
-  await turn(1)
+  if (/ready|bereit/i.test(await page.locator('.primary').innerText())) await page.keyboard.press('Space')
+  // However busy this computer is.
+  await page.evaluate(async () => {
+    const { liveBudget } = await import('/src/learn/live-budget.ts')
+    Object.defineProperty(liveBudget, 'slow', { get: () => !!window.slow })
+  })
   await page.waitForTimeout(500)
+  return Object.assign(page, { errors, show, layout })
+}
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) test(`Live draws what it sees, ${viewport.width} wide`, async t => {
+  const start = turnBig(solved(5), ...randomTurns(5, 40, random)), page = await open(t, viewport, start, ['U2', 'Rw', 'U', 'F'])
+  const { show, layout, errors } = page, count = selector => page.locator(selector).count()
+  const turn = k => page.waitForFunction(text => document.querySelector('.lesson-steps')?.textContent.includes(text), `Shuffle · turn ${k} of 4`)
+  await turn(1)
   const steady = await layout(), middle = await show(start)
   // How far the nearest dot is from the middle of the top, in tiles or so.
   const off = () => page.evaluate(([x, y]) => {
@@ -235,12 +278,45 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   await turn(2)
   // A phone that can't keep up goes on without it.
   await page.waitForFunction(() => document.querySelectorAll('.live-outline circle').length > 35)
-  await page.evaluate(async () => {
-    const { liveBudget } = await import('/src/learn/live-budget.ts')
-    Object.defineProperty(liveBudget, 'slow', { get: () => true })
-  })
+  await page.evaluate(() => { window.slow = true })
   await page.waitForTimeout(2500)
   assert.equal(await count('.live-outline *'), 0)
   assert.equal(await button.getAttribute('aria-pressed'), 'true')
   assert.deepEqual(errors, [])
+})
+
+for (const [viewport, locale, says] of [
+  [{ width: 1280, height: 800 }, 'en-US', /^This doesn’t look like the cube I know\.\s*Scan it again\?$/],
+  [{ width: 390, height: 844 }, 'de-DE', /^Das sieht nicht nach dem Würfel aus, den ich kenne\.\s*Neu scannen\?$/],
+]) test(`Live says when it is another cube, ${viewport.width} wide`, async t => {
+  const start = turnBig(solved(5), ...randomTurns(5, 40, random)), page = await open(t, viewport, start, ['U2', 'Rw', 'U', 'F'], locale)
+  const status = page.locator('.live-status'), button = status.locator('button'), place = () => page.locator('.lesson-steps').innerText()
+  const first = await place()
+  await page.show(start)
+  await page.waitForTimeout(5000)
+  const steady = await page.layout()
+  assert.equal(await button.count(), 0)
+  await page.show(joinedOtherwise(start))
+  await button.waitFor({ timeout: 15000 })
+  assert.match(await status.innerText(), says)
+  assert.deepEqual(await page.layout(), steady, 'nothing jumps')
+  // All of it can be read.
+  assert.ok(await status.evaluate(s => s.scrollHeight <= s.clientHeight && s.scrollWidth <= s.clientWidth))
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}.png` })
+  // Space and the arrow go on as always, and it says it again there.
+  await page.keyboard.press('Space')
+  await page.waitForFunction(was => document.querySelector('.lesson-steps').innerText !== was, first)
+  assert.equal(await button.count(), 0)
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(was => document.querySelector('.lesson-steps').innerText === was, first)
+  await button.waitFor({ timeout: 20000 })
+  // Our cube again: never mind.
+  await page.show(start)
+  await button.waitFor({ state: 'detached' })
+  await page.show(joinedOtherwise(start))
+  await button.waitFor({ timeout: 20000 })
+  await button.click()
+  await page.locator('.live-panel').waitFor({ state: 'detached' })
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}-scan.png` })
+  assert.deepEqual(page.errors, [])
 })

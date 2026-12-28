@@ -31,6 +31,7 @@ export class Outline {
     this.button.onclick = event => {
       event.stopPropagation() // the lesson has nothing to do
       this.on = !this.on
+      this.restUntil = 0 // asked for: try right away
       localStorage.setItem(key, this.on ? 'on' : 'off')
       this.button.blur() // Space belongs to the lesson.
       this.clear()
