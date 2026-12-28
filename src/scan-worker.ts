@@ -33,7 +33,7 @@ self.onmessage = async ({ data: { frame, source, live, detail, corners, big, loo
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
     const start = performance.now()
-    const seen = scanBig(engine, frame, big, look ?? {})
+    const seen = scanBig(engine, frame, big, look ?? {}, !live)
     return self.postMessage({ full: seen.full, seen, crop: elapsed, scan: performance.now() - start })
   }
   const full = engine.detectAll(frame, live)

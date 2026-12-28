@@ -1,3 +1,4 @@
+import { junctionFace } from './junctions'
 import { outerRow } from './big-moves'
 import type { Detection, Engine } from './engine'
 
@@ -137,6 +138,9 @@ export class Zoom {
       return
     }
     if (full.length) {
+      // A complete grid of junctions is already readable. Keep its scale
+      // for the confirmation instead of zooming in on the next frame.
+      if (full[0].junction) return
       const points = full.flatMap((d) => d.points).map((p) => p.map((v) => v / 480))
       const [x, y] = [0, 1].map((k) => points.map((p) => p[k]))
       const box = [x, y].map((v) => [Math.min(...v), Math.max(...v)])
@@ -161,8 +165,12 @@ export class Zoom {
   }
 }
 
-export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp }: Look): Seen {
+export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp }: Look, fallback = true): Seen {
   const full = engine.detectBig(sharp ? sharpen(image, 2) : image, n)
+  if (fallback && !full.length) {
+    const face = junctionFace(image, n)
+    if (face) full.push(face)
+  }
   if (area) {
     const { x, y, side } = area
     for (const d of full)

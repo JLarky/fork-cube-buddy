@@ -150,3 +150,45 @@ test('lamp light gives the same colors as daylight', () => {
   const warm = [...'LDLDLDLRF'].map((c) => day[c])
   assert.deepEqual(daylight(warm), warm)
 })
+
+const { scanBig } = await load('./src/locate.ts')
+
+// Isolate the fallback with dim intersections but no lines at all. The
+// optional continuation puts the supposed right edge inside a second face.
+function junctionImage(n, continued = false) {
+  const width = 240, data = new Uint8ClampedArray(width ** 2 * 4)
+  const step = 24, outer = n === 7 ? 36 : 24
+  const half = step * (n - 2) / 2 + outer
+  const inside = (i) => Math.abs(i) < half
+  const hole = (i) => Math.abs(i) <= half - outer && Math.abs(i) % step === step / 2
+  for (let y = -120; y < 120; y++)
+    for (let x = -120; x < 120; x++) {
+      if (!inside(y) || !(inside(x) || (continued && x > 0))) continue
+      const wrong = x < outer - half && y < outer - half
+      const c = hole(x) && hole(y) ? [10, 10, 10] : wrong ? day.L : day.F
+      data.set(c, 4 * ((y + 120) * width + x + 120))
+    }
+  return { width, height: width, data }
+}
+
+for (const n of [5, 7])
+  test(`junctions on a ${n}x${n} need four boundaries and a second matching picture`, () => {
+    const missed = { detectBig: () => [], tileSize: () => 0 }
+    const read = (image) => scanBig(missed, image, n, {}).full
+    const picture = junctionImage(n)
+    const [face] = read(picture)
+    assert.ok(face.junction)
+    assert.deepEqual(face.colors, [day.L, ...Array(n * n - 1).fill(day.F)])
+    assert.deepEqual(read(junctionImage(n, true)), [])
+    const hit = { ...face, junction: false }
+    assert.deepEqual(scanBig({ detectBig: () => [hit] }, picture, n, {}).full, [hit])
+    const setup = new BigSetup(engine, {}, n)
+    setup.observe([face], false)
+    setup.observe([face], true) // Capture repeats the last frame
+    assert.deepEqual(setup.samples, {})
+    setup.observe([{ ...face, colors: Array(n * n).fill(day.F) }], true)
+    setup.observe(read(picture), true)
+    assert.deepEqual(setup.samples, {})
+    setup.observe(read(picture), false)
+    assert.deepEqual(setup.samples.F, face.colors)
+  })

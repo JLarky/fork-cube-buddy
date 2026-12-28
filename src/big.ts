@@ -4,7 +4,7 @@ import { countBig, searchBig, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
-import { COLORS, colorCue, daylight, measuredPalette, rememberPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, daylight, difference, measuredPalette, rememberPalette, missingColor, usePalette } from './palette'
 import { useChoice, type Choice } from './live-choice'
 import { FilmScreen, recordButton, type Origin } from './record-big'
 import { planAhead } from './learn/centers'
@@ -50,6 +50,7 @@ export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' | 'record' = 'scan'
   private tracker = newTracker()
   private scanner?: Scanner
+  private previousViews: Detection[] = []
   private film?: FilmScreen
   private shuffled?: Origin // recording a cube we have just shuffled
   private samples: Record<string, RGB[]> = {}
@@ -240,6 +241,17 @@ export class BigSetup {
   }
 
   private observe(views: Detection[], snapshot: boolean) {
+    // Capture can hand us the same camera frame again. A fallback grid
+    // needs a second picture agreeing on every tile, even for photos.
+    const last = this.previousViews
+    this.previousViews = views
+    if (views.length === 1 && (views[0].junction || last[0]?.junction)) {
+      const face = views[0]
+      const repeated = last.some(old => old !== face && [0, 1, 2, 3].some(turns =>
+        rotate(old.colors, turns).every((c, k) => difference(c, face.colors[k]) < 12)))
+      if (!repeated && face.junction) return
+      if (repeated) snapshot = true
+    }
     views = views.map((d) => ({ ...d, colors: daylight(d.colors) }))
     this.photos ||= !!this.scanner?.photos
     this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
@@ -517,6 +529,7 @@ export class BigSetup {
     if (a === 'take') this.scanner?.camera.take()
     if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
+      this.previousViews = []
       this.tracker.forget(a.at(-1)!)
       this.samples = this.tracker.samples
       this.draft = undefined
@@ -533,6 +546,7 @@ export class BigSetup {
     }
     if (a === 'big-rescan') {
       this.tracker = newTracker()
+      this.previousViews = []
       this.samples = {}
       this.draft = undefined
       this.lastAttempt = ''

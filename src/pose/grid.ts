@@ -1,3 +1,4 @@
+import { LeastSquares } from '../least-squares'
 import { outline } from './outline'
 import { Quaternion, Vector3 as V } from 'three'
 import type { Detection, Engine, RGB } from '../engine'
@@ -8,7 +9,6 @@ import {
   camera,
   distance,
   fit,
-  LeastSquares,
   project,
   rows,
   sides,
