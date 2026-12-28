@@ -4,13 +4,13 @@ import { axes, camera, faces } from './cube-view.mjs'
 // and only the holes between four of them stay dark. `area` renders a part
 // of a sharper picture, as Zoom crops it. Colors come from `paints`.
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0)
-export function solidPicture(state, weights, paints, { roll = 0.2, lens = 1.1, outer, span = 150, area = { x: 0.5, y: 0.5, side: 1 } } = {}) {
+export function solidPicture(state, weights, paints, { roll = 0.2, lens = 1.1, outer, span = 150, area = { x: 0.5, y: 0.5, side: 1 }, back = [80, 72, 64], hole = 0.65 } = {}) {
   const w = 480, n = Math.sqrt(state.length / 6), full = w / area.side
   outer ??= n > 5 ? 1.5 : 1
   const far = 1 + (2 * full * lens) / span
   const cam = camera(weights, roll, (full * lens) / far, far)
   const data = new Uint8ClampedArray(w * w * 4)
-  for (let i = 0; i < data.length; i += 4) data.set([80, 72, 64, 255], i)
+  for (let i = 0; i < data.length; i += 4) data.set([...back, 255], i)
   const half = (n - 2 + 2 * outer) / 2
   for (const f in weights) {
     const [z, r, d] = Object.values(axes(f)).map((v) => [dot(cam.to, v), dot(cam.x, v) / cam.scale, dot(cam.y, v) / cam.scale])
@@ -23,7 +23,7 @@ export function solidPicture(state, weights, paints, { roll = 0.2, lens = 1.1, o
         if (Math.abs(u) >= 1 || Math.abs(v) >= 1) continue
         const [col, row] = [u, v].map((k) => k * half + n / 2)
         const seam = (k) => Math.abs(k - Math.max(1, Math.min(n - 1, Math.round(k))))
-        const light = 1 - 0.65 * Math.max(0, Math.min(1, 2 - 12 * (seam(col) + seam(row))))
+        const light = 1 - hole * Math.max(0, Math.min(1, 2 - 12 * (seam(col) + seam(row))))
         const tile = (k) => Math.max(0, Math.min(n - 1, Math.floor(k)))
         data.set(paints[state[start + tile(row) * n + tile(col)]].map((c) => c * light), 4 * (y * w + x))
       }

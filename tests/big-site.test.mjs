@@ -281,6 +281,7 @@ test('two sides that cannot be read never keep the scan waiting', async () => {
       await window.showPicture(canvas.toDataURL())
     }, Buffer.from(data).toString('base64'))
   }
+  const cubes = page.locator('.which button')
   async function sixSides() {
     await page.goto(server.resolvedUrls.local[0] + '#5x5')
     await page.reload()
@@ -292,7 +293,7 @@ test('two sides that cannot be read never keep the scan waiting', async () => {
       await page.waitForFunction((i) => document.querySelectorAll('.thumbnail.saved').length > i, i)
     }
     assert.equal(await title(), 'Show two sides at once')
-    assert.equal(await button('review-rotation').count(), 0)
+    assert.equal(await cubes.count(), 0)
   }
   await sixSides()
   await show({ U: 1, R: 0.8 })
@@ -300,17 +301,48 @@ test('two sides that cannot be read never keep the scan waiting', async () => {
   assert.equal(await page.locator('.big-state').innerText(), state)
 
   await sixSides()
-  await page.waitForFunction(() => /show both sides equally/.test(document.querySelector('.status').textContent))
-  await button('review-rotation').waitFor({ timeout: 15000 })
+  await page.waitForFunction(() => /I see only one side/.test(document.querySelector('.status').textContent))
+  await cubes.first().waitFor({ timeout: 15000 })
   await page.keyboard.press('ArrowLeft')
   await button('scan').waitFor()
 
+  // Space steps in and never picks by itself, not even pressed twice or held.
   await sixSides()
-  await button('review-rotation').waitFor({ timeout: 15000 })
+  await cubes.first().waitFor({ timeout: 15000 })
+  const focused = () => page.evaluate(() => [...document.querySelectorAll('.which button')].indexOf(document.activeElement))
+  const all = await cubes.evaluateAll((list) => list.map((b) => b.dataset.action.slice(6)))
+  assert.ok(all.length > 1 && all.length < 5 && all.includes(state), all.length)
+  assert.equal(await page.locator('.which h3').innerText(), 'Which one is yours?')
+  assert.equal(new Set(await cubes.evaluateAll((list) => list.map((b) => b.innerHTML))).size, all.length)
+  assert.equal(await focused(), -1)
+  await page.keyboard.down('Space')
+  await page.keyboard.down('Space')
+  await page.keyboard.up('Space')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(100)
+  assert.equal(await focused(), 0)
+  await page.keyboard.press('ArrowLeft') // steps out again
+  assert.equal(await focused(), -1)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await focused(), 1)
+  // The camera keeps looking, and that must not take the focus away.
+  await show({ U: 1 })
+  await page.waitForTimeout(700)
+  assert.equal(await focused(), 1)
   await page.keyboard.press('Space')
   await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), all[1])
   assert.ok(await page.locator('.faces .unsure').count())
   assert.match(await page.locator('.big-review [role=status]').innerText(), /Double-check the marked sides/)
   await page.keyboard.press('ArrowLeft')
   await button('scan').waitFor()
+
+  // While the cubes show, the camera may still find out by itself.
+  await sixSides()
+  await cubes.first().waitFor({ timeout: 15000 })
+  await show({ U: 1, R: 0.8 })
+  await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), state)
+  assert.equal(await page.locator('.faces .unsure').count(), 0)
 })

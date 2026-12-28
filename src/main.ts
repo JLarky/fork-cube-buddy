@@ -1436,6 +1436,11 @@ function render() {
   if (!document.hidden) speak(words)
 }
 
+// What a scan offers once it has seen enough. Of several cubes the keys never
+// pick one unseen: they only step in, and the cubes take over from there.
+const ANSWER = '.which button:not(:disabled), #scan-help [data-action^=review-]'
+const press = (button: HTMLButtonElement) => (button.closest('.which') ? button.focus() : button.click())
+
 document.addEventListener('keydown', (e) => {
   const big = !!bigSize()
   const reviewing = setup instanceof BigSetup || (setup instanceof Setup && /^(review|search)$/.test(setup.page))
@@ -1470,12 +1475,12 @@ document.addEventListener('keydown', (e) => {
     // Every screen has one way forward. The scanner takes a picture, unless
     // it has seen enough to go on.
     const button = main.querySelector<HTMLButtonElement>(
-      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : '#scan-help [data-action^=review-]',
+      e.key === 'ArrowLeft' ? '.work > .back, .hero > .back' : ANSWER,
     ) ?? (e.key === 'ArrowLeft' ? null : main.querySelector<HTMLButtonElement>(
       '[data-action=take], :is(.learn, .hero, .work) .primary:not(:disabled)'))
     if (!button) return
     e.preventDefault()
-    if (!e.repeat) button.click()
+    if (!e.repeat) press(button)
     return
   }
 
@@ -1491,7 +1496,7 @@ document.addEventListener('keydown', (e) => {
     : big && !setup && view === 'solver'
     ? prev ? '.hero .back' : '.hero .primary'
     : setup instanceof BigSetup && setup.page.endsWith('/scan') && !prev
-    ? main.querySelector('#scan-help [data-action^=review-]') ? '#scan-help [data-action^=review-]' : '[data-action=take]'
+    ? main.querySelector(ANSWER) ? ANSWER : '[data-action=take]'
     : reviewing || ((shuffling || big) && view === 'hold' && prev)
     ? prev ? '.work > .back' : '.work .primary:not(:disabled)'
     : (shuffling || big) && view === 'done' && !prev
@@ -1510,7 +1515,7 @@ document.addEventListener('keydown', (e) => {
   const button = main.querySelector<HTMLButtonElement>(selector)
   if (!button) return
   e.preventDefault()
-  if (!e.repeat) button.click()
+  if (!e.repeat) press(button)
 })
 document.addEventListener('change', (e) => {
   const target = e.target as HTMLSelectElement

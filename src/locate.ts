@@ -1,6 +1,7 @@
-import { junctionFace, neighborFace, tiltedFace } from './junctions'
+import { junctionFace, tiltedFace } from './junctions'
 import { outerRow } from './big-moves'
 import type { Detection, Engine } from './engine'
+import type { Rivals } from './pose/pair-fit'
 
 // A square of the picture: its middle and side, as shares of the whole.
 export type Area = { x: number; y: number; side: number }
@@ -102,7 +103,7 @@ function sharpen(image: ImageData, reach: number) {
 // Scan a big cube near and far. The detector reads 480 pixels, and a tile
 // needs about 15 of them. A camera has more: so find the cube in the whole
 // picture, then read that part of it as sharp as the camera sees it.
-export type Look = { area?: Area; sharp?: boolean; pair?: boolean }
+export type Look = { area?: Area; sharp?: boolean; pair?: boolean; rivals?: Rivals }
 export type Seen = { full: Detection[]; area?: Area; tile: number }
 const whole: Area = { x: 0.5, y: 0.5, side: 1 }
 const closest = 320 // enlarging fewer camera pixels shows nothing new
@@ -174,10 +175,6 @@ export function scanBig(engine: Engine, image: ImageData, n: number, { area, sha
   if (pair && !full.length) {
     const face = tiltedFace(image, n)
     if (face) full.push(face)
-  }
-  if (pair && full.length === 1) {
-    const other = neighborFace(engine, image, n, full[0], area)
-    if (other) full.push(other)
   }
   if (area) {
     const { x, y, side } = area

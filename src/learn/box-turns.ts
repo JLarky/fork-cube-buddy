@@ -15,7 +15,7 @@ const cost = Uint8Array.from({ length: 36 }, (_, k) => {
 
 const drawn = new Map<string, Uint8Array>()
 // A cube in all 24 holds.
-function holds(state: string) {
+export function holds(state: string) {
   let all = drawn.get(state)
   if (!all) {
     const codes = [...state].map(c => faces.indexOf(c))

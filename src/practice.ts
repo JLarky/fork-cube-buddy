@@ -1,6 +1,6 @@
 import { solved, type Engine } from './engine'
 import { lines } from './lines'
-import { preview } from './patterns'
+import { preview } from './preview'
 import { back, btn, t } from './ui'
 
 // The short challenges deliberately build on one another. Keep the two

@@ -206,11 +206,15 @@ export function tiles({ data, width: w }: ImageData, frame: Look, pose: Pose, le
   return found
 }
 
-// The two ways a flat side can lean, for one found by the scanner.
-export function guesses(d: Detection, frame: Look) {
+// The two ways a flat side can lean, for one found by the scanner. `right` and
+// `down`: its grid lies that many tiles off, and what is beyond the side is left out.
+export function guesses(d: Detection, frame: Look, right = 0, down = 0) {
   const { n } = frame, side = sides[2], { at } = rows({ n, outer: n === 5 ? frame.outer : d.outer ?? frame.outer })[2]
-  const points = d.points.map((_, i) => at((2 * (i % n) + 1) / n - 1, (2 * Math.floor(i / n) + 1) / n - 1))
-  const all = seeds(d, points, side, frame as Frame)
+  const on = d.points.flatMap((pixel, i) => {
+    const u = i % n + right, v = Math.floor(i / n) + down
+    return u < 0 || v < 0 || u >= n || v >= n ? [] : [{ pixel, p: at((2 * u + 1) / n - 1, (2 * v + 1) / n - 1) }]
+  })
+  const all = seeds({ points: on.map(o => o.pixel) }, on.map(o => o.p), side, frame as Frame)
   return [all[0], all[4]]
 }
 
