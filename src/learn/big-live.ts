@@ -16,6 +16,7 @@ import { inverseOf, turnBig } from '../big-moves'
 import { sliceFix } from './big-slips'
 import { slipWords } from './slip-words'
 import { SideHint } from './side-hint'
+import { Outline } from './outline'
 import { tipWords } from './side-words'
 
 // `busy`: Live was still thinking about earlier pictures.
@@ -40,6 +41,7 @@ export class BigLive {
   private thinking?: ReturnType<typeof setTimeout>
   private failed = false
   private check: CameraCheck
+  private outline: Outline
   private sleep = keepAwake()
   private hands?: Hands
   private hint = new SideHint()
@@ -61,7 +63,10 @@ export class BigLive {
       </div>`
     this.panel.append(this.status)
     this.camera = new Camera(
-      (full, _, at) => this.observe({ at, full }),
+      (full, _, at, __, box) => {
+        const seen = this.outline.see(box, this.palette)
+        this.observe({ at, full, ...seen && { box: seen } })
+      },
       () => {},
       () => {
         this.failed = true
@@ -78,6 +83,8 @@ export class BigLive {
       liveBudget.sample(sample.at, sample.age)
     }
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
+    this.outline = new Outline(this.panel, n)
+    this.camera.tiles = () => this.outline.time
     this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
     if (!document.hidden) void this.camera.start()
@@ -198,6 +205,7 @@ export class BigLive {
     flip.title = flip.ariaLabel = t('Switch camera', 'Kamera wechseln')
     const mirror = this.button('mirror')
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
+    this.outline.label()
     if (canRecord()) this.recordLabel()
     this.hint.redrawn()
     if (screen && screen === this.shown) {
@@ -308,6 +316,7 @@ export class BigLive {
     this.recording?.stop()
     liveBudget.reset()
     this.hands?.reset()
+    this.outline.clear()
     this.viewpoint.pose = undefined
     this.failed = false
     this.interrupt()
@@ -322,6 +331,7 @@ export class BigLive {
     this.recording?.stop()
     this.sleep()
     this.check.dispose()
+    this.outline.clear()
     this.hands?.dispose()
     this.hint.clear()
     this.coach = undefined
