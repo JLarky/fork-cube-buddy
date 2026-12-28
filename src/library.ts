@@ -1,7 +1,7 @@
 import './library.css'
 import { faces, solved, type Engine } from './engine'
 import { inverse, stageName } from './lessons'
-import { preview } from './patterns'
+import { preview } from './preview'
 import { trickInfo, trickTitle } from './trick-copy'
 import { achievement, trickExample, trickGuide } from './tricks'
 import { back, btn, icon, t } from './ui'

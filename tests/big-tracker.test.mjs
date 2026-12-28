@@ -60,7 +60,7 @@ test('stripes seen one side at a time ask for two sides, and never finish', () =
     run.round()
     assert.equal(run.setup.mode, 'scan')
     assert.match(run.prompt.title, /two sides at once/)
-    assert.match(run.prompt.hint, /like the small one, with the \w+ and \w+ centers/)
+    assert.match(run.prompt.hint, /the small one<.*these<\/span>, with the \w+ and \w+ centers/)
     assert.equal(run.prompt.uncertain, '')
     assert.ok(run.prompt.both && run.prompt.several && run.prompt.loose.length > 2)
   }
@@ -280,6 +280,9 @@ test('Live tries junctions after two misses, keeps confirming and respects the f
 
 const { PairFitter } = await load('./src/pose/pair-fit.ts')
 const { clearestPair, rivals } = await load('./src/rivals.ts')
+const { views } = await load('./src/which.ts')
+const { rotate } = await load('./src/tracker.ts')
+const { holds } = await load('./src/learn/box-turns.ts')
 
 for (const n of [5, 7]) {
   // One turn from solved: single sides fit two cubes, turned at the white or
@@ -382,11 +385,39 @@ for (const n of [5, 7]) {
     }
   })
 
-  test(`an almost solved ${n}x${n} can go to the review with the unsure sides marked`, () => {
-    const s = almost(), { loose } = s.draft
-    s.action('review-rotation')
+  test(`an almost solved ${n}x${n} goes to the review of the cube the person picks`, () => {
+    const s = almost(), { loose } = s.draft, cubes = s.asked.cubes
+    assert.deepEqual([...cubes].sort(), [start, other].sort())
+    s.action('which-' + start.replace('U', 'D')) // none of them
+    assert.equal(s.mode, 'scan')
+    s.action('which-' + other)
     assert.equal(s.mode, 'review')
+    assert.equal(s.state, other)
     assert.equal(s.flagged, loose)
     assert.deepEqual(engine.bigProblems(s.state), [])
+  })
+
+  test(`the drawings of up to four ${n}x${n} cubes show the two sides and never look the same`, () => {
+    // Opposite turned sides never show in one drawing: those need two.
+    const turn = (state, f) => {
+      const i = faces.indexOf(f), count = n * n
+      return state.slice(0, i * count) + rotate([...state.slice(i * count, (i + 1) * count)], 1).join('') + state.slice((i + 1) * count)
+    }
+    const stripes = [...faces].map((f, i) => f.repeat(n) + faces[(i + 1) % 6].repeat(n * n - n)).join('')
+    for (const [cubes, pair, many] of [
+      [[start, other], clearestPair([start, other]), 1],
+      [[stripes, turn(stripes, 'R')], 'UR', 1],
+      [[stripes, turn(stripes, 'R'), turn(stripes, 'F')], 'RF', 1],
+      [[stripes, turn(stripes, 'U'), turn(stripes, 'D'), turn(turn(stripes, 'U'), 'D')], 'UF', 2],
+    ]) {
+      const held = views(cubes, pair)
+      assert.equal(held.length, many)
+      const half = cubes[0].length / 2
+      const drawn = cubes.map((c) => held.map((h) => [...holds(c).subarray(h * 2 * half, h * 2 * half + half)].map((k) => faces[k]).join('')))
+      assert.equal(new Set(drawn.map(String)).size, cubes.length)
+      const centers = [0, 1, 2].map((k) => drawn[0][0][k * n * n + (n * n - 1) / 2])
+      assert.ok([...pair].every((f) => centers.includes(f)), centers + pair)
+      assert.match(centers[0], /[UD]/)
+    }
   })
 }

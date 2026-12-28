@@ -590,7 +590,15 @@ export class BigSetup {
     }
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
-    if (a === 'review-rotation' && this.draft?.loose && this.draft.alternatives > 1) return this.finish()
+    if (a.startsWith('which-')) {
+      // Their pick, but a wrong one is quickly made: the turned sides stay marked.
+      const cube = this.rivals.find((r) => r.state === a.slice(6))
+      if (cube && this.draft) {
+        Object.assign(this.draft, cube)
+        this.finish()
+      }
+      return
+    }
     if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
       this.against.clear()

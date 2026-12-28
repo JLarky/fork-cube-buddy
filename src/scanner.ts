@@ -4,6 +4,7 @@ import { displayCorrection, hex, painted, scanPreview } from './palette'
 import { faces, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { centerOf, halfTurn, outline, ring, rotate, type Seen, type Tracker } from './tracker'
 import type { PairFit } from './pose/pair-fit'
+import { Which } from './which'
 import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -30,6 +31,9 @@ type Advice = { text: string; edge?: [number, number][] } // `edge` leads to the
 // A color inside a sentence. German color names are nouns.
 const paint = (f: string, start = false) => (start ? colorName(f) : t(colorName(f).toLowerCase(), colorName(f)))
 
+// The small cube makes room when the cubes to choose from appear.
+const like = (small: string, these: string) => `<span class="like-small">${small}</span><span class="like-these">${these}</span>`
+
 // The colors fit more than one cube. Show the best shared edge, but
 // recognize any useful pair the camera sees while the cube is turning.
 export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], retaking = false, cubes: string[] = []): Prompt {
@@ -40,8 +44,8 @@ export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], re
     `Show the side with the ${paint(open)} center together with any side next to it.`,
     `Zeig die Seite mit der Mitte in ${paint(open)} zusammen mit irgendeiner Seite daneben.`,
   ) : t(
-    `Hold your cube like the small one, with the ${a} and ${b} centers in view.`,
-    `Halte deinen Würfel wie den kleinen, mit den Mitten in ${a} und ${b} zur Kamera.`,
+    `Hold your cube like ${like('the small one', 'these')}, with the ${a} and ${b} centers in view.`,
+    `Halte deinen Würfel wie ${like('den kleinen', 'diese')}, mit den Mitten in ${a} und ${b} zur Kamera.`,
   )
   const samples = painted(draft.state, centers)
   return {
@@ -143,9 +147,8 @@ export class Scanner {
   private lastSeen = performance.now()
   private lastFound = performance.now()
   private found = ''
-  // Two sides at once: how long without, and is there another way out yet?
-  private pairTimer?: number
-  private stuck = false
+  // Two sides at once: how long without, and the way out if it takes too long.
+  private which: Which
   private lastPair = 0
   private both = false
   private advise?: Prompt['advice']
@@ -172,9 +175,11 @@ export class Scanner {
       <div class="instructions"><div class="example"><div class="mini-view" aria-hidden="true"><div class="mini">
         ${[...order].map((face, i) => `<div class="panel" data-panel="${face}" style="transform:${i < 4 ? `rotateY(${i * 90}deg)` : `rotateX(${i === 4 ? 90 : -90}deg)`} translateZ(calc(var(--size)/2))"></div>`).join('')}
       </div></div><div id="prompt" aria-live="polite"></div></div>
+      <div class="which"></div>
       <div class="collection"></div>
       <div id="scan-help"></div>
       <small>${icon('LockKeyhole', 15)}${t('Photos stay on this device.', 'Fotos bleiben auf diesem Gerät.')}</small></div></div></section>`
+    this.which = new Which($('.which'))
     this.notice(t('Starting camera…', 'Kamera startet…'))
     this.camera = new Camera(
       (detections, snapshot, _at, _detail, _box, fit) => {
@@ -250,7 +255,7 @@ export class Scanner {
     }
   }
   dispose() {
-    clearTimeout(this.pairTimer)
+    this.which.dispose()
     this.closed = true
     this.camera.dispose()
   }
@@ -343,11 +348,7 @@ export class Scanner {
       if (this.camera.zoom) this.camera.zoom.look = {}
       this.lastPair = performance.now()
     }
-    // Never ask for the same two sides forever, even if nothing is found.
-    if (pair) this.pairTimer ??= window.setTimeout(() => {
-      this.stuck = true
-      if (this.camera.pair) this.offerReview()
-    }, 12_000)
+    this.which.update(cubes, this.both ? both : '')
     const found = [...order].filter((f) => samples[f]).join('')
     const added = [...found].filter((f) => !this.found.includes(f))
     const face = target || added.at(-1) || this.lastFace[0] || 'F'
@@ -396,11 +397,5 @@ export class Scanner {
       : uncertain && !several
         ? btn('review-scan', t('Check colors', 'Farben prüfen'), 'Palette')
         : btn('switch-manual', t('Enter colors instead', 'Farben selbst wählen'), 'Palette', 'link')
-    if (pair && this.stuck) this.offerReview()
-  }
-  // One of the cubes that fit, with the sides that may be turned marked.
-  private offerReview() {
-    $('#scan-help').insertAdjacentHTML('afterbegin',
-      btn('review-rotation', t('Check a possible match', 'Eine Möglichkeit prüfen'), 'RotateCcw'))
   }
 }
