@@ -125,7 +125,7 @@ export class BigLive {
     this.message(this.coach.current)
   }
 
-  private message({ status, show, beside, slip, unknown, different }: Partial<Read> = {}) {
+  private message({ status, show, beside, slip, unknown, different, top }: Partial<Read> = {}) {
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
@@ -138,6 +138,7 @@ export class BigLive {
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
       status === 'done' ? t('All centers complete!', 'Alle Mitten fertig!') :
+      status === 'tilt' && top ? t('Show the turned side and the top together.', 'Zeig die gedrehte Seite und die Oberseite zusammen.') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :
       status === 'hold' ? this.holdWords(this.here!.screen) :
@@ -240,7 +241,7 @@ export class BigLive {
     if (!coach || document.hidden || this.failed) return
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const busy = coach.busy || undefined
-    if (coach.screen.phase === 'grasp') frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
+    frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
     const decision = coach.read(frame)
     if (coach.readable) this.readable = performance.now()

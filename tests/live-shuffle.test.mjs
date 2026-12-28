@@ -126,11 +126,12 @@ for (const n of sizes)
       return [x, y].map(Math.round)
     }))
     const before = await places()
-    // From a solved cube, U looks like D' on any one side. Two sides tell.
-    await show(states[1], 'F')
+    // From a solved cube, U looks like D' on any one side. On the 3x3 two sides
+    // tell, on the big cubes also which way up the one side is.
+    await show(n === 3 ? states[1] : turnBig(start, "D'"), 'F')
     await page.waitForTimeout(900)
     await position(1)
-    await show(states[1])
+    await show(states[1], n === 3 ? 'UF' : 'F')
     await position(2)
     if (n !== 3) {
       const wrong = turnBig(states[1], moves[1].replace("'", ''))

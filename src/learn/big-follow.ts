@@ -8,7 +8,7 @@ import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
-import { centerOf, checkable, grids, misses, rivals, rolls, steady } from './big-visibility'
+import { centerOf, checkable, grids, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
 
 export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean }
 // `before` is the same cube as it was held until this whole-cube turn.
@@ -21,6 +21,7 @@ export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
   show?: string // center color, not the local face
+  top?: boolean // only two sides together can tell now
   different?: boolean // not the cube we went on with
   advance?: number
 }
@@ -87,6 +88,20 @@ function joined(views: View[]) {
   })
   return sure.length > 1 ? sure : undefined
 }
+
+// The roll that puts a side upright in the picture. None if it is held askew.
+function upright({ points }: View) {
+  const n = Math.sqrt(points.length)
+  return rolls.find(k => {
+    const [a, b, c] = [0, n - 1, n * n - n].map(i => rotate(points, k)[i])
+    return b[0] - a[0] > 1.7 * Math.abs(b[1] - a[1]) && c[1] - a[1] > Math.abs(c[0] - a[0])
+  })
+}
+
+// How a side looks in the picture while the cube is held as asked. Across from
+// the learner, the camera sees the top with its front edge up.
+const shown = (state: string, face: string, opposite?: boolean) =>
+  rotate([...side(state, face)], face === 'U' && opposite ? 2 : 0).join('')
 
 // An asymmetric grid fixes all three axes. For a symmetric one the
 // neighboring center can supply the missing roll. Use sensor coordinates,
@@ -184,6 +199,10 @@ export class BigFollow {
   private actual: string[] = []
   private rivals: string[][]
   private useful: string[] = []
+  // Turns that no side can tell from this one without knowing which way up it
+  // is, like U and D' of a solved cube.
+  private twins: string[] = []
+  private held?: ReturnType<typeof otherTurns> // all other turns, once needed
   private slips: { slip: Slip; state: string; others: string[] }[] = []
   private votes = new Votes(2000)
   private wrong = new Votes()
@@ -231,7 +250,9 @@ export class BigFollow {
         const after = steady(turnBig(state, slip.move), state)
         return { slip, state: after, others: [...this.states, ...this.rivals.flat().filter(s => s !== after)] }
       })
-      this.useful = [...'FRLDBU'].filter(face => checkable(face, state, this.states[1], this.rivals[0]))
+      this.twins = mirrors(n, state, move)
+      const others = this.rivals[0].filter(s => !this.twins.includes(s))
+      this.useful = [...'FRLDBU'].filter(face => checkable(face, state, this.states[1], others))
     }
     this.last = this.initial
   }
@@ -248,13 +269,15 @@ export class BigFollow {
   prompt(seen: View[] = []): Read {
     if (this.screen.phase === 'done') return { status: 'done' }
     if (!this.screen.move) return { status: 'hold' }
-    if (!this.useful.length) return { status: 'tilt' }
+    if (!this.useful.length) return this.tilt
     if (this.useful.some(f => seen.some(v => v.face === f))) return { status: 'watching' }
     // The side they showed last is the easiest to show again. The top always
     // comes last: the hands hold the cube upright.
     const [face] = [...this.useful].sort((a, b) => +(a === 'U') - +(b === 'U') || this.seenAt(b) - this.seenAt(a))
     return { status: 'show', show: this.color(face) }
   }
+
+  private get tilt(): Read { return this.twins.length ? { status: 'tilt', top: true } : { status: 'tilt' } }
 
   private color(face: string) { return this.centers[faces.indexOf(face)] }
 
@@ -326,6 +349,44 @@ export class BigFollow {
       if (turns === 1 || score(this.states[turns], views) <= 1) return turns
     }
     return 0
+  }
+
+  // Tell the turn from its twins by which way up a side is: 1 for the turn, -1
+  // for a twin, 0 if we can't tell. A side next to it knows best, or else we
+  // trust that the cube is held as asked, turned to the camera at most.
+  private placed(views: View[], sure?: View[], opposite?: boolean) {
+    if (!this.twins.length) return 0
+    const [before, after] = this.states, { state, move } = this.screen
+    let found = 0
+    for (const v of views) {
+      const errors = score(after, [v])
+      if (errors > 1 || score(before, [v]) < errors + 2) continue
+      this.held ??= otherTurns(sizeOf(state) as Big, state, move!)
+      // Upright, U2 and R2 differ as well.
+      const close = (s: string) => score(s, [v]) < errors + 2
+      const others = this.held.filter(o => close(o.steady))
+      if (this.rivals[0].some(s => close(s) && !others.some(o => o.steady === s))) continue
+      const pair = sure?.find(w => w.points === v.points)
+      const k = pair ? 0 : upright(v)
+      if (k === undefined) continue
+      const at = (state: string) => [...faces].find(f => centerOf(state, f) === this.color(v.face))!
+      const natural = opposite ? 'UB' : 'UF', here = at(this.actual[0])
+      const fit = (state: string) => {
+        const face = at(state)
+        return face === 'D' ? Infinity : misses(shown(state, face, opposite), v.grids[k])
+      }
+      const right = pair ? score(after, [pair]) : fit(this.actual[0])
+      const wrong = others.map(t => {
+        if (pair) return score(t.steady, [pair])
+        // Rw2 from behind looks like 3Rw2 from the front: go by the sides
+        // the camera sees without turning the cube.
+        const errors = fit(t.state), there = at(t.state)
+        return right <= 1 && errors < right + 2 && natural.includes(here) && !natural.includes(there) ? Infinity : errors
+      })
+      if (right <= 1 && wrong.every(e => e >= right + 2)) found ||= 1
+      else if (right > 1 && wrong.some(e => e <= 1)) found = -1
+    }
+    return found > 0 && this.against(1, views) ? 0 : found
   }
 
   // Every sticker of a side is read and right, and no other turn comes close.
@@ -435,7 +496,8 @@ export class BigFollow {
     const scores = this.states.map(s => score(s, views))
     const before = scores[0]
     const sure = joined(views)
-    const advance = this.turned(views) || (sure ? this.turned(sure) : 0) || this.proven(views)
+    const placed = this.placed(views, sure, opposite)
+    const advance = this.turned(views) || (sure ? this.turned(sure) : 0) || this.proven(views) || Math.max(0, placed)
     if (!this.screen.move) {
       const state = this.states[advance]
       const pose = orientation(state, views, sure)
@@ -460,7 +522,7 @@ export class BigFollow {
     if (before <= 1 && scores[1] > 1) this.rewound = false
     if (advance && this.rewound) return this.say(at, { status: 'back' })
     // A side that can't tell says nothing against the turn. Any other does.
-    if (this.votes.enough(at, advance, !this.against(this.votes.candidate, views),
+    if (this.votes.enough(at, advance, placed >= 0 && !this.against(this.votes.candidate, views),
       !!advance && (this.perfect(advance, views) || this.slow && scores[advance] === 0), this.slow)) {
       // Wide layers can carry the centers. Learn in the plan's actual
       // hold, before steady() undoes that rotation for sticker matching.
@@ -483,7 +545,7 @@ export class BigFollow {
     } else {
       this.mismatch = undefined
       // A thumb can hide the very strip that would settle the turn.
-      if (useful && scores[1] <= 1) next = { status: 'tilt' }
+      if (useful && scores[1] <= 1) next = this.tilt
     }
     // Give a new screen time to turn before asking for another side.
     if (useful) this.usefulAt = at

@@ -201,7 +201,7 @@ for (const n of [5, 7]) {
     for (let at = 0; at < 1200; at += 100) assert.notEqual(twice.read({ at, full: [frame(turnBig(state, 'Rw2'))] }).status, 'slip')
   })
 
-  test(`${n}x${n} tells U from D' on a solved cube by two sides, and never by one`, () => {
+  test(`${n}x${n} tells U from D' on a solved cube by two sides, or by one that is upright`, () => {
     const solved = [...faces].map(f => f.repeat(n * n)).join('')
     const both = state => [frame(state, 'U', 1), frame(state, 'F', 2)]
     const coach = move => new BigFollow({ state: solved, hold: 'UF', move, phase: 'turn' }, defaultPalette)
@@ -212,12 +212,57 @@ for (const n of [5, 7]) {
       for (const other of lineTurns(n)) if (other !== move)
         assert.equal(read(coach(move), both(turnBig(solved, other))).advance, undefined, move + ' is not ' + other)
     }
-    assert.equal(coach('U').prompt().status, 'tilt')
-    assert.equal(read(coach('U'), [frame(turnBig(solved, 'U'), 'F')]).advance, undefined)
+    assert.equal(coach('U').current.status, 'watching')
+    assert.equal(read(coach('U'), [frame(turnBig(solved, 'U'), 'F')]).advance, 1)
+    assert.equal(read(coach('U'), [frame(turnBig(solved, "D'"), 'F')]).advance, undefined)
+    // Held askew or upside down, one side can't tell. Two together can.
+    for (const roll of [Math.PI * .75, 0, Math.PI / 2]) {
+      const cam = camera({ U: 1, F: 2 }, roll), after = turnBig(solved, 'U')
+      const full = [...'FU'].map(f => see(cam, after, f, paints, { outer: n === 7 ? 1.5 : 1 }))
+      const one = coach('U')
+      for (let at = 0; at < 3000; at += 100) assert.equal(one.read({ at, full: [full[0]] }).advance, undefined)
+      assert.deepEqual(one.current, { status: 'tilt', top: true })
+      assert.equal(read(coach('U'), full).advance, 1)
+    }
     // Both sides are needed to tell how a solved cube is held.
     const hold = () => new BigFollow({ state: solved, hold: 'UF', phase: 'grasp' }, defaultPalette)
     assert.equal(read(hold(), both(solved)).advance, 1)
     assert.equal(read(hold(), [frame(solved, 'F')]).advance, undefined)
+  })
+
+  test(`${n}x${n} follows the first turn of a solved cube, seen from across or from their side`, () => {
+    const solved = [...faces].map(f => f.repeat(n * n)).join('')
+    const widths = Array.from({ length: n - 1 }, (_, i) => i + 1)
+    const turns = letters => [...letters].flatMap(f => widths.flatMap(k =>
+      ['', "'", '2'].map(tail => (k > 2 ? k : '') + f + (k > 1 ? 'w' : '') + tail)))
+    for (const [side, opposite] of [['B', true], ['F', false]]) {
+      const cam = camera({ [side]: 2, U: 1.5, R: .3 }, Math.PI)
+      // The scanner mostly reads one side per picture. Where the middles went, the picture shows.
+      const pictures = state => [side, 'U'].map(f => see(cam, state, f, paints, { outer: n === 7 ? 1.5 : 1, turns: 1 }))
+      const seen = new Map(['', ...turns('URLDFB')].map(m => [m, pictures(m ? turnBig(solved, m) : solved)]))
+      const start = move => new BigFollow({ state: solved, hold: 'UF', move, phase: 'turn' }, defaultPalette)
+      const accepts = (coach, shown, from = 0) =>
+        [0, 1, 2, 3, 4, 5].some(i => coach.read({ at: from + i * 100, full: shown(i), opposite }).advance)
+      for (const move of turns('URL')) {
+        const after = steady(turnBig(solved, move), solved)
+        const wrong = start(move)
+        let from = 0
+        for (const [made, [flat, top]] of seen) {
+          // Any width and direction of the same layers or those opposite, and one of each other side.
+          const same = !made || 'URFDLB'.indexOf(made.match(/[URFDLB]/)[0]) % 3 === 'URFDLB'.indexOf(move.match(/[URFDLB]/)[0]) % 3
+          if (!same && made.length > 1) continue
+          const right = !!made && steady(turnBig(solved, made), solved) === after
+          const name = `${move} asked, ${made || 'nothing'} made, seen on ${side}`
+          const views = [[flat], [flat, top], [top]]
+          if (made === move) {
+            assert.ok(accepts(start(move), () => [flat]), name)
+            assert.ok(accepts(start(move), () => [flat, top]), name + ' and U')
+            assert.ok(accepts(start(move), i => [i % 2 ? flat : top]), name + ' and U in turns')
+            if (move[0] !== 'U' && !/^\dU/.test(move)) assert.ok(accepts(start(move), () => [top]), name + ': U only')
+          } else if (!right) for (const full of views) assert.ok(!accepts(wrong, () => full, from += 3000), name)
+        }
+      }
+    }
   })
 
   test(`${n}x${n} doesn't count a turn again after going back`, () => {
