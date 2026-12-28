@@ -226,3 +226,38 @@ test('big cube home, solver, scan and color editor follow the keyboard', async (
   await page.keyboard.press('ArrowLeft')
   await page.waitForSelector('.welcome')
 })
+
+test('five solid faces go straight to an editable review with a rescan', async () => {
+  await page.goto(server.resolvedUrls.local[0] + '#7x7')
+  await page.reload()
+  await click('solver')
+  await click('scan')
+  await page.waitForSelector('.big-scan .feed video')
+  // Stickerless 7x7 under even light. Only the small junctions are dark.
+  for (const [i, color] of ['#0fa850', '#d3191f', '#1352db', '#f7690e', '#efefe7'].entries()) {
+    await page.evaluate(async color => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#504840'
+      pen.fillRect(0, 0, 480, 480)
+      pen.fillStyle = color
+      pen.fillRect(112, 112, 256, 256)
+      pen.fillStyle = '#101010'
+      for (let y = 160; y <= 320; y += 32)
+        for (let x = 160; x <= 320; x += 32) pen.fillRect(x - 1, y - 1, 3, 3)
+      await window.showPicture(canvas.toDataURL())
+    }, color)
+    if (i < 4) await page.waitForFunction(i => document.querySelectorAll('.thumbnail.saved').length > i, i)
+  }
+  await page.waitForSelector('.big-review')
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /Five sides were solved/)
+  assert.equal(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
+  await click('big-edit-D')
+  await click('big-paint-F')
+  await click('big-cell-1')
+  await click('big-review')
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /can’t be a real cube/i)
+  await click('big-rescan')
+  await page.waitForSelector('.big-scan')
+})

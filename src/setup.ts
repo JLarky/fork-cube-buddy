@@ -1,3 +1,4 @@
+import { SolidSides, filledHint } from './solid'
 import { lines, type Cue } from './lines'
 import { Scanner, pairPrompt } from './scanner'
 import { Tracker, rotate, ring, type Tracked } from './tracker'
@@ -44,6 +45,7 @@ export type Draft = Painting & {
   centers?: RGB[]
   retaking: boolean
   lowConfidence: boolean
+  filled?: boolean
   tracker?: Tracked
   ofCube?: boolean // Learn v2: the cube of the lesson, as it was at the start
   camera?: boolean // was it scanned with the camera? Unknown for a cube we already had
@@ -66,6 +68,8 @@ export class Setup {
   private centers?: RGB[]
   private retaking = false
   private lowConfidence = false
+  private filled?: boolean
+  private solid?: SolidSides
   private live?: Choice // of a new cube
   private photos = false
   private solution?: { state: string; turns: number | null } // null if none was found
@@ -89,6 +93,7 @@ export class Setup {
     private noShuffle = false, // the cube in their hands has been turned since
   ) {
     this.mode = source === 'manual' ? 'paint' : 'scan'
+    if (use && !noShuffle && !check && source === 'scan') this.solid = new SolidSides()
     if (source === 'manual') this.live = { on: false }
     if (check?.palette) this.tracker = new Tracker(check.palette)
   }
@@ -112,6 +117,7 @@ export class Setup {
       samples: { ...this.samples },
       centers: this.centers,
       lowConfidence: this.lowConfidence,
+      filled: this.filled,
       retaking: this.retaking,
       solution: this.solution,
       live: this.live,
@@ -125,6 +131,7 @@ export class Setup {
     return {
       ...{ source, mode, face, state, paint, editing, history, beforeRandom },
       ...{ samples, centers, lowConfidence, retaking },
+      filled: this.filled,
       tracker: scanning ? this.tracker.save() : undefined,
       camera: this.live?.on ?? (this.photos ? false : undefined),
     }
@@ -135,6 +142,8 @@ export class Setup {
     Object.assign(this, draft, { history: [...history], samples: { ...samples } })
     this.tracker = new Tracker(draft.retaking ? draft.centers : undefined)
     if (!tracker) return
+    // Saved medians cannot prove that every raw tile was clear.
+    if (tracker.frame) this.solid = undefined
     this.tracker.restore(tracker)
     this.samples = this.tracker.samples
   }
@@ -238,6 +247,7 @@ export class Setup {
   }
   private observe(views: Detection[], snapshot: boolean) {
     this.photos ||= !!this.scanner?.photos
+    if (!this.retaking) this.solid?.observe(views)
     this.tracker.update(views, snapshot, !!this.draft?.uncertain)
     const tracked = this.tracker.samples
     if (this.retaking) {
@@ -245,6 +255,13 @@ export class Setup {
     } else {
       const previous = this.samples
       this.samples = tracked
+      const complete = this.solid?.complete(tracked, 3)
+      if (complete) {
+        this.filled = true
+        this.state = solved
+        this.samples = complete
+        return this.reviewScan()
+      }
       if (Object.keys(tracked).length < 6) {
         this.draft = undefined
         if (
@@ -311,8 +328,12 @@ export class Setup {
       const i = startOf(this.face)
       this.state = this.state.slice(0, i) + side(result.state, this.face) + this.state.slice(i + 9)
     } else this.state = result.state
-    this.centers = measuredPalette(this.state, this.samples)
+    this.filled = undefined
     this.lowConfidence = result.alternatives !== 1
+    this.reviewScan()
+  }
+  private reviewScan() {
+    this.centers = measuredPalette(this.state, this.samples)
     if (!this.retaking) this.live = { on: !this.photos }
     this.draft = undefined
     this.retaking = false
@@ -459,6 +480,9 @@ export class Setup {
           ? t('Start from here or shuffle again.', 'Starte hier oder mische noch mal.')
           : t('Try solving this one or shuffle again.', 'Löse diesen Würfel oder mische noch mal.')
         cues = []
+      } else if (this.filled) {
+        cues = ['review']
+        hint = filledHint()
       } else if (this.lowConfidence) {
         cues = ['unsure']
         hint = t(
@@ -622,6 +646,7 @@ export class Setup {
       this.paint = a.at(-1)!
       this.drawBoard()
     } else if (a.startsWith('square-') || a === 'fill') {
+      this.filled = undefined
       this.history.push(this.state)
       const i = startOf(this.face)
       const value = [...side(this.state, this.face)]

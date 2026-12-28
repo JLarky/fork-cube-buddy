@@ -192,3 +192,69 @@ for (const n of [5, 7])
     setup.observe(read(picture), false)
     assert.deepEqual(setup.samples.F, face.colors)
   })
+
+const { Setup } = await load('./src/setup.ts')
+
+for (const n of [3, 5, 7]) {
+  const start = [...faces].map(f => f.repeat(n * n)).join('')
+  const read = (f, state = start, paints = day) => see(camera({ [f]: 1 }, 0), state, f, paints)
+  function scanner(check) {
+    const s = n === 3
+      ? new Setup(engine, {}, 'scan', check, false, undefined, 'Use this cube')
+      : new BigSetup(engine, {}, n, check)
+    s.render = () => {}
+    return s
+  }
+  function show(s, order, state = start, paints = day) {
+    for (const f of order)
+      for (let i = 0; i < 2 && s.mode === 'scan'; i++) s.observe([read(f, state, paints)], false)
+  }
+
+  test(`a solved ${n}x${n} can leave any side until last, with two readings of the other five`, () => {
+    for (const last of faces) {
+      const order = faces.replace(last, '')
+      const s = scanner()
+      show(s, order.slice(0, 4))
+      assert.equal(s.mode, 'scan')
+      const fifth = read(order[4])
+      s.observe([fifth], false)
+      s.observe([fifth], true)
+      assert.equal(s.mode, 'scan', 'Capture of the same frame cannot confirm the side')
+      s.observe([read(order[4])], false)
+      assert.equal(s.mode, 'review', last)
+      assert.equal(s.state, start)
+      assert.ok(s.filled && s.live.on)
+      assert.equal(s.centers.length, 6)
+    }
+    const check = scanner({ timeline: [start], current: 0 })
+    show(check, 'FRBLU')
+    assert.equal(check.mode, 'scan')
+  })
+
+  test(`no five-side shortcut on a ${n}x${n} with a hidden cycle, solved belt or a doubtful tile`, () => {
+    const middle = (n + 1) / 2
+    const belt = traceBig(start, [middle + 'R2', 'F2', middle + 'R2', 'F2']).at(-1)
+    const hidden = traceBig(start, "D L2 F2 R R U' R U R U R U' R' U' R2 R' F2 L2 D'".split(' ')).at(-1)
+    assert.equal(belt.slice(n*n, 3*n*n) + belt.slice(4*n*n), start.slice(n*n, 3*n*n) + start.slice(4*n*n))
+    assert.equal(hidden.slice(0, 3*n*n), start.slice(0, 3*n*n))
+    for (const [state, order, paints] of [
+      [belt, 'FRBLU', day],
+      [belt, 'FRBLU', { ...day, D: [237, 226, 212] }],
+      [hidden, 'URFLB', day],
+    ]) {
+      assert.notEqual(state, start)
+      const s = scanner()
+      show(s, order, state, paints)
+      assert.equal(s.mode, 'scan')
+    }
+    for (const [f, other] of [['R', day.L], ['R', [220, 51, 30]], ['U', [237, 226, 212]],
+      ['F', [255, 255, 255]], ['F', [187, 136, 96]], ['F', [0, 0, 0]]]) {
+      const s = scanner()
+      const v = read(f)
+      v.colors[0] = other
+      s.observe([v], false)
+      show(s, f === 'R' ? 'RUFDB' : 'FRBLU')
+      assert.equal(s.mode, 'scan', 'one bad tile must survive later clean readings')
+    }
+  })
+}

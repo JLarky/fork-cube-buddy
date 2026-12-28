@@ -1,3 +1,4 @@
+import { SolidSides, filledHint } from './solid'
 import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
 import { countBig, searchBig, type BigRoute } from './big-search'
@@ -50,6 +51,8 @@ export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' | 'record' = 'scan'
   private tracker = newTracker()
   private scanner?: Scanner
+  private solid = new SolidSides()
+  private filled = false
   private previousViews: Detection[] = []
   private film?: FilmScreen
   private shuffled?: Origin // recording a cube we have just shuffled
@@ -98,6 +101,7 @@ export class BigSetup {
     return this
   }
   private toReview(state: string) {
+    this.filled = false
     this.state = state
     this.centers = undefined
     this.flagged = ''
@@ -128,6 +132,7 @@ export class BigSetup {
       state: this.state,
       centers: this.centers,
       flagged: this.flagged,
+      filled: this.filled,
       face: this.face,
       paint: this.paint,
       manual: this.manual,
@@ -241,6 +246,7 @@ export class BigSetup {
   }
 
   private observe(views: Detection[], snapshot: boolean) {
+    if (!this.check) this.solid.observe(views)
     // Capture can hand us the same camera frame again. A fallback grid
     // needs a second picture agreeing on every tile, even for photos.
     const last = this.previousViews
@@ -259,6 +265,14 @@ export class BigSetup {
     this.samples = this.tracker.samples
     if (Object.keys(this.samples).length < 6) {
       this.draft = undefined
+      const complete = !this.check && this.solid.complete(this.samples, this.n)
+      if (complete) {
+        this.samples = complete
+        this.filled = true
+        this.state = this.solved
+        this.flagged = ''
+        return this.reviewScan()
+      }
       if (snapshot || Object.keys(this.samples).some((f) => !previous[f]) || Object.keys(previous).some((f) => !this.samples[f]))
         this.prompt()
       return
@@ -292,9 +306,13 @@ export class BigSetup {
     const result = this.draft!
     for (const [i, f] of [...faces].entries()) this.samples[f] = rotate(this.samples[f], result.rotations[i])
     this.state = result.state
-    this.centers = measuredPalette(this.state, this.samples)
-    if (result.alternatives === 1 && !result.uncertain) rememberPalette(this.n, this.centers)
     this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
+    this.reviewScan()
+  }
+
+  private reviewScan() {
+    this.centers = measuredPalette(this.state, this.samples)
+    if (this.draft?.alternatives === 1 && !this.draft.uncertain) rememberPalette(this.n, this.centers)
     this.draft = undefined
     this.solution = undefined
     this.copied = false
@@ -334,6 +352,7 @@ export class BigSetup {
           `This can’t be a real cube yet. Check ${problems.map((p) => explain[p] ?? p).join(t(' and ', ' und '))}.`,
           `Das kann so noch kein echter Würfel sein. Prüfe ${problems.map((p) => explain[p] ?? p).join(' und ')}.`,
         )
+      : this.filled ? filledHint()
       : this.flagged
         ? t('A legal cube. Double-check the marked sides.', 'Ein gültiger Würfel. Prüf die markierten Seiten noch mal.')
         : t('A legal cube. Every piece is where it can be.', 'Ein gültiger Würfel. Jeder Stein passt.')
@@ -546,6 +565,8 @@ export class BigSetup {
     }
     if (a === 'big-rescan') {
       this.tracker = newTracker()
+      this.solid = new SolidSides()
+      this.filled = false
       this.previousViews = []
       this.samples = {}
       this.draft = undefined
@@ -573,6 +594,7 @@ export class BigSetup {
       return this.editor()
     }
     if (a.startsWith('big-cell-')) {
+      this.filled = false
       const i = startOf(this.face, this.count) + Number(a.slice(9))
       this.state = this.state.slice(0, i) + this.paint + this.state.slice(i + 1)
       this.flagged = this.flagged.replace(this.face, '')
