@@ -11,7 +11,7 @@ export const side = (state: string, face: string) =>
   state.slice(startOf(face, per(state)), startOf(face, per(state)) + per(state))
 export type RGB = [number, number, number]
 // `outer` is the width of the outer rows, in inner ones: often wider from 6x6 up.
-export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number; outer?: number; junction?: boolean }
+export type Detection = { colors: RGB[]; points: [number, number][]; confidence: number; outer?: number; junction?: boolean; neighbor?: boolean }
 // A 2x2 corner: edges leave the vertex clockwise on screen, face k spans
 // edges k and k+1. Stickers: at the vertex, along edge k, along edge k+1, far.
 // Black colors are unread (covered, glare or seen edge-on).

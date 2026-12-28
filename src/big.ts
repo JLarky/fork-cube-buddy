@@ -246,6 +246,14 @@ export class BigSetup {
   }
 
   private observe(views: Detection[], snapshot: boolean) {
+    if (views.some(d => d.neighbor)) {
+      // A pending worker result can arrive after Forget. Capture can
+      // also send the very same frame again.
+      if (!this.draft?.loose || this.draft.alternatives < 2 || views.some(d => this.previousViews.includes(d))) return
+      this.previousViews = views
+      if (!this.tracker.confirmPair(views.map(d => ({ ...d, colors: daylight(d.colors) })), this.draft.loose)) return
+      return this.assemble(true)
+    }
     if (!this.check) this.solid.observe(views)
     // Capture can hand us the same camera frame again. A fallback grid
     // needs a second picture agreeing on every tile, even for photos.
@@ -277,6 +285,10 @@ export class BigSetup {
         this.prompt()
       return
     }
+    this.assemble(snapshot)
+  }
+
+  private assemble(snapshot: boolean) {
     const up = this.tracker.up
     const ordered = [...faces].map((f) => this.samples[f])
     const key = up + ordered.flat(2).map((x) => x >> 3).join(',')
@@ -306,7 +318,7 @@ export class BigSetup {
     const result = this.draft!
     for (const [i, f] of [...faces].entries()) this.samples[f] = rotate(this.samples[f], result.rotations[i])
     this.state = result.state
-    this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
+    this.flagged = !result.alternatives ? faces : result.uncertain + (result.alternatives > 1 ? result.loose : '')
     this.reviewScan()
   }
 
@@ -546,6 +558,7 @@ export class BigSetup {
     }
     if (a === 'flip') void this.scanner?.camera.flip()
     if (a === 'take') this.scanner?.camera.take()
+    if (a === 'review-rotation' && this.draft?.loose && this.draft.alternatives > 1) return this.finish()
     if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
       this.previousViews = []

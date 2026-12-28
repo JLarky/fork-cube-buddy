@@ -1,7 +1,15 @@
 import { outerRow } from './big-moves'
-import type { Detection, RGB } from './engine'
+import type { Detection, Engine, RGB } from './engine'
 import { LeastSquares } from './least-squares'
+import type { Area } from './locate'
 import { defaultPalette, difference, hue } from './palette'
+import { distance, project, sides, visible } from './pose/geometry'
+import { Grid } from './pose/grid'
+import { sharedEdge } from './tracker'
+
+// The outer rows of a 7x7 are wider, but not equally on every cube.
+const rims = (n: number) => n === 7 ? [outerRow(n), 1.25, 1.7] : [outerRow(n)]
+const steepest = 1.3 // perspective across two tilted sides, near a wide lens
 
 type Peak = { x: number; y: number; score: number }
 type Cells = Map<number, Peak>
@@ -108,9 +116,56 @@ function grids(peaks: Peak[], n: number, w: number, deadline: number) {
   return best.sort((a, b) => b.score - a.score).slice(0, 40)
 }
 
+// A side close to the lens and tilted has no single pair of axes: its
+// steps shrink on the way. Follow them from hole to hole instead. The
+// wider rows at the edge of the cube stop this from crossing to a neighbor.
+function* grown(peaks: Peak[], n: number, w: number) {
+  const m = n - 1, tried = new Set<Peak>()
+  for (const o of peaks) {
+    if (tried.has(o)) continue
+    const near = peaks
+      .map((p) => ({ x: p.x - o.x, y: p.y - o.y, d: Math.hypot(p.x - o.x, p.y - o.y) }))
+      .filter((p) => p.d >= 9 && p.d < w / n)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 6)
+    for (const a of near)
+      for (const b of near) {
+        if (a.x <= 0 || Math.abs(a.y) > a.x || a.x * b.y - a.y * b.x < 0.5 * a.d * b.d || Math.max(a.d, b.d) > 2 * Math.min(a.d, b.d)) continue
+        const at = new Map([['0,0', { i: 0, j: 0, p: o, a, b }]])
+        const used = new Set([o])
+        for (const { i, j, p, a, b } of at.values())
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const key = `${i + di},${j + dj}`
+            if (at.has(key) || Math.abs(i + di) >= m || Math.abs(j + dj) >= m) continue
+            const step = di ? a : b, sign = di + dj
+            const x = p.x + sign * step.x, y = p.y + sign * step.y
+            let best = 0.22 * Math.hypot(step.x, step.y), next: Peak | undefined
+            for (const q of peaks) {
+              const d = Math.hypot(q.x - x, q.y - y)
+              if (d < best && !used.has(q)) {
+                best = d
+                next = q
+              }
+            }
+            if (!next) continue
+            used.add(next)
+            const seen = { ...step, x: sign * (next.x - p.x), y: sign * (next.y - p.y) }
+            at.set(key, { i: i + di, j: j + dj, p: next, a: di ? seen : a, b: di ? b : seen })
+          }
+        const found = [...at.values()]
+        const left = Math.min(...found.map((c) => c.i)), top = Math.min(...found.map((c) => c.j))
+        // More than one way to place the square is no evidence for any.
+        if (Math.max(...found.map((c) => c.i)) - left !== m - 1 || Math.max(...found.map((c) => c.j)) - top !== m - 1) continue
+        if (found.length < m * m * 0.8) continue
+        used.forEach((p) => tried.add(p))
+        yield new Map(found.map((c) => [c.i - left + (c.j - top) * m, c.p])) as Cells
+      }
+  }
+}
+
 // Least squares homography, coordinates in inner tile widths relative
 // to the face center. Four points alone give a noisy perspective estimate.
-function fit(cells: Cells, n: number, w: number) {
+function fit(cells: Cells, n: number, w: number, steepest = 0.65) {
   const m = n - 1,
     ls = new LeastSquares(8)
   for (const [k, p] of cells) {
@@ -122,7 +177,7 @@ function fit(cells: Cells, n: number, w: number) {
     ls.add([0, 0, 0, u, v, 1, -u * y, -v * y], y)
   }
   const [a, b, c, d, e, f, g, h] = ls.solve()
-  if ((Math.abs(g) + Math.abs(h)) * n > 0.65) return
+  if ((Math.abs(g) + Math.abs(h)) * n > steepest) return
   const at: Project = (u, v) => [
     (w * (a * u + b * v + c)) / (1 + g * u + h * v),
     (w * (d * u + e * v + f)) / (1 + g * u + h * v),
@@ -136,9 +191,8 @@ function fit(cells: Cells, n: number, w: number) {
   return at
 }
 
-function sample(image: ImageData, n: number, at: Project): Detection | undefined {
+function sample(image: ImageData, n: number, at: Project, outer = outerRow(n)): Detection | undefined {
   const { width: w, data } = image,
-    outer = outerRow(n),
     half = (n - 2) / 2 + outer
   const mid = Array.from({ length: n }, (_, i) =>
     i === 0 ? -half + outer / 2 : i === n - 1 ? half - outer / 2 : i - (n - 1) / 2,
@@ -205,5 +259,78 @@ export function junctionFace(image: ImageData, n: number, until: number) {
     if (!at) continue
     const face = sample(image, n, at)
     if (face) return face
+  }
+}
+
+// Asked for two sides at once, both are tilted. Not for Live or a flat side.
+export function tiltedFace(image: ImageData, n: number) {
+  if ((n !== 5 && n !== 7) || image.width !== image.height) return
+  for (const cells of grown(holes(image, Infinity), n, image.width)) {
+    const at = fit(cells, n, image.width, steepest)
+    for (const rim of at ? rims(n) : []) {
+      const face = sample(image, n, at!, rim)
+      if (face) return face
+    }
+  }
+}
+
+// Use a projection only to choose which holes belong to this side.
+// Refit the plane to those measured positions, independently of the
+// first side. A prediction without its own lattice is never a reading.
+function nearby(peaks: Peak[], at: Project, n: number) {
+  const m = n - 1, cells: Cells = new Map()
+  const used = new Set<Peak>()
+  let edges = 0
+  for (let j = 0; j < m; j++)
+    for (let i = 0; i < m; i++) {
+      const u = i + 1 - n / 2, v = j + 1 - n / 2
+      const p = at(u, v)
+      let best = 0.4 * Math.min(distance(p, at(u + 1, v)), distance(p, at(u, v + 1)))
+      let found
+      for (const peak of peaks) {
+        const d = Math.hypot(peak.x - p[0], peak.y - p[1])
+        if (d < best) {
+          best = d
+          found = peak
+        }
+      }
+      if (!found || used.has(found)) continue
+      used.add(found)
+      cells.set(j * m + i, found)
+      edges |= (i === 0 ? 1 : 0) | (i === m - 1 ? 2 : 0) | (j === 0 ? 4 : 0) | (j === m - 1 ? 8 : 0)
+    }
+  if (cells.size >= m * m * 0.65 && edges === 15) return cells
+}
+
+export function neighborFace(engine: Engine, image: ImageData, n: number, base: Detection, area?: Area) {
+  const w = image.width, outer = base.outer ?? outerRow(n), half = (n - 2) / 2 + outer
+  if (base.confidence < 0.7 || (n !== 5 && n !== 7)) return
+  const peaks = holes(image, Infinity)
+  if (peaks.length < (n - 1) ** 2 * 0.65) return
+  // The optical center belongs to the full image, even after Zoom
+  // enlarged an off-center square. Focal length scales with that zoom.
+  const span = w / (area?.side ?? 1)
+  const cx = w / 2 + (0.5 - (area?.x ?? 0.5)) * span
+  const cy = w / 2 + (0.5 - (area?.y ?? 0.5)) * span
+  // The camera doesn't tell its focal length. Try common ones first.
+  for (const scale of [1.1, 0.85, 1.4, 1.75, 0.7]) {
+    const camera = { cx, cy, focal: span * scale }
+    const pose = new Grid(engine).update({ image, n, outer, at: 0, camera }, [base])
+    if (!pose) continue
+    const anchor = sides.find(s => visible(pose, s) && distance(project(pose, s.out, camera), base.points[n * n >> 1]) < w * 0.04)
+    if (!anchor) continue
+    for (const side of sides) {
+      if (!visible(pose, side) || side.out.dot(anchor.out) !== 0) continue
+      for (const rim of rims(n)) {
+        const adjust = (rim - outer) / half
+        const at: Project = (u, v) => project(pose, side.at(u / half, v / half)
+          .addScaledVector(side.out, adjust).addScaledVector(anchor.out, -adjust), camera)
+        const cells = nearby(peaks, at, n)
+        const measured = cells && fit(cells, n, w, steepest)
+        const face = measured && sample(image, n, measured, rim)
+        const edge = face && sharedEdge(base, face)
+        if (face && edge && edge.best < 0.095) return { ...face, neighbor: true }
+      }
+    }
   }
 }

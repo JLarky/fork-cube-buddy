@@ -32,12 +32,12 @@ export async function photo(file: File, side = size) {
 }
 
 // A photo of a big cube: first whole, then closer to the cube.
-export async function bigPhoto(file: File, engine: Engine, n: number) {
+export async function bigPhoto(file: File, engine: Engine, n: number, pair = false) {
   const bitmap = await createImageBitmap(file)
   try {
     const zoom = new Zoom(n)
     for (let i = 0; i < 3; i++) {
-      const seen = scanBig(engine, crop(bitmap, true, liveSize, zoom.look.area), n, zoom.look)
+      const seen = scanBig(engine, crop(bitmap, true, liveSize, zoom.look.area), n, { ...zoom.look, pair })
       if (seen.full.length) return seen.full
       zoom.update(seen, Math.max(...sizeOf(bitmap)))
       if (!zoom.look.area) break
@@ -82,6 +82,7 @@ export class Camera<T extends Detection | Corner = Detection> {
   private latest: T[] = []
   private latestAt = 0
   zoom?: Zoom
+  pair = false
   timing?: (sample: ScanTiming) => void
 
   constructor(
@@ -216,7 +217,12 @@ export class Camera<T extends Detection | Corner = Detection> {
         this.latest = data.full
         this.latestAt = capturedAt
       }
-      if (data.seen) this.zoom?.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
+      if (data.seen && this.zoom) {
+        // A crop around the first face may cut off its neighbor. Go
+        // back to the whole picture instead of repeating that crop.
+        if (this.pair && this.zoom.look.area && data.full.length < 2) this.zoom.look = {}
+        else this.zoom.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
+      }
       if (compactTrack && this.zoom) {
         distant = this.zoom.cube === 'far' ? distant + 1 : 0
         if (distant >= 3) {
@@ -231,13 +237,14 @@ export class Camera<T extends Detection | Corner = Detection> {
       if (id !== this.request || busy || video.readyState < 2 || !video.videoWidth) return
       const now = performance.now()
       turn = this.liveTurn?.()
+      if (this.pair && frameId === lastFrame) return
       if (live && (!turn || frameId === lastFrame || now - capturedAt < 80)) return
       busy = true
       capturedAt = now
       lastFrame = frameId
       try {
         const { corners, big } = this
-        const look = this.zoom?.look
+        const look = this.pair ? { ...this.zoom?.look, pair: true } : this.zoom?.look
         if (transferVideo) {
           let source: VideoFrame | undefined
           try {
@@ -275,7 +282,7 @@ export class Camera<T extends Detection | Corner = Detection> {
     } else {
       const timer = window.setInterval(
         () => {
-          if (live) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
+          if (live || this.pair) sample(video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime)
           else sample()
         },
         live ? 90 : 66,

@@ -117,9 +117,9 @@ class Track {
 type View = { d: Detection; track: Track; turns: number }
 // Adjacent faces share a physical edge, traversed in opposite directions.
 // This constrains roll even on a nearly solved cube with repetitive colors.
-function connect(a: View, b: View, snapshot: boolean) {
-  const x = outline(a.d.points, a.d.outer),
-    y = outline(b.d.points, b.d.outer)
+export function sharedEdge(a: Detection, b: Detection) {
+  const x = outline(a.points, a.outer),
+    y = outline(b.points, b.outer)
   let best = 0.18,
     first = -1,
     second = -1
@@ -134,7 +134,13 @@ function connect(a: View, b: View, snapshot: boolean) {
         second = j
       }
     }
-  if (first < 0) return false
+  if (first >= 0) return { first, second, best }
+}
+
+function connect(a: View, b: View, snapshot: boolean) {
+  const edge = sharedEdge(a.d, b.d)
+  if (!edge) return false
+  const { first, second, best } = edge
   const weight = snapshot || best < 0.065 ? 2 : 1
   a.track.link(b.track, (first + a.turns) % 4, weight)
   b.track.link(a.track, (second + b.turns) % 4, weight)
@@ -315,7 +321,57 @@ export class Tracker {
     this.update([])
   }
 
+  private pendingPair?: { key: string; at: number }
+
+  // A projected neighbor may only orient already saved sides. Require an
+  // unambiguous match to every tile, including a lone odd sticker on a
+  // nearly solid face. Do not blend these oblique colors into the samples.
+  confirmPair(views: Detection[], loose: string) {
+    const previous = this.pendingPair
+    this.pendingPair = undefined
+    this.joined = false
+    this.seen = []
+    if (views.length !== 2 || this.labeled.size !== 6) return false
+    const edge = sharedEdge(views[0], views[1])
+    if (!edge || edge.best >= 0.095) return false
+    const centers = [...this.labeled].map(([face, t]) => ({ face, rgb: t.samples[centerOf(t.samples.length)] }))
+    const label = (color: RGB) => {
+      const [best, second] = centers.map(({ face, rgb }) => ({ face, cost: difference(rgb, color) }))
+        .sort((a, b) => a.cost - b.cost)
+      if (best.cost < 14 && second.cost - best.cost > 5) return best.face
+    }
+    const identifyEdge = (d: Detection, index: number) => {
+      const colors = d.colors.map(label)
+      const face = colors[centerOf(colors.length)]
+      if (!face || colors.includes(undefined)) return
+      const track = this.labeled.get(face)!
+      const saved = track.samples.map(label)
+      // Symmetric sides can match in several rolls. Use the lowest
+      // equivalent edge, independent of camera roll and detection order.
+      for (let k = 0; k < 4; k++) {
+        const turns = (k + 4 - index) % 4
+        if (rotate(colors, turns).every((c, i) => c === saved[i]))
+          return { face, track, d, turns, edge: k }
+      }
+    }
+    const a = identifyEdge(views[0], edge.first), b = identifyEdge(views[1], edge.second)
+    if (!a || !b || !ring[a.face].includes(b.face) || !(loose.includes(a.face) || loose.includes(b.face))) return false
+    this.seen = [a, b]
+    this.joined = true
+    const key = [a.face + a.edge, b.face + b.edge].sort().join('')
+    const at = performance.now()
+    if (!previous || previous.key !== key || at - previous.at > 2000) {
+      this.pendingPair = { key, at }
+      return false
+    }
+    a.track.link(b.track, a.edge, this.enough)
+    b.track.link(a.track, b.edge, this.enough)
+    this.up = orientations(this.labeled, this.enough)
+    return true
+  }
+
   forget(face: string) {
+    this.pendingPair = undefined
     const old = this.labeled.get(face)
     // A lower-ranked view of the same side must not instantly refill it.
     if (old) this.tracks = this.tracks.filter((t) => !duplicate(old, t))
