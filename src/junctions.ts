@@ -1,11 +1,7 @@
 import { outerRow } from './big-moves'
-import type { Detection, Engine, RGB } from './engine'
+import type { Detection, RGB } from './engine'
 import { LeastSquares } from './least-squares'
-import type { Area } from './locate'
 import { defaultPalette, difference, hue } from './palette'
-import { distance, project, sides, visible } from './pose/geometry'
-import { Grid } from './pose/grid'
-import { sharedEdge } from './tracker'
 
 // The outer rows of a 7x7 are wider, but not equally on every cube.
 const rims = (n: number) => n === 7 ? [outerRow(n), 1.25, 1.7] : [outerRow(n)]
@@ -17,7 +13,16 @@ type Project = (u: number, v: number) => [number, number]
 
 // On a solid stickerless face the dark gap between four rounded pieces
 // often survives even when the lines separating two pieces disappear.
-function holes({ width: w, data }: ImageData, deadline: number) {
+// Several searches of one picture share them.
+const found = new WeakMap<ImageData, Peak[]>()
+function holes(image: ImageData, deadline: number) {
+  let peaks = found.get(image)
+  if (peaks) return peaks
+  peaks = dark(image, deadline)
+  if (deadline === Infinity) found.set(image, peaks)
+  return peaks
+}
+function dark({ width: w, data }: ImageData, deadline: number) {
   const light = new Uint8Array(w * w)
   for (let i = 0, j = 0; i < light.length; i++, j += 4) light[i] = Math.max(data[j], data[j + 1], data[j + 2])
   const peaks: Peak[] = []
@@ -262,6 +267,17 @@ export function junctionFace(image: ImageData, n: number, until: number) {
   }
 }
 
+// Where whole sides may lie, by their holes alone: covered corners, shade and
+// shine don't matter. To be checked with the colors of a known cube.
+export function* tiltedGrids(image: ImageData, n: number): Generator<Detection> {
+  for (const cells of grown(holes(image, Infinity), n, image.width)) {
+    const at = fit(cells, n, image.width, steepest), outer = n > 6 ? 1.5 : 1.2, half = (n - 2) / 2 + outer
+    if (!at) continue
+    const mid = Array.from({ length: n }, (_, i) => i === 0 ? -half + outer / 2 : i === n - 1 ? half - outer / 2 : i - (n - 1) / 2)
+    yield { points: mid.flatMap((v) => mid.map((u) => at(u, v))), colors: [], confidence: 0.5, outer }
+  }
+}
+
 // Asked for two sides at once, both are tilted. Not for Live or a flat side.
 export function tiltedFace(image: ImageData, n: number) {
   if ((n !== 5 && n !== 7) || image.width !== image.height) return
@@ -270,67 +286,6 @@ export function tiltedFace(image: ImageData, n: number) {
     for (const rim of at ? rims(n) : []) {
       const face = sample(image, n, at!, rim)
       if (face) return face
-    }
-  }
-}
-
-// Use a projection only to choose which holes belong to this side.
-// Refit the plane to those measured positions, independently of the
-// first side. A prediction without its own lattice is never a reading.
-function nearby(peaks: Peak[], at: Project, n: number) {
-  const m = n - 1, cells: Cells = new Map()
-  const used = new Set<Peak>()
-  let edges = 0
-  for (let j = 0; j < m; j++)
-    for (let i = 0; i < m; i++) {
-      const u = i + 1 - n / 2, v = j + 1 - n / 2
-      const p = at(u, v)
-      let best = 0.4 * Math.min(distance(p, at(u + 1, v)), distance(p, at(u, v + 1)))
-      let found
-      for (const peak of peaks) {
-        const d = Math.hypot(peak.x - p[0], peak.y - p[1])
-        if (d < best) {
-          best = d
-          found = peak
-        }
-      }
-      if (!found || used.has(found)) continue
-      used.add(found)
-      cells.set(j * m + i, found)
-      edges |= (i === 0 ? 1 : 0) | (i === m - 1 ? 2 : 0) | (j === 0 ? 4 : 0) | (j === m - 1 ? 8 : 0)
-    }
-  if (cells.size >= m * m * 0.65 && edges === 15) return cells
-}
-
-export function neighborFace(engine: Engine, image: ImageData, n: number, base: Detection, area?: Area) {
-  const w = image.width, outer = base.outer ?? outerRow(n), half = (n - 2) / 2 + outer
-  if (base.confidence < 0.7 || (n !== 5 && n !== 7)) return
-  const peaks = holes(image, Infinity)
-  if (peaks.length < (n - 1) ** 2 * 0.65) return
-  // The optical center belongs to the full image, even after Zoom
-  // enlarged an off-center square. Focal length scales with that zoom.
-  const span = w / (area?.side ?? 1)
-  const cx = w / 2 + (0.5 - (area?.x ?? 0.5)) * span
-  const cy = w / 2 + (0.5 - (area?.y ?? 0.5)) * span
-  // The camera doesn't tell its focal length. Try common ones first.
-  for (const scale of [1.1, 0.85, 1.4, 1.75, 0.7]) {
-    const camera = { cx, cy, focal: span * scale }
-    const pose = new Grid(engine).update({ image, n, outer, at: 0, camera }, [base])
-    if (!pose) continue
-    const anchor = sides.find(s => visible(pose, s) && distance(project(pose, s.out, camera), base.points[n * n >> 1]) < w * 0.04)
-    if (!anchor) continue
-    for (const side of sides) {
-      if (!visible(pose, side) || side.out.dot(anchor.out) !== 0) continue
-      for (const rim of rims(n)) {
-        const adjust = (rim - outer) / half
-        const at: Project = (u, v) => project(pose, side.at(u / half, v / half)
-          .addScaledVector(side.out, adjust).addScaledVector(anchor.out, -adjust), camera)
-        const cells = nearby(peaks, at, n)
-        const measured = cells && fit(cells, n, w, steepest)
-        const face = measured && sample(image, n, measured, rim)
-        const edge = face && sharedEdge(base, face)
-        if (face && edge && edge.best < 0.095) return { ...face, neighbor: true }
-      }
     }
   }
 }

@@ -2,7 +2,8 @@ import type { Cue } from './lines'
 import { bigPhoto, Camera, liveSize, photo, size } from './camera'
 import { displayCorrection, hex, painted, scanPreview } from './palette'
 import { faces, type Assembly, type Detection, type Engine, type RGB } from './engine'
-import { centerOf, halfTurn, outline, ring, type Seen, type Tracker } from './tracker'
+import { centerOf, halfTurn, outline, ring, rotate, type Seen, type Tracker } from './tracker'
+import type { PairFit } from './pose/pair-fit'
 import { $, back, btn, colorName, grid, icon, mirrorTool, t, tool } from './ui'
 
 const order = 'FRBLUD'
@@ -20,6 +21,8 @@ export type Prompt = {
   advice?: (mirrored: boolean) => Advice // what to do with the sides in view
   several?: boolean // more than one cube fits: there is nothing to check yet
   loose?: string // sides that may be turned another way
+  certain?: (face: string, tile: number) => boolean // or else not drawn on the small cube
+  cubes?: string[] // the ones that fit, to compare with the picture
 }
 
 type Advice = { text: string; edge?: [number, number][] } // `edge` leads to the side to show
@@ -29,7 +32,7 @@ const paint = (f: string, start = false) => (start ? colorName(f) : t(colorName(
 
 // The colors fit more than one cube. Show the best shared edge, but
 // recognize any useful pair the camera sees while the cube is turning.
-export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], retaking = false): Prompt {
+export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], retaking = false, cubes: string[] = []): Prompt {
   const { loose, seam: both } = draft
   const open = loose.length === 1 ? loose : ''
   const [a, b] = [...both].map((f) => paint(f))
@@ -42,13 +45,21 @@ export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], re
   )
   const samples = painted(draft.state, centers)
   return {
-    samples, centers, both, loose, hint, advice, retaking,
+    samples, centers, both, loose, hint, advice, retaking, cubes, certain,
     title: t('Show two sides at once', 'Zeig zwei Seiten zugleich'),
     target: both[0],
     cues: ['tilt'],
     asked: open || both,
     several: true,
     uncertain: '',
+  }
+
+  // The small cube must not show one of the cubes that fit as if it were known.
+  function certain(face: string, tile: number) {
+    const { state } = draft, count = state.length / 6, start = faces.indexOf(face) * count
+    if (cubes.length) return cubes.every((other) => other[start + tile] === state[start + tile])
+    const letters = [...state.slice(start, start + count)]
+    return !loose.includes(face) || [1, 2, 3].every((turns) => rotate(letters, turns)[tile] === letters[tile])
   }
 
   // Six sides are read, but some may be turned another way. Seeing one of
@@ -144,7 +155,7 @@ export class Scanner {
   constructor(
     engine: Engine,
     private speak: (cues: Cue[]) => void,
-    receive: (d: Detection[], snapshot: boolean) => void,
+    receive: (d: Detection[], snapshot: boolean, fit?: PairFit) => void,
     private big = 0,
   ) {
     const photos = t('Choose photos', 'Fotos auswählen')
@@ -166,12 +177,12 @@ export class Scanner {
       <small>${icon('LockKeyhole', 15)}${t('Photos stay on this device.', 'Fotos bleiben auf diesem Gerät.')}</small></div></div></section>`
     this.notice(t('Starting camera…', 'Kamera startet…'))
     this.camera = new Camera(
-      (detections, snapshot) => {
+      (detections, snapshot, _at, _detail, _box, fit) => {
         if (this.closed || this.readingPhotos) return
         // Reading the picture first lets the advice be about this one.
-        if (detections.length) receive(detections, snapshot)
+        if (detections.length || fit) receive(detections, snapshot, fit)
         if (this.closed) return
-        this.overlay(detections)
+        this.overlay(detections, fit)
         if (!detections.length && snapshot)
           this.notice(
             big ? this.advice() : t('Move closer and show a whole side.', 'Komm näher und zeig eine ganze Seite.'),
@@ -218,14 +229,15 @@ export class Scanner {
       this.readingPhotos = this.photos = true
       let misses = 0
       for (const file of files) {
-        let detections: Detection[] = []
+        let detections: Detection[] = [], fit: PairFit | undefined
         try {
-          detections = big ? await bigPhoto(file, engine, big, this.camera.pair) : engine.detectAll(await photo(file))
+          if (big) ({ full: detections, fit } = await bigPhoto(file, engine, big, this.camera.pair, this.camera.rivals))
+          else detections = engine.detectAll(await photo(file))
         } catch {
           /* skip unreadable images */
         }
         if (this.closed) return
-        if (detections.length) receive(detections, true)
+        if (detections.length) receive(detections, true, fit)
         else misses++
         if (this.closed) return
       }
@@ -247,7 +259,7 @@ export class Scanner {
     this.holdUntil = performance.now() + duration
   }
   private pairHint() {
-    return t('Move closer and show both sides equally.', 'Komm näher und zeig beide Seiten gleich gut.')
+    return t('Show me both sides, a little closer.', 'Zeig mir beide Seiten, etwas näher.')
   }
   // Why is there no side of a big cube?
   private advice() {
@@ -258,12 +270,13 @@ export class Scanner {
       ? t('Move closer.', 'Komm näher.')
       : t('Show one whole side. Keep fingers off the colors.', 'Zeig eine ganze Seite. Lass die Farben frei.')
   }
-  private overlay(detections: Detection[]) {
+  private overlay(detections: Detection[], fit?: PairFit) {
     const now = performance.now()
     if (detections.length) this.lastSeen = now
-    if (detections.length > 1) this.lastPair = now
-    const advice = detections.length ? this.advise?.(!!$('.feed').classList.contains('mirrored')) : undefined
-    if (detections.length || now - this.lastSeen > 150)
+    if (detections.length > 1 || fit) this.lastPair = now
+    const advice = detections.length && !fit ? this.advise?.(!!$('.feed').classList.contains('mirrored')) : undefined
+    if (fit) this.drawFit(fit)
+    else if (detections.length || now - this.lastSeen > 150)
       $('.samples').innerHTML = detections
         .map((d) => {
           const correct = displayCorrection(d.colors)
@@ -280,7 +293,14 @@ export class Scanner {
         .join('') + (advice?.edge ? `<polyline points="${advice.edge.map((p) => p.join(',')).join(' ')}"/>` : '')
     if (now < this.holdUntil) return
     // Long enough to read, even if a side is lost for a moment.
-    if (this.both && now - this.lastPair > 5000) return this.notice(this.pairHint(), 700)
+    if (this.both) {
+      if (fit) return this.say(this.fitHint(fit))
+      if (!detections.length && now - this.lastSeen > 1500) return this.say(this.pairHint())
+      // One side is there, but the other one hides from us.
+      if (now - this.lastPair > 5000)
+        return this.say(t('I see only one side. Tilt the cube a little, away from the light.', 'Ich sehe nur eine Seite. Kipp den Würfel etwas, weg vom Licht.'))
+      return advice && this.say(advice.text)
+    }
     if (advice) return advice.text === $('.status').textContent ? undefined : this.notice(advice.text, 700)
     this.notice(
       now - this.lastSeen > 3500
@@ -294,15 +314,30 @@ export class Scanner {
             : t('Turn slowly…', 'Langsam drehen…'),
     )
   }
+  private say(text: string) {
+    if (text !== $('.status').textContent) this.notice(text, 700)
+  }
+  private fitHint({ faces: seen, out }: PairFit) {
+    const [a, b] = seen
+    return out.length
+      ? t(`${paint(a, true)} and ${paint(b)}! Hold it there…`, `${paint(a)} und ${paint(b)}! Halt ihn so…`)
+      : t(`I see ${paint(a)} and ${paint(b)}. Now show me another side with one of them.`, `Ich sehe ${paint(a)} und ${paint(b)}. Zeig mir jetzt eine andere Seite mit einer davon.`)
+  }
+  // The whole cube as we think it lies there, and each tile that agrees.
+  private drawFit({ outline, tiles }: PairFit) {
+    $('.samples').innerHTML = outline.map((side) => `<polygon points="${side.map((p) => p.map((v) => v.toFixed(1)).join()).join(' ')}"/>`).join('') +
+      tiles.map(({ x, y, rgb }) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${this.big > 5 ? 2.6 : 3.4}" fill="${hex(rgb)}"/>`).join('')
+  }
   // Turn the small cube the short way.
   private spin(tilt: number, angle: number) {
     this.angle = angle + 360 * Math.round((this.angle - angle) / 360)
     $('.mini').style.transform = `rotateX(${tilt}deg) rotateY(${-this.angle}deg)`
   }
-  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', asked = '', advice, several, loose = '' }: Prompt) {
+  update({ samples, title, hint, cues, target, centers, uncertain = '', retaking, both = '', asked = '', advice, several, loose = '', certain, cubes = [] }: Prompt) {
     this.advise = advice
     const pair = !!this.big && !!(both || (several && loose))
     this.both = !!this.big && !!both
+    this.camera.rivals = this.both && cubes.length > 1 && centers.length === 6 ? { cubes, palette: centers } : undefined
     if (this.camera.pair !== pair) {
       this.camera.pair = pair
       if (this.camera.zoom) this.camera.zoom.look = {}
@@ -333,7 +368,7 @@ export class Scanner {
       const unread = '?'.repeat(centerOf(count))
       const s = samples[f]?.map(preview) ?? (centers.length === 6 ? `${unread}${f}${unread}` : '?'.repeat(count))
       const panel = $(`[data-panel=${f}]`)
-      panel.innerHTML = grid(s)
+      panel.innerHTML = grid(certain ? [...s].map((c, i) => (certain(f, i) ? c : undefined) as RGB | undefined) : s)
       panel.classList.toggle('empty', !samples[f])
       panel.classList.toggle('loose', !!samples[f] && loose.includes(f))
       return `<button class="thumbnail ${samples[f] ? 'saved' : 'empty'} ${uncertain.includes(f) ? 'unsure' : ''} ${asked.includes(f) ? 'asked' : ''}" data-side="${f}" ${samples[f] && !retaking ? `data-action="forget-${f}" aria-label="${t('Scan again', 'Neu scannen')}: ${colorName(f)}"` : 'disabled'}>${grid(s)}${samples[f] && !(both && loose.includes(f)) ? icon(uncertain.includes(f) ? 'RotateCcw' : 'Check', 16) : ''}</button>`

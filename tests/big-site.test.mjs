@@ -300,7 +300,7 @@ test('two sides that cannot be read never keep the scan waiting', async () => {
   assert.equal(await page.locator('.big-state').innerText(), state)
 
   await sixSides()
-  await page.waitForFunction(() => /show both sides equally/.test(document.querySelector('.status').textContent))
+  await page.waitForFunction(() => /I see only one side/.test(document.querySelector('.status').textContent))
   await button('review-rotation').waitFor({ timeout: 15000 })
   await page.keyboard.press('ArrowLeft')
   await button('scan').waitFor()
