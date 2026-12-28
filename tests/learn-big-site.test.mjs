@@ -6,8 +6,10 @@ import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { across } from './live-pictures.mjs'
 
+globalThis.localStorage = { language: 'en' }
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
 const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
+const { tipWords } = (await runnerImport('./src/learn/side-words.ts', { configFile: false })).module
 let server, browser, page
 const errors = []
 const press = key => page.keyboard.press(key)
@@ -220,15 +222,21 @@ for (const n of [5, 7]) {
       await press('Space')
       await step(String(i))
     }
-    // It asks for the side it has seen last, of those that can tell.
+    // It asks for the easiest side for this camera to see, as a movement.
     const center = (state, face) => state[faces.indexOf(face) * n * n + (n * n >> 1)]
-    const sides = new Map([...['F', 'B', 'U'].map((f, i) => [center(states[0], f), i / 2]), [center(states[at], moves[at][0]), 2]])
-    const named = new RegExp({ U: 'white', R: 'red', F: 'green', D: 'yellow', L: 'orange', B: 'blue' }[
-      new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides).prompt().show] + ' center')
-    await show(states[at + 1], moves[at].match(/[URFDLB]/)[0])
+    const face = moves[at].match(/[URFDLB]/)[0]
+    const sides = new Map([...['F', 'B', 'U'].map((f, i) => [center(states[0], f), i / 2]), [center(states[at], face), 2]])
+    const outer = n === 7 ? 1.5 : 1
+    const picture = see(camera({ [face]: 1 }, 0), states[at + 1], face, paints, { outer })
+    const coach = new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides)
+    let decision
+    for (let time = 0; time <= 3500; time += 100) decision = coach.read({ at: time, full: [picture], opposite: true })
+    assert.equal(decision.status, 'show')
+    assert.ok(decision.tip, 'asks with a movement')
+    await show(states[at + 1], face)
     await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
-    assert.match(await page.locator('.live-status').innerText(), named)
-    assert.match(await page.locator('.live-status').innerText(), /^Show the side with the (?!white)\w+ center\.$/)
+    assert.equal(await page.locator('.live-status').innerText(), tipWords(decision.tip))
+    assert.match(await page.locator('.live-status').innerText(), /^Turned it\? .+ so I can see (?!the top\.)the (back|front|bottom|(left|right) side)\.$/)
     await page.waitForTimeout(650)
     assert.ok(page.url().endsWith('/' + at), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))

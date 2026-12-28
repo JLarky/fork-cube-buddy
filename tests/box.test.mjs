@@ -135,7 +135,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     }, Buffer.from(image.data).toString('base64'))
     return top.points[12]
   }
-  const turn = k => page.waitForFunction(text => document.querySelector('.progress + small')?.textContent.includes(text), `Turn ${k} of 4`)
+  const turn = k => page.waitForFunction(text => document.querySelector('.lesson-steps')?.textContent.includes(text), `Shuffle · turn ${k} of 4`)
   const count = selector => page.locator(selector).count()
   const layout = () => page.evaluate(() => ['.stage', '.primary', '.live-panel', '.live-tools', 'h2'].flatMap(s => {
     const { x, y, width, height } = document.querySelector(s).getBoundingClientRect()
