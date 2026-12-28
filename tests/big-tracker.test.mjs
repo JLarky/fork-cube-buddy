@@ -151,7 +151,7 @@ test('lamp light gives the same colors as daylight', () => {
   assert.deepEqual(daylight(warm), warm)
 })
 
-const { scanBig } = await load('./src/locate.ts')
+const { scanBig, LiveScan } = await load('./src/locate.ts')
 
 // Isolate the fallback with dim intersections but no lines at all. The
 // optional continuation puts the supposed right edge inside a second face.
@@ -258,3 +258,21 @@ for (const n of [3, 5, 7]) {
     }
   })
 }
+
+test('Live tries junctions after two misses, keeps confirming and respects the frame budget', t => {
+  t.mock.method(performance, 'now', () => 500)
+  const live = new LiveScan()
+  const image = junctionImage(5)
+  const engine = { detectBig: () => [], tileSize: () => 0 }
+  const read = (start = 500) => live.read(engine, image, 5, {}, start).full
+  assert.deepEqual(read(), [])
+  assert.deepEqual(read(), [])
+  assert.deepEqual(read(400), [], 'a slow primary scan has used the available time')
+  assert.ok(read()[0].junction)
+  assert.ok(read()[0].junction)
+  const primary = { ...read()[0], junction: false }
+  engine.detectBig = () => [primary]
+  assert.deepEqual(read(), [primary])
+  engine.detectBig = () => []
+  assert.deepEqual(read(), [])
+})

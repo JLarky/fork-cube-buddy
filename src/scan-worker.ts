@@ -1,7 +1,8 @@
 import { createEngine } from './engine'
-import { scanBig, type Look } from './locate'
+import { LiveScan, scanBig, type Look } from './locate'
 
 const ready = createEngine()
+const liveScan = new LiveScan()
 
 let surface: OffscreenCanvasRenderingContext2D | undefined
 function crop(source: VideoFrame, { area = { x: .5, y: .5, side: 1 } }: Look = {}) {
@@ -33,7 +34,9 @@ self.onmessage = async ({ data: { frame, source, live, detail, corners, big, loo
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
     const start = performance.now()
-    const seen = scanBig(engine, frame, big, look ?? {}, !live)
+    const seen = live
+      ? liveScan.read(engine, frame, big, look ?? {}, start - elapsed)
+      : scanBig(engine, frame, big, look ?? {})
     return self.postMessage({ full: seen.full, seen, crop: elapsed, scan: performance.now() - start })
   }
   const full = engine.detectAll(frame, live)

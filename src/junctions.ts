@@ -9,12 +9,13 @@ type Project = (u: number, v: number) => [number, number]
 
 // On a solid stickerless face the dark gap between four rounded pieces
 // often survives even when the lines separating two pieces disappear.
-function holes({ width: w, data }: ImageData) {
+function holes({ width: w, data }: ImageData, deadline: number) {
   const light = new Uint8Array(w * w)
   for (let i = 0, j = 0; i < light.length; i++, j += 4) light[i] = Math.max(data[j], data[j + 1], data[j + 2])
   const peaks: Peak[] = []
   const ring = [-4, 4, -4 * w, 4 * w, 3 * w + 3, 3 * w - 3, -3 * w + 3, -3 * w - 3]
-  for (let y = 5; y < w - 5; y++)
+  for (let y = 5; y < w - 5; y++) {
+    if (deadline !== Infinity && y % 32 === 0 && (peaks.length > 4096 || performance.now() >= deadline)) return []
     for (let x = 5, i = y * w + 5; x < w - 5; x++, i++) {
       const v = light[i]
       if (v >= light[i - 1] || v > light[i + 1] || v >= light[i - w] || v > light[i + w]) continue
@@ -27,6 +28,7 @@ function holes({ width: w, data }: ImageData) {
       }
       if (count >= 6 && total >= 144) peaks.push({ x, y, score: total / 8 })
     }
+  }
   peaks.sort((a, b) => b.score - a.score)
   const keep: Peak[] = []
   for (const p of peaks) {
@@ -38,11 +40,12 @@ function holes({ width: w, data }: ImageData) {
 
 // Pick two nearby lattice axes. Map other peaks to integer intersections,
 // then score the densest (n-1) square, allowing a few hidden holes.
-function grids(peaks: Peak[], n: number, w: number) {
+function grids(peaks: Peak[], n: number, w: number, deadline: number) {
   const m = n - 1,
     need = Math.ceil(m * m * 0.7),
     best: { cells: Cells; score: number; key: string }[] = []
   for (const o of peaks) {
+    if (deadline !== Infinity && performance.now() >= deadline) return []
     const near = []
     for (const p of peaks) {
       const x = p.x - o.x,
@@ -190,10 +193,14 @@ function sample(image: ImageData, n: number, at: Project): Detection | undefined
 }
 
 // Only try the strongest single-face fits. Never extend across a hinge.
-export function junctionFace(image: ImageData, n: number) {
+export function junctionFace(image: ImageData, n: number, until: number) {
   if ((n !== 5 && n !== 7) || image.width !== image.height) return
-  const peaks = holes(image)
-  for (const { cells } of grids(peaks, n, image.width)) {
+  // Use at most 12 ms of the time left before Live's next 80 ms
+  // camera tick. Setup has no turn in progress and can finish the search.
+  const deadline = until === Infinity ? Infinity : Math.min(until, performance.now() + 12)
+  const peaks = holes(image, deadline)
+  for (const { cells } of grids(peaks, n, image.width, deadline)) {
+    if (deadline !== Infinity && performance.now() >= deadline) return
     const at = fit(cells, n, image.width)
     if (!at) continue
     const face = sample(image, n, at)

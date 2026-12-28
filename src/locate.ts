@@ -165,10 +165,10 @@ export class Zoom {
   }
 }
 
-export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp }: Look, fallback = true): Seen {
+export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp }: Look, junctionUntil = Infinity): Seen {
   const full = engine.detectBig(sharp ? sharpen(image, 2) : image, n)
-  if (fallback && !full.length) {
-    const face = junctionFace(image, n)
+  if (!full.length && performance.now() < junctionUntil) {
+    const face = junctionFace(image, n, junctionUntil)
     if (face) full.push(face)
   }
   if (area) {
@@ -180,4 +180,16 @@ export function scanBig(engine: Engine, image: ImageData, n: number, { area, sha
   // Only a closer look shows small tiles.
   const tile = full.length || found ? 0 : engine.tileSize(image)
   return { full, area: found, tile }
+}
+
+// One per camera worker. Let the usual zoom retry first.
+// Stay on the fallback while it is working so Live can confirm a reading
+// on consecutive frames. A normal detection resets the streak.
+export class LiveScan {
+  private misses = 0
+  read(engine: Engine, image: ImageData, n: number, look: Look, start: number) {
+    const seen = scanBig(engine, image, n, look, this.misses >= 2 ? start + 80 : 0)
+    this.misses = seen.full.length && !seen.full[0].junction ? 0 : this.misses + 1
+    return seen
+  }
 }
