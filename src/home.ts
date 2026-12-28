@@ -3,7 +3,7 @@ import { traceBig } from './big-moves'
 import { type Engine, faces, solved, solved2 } from './engine'
 import { cases, frames, yellowUp } from './pll'
 import { patterns, patterns2, preview } from './patterns'
-import { bigSize, size, sizes, small, type Big } from './size'
+import { bigSize, size, sizes, small, solvedCube, type Big } from './size'
 import { longDemo } from './practice'
 import { back, btn, next, t } from './ui'
 
@@ -42,9 +42,16 @@ function bigHome(n: Big, resume: Resume) {
     <h1>${t('What shall we do ', 'Was machen wir ')}<em>${t('today?', 'heute?')}</em></h1>
     <p class="fine">${n === 5 ? t('Over 10<sup>74</sup> combinations · one buddy', 'Über 10<sup>74</sup> Kombinationen · ein Buddy') : t('Over 10<sup>160</sup> combinations · one buddy', 'Über 10<sup>160</sup> Kombinationen · ein Buddy')}</p>
     ${sizeSwitch()}
-    <div class="destinations two">
+    <div class="destinations three">
       ${destination(1, 'solver', t('Solve my cube', 'Würfel lösen'), t('Find a short solution', 'Schnell zum Ziel'), bigMix(n))}
-      ${destination(2, 'learn', 'Learn v2', t('New lessons, in progress', 'Neue Lektionen, im Aufbau'), [...faces].map((f) => '?'.repeat((n * n) >> 1) + f + '?'.repeat((n * n) >> 1)).join(''))}
+      ${destination(
+        2,
+        'shuffle-solved',
+        t('Shuffle my solved cube', 'Gelösten Würfel mischen'),
+        t('Follow the turns, no scan needed', 'Dreh einfach mit, ohne Scan'),
+        solvedCube(),
+      )}
+      ${destination(3, 'learn', 'Learn v2', t('New lessons, in progress', 'Neue Lektionen, im Aufbau'), [...faces].map((f) => '?'.repeat((n * n) >> 1) + f + '?'.repeat((n * n) >> 1)).join(''))}
     </div>
     ${resumeButton(resume)}
     ${footer}

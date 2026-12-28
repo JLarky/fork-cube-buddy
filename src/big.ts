@@ -4,7 +4,7 @@ import { countBig, searchBig, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
-import { COLORS, colorCue, daylight, measuredPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, daylight, measuredPalette, rememberPalette, missingColor, usePalette } from './palette'
 import { useChoice, type Choice } from './live-choice'
 import { FilmScreen, recordButton, type Origin } from './record-big'
 import { planAhead } from './learn/centers'
@@ -281,6 +281,7 @@ export class BigSetup {
     for (const [i, f] of [...faces].entries()) this.samples[f] = rotate(this.samples[f], result.rotations[i])
     this.state = result.state
     this.centers = measuredPalette(this.state, this.samples)
+    if (result.alternatives === 1 && !result.uncertain) rememberPalette(this.n, this.centers)
     this.flagged = result.alternatives ? result.uncertain : [...faces].join('')
     this.draft = undefined
     this.solution = undefined

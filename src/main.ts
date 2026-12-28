@@ -10,7 +10,7 @@ import { coachCue, cueText, trickName } from './coach'
 import { narrate } from './speech'
 import { drills, shortDemo, longDemo, practicePicker, type Drill } from './practice'
 import { lines, milestones, stages, type Cue, type Move, type LayerMove } from './lines'
-import { usePalette, colorCue } from './palette'
+import { usePalette, colorCue, lastPalette } from './palette'
 import { createEngine, side, solved, solved2 } from './engine'
 import { bigSize, setSize, size, small, solvedCube, type Big, type Size } from './size'
 import {
@@ -790,6 +790,9 @@ function openSetup(mode: string) {
   )
   render()
 }
+// Opening a shuffle from home is a preview until the first step. Leave the
+// previous solve and its Live setting intact if they back out on the hold.
+const previewShuffle = (progress: Progress) => view === 'hold' && !progress.index && progress.route?.fromHome
 function go(to: typeof view) {
   closeSection()
   searching?.cancel()
@@ -840,7 +843,7 @@ function go(to: typeof view) {
         return beginLesson(first)
     } else delete session.progress.choosing
     if (view === 'done') stopLive()
-    if (!session.progress.practice) {
+    if (!session.progress.practice && !previewShuffle(session.progress)) {
       if (view === 'done') localStorage.removeItem('progress')
       else localStorage.progress = JSON.stringify(session.progress)
     }
@@ -889,7 +892,7 @@ function render() {
     (active && active.progress.practice !== 'demo' &&
       (view === 'turn' || (liveThroughout() && (view === 'hold' || view === 'milestone'))))
   if (active && liveThroughout()) {
-    keepLive('solve', active.progress.start)
+    if (!previewShuffle(active.progress)) keepLive('solve', active.progress.start)
     if (canLive && liveOn() && !document.hidden) live ??= startLive()
   }
   if (!active || !canLive) stopLive()
@@ -1366,7 +1369,7 @@ function render() {
             : route?.learn !== undefined
               ? 'leave-shuffle'
             : shuffling && view === 'hold' && !index
-              ? 'review-start'
+              ? route?.fromHome ? 'home' : 'review-start'
             : route && !demo
               ? 'solver'
               : 'lessons'
@@ -1552,6 +1555,10 @@ document.addEventListener('click', (e) => {
   if (setup) return setup.action(action)
   if (action === 'patterns') return showPatterns()
   if (action === 'resume') return resume()
+  if (action === 'shuffle-solved' && bigSize()) {
+    useChoice({ on: true })
+    return startShuffle({ start: solvedCube(), practice: false, index: 0, palette: lastPalette(size()) }, { fromHome: true })
+  }
   const chosen = /^size-(\d)$/.exec(action)
   if (chosen) {
     setSize(Number(chosen[1]) as Size)
