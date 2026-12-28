@@ -15,6 +15,8 @@ import { canRecord, download, Recording } from './record'
 import { inverseOf, turnBig } from '../big-moves'
 import { sliceFix } from './big-slips'
 import { slipWords } from './slip-words'
+import { SideHint } from './side-hint'
+import { tipWords } from './side-words'
 
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
@@ -40,6 +42,7 @@ export class BigLive {
   private check: CameraCheck
   private sleep = keepAwake()
   private hands?: Hands
+  private hint = new SideHint()
   private watching = performance.now()
   private readable = -Infinity
   private help?: string
@@ -125,7 +128,9 @@ export class BigLive {
     this.message(this.coach.current)
   }
 
-  private message({ status, show, beside, slip, unknown, different, top }: Partial<Read> = {}) {
+  private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
+    const asking = this.failed ? undefined : tip, screen = this.here?.screen
+    this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
@@ -134,6 +139,7 @@ export class BigLive {
       status === 'lost' && show ? this.askWords(show, beside, different) :
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
+      tip ? tipWords(tip) :
       this.help && !slip && status !== 'back' && status !== 'done' ? this.help :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
@@ -193,7 +199,11 @@ export class BigLive {
     const mirror = this.button('mirror')
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
     if (canRecord()) this.recordLabel()
-    if (screen && screen === this.shown) return this.message(this.coach?.current)
+    this.hint.redrawn()
+    if (screen && screen === this.shown) {
+      this.message(this.coach?.current)
+      return this.hint.redrawn() // the page draws its cube after this
+    }
     this.watching = performance.now()
     this.help = undefined
     this.shown = screen
@@ -256,11 +266,13 @@ export class BigLive {
       this.message({ status: 'checking' })
       this.resume(decision.own.state)
     } else if (decision.advance) {
+      this.hint.seen()
       this.check.pass()
       if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
     } else {
+      if (coach.answered === frame.at) this.hint.seen()
       this.message(decision)
       this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
       if (this.fix?.kind !== kind) this.changed()
@@ -311,6 +323,7 @@ export class BigLive {
     this.sleep()
     this.check.dispose()
     this.hands?.dispose()
+    this.hint.clear()
     this.coach = undefined
     this.camera.dispose()
   }
