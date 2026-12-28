@@ -117,7 +117,6 @@ for (const [name, n, viewport, make, locale] of [
       await page.locator('[data-action=resume]').click()
       if (!await page.locator('.live-panel').count()) await page.locator('[data-action=live]').click()
       await page.locator('.live-panel').waitFor()
-      if (/ready/i.test(await page.locator('.primary').innerText())) await page.keyboard.press('Space') // from the hold to the first turn
     }
     await page.waitForSelector('.live-panel video')
     for (let i = 0; at && i < 200 && new URL(page.url()).hash.split('/').at(-1) !== at; i++) {

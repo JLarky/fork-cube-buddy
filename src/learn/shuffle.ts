@@ -15,8 +15,8 @@ import { local } from './method'
 type Session = ReturnType<typeof plan>
 type Show = (state: string, options: CubeOptions) => void
 
-// A shuffle that Learn v2 started looks and works like its lesson. The
-// session, its keys and pages are those of every shuffle.
+// Every shuffle of a big cube, and those that Learn v2 started, look and work
+// like its lesson. The session and its keys are those of every shuffle.
 export function mountShuffle(session: Session, turning: boolean, live: TurnsLive | undefined, show: Show) {
   const { progress: { index, route }, timeline, turns } = session
   const { move, undo, text, state: now = timeline[index] } = correction(session) ?? { move: turns[index].move as string }
@@ -30,7 +30,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
     : target ? gripInstruction(target) + ' ' + turnLetters(shown)
     : big ? instruction(shown) + ' ' + turnLetters(shown) : t(say(shown), instruction(shown)) + letter(shown)
   // One look at the hold, together with the first turn: seeing that is enough.
-  const words = text ?? (!turning || (route!.ask && !index)
+  const words = text ?? (!turning || (route!.ask === index)
     ? t(`Look at the centers. Keep ${top} on top and ${front} in front.`, `Schau auf die Mitten: ${top} oben und ${front} vorne.`) : '')
   document.querySelector('main')!.innerHTML = `<section class="work learn shuffle${big ? ' white-line' : ''}">
     ${back(turning ? 'prev' : 'leave-shuffle')}
@@ -38,7 +38,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
       <button class="btn link" data-action="learn-rescan" aria-pressed="${!!live?.rescan}">${icon('ScanLine')} ${t('Re-scan', 'Neu scannen')}</button>
       <button class="btn link" data-action="live" aria-pressed="${!!live}">${icon('Camera')} Live</button></div>
     <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${Math.min(index + 1, turns.length)} ${t('of', 'von')} ${turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
-    <h2>${title}</h2>${words ? `<p>${words}</p>` : ''}
+    <h2>${title}</h2>${big ? `<p class="words"><span>${words}</span></p>` : words ? `<p>${words}</p>` : ''}
     ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
       <div class="small-views${turning && !target ? ' with-after' : ''}">${turning && !target ? restViews() : ''}
         <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure></div></div>` : cubes(true)}

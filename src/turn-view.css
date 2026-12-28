@@ -114,6 +114,8 @@ main:has(.turn-views) { justify-content:start }
   .live-panel.big .live-tools.live-tools [data-action=learn-log] { margin:0; font-size:11px; line-height:1.1; white-space:normal; padding:0; width:min-content; min-height:44px }
 
   .work.learn.white-line.white-line h2 { font-size:21px; min-height:2lh; display:grid; align-content:center }
+  /* Two lines of a shuffle's title and the letters below them. */
+  .work.learn.shuffle.white-line.white-line h2 { min-height:62px }
   .work.learn.white-line .words.words { min-height:3lh; font-size:16px; line-height:1.25; display:grid; align-content:center; margin:0 }
   .white-line > small { min-height:23px; font-size:14px }
   .work.learn.white-line.white-line { gap:8px }
