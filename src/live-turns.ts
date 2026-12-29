@@ -244,10 +244,8 @@ export class TurnsLive {
     if (wrong && !regrasp && progress.route?.shuffle && progress.corrections && ++this.slips.count >= 2) {
       progress.regrasp = { index: this.index, hold: recovery(this.session)?.hold ?? plannedHold(this.session), beforeUndo: true }
     }
-    if (undoing && !progress.corrections) {
-      this.slips.count = 0
-      if (progress.route?.shuffle && this.n !== 3) this.checkHoldAt = this.index + count
-    }
+    if (undoing && !progress.corrections && progress.route?.shuffle && this.n !== 3)
+      this.checkHoldAt = this.index + count
     if (count) this.act.advance(count)
     else this.act.changed()
   }
