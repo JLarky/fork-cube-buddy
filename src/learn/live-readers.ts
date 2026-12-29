@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { inverseOf, turnBig } from '../big-moves'
 import { BigScan } from '../big-scan'
 import type { Camera, ScanTiming } from '../camera'
-import { faces, type Detection, type Engine, type RGB } from '../engine'
+import { faces, solved, type Detection, type Engine, type RGB } from '../engine'
 import { rememberPalette } from '../palette'
 import { facing } from '../pose/box'
 import type { BoxView } from '../pose/box-reader'
@@ -18,10 +18,11 @@ import { BoxTiles } from './box-turns'
 import { FollowCamera, type Decision, type Frame, type Screen } from './follow-camera'
 import { regrip } from './grips'
 import { holdTitle, nameFront, readHold, type HoldTrouble } from './hold-setup'
+import { inHold } from './in-hold'
 import type { Live } from './live'
 import { liveBudget } from './live-budget'
 import { cubeFound, enterColors, notExpected, scanHelp, type Facts } from './live-words'
-import { byCenter } from './method'
+import { byCenter, local } from './method'
 import { Stranger } from './stranger'
 
 // `made` is all the learner turned, `move` what to turn now, from `state`.
@@ -103,6 +104,12 @@ function boxOf(row: Reading | undefined, goal: string, video: HTMLVideoElement, 
     }),
     ms: row.ms,
   }
+}
+
+// How the cube would be held if all of it had turned with this layer.
+export function turnedAlong(hold: string, move: string) {
+  const turn = local(hold, move), whole = { U: 'y', D: "y'", R: 'x', L: "x'", F: 'z', B: "z'" }[turn[0]]!
+  return holdOf(turnBig(inHold(solved, hold), ...Array(turn.endsWith('2') ? 2 : turn.endsWith("'") ? 3 : 1).fill(whole)))
 }
 
 // 3x3: whole sides, and the tracker of the cube in their hands.
@@ -190,7 +197,9 @@ export class SmallReader implements Reader {
           const next = expected[i]
           return move !== next && !(i === moves.length - 1 && next?.endsWith('2') && move.replace(/'$/, '') === next.slice(0, -1))
         })
-        const other = !screen.wideGrip && !screen.wideTurn && wrong && hands.otherHold
+        const seen = !screen.wideGrip && !screen.wideTurn && wrong && hands.otherHold
+        // The tracker may have gone along with the layer they turned.
+        const other = seen && !moves!.some(move => turnedAlong(goal, move) === seen) && seen
         this.mode.advance(other ? { ...decision, wrong: true, regrasp: other } : decision, requested)
       } : undefined,
     }

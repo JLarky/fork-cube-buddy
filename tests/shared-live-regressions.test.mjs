@@ -60,7 +60,7 @@ async function open(t, kind, options = {}) {
     const moves = options.moves ?? "R U F2 B'",
       start = options.start ?? scramble, index = options.index ?? 1
     const target = engine.apply(start, moves)
-    localStorage.progress = JSON.stringify({ start, index, practice: false, route: { moves, target, shuffle: true, learn: '' } })
+    localStorage.progress = JSON.stringify({ start, index, practice: false, route: { moves, target, shuffle: true, learn: '', hold: options.hold } })
     localStorage['live:solve'] = start
     return '#solve'
   }, { kind, options, solved, scramble })
@@ -175,4 +175,14 @@ test('a quarter of a 3x3 double turn in a tipped hold continues the double turn'
   await decide(page, { status: 'got', moves: ["R'"] })
   assert.match(await page.locator('.shuffle h2 + p').innerText(), /One more quarter turn in the same direction/)
   assert.equal((await page.evaluate(() => JSON.parse(localStorage.progress))).index, 0)
+})
+
+test('the tracker following the turned layer is not another hold', limit, async t => {
+  for (const [seen, words] of [['UR', /That was a different turn/], ['UL', /Undo this turn/]]) {
+    const page = await open(t, 'shuffle', { index: 0, moves: 'R F', hold: 'UB' })
+    await page.evaluate(seen => { Object.defineProperty(window.coach.hands, 'otherHold', { value: seen }) }, seen)
+    await decide(page, { status: 'got', moves: ["U'"] })
+    assert.match(await page.locator('.shuffle h2 + p').innerText(), words, seen)
+    await page.close()
+  }
 })
