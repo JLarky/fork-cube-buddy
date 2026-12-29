@@ -144,14 +144,12 @@ export function turnStep(session: Session, turning = true) {
   return { task, hold, realign, target, move: task?.move ?? turn?.move, state: task?.state ?? timeline[index] }
 }
 
-type TurnStep = ReturnType<typeof turnStep>
-
 // Live for the turns of a shuffle or a big cube's solution: what counts as
 // done, what to do about other turns, and what to look for next.
 export class TurnsLive {
   readonly observed = undefined
   readonly phase = undefined
-  private live: Live
+  readonly live: Live
   private n: 3 | 5 | 7
   private frame?: { address: string; screen?: BigScreen; hold: string }
   private turning = false
@@ -193,10 +191,6 @@ export class TurnsLive {
     else this.act.redraw()
   }
 
-  get rescan() { return this.live.rescan }
-  get scanning() { return this.live.scanning }
-  get canSetUp() { return this.live.canSetUp }
-  get recordingActive() { return this.live.recordingActive }
   private get grip() {
     return currentHold(this.session)
   }
@@ -351,13 +345,4 @@ export class TurnsLive {
     return localScreen
   }
 
-  action(name: string) {
-    return this.live.action(name)
-  }
-  flip() {
-    this.live.flip()
-  }
-  stop() {
-    this.live.dispose()
-  }
 }

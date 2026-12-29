@@ -7,7 +7,7 @@ import { keepLive, liveOn, loadLive, setLive } from '../live-choice'
 import { usePalette } from '../palette'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
-import { back, btn, icon, next, t } from '../ui'
+import { btn, icon, next, t } from '../ui'
 import { byCenter, local } from './method'
 import { Live } from './live'
 import { mountStep, type CameraStep } from './step-page'
@@ -18,6 +18,7 @@ import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, s
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
 import { addTurns, firstHold, history, turnHold, turnsAhead } from './track'
 import { applyTurnsLeft } from './turns-left'
+import { rescanNavigation } from './rescan'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -410,10 +411,7 @@ export class Learn {
 
   action(action: string) {
     const forward = ['edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)
-    if (this.rescanning && (forward || action.endsWith('-back'))) {
-      if (!forward) this.live?.action('learn-cancel-scan')
-      return
-    }
+    if (rescanNavigation(this.live, action)) return
     if (forward && this.blockAdvance()) return
     if (forward && this.live?.settingUp) {
       this.holdReadyFor = this.cube!.start

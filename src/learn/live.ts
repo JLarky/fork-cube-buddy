@@ -106,7 +106,7 @@ export class Live {
   private health?: ReturnType<typeof setInterval>
   private notice?: { until: number; text: string }
   private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture }
-  private scan?: { collector: BigScan; at: number; waiting?: string }
+  private scan?: { collector: BigScan; accept: Rescan['accept']; at: number; waiting?: string }
   private scanText = document.createElement('div')
   private scanCard: ScanCard
   private scanNotice = new ScanNotice<string>()
@@ -210,7 +210,6 @@ export class Live {
 
   get canSetUp() { return !this.failed }
   get settingUp() { return !!this.setup }
-  get rescanning() { return this.scanning }
   get recordingActive() { return !!this.recording }
   get needsHold() { return !this.failed && this.coach?.needsHold && !this.fix }
   get lessonHold() { return this.needsHold ? this.viewpoint.lessonHold?.seen : undefined }
@@ -218,9 +217,9 @@ export class Live {
   skipHold() { this.coach?.skipHold() }
 
   rescanAction(name: string) {
-    const next = rescanAction(name, this.rescanning)
+    const next = rescanAction(name, this.scanning)
     if (next === undefined) return false
-    if (!next && !this.rescanning) return true
+    if (!next && !this.scanning) return true
     if (this.mode.n === 3) {
       this.scanNotice.clear()
       if (next !== this.requested) this.recording?.add({ rescan: next ? 'started' : 'cancelled' })
@@ -231,7 +230,8 @@ export class Live {
     }
     if (!this.mode.rescan || next && this.failed) return false
     if (next) {
-      this.scan = { collector: new BigScan(this.mode.rescan.engine, this.mode.n, true), at: performance.now() }
+      const { engine, accept } = this.mode.rescan
+      this.scan = { collector: new BigScan(engine, this.mode.n, true), accept, at: performance.now() }
       this.scanNotice.clear()
       this.recording?.add({ rescan: 'started' })
       clearTimeout(this.thinking)
@@ -289,8 +289,7 @@ export class Live {
       const { state, palette } = result
       scan.waiting = t('Cube scanned. Finding your place…', 'Würfel gescannt. Ich suche deinen Platz…')
       this.drawScan()
-      if (this.mode.n === 3) return
-      this.mode.rescan!.accept(state, palette, where => {
+      scan.accept(state, palette, where => {
         if (this.scan !== scan) return
         this.endScan()
         this.recording?.add({ rescan: 'accepted', scanned: state, palette })

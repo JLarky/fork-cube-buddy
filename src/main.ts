@@ -92,7 +92,7 @@ import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
 import { stepKey } from './learn/step-page'
 import { HoldTrouble } from './learn/hold-setup'
-import { rescanKey } from './learn/rescan'
+import { rescanKey, rescanNavigation } from './learn/rescan'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
 import './turn-view.css'
@@ -639,7 +639,8 @@ const startLive = () =>
     rescan: (state, palette, ready) => resumeShuffle(bigSize() ?? 3, state, palette, ready),
   }, shuffleTrouble) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
-  live?.stop()
+  if (live instanceof TurnsLive) live.live.dispose()
+  else live?.stop()
   live = undefined
 }
 const learned = () => {
@@ -894,7 +895,7 @@ function editBigShuffle(n: Big) {
 }
 
 const recordingAfterShuffleScan = () =>
-  view === 'done' && shuffleRescanned && live instanceof TurnsLive && live.recordingActive ? live : undefined
+  view === 'done' && shuffleRescanned && live instanceof TurnsLive && live.live.recordingActive ? live : undefined
 
 // Opening a shuffle from home is a preview until its first turn is done. Leave
 // the previous solve and its Live setting intact if they back out before that.
@@ -1073,7 +1074,7 @@ function render() {
   const big = isBig(state)
   if (lessonShuffle() && (view === 'hold' || view === 'turn')) {
     const eyes = live instanceof TurnsLive ? live : undefined
-    const finishSetup = shuffleSetup && eyes?.canSetUp && view === 'turn' && !index && !session!.progress.corrections
+    const finishSetup = shuffleSetup && eyes?.live.canSetUp && view === 'turn' && !index && !session!.progress.corrections
       ? () => { shuffleSetup = false; render() } : undefined
     const shown = mountShuffle(session!, view === 'turn', eyes, show, shuffleRescanned, finishSetup)
     if (!document.hidden) speak(view === 'turn' && shown ? [shown] : [])
@@ -1539,23 +1540,13 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  const scanning = section instanceof BigLearn || section instanceof Learn ? section.rescanning : live instanceof TurnsLive && live.rescan
-  const scanKey = rescanKey(e.key)
-  if (scanning && scanKey) {
-    const target = e.target as HTMLElement
-    if (target.closest('dialog, input, select, textarea')) return
-    if (scanKey === 'stay' && e.key !== 'ArrowRight' && target.closest('.live-tools button, .scan-progress + button')) return
-    e.preventDefault()
-    if (e.repeat) return
-    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && target.closest('.learn-live [data-action=learn-rescan]')) {
-      if (section instanceof BigLearn || section instanceof Learn) section.action('learn-cancel-scan')
-      else if (live instanceof TurnsLive) live.action('learn-cancel-scan')
-    }
+  const camera = live instanceof TurnsLive ? live.live : undefined
+  const lessonPage = section instanceof BigLearn || section instanceof Learn ? section : undefined
+  const cancelScan = () => lessonPage ? lessonPage.action('learn-cancel-scan') : camera?.rescanAction('learn-cancel-scan')
+  if ((lessonPage?.rescanning ?? camera?.rescan) && rescanKey(e, cancelScan)) return
+  if (e.key === 'Escape' && (camera || section instanceof Learn)) {
+    cancelScan()
     return
-  }
-  if (e.key === 'Escape' && scanKey) {
-    if (live instanceof TurnsLive) return void live.action(scanKey)
-    if (section instanceof Learn) return section.action(scanKey)
   }
   if (e.key === 'Escape' && setup instanceof BigSetup && setup.rescanning) return setup.action('cancel')
   const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
@@ -1744,19 +1735,16 @@ document.addEventListener('click', (e) => {
     const n = bigSize()
     if (action === 'learn-enter-current' && n) return editBigShuffle(n)
     if (action === 'learn-side-scan' || action === 'learn-enter-current') return openSetup('check')
-    if (live instanceof TurnsLive && live.rescan) {
-      if (action === 'prev' || action === 'leave-shuffle') return void live.action('learn-cancel-scan')
-      if (action === 'advance' || action === 'play') return
-    }
+    if (rescanNavigation(live instanceof TurnsLive ? live.live : undefined, action)) return
     if (action === 'learn-rescan' && !live) {
       setLive(true)
       live = startLive()
-      if (n && live instanceof TurnsLive && live.canSetUp) {
-        live.action(action)
+      if (n && live instanceof TurnsLive && live.live.canSetUp) {
+        live.live.action(action)
         return render()
       }
     }
-    if (action === 'learn-rescan' && n && live instanceof TurnsLive && !live.canSetUp) return editBigShuffle(n)
+    if (action === 'learn-rescan' && n && live instanceof TurnsLive && !live.live.canSetUp) return editBigShuffle(n)
   }
   if (action === 'notation') {
     if (pllSetup) pllSetup.notation = !pllSetup.notation
@@ -1776,8 +1764,8 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'mirror') return // Camera handles this on the button, not as a lesson action.
   if (action === 'live-replay') return render()
-  if (action === 'live-flip') return live?.flip()
-  if (live instanceof TurnsLive && live.action(action)) return
+  if (action === 'live-flip') return live instanceof TurnsLive ? live.live.flip() : live?.flip()
+  if (live instanceof TurnsLive && live.live.action(action)) return
   if (action === 'explain' || action === 'teaching') {
     const mode = action === 'explain' ? 'teacher' : 'coach'
     setExplanation(explanation === mode ? 'none' : mode)
@@ -1940,7 +1928,7 @@ document.addEventListener('click', (e) => {
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'advance') {
-    if (shuffleSetup && live instanceof TurnsLive && live.canSetUp && main.querySelector('.getting-set-up')) {
+    if (shuffleSetup && live instanceof TurnsLive && live.live.canSetUp && main.querySelector('.getting-set-up')) {
       shuffleSetup = false
       if (!session.turns[session.progress.index]?.targetHold) return render()
     }

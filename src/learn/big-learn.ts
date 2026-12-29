@@ -21,6 +21,7 @@ import { countLayerTurns } from './turns-left'
 import { HoldTrouble, holdTitle } from './hold-setup'
 import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
+import { rescanNavigation } from './rescan'
 
 type Exit = (state: string, palette?: RGB[]) => void
 // `back` leads to the cube we started with, the others go on with the result.
@@ -50,7 +51,7 @@ export class BigLearn {
     return this
   }
   private live?: Live
-  get rescanning() { return !!this.live?.rescanning }
+  get rescanning() { return !!this.live?.rescan }
   get cameraMissing() { return !this.live?.canSetUp }
   private holdTrouble = new HoldTrouble()
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
@@ -284,10 +285,7 @@ export class BigLearn {
       }
       return
     }
-    if (this.rescanning && action.startsWith('line-')) {
-      if (action === 'line-back') this.live?.rescanAction('learn-cancel-scan')
-      return
-    }
+    if (rescanNavigation(this.live, action)) return
     if (action === 'learn-live') {
       setLive(!this.live)
       if (this.live) this.dispose()
@@ -459,7 +457,7 @@ export class BigLearn {
       : advanceStep('line-next', holding || setup ? 'hold' : find ? 'continue' : 'turn')
     mountStep($('main'), {
       variant: 'white-line', back: 'line-back', header: this.header(),
-      controls: { on: !!this.live, scan: !!this.live && !done, scanning: this.rescanning, toggle: done ? undefined : 'learn-live' },
+      controls: { on: !!this.live, scan: !!this.live && !done, scanning: this.live?.scanning, toggle: done ? undefined : 'learn-live' },
       plan: [line, told].filter(Boolean).join(' · '), told: !!told,
       turns: { left, started: this.previous.length > 0 || left < total },
       setupHold: setup ? holdOf(state) : undefined,

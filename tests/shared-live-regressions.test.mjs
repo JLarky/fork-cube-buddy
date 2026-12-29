@@ -93,6 +93,17 @@ test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', as
       assert.notEqual(await position(), before, kind + ' ' + action)
       await page.close()
     }
+    const page = await open(t, kind)
+    const position = await page.evaluate(() => location.hash + document.querySelector('.lesson-steps').innerText)
+    await page.locator('[data-action=learn-rescan]').click()
+    await page.locator('.live-panel[data-phase=rescan]').waitFor()
+    await page.keyboard.press('ArrowRight')
+    await page.locator('.dock .primary').click()
+    assert.equal(await page.locator('.live-panel').getAttribute('data-phase'), 'rescan')
+    await page.locator('main .back').first().click()
+    assert.equal(await page.evaluate(() => location.hash + document.querySelector('.lesson-steps').innerText), position)
+    await page.locator('.live-panel[data-phase=rescan]').waitFor({ state: 'hidden' })
+    await page.close()
   }
 })
 test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', async t => {
