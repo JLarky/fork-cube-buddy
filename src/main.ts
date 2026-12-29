@@ -90,6 +90,7 @@ import { centers, planned, prepare as prepareLesson } from './learn/centers'
 import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
+import { stepKey } from './learn/step-page'
 import { HoldTrouble } from './learn/hold-setup'
 import { rescanKey } from './learn/rescan'
 import { bigMix, home, startPage, type Resume } from './home'
@@ -1564,6 +1565,15 @@ document.addEventListener('keydown', (e) => {
     const step = e.key === 'ArrowLeft' ? 'tutorial-prev' : 'tutorial-next'
     const button = main.querySelector<HTMLButtonElement>(`[data-action="${control}"], [data-action="${step}"]`)
     if (!button) return // The timer handles Space during execution drills.
+    e.preventDefault()
+    if (!e.repeat) button.click()
+    return
+  }
+  const step = main.querySelector('[data-lesson-step]')
+  if (step) {
+    if (view === 'turn' && !section && e.key !== 'ArrowLeft' && performance.now() - passedAt < 700) return e.preventDefault()
+    const button = stepKey(step, e.key)
+    if (!button) return
     e.preventDefault()
     if (!e.repeat) button.click()
     return

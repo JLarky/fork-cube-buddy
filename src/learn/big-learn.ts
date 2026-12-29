@@ -7,8 +7,8 @@ import { usePalette } from '../palette'
 import type { Big } from '../size'
 import { turnBig } from '../big-moves'
 import type { BigScreen } from './big-follow'
-import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, restViews } from '../turn-view'
-import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
+import { fixWords } from '../turn-view'
+import { $, btn, colorName, dot, grid, icon, t } from '../ui'
 import { inHold } from './in-hold'
 import { regrip } from './grips'
 import { Live, cubeFound } from './live'
@@ -18,7 +18,8 @@ import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns, turnsLeftMarkup } from './turns-left'
-import { HoldTrouble, holdTitle } from './hold-setup'
+import { HoldTrouble } from './hold-setup'
+import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
 
 type Exit = (state: string, palette?: RGB[]) => void
@@ -426,32 +427,6 @@ export class BigLearn {
     const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : slideWords(this.plan, index + 1)?.title ?? instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
     const early = !!this.live && !!upcoming
     const shown = setup || realign ? undefined : early && !isGrip(coming) ? moves[index + 1] : move
-    $('main').innerHTML = `<section class="work learn white-line">
-      ${back('line-back')}
-      <div class="learn-live">
-        ${this.live && !done ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
-        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
-      </div>
-      ${this.header()}
-      <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
-      <h2>${setup || realign ? holdTitle(holdOf(state)) : words.title}</h2>${early && !setup && !realign ? `<strong class="find-action">${upcoming}</strong>` : ''}
-      ${setup || realign ? '' : `<p class="words"><span>${words.text}</span></p>`}
-      ${this.rescannedAt !== undefined && !(this.scanFinished && this.live) ? `<small role="status">${this.scanFinished
-        ? t('Cube updated. All centers are complete.', 'Würfel aktualisiert. Alle Mitten sind fertig.') : cubeFound()}</small>` : ''}
-      <small>${upcoming && !early && !setup && !realign ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding || setup ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
-      <div class="cubes big-cubes${realign ? ' realign-hold' : ''}">
-        <div class="stage"><div id="model"></div></div>
-        <div class="small-views${shown ? ' with-after' : ''}">
-          ${shown ? restViews() : ''}
-          <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure>
-          <figure class="line-top">${grid(side(state, faces[shownSide]))}<figcaption>${shownName}</figcaption></figure>
-        </div>
-      </div>
-      <div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}</div>
-      ${dock((!setup && fix && fixButton(fix.kind)) || next('line-next', done ? t('Solve the rest', 'Den Rest lösen') : holding || setup ? ready() : find ? undefined : didIt()))}
-    </section>`
-    centerCurrent($('.plan'))
-    centerCurrent($('.lesson-steps'))
     // What the camera waits for: on Find, the turn after it.
     // Turns to come that may be made at once: the whole trick, or one more.
     const ahead: string[] = []
@@ -472,26 +447,40 @@ export class BigLearn {
       move: gripping || done ? undefined : moves[wait], nextMoves: gripping ? following : done ? undefined : ahead,
     } }
     this.reach.last = this.index
-    if (this.live) {
-      const cubes = $('.white-line .cubes')
-      this.live.show(cubes, this.screen.screen, this.page, setup ? () => this.action('line-next') : undefined)
-      this.live.showHands(cubes, before ? halfway(holdOf(before), holdOf(aimed)) : undefined)
-    }
-    const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : step.target
-    for (const s of targets) tiles[s - shownSide * n * n]?.classList.add('target')
     // The sides that were on top and in front, as we hold the cube now.
     const priorHold = realign ? this.live?.lessonHold : before && holdOf(before)
     const from = priorHold && [...priorHold].map(color => [...faces].find(g => centerOf(state, g) === color)).join('')
-    show(state, {
-      steady: true, heads: true, move: shown, carry: holding ? from ?? 'BU' : undefined,
-      markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix?.hold ? undefined : fix
-        // The marked pieces went along with the wrong turn.
-        ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), ...fix.made)].flatMap((c, i) => c === '1' ? i : [])
-        : step.focus,
-      after: shown ? { state: turnBig(state, shown), ...restCanvases() } : undefined,
-      behind: $<HTMLCanvasElement>('.behind canvas'),
-    })
+    const notice = this.rescannedAt !== undefined && !(this.scanFinished && this.live) ? `<small role="status">${this.scanFinished
+      ? t('Cube updated. All centers are complete.', 'Würfel aktualisiert. Alle Mitten sind fertig.') : cubeFound()}</small>` : ''
+    const detail = upcoming && !early && !setup && !realign ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`)
+      : holding || setup ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`
+    const advance = done ? { action: 'line-next', label: t('Solve the rest', 'Den Rest lösen') }
+      : fix?.kind === 'back' ? { action: 'line-next', label: t('Go on', 'Weiter') }
+      : fix && !['extra', 'missing', 'half'].includes(fix.kind) ? advanceStep('learn-undone', 'undo')
+      : advanceStep('line-next', holding || setup ? 'hold' : find ? 'continue' : 'turn')
+    mountStep($('main'), {
+      variant: 'white-line', back: 'line-back', header: this.header(),
+      controls: { on: !!this.live, scan: !!this.live && !done, scanning: this.rescanning, toggle: done ? undefined : 'learn-live' },
+      plan: `<p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>`,
+      setupHold: setup || realign ? holdOf(state) : undefined,
+      title: words.title, prompt: early && !setup && !realign ? upcoming : undefined,
+      words: setup || realign ? undefined : words.text,
+      detail: notice + `<small>${detail}</small>`, advance,
+      extra: `<div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}</div>`,
+      views: { realign, after: shown ? turnBig(state, shown) : undefined,
+        extra: `<figure class="line-top">${grid(side(state, faces[shownSide]))}<figcaption>${shownName}</figcaption></figure>`,
+        marked: targets.map(tile => tile - shownSide * n * n) },
+      state, cube: {
+        steady: true, heads: true, move: shown, carry: holding ? from ?? 'BU' : undefined,
+        markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix?.hold ? undefined : fix
+          // The marked pieces went along with the wrong turn.
+          ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), ...fix.made)].flatMap((c, i) => c === '1' ? [i] : [])
+          : step.focus,
+      },
+      camera: this.live ? { live: this.live, screen: this.screen.screen, address: this.page,
+        finish: setup ? () => this.action('line-next') : undefined, half: before ? halfway(holdOf(before), holdOf(aimed)) : undefined } : undefined,
+    }, show)
   }
 }

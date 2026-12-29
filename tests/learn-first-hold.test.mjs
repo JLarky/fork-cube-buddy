@@ -87,10 +87,10 @@ test('the first screen names the front, and the first turns are made in that hol
   const names = { F: 'green', R: 'red', B: 'blue', L: 'orange' }
   for (let i = 0; i < 100; i++) {
     const lesson = begin(random()), { target } = lesson.lesson
-    assert.match(lesson.lesson.render(''), new RegExp(`yellow is on top and ${names[target[1]]} is in front`))
+    assert.match(lesson.lesson.step().title, new RegExp(`yellow is on top and ${names[target[1]]} is in front`))
     forward(lesson)
     assert.equal(lesson.cube.hold, target)
-    assert.match(lesson.lesson.render(''), new RegExp(`Yellow on top, ${names[target[1]]} in front`))
+    assert.match(lesson.lesson.step().title, new RegExp(`Yellow on top, ${names[target[1]]} in front`))
     forward(lesson)
     assert.ok(lesson.lesson.scene, 'no other turn of the whole cube')
     assert.equal(lesson.cube.hold, target)

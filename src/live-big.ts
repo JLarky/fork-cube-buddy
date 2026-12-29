@@ -8,6 +8,7 @@ import { local } from './learn/method'
 import type { Eyes } from './live-turns'
 import type { Big } from './size'
 import type { HoldTrouble } from './learn/hold-setup'
+import type { CameraStep } from './learn/step-page'
 
 // The big cubes' reader, sides only, in the words of the 3x3 one: turns go by
 // center here and as the learner sees them there.
@@ -47,7 +48,7 @@ export class BigEyes implements Eyes {
   get canSetUp() { return this.live.canSetUp }
   get recordingActive() { return this.live.recordingActive }
 
-  show(container: Element, screen: Screen, address: string, finishSetup?: () => void) {
+  frame(screen: Screen, address: string, finish?: () => void): CameraStep {
     // A screen drawn again goes on with what it has seen.
     const hold = screen.target ?? screen.hold
     const state = inHold(screen.state, hold)
@@ -60,11 +61,7 @@ export class BigEyes implements Eyes {
         { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)), shuffle: this.shuffle }
     }
     this.address = address
-    this.live.show(container, this.screen, address, finishSetup)
-  }
-
-  showHands(container: Element) {
-    if (this.screen) this.live.showHands(container)
+    return { live: this.live, screen: this.screen, address, finish }
   }
 
   action(name: string) {

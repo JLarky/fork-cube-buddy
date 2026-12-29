@@ -4,15 +4,15 @@ import type { CubeOptions } from '../cube'
 import { gripInstruction, instruction, type plan } from '../lessons'
 import type { LayerMove, Move } from '../lines'
 import { currentHold, correction, regraspTarget, type TurnsLive } from '../live-turns'
-import { didIt, dock, ready, restCanvases, restViews, turnedBack, turnLetters } from '../turn-view'
-import { back, icon, next, t } from '../ui'
+import { turnLetters } from '../turn-view'
+import { icon, t } from '../ui'
 import { PlaceEdge, letter, say } from './edge'
-import { color, cubes, smallViews } from './hold'
+import { color } from './hold'
 import { inHold } from './in-hold'
 import { cubeFound } from './live'
 import { letterKey } from './learn'
 import { local } from './method'
-import { holdTitle } from './hold-setup'
+import { advanceStep, mountStep, progressMap } from './step-page'
 
 type Session = ReturnType<typeof plan>
 type Show = (state: string, options: CubeOptions) => void
@@ -35,33 +35,23 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
   // One look at the hold, together with the first turn: seeing that is enough.
   const words = realign ? gripInstruction(realign) : text ?? (!turning || (route!.ask === index)
     ? t(`Look at the centers. Keep ${top} on top and ${front} in front.`, `Schau auf die Mitten: ${top} oben und ${front} vorne.`) : '')
-  document.querySelector('main')!.innerHTML = `<section class="work learn shuffle${big ? ' white-line' : ''}">
-    ${back(turning ? 'prev' : 'leave-shuffle')}
-    <div class="learn-live">
-      <button class="btn link" data-action="learn-rescan" aria-pressed="${!!live?.rescan}">${icon('ScanLine')} ${t('Re-scan', 'Neu scannen')}</button>
-      <button class="btn link" data-action="live" aria-pressed="${!!live}">${icon('Camera')} Live</button></div>
-    <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${offset + Math.min(index + 1, turns.length)} ${t('of', 'von')} ${offset + turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
-    <h2>${finishSetup ? holdTitle(target ?? hold) : title}</h2>${finishSetup ? '' : big ? `<p class="words"><span>${words}</span></p>` : words ? `<p>${words}</p>` : ''}
-    ${rescanned && (!big || !live) ? `<small role="status">${cubeFound()}</small>` : ''}
-    ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
-      <div class="small-views${turning && !target && !finishSetup ? ' with-after' : ''}">${turning && !target && !finishSetup ? restViews() : ''}
-        <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure></div></div>` : cubes(true)}
-    ${dock(turning ? next('advance', realign || finishSetup ? ready() : undo ? turnedBack() : didIt()) : next('play', ready()))}
-    ${big ? '' : letterKey}</section>`
-  const container = document.querySelector('.cubes')!
-  live?.show(container, finishSetup)
-  if (big) live?.showHands(container)
-  if (target) {
-    show(now, { orientation: target, carry: hold, steady: true, ...smallViews() })
-    return
-  }
-  if (big) show(state, {
-    steady: true, heads: true, move: turning && !finishSetup ? shown as Move : undefined, behind: smallViews().behind,
-    after: turning && !finishSetup ? { state: turnBig(state, shown), ...restCanvases() } : undefined,
-  })
-  else {
-    const turn = new PlaceEdge({ title, move: shown, pair: {} }, hold, { did() {}, back() {}, next() {} })
-    show(state, { orientation: hold, heads: true, ...(turning ? turn.options(!!live) : { steady: true, ...smallViews() }) })
-  }
-  return finishSetup ? undefined : shown
+  const played = turning && !target && !finishSetup
+  const turn = big || !turning || target ? undefined
+    : new PlaceEdge({ title, move: shown, pair: {} }, hold, { did() {}, back() {}, next() {} })
+  mountStep(document.querySelector('main')!, {
+    variant: big ? 'shuffle white-line' : 'shuffle', back: turning ? 'prev' : 'leave-shuffle',
+    controls: { on: !!live, scan: true, scanning: live?.rescan, toggle: 'live' },
+    header: `<div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${offset + Math.min(index + 1, turns.length)} ${t('of', 'von')} ${offset + turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>`,
+    title, setupHold: finishSetup ? target ?? hold : undefined,
+    words: finishSetup || !big && !words ? undefined : words,
+    detail: rescanned && (!big || !live) ? `<small role="status">${cubeFound()}</small>` : '',
+    views: big ? { after: played ? turnBig(state, shown) : undefined } : progressMap(true),
+    advance: advanceStep(turning ? 'advance' : 'play', !turning || realign || finishSetup ? 'hold' : undo ? 'undo' : 'turn'),
+    state: target ? now : state,
+    cube: target ? { orientation: target, carry: hold, steady: true }
+      : big ? { steady: true, heads: true, move: played ? shown : undefined }
+      : { orientation: hold, heads: true, steady: true, ...turn?.options(!!live) },
+    camera: live?.cameraStep(finishSetup), end: big ? '' : letterKey,
+  }, show)
+  return target || finishSetup ? undefined : shown
 }

@@ -11,6 +11,7 @@ import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
 import type { HoldTrouble } from './learn/hold-setup'
+import type { CameraStep } from './learn/step-page'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -27,8 +28,6 @@ export type Eyes = {
   readonly recordingActive: boolean
   leaving(how: string): void
   confirm(hold: string): void
-  show(container: Element, screen: Screen, address: string, finishSetup?: () => void): void
-  showHands?(container: Element): void
   action(name: string): boolean // undefined buttons are someone else's
   flip(): void
   dispose(): void
@@ -152,7 +151,7 @@ export function finishRegrasp(session: Session) {
 export class TurnsLive {
   readonly observed = undefined
   readonly phase = undefined
-  private eyes: Eyes
+  private eyes: Live | BigEyes
   private turning = false
   private get index() {
     return this.session.progress.index
@@ -283,15 +282,18 @@ export class TurnsLive {
     stepBack(this.session)
   }
 
-  showHands(container: Element) {
-    this.eyes.showHands?.(container)
-  }
-
   showDone(container: Element, session: Session) {
-    this.eyes.show(container, { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }, 'done')
+    const screen: Screen = { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }
+    const frame = this.eyes instanceof BigEyes ? this.eyes.frame(screen, 'done') : { live: this.eyes, screen, address: 'done' }
+    frame.live.show(container, frame.screen, frame.address)
   }
 
-  show(container: Element, finishSetup?: () => void) {
+  show(container: Element) {
+    const camera = this.cameraStep()
+    camera.live.show(container, camera.screen, camera.address)
+  }
+
+  cameraStep(finish?: () => void): CameraStep {
     const { turning, grip: hold, task } = this
     const state = task?.state ?? this.session.timeline[this.index]
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
@@ -314,7 +316,7 @@ export class TurnsLive {
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
     const address = `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim()
-    this.eyes.show(container, screen, address, finishSetup)
+    return this.eyes instanceof BigEyes ? this.eyes.frame(screen, address, finish) : { live: this.eyes, screen, address, finish }
   }
 
   action(name: string) {

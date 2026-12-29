@@ -1,5 +1,5 @@
 import type { Fix } from './learn/live'
-import { next, t } from './ui'
+import { t } from './ui'
 
 // The main button has two names, and always the same place.
 export const ready = () => t('Ready', 'Bereit')
@@ -36,7 +36,3 @@ export const fixWords = (kind: Fix['kind']) =>
   : kind === 'back' ? t('You already did this turn. Turn it back first.', 'Diesen Zug hast du schon gemacht. Dreh ihn erst zurück.')
   : kind === 'after' ? t('One turn too many. Turn it back, and we go on.', 'Ein Zug zu viel. Dreh ihn zurück, dann geht’s weiter.')
   : t('Turn it back first, then try again.', 'Dreh das erst zurück, dann nochmal.')
-export const fixButton = (kind: Fix['kind']) =>
-  kind === 'half' || kind === 'extra' || kind === 'missing' ? undefined
-  : kind === 'back' ? next('line-next', t('Go on', 'Weiter'))
-  : next('learn-undone', turnedBack())

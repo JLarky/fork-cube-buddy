@@ -1,33 +1,15 @@
 import type { CubeOptions } from '../cube'
 import { faces } from '../engine'
-import { dock, ready } from '../turn-view'
-import { colorName, next } from '../ui'
+import { colorName } from '../ui'
 import { home, members, pairs, type LessonPlan as Plan } from './pairs'
 import { placeOf, type Places } from './method'
 import type { Cube } from './store'
+import { advanceStep, progressMap, type StepBody } from './step-page'
 
 export const crossHold = 'DF' // yellow on top, green in front
 // The white center and the four white edges.
 export const pieces = ['U', 'FU', 'RU', 'BU', 'LU']
 const centers = [...faces]
-
-const tilted = `<div class="small-views tilted">
-  <figure><canvas></canvas><figcaption>Tilted</figcaption></figure>
-</div>`
-
-export const cubes = (pairing = false, finding = false, yellowCross = false, yellowEdges = false, yellowCorners = false, twisting = false) => `<div class="cubes">
-  ${finding ? tilted : ''}
-  <div class="stage"><div id="model"></div></div>
-  <div class="small-views">
-    <figure class="behind"><canvas></canvas><figcaption>From behind</figcaption></figure>
-    <figure class="cross-progress"><canvas></canvas><figcaption>${twisting ? 'Twist corners progress' : yellowCorners ? 'Yellow corners progress' : yellowEdges ? 'Yellow edges progress' : yellowCross ? 'Yellow cross progress' : pairing ? 'First two layers progress' : 'White cross progress'}</figcaption></figure>
-  </div>
-</div>`
-export const smallViews = () => ({
-  tilted: document.querySelector<HTMLCanvasElement>('.tilted canvas') ?? undefined,
-  behind: document.querySelector<HTMLCanvasElement>('.behind canvas') ?? undefined,
-  progress: document.querySelector<HTMLCanvasElement>('.cross-progress canvas') ?? undefined,
-})
 
 export const color = (face: string) => colorName(face).toLowerCase()
 export const edgeName = (edge: string) => [...edge].map(color).join('-')
@@ -124,25 +106,28 @@ export class Regrasp {
     if (action === 'grasp-done') this.act.done(this.plan.hold)
     if (action === 'grasp-back') this.act.back()
   }
-  render(above: string) {
+  step(): StepBody {
     const { hold, steps } = this.plan
     const white = 'white' in this.plan ? this.plan.white : undefined
     const side = { R: 'right', L: 'left' }[placeOf(this.from, hold[1])]
     const way = side ? `Bring the ${side} side to the front, a quarter turn.` : 'Turn it halfway around.'
+    const advance = advanceStep('grasp-done', 'hold')
     if (this.plan.center === 'twist-corners') {
       const flip = this.from[0] === 'D'
       const title = flip ? `Turn the cube over so white is on top and ${color(hold[1])} is in front` : `Turn the whole cube so ${color(hold[1])} is in front`
       const hint = `${flip ? 'Yellow goes underneath.' : way + ' Keep white on top.'} The twisted corner comes to the bottom right at the front.`
-      return `<h2>${title}</h2><p>${hint}</p>${above}${cubes(true, false, true, false, false, true)}
-        ${dock(next('grasp-done', ready()))}`
+      return { title, words: hint, views: progressMap(true, false, true, false, false, true), advance }
     }
     const face = steps.find(({ move }) => move[0] !== 'D')!.move[0]
     const place = { R: 'on the right', L: 'on the left' }[placeOf(hold, hold[1] === this.plan.center ? hold[1] : face)]
-    return `${planLine({ ...this.plan, from: this.from }, -1)}<h2>Turn your whole cube so ${color(hold[1])} is in front</h2>
-      ${white === hold[1] ? '<p>Then white faces you.</p>' : place ? `<p>Then ${color(face)} is ${place}, ready to turn.</p>` : ''}
-      <small>${way} Yellow stays on top, and no layer turns.</small>
-      ${above}${cubes(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges', this.plan.center === 'yellow-corners')}
-      ${dock(next('grasp-done', ready()))}`
+    return {
+      plan: planLine({ ...this.plan, from: this.from }, -1),
+      title: `Turn your whole cube so ${color(hold[1])} is in front`,
+      words: white === hold[1] ? 'Then white faces you.' : place ? `Then ${color(face)} is ${place}, ready to turn.` : undefined,
+      detail: `<small>${way} Yellow stays on top, and no layer turns.</small>`,
+      views: progressMap(this.plan.part === 'pair', false, this.plan.part === 'last', this.plan.center === 'yellow-edges', this.plan.center === 'yellow-corners'),
+      advance,
+    }
   }
   options(): CubeOptions {
     const { hold, center, placed } = this.plan
@@ -151,7 +136,6 @@ export class Regrasp {
       orientation: hold,
       carry: this.from,
       steady: true,
-      ...smallViews(),
       ...(this.plan.part === 'last' ? { yellowCross: true, yellowEdges: center === 'yellow-edges', yellowCorners: center === 'yellow-corners', twisting: center === 'twist-corners', marks: placed.map(piece => ({ piece })) }
         : this.plan.part === 'pair' ? pairViews(this.at, center) : {
         marks: [{ piece: edge }, { piece: edge[1], tone: 'place' as const }],
@@ -184,18 +168,15 @@ export class TurnOver {
     if (action === 'hold-back') this.change({ hold: 'UF' })
   }
 
-  render(above: string) {
-    const stage = `${above}<div class="stage"><div id="model"></div></div>`
+  step(): StepBody {
     const front = this.target[1], name = color(front)
     if (this.held)
-      return `<h2>Yellow on top, ${name} in front</h2>
-        <p>Great, this is how you’ll hold it for the next part.</p>
-        ${stage}${dock(next('hold-next', ready()))}`
+      return { title: `Yellow on top, ${name} in front`, words: 'Great, this is how you’ll hold it for the next part.',
+        advance: advanceStep('hold-next', 'hold') }
     const now = { F: `Keep ${name} facing you`, B: `Now ${name} is at the back`, R: `Now ${name} is on the right`, L: `Now ${name} is on the left` }[placeOf(this.cube.hold, front)]
-    return `<h2>Turn your whole cube so yellow is on top and ${name} is in front</h2>
-      <p>An edge has two colors. The center is the fixed middle sticker. ${now}${front === 'F' ? ' and turn' : '. Turn'} no layers.</p>
-      ${stage}
-      ${dock(next('hold-done', ready()))}`
+    return { title: `Turn your whole cube so yellow is on top and ${name} is in front`,
+      words: `An edge has two colors. The center is the fixed middle sticker. ${now}${front === 'F' ? ' and turn' : '. Turn'} no layers.`,
+      advance: advanceStep('hold-done', 'hold') }
   }
   options(): CubeOptions {
     return {
