@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
-import { createServer } from 'vite'
+import { createServer, runnerImport } from 'vite'
 import { faces } from './cube-view.mjs'
 import { solidPicture } from './solid-picture.mjs'
 
@@ -16,6 +16,14 @@ const errors = []
 const button = (a) => page.locator(`[data-action="${a}"]`).first()
 const click = (a) => button(a).click()
 const title = () => page.locator('main h2').first().innerText()
+const fixture = n => readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8').then(s => s.trim())
+async function scanFixture(n) {
+  await page.waitForSelector('.big-scan .feed video')
+  for (const [i, face] of [...'FRBLUD'].entries()) {
+    await page.evaluate(url => window.showPicture(url), `/tests/fixtures/big/${n}/${face}.jpg`)
+    if (face !== 'D') await page.waitForFunction(k => document.querySelectorAll('.thumbnail.saved').length > k, i)
+  }
+}
 
 before(async () => {
   server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
@@ -51,6 +59,8 @@ before(async () => {
     navigator.mediaDevices.getUserMedia = async () => {
       const stream = canvas.captureStream(20)
       const track = stream.getVideoTracks()[0]
+      window.cameraTracks ??= []
+      window.cameraTracks.push(track)
       track.getSettings = () => ({ deviceId: 'environment', facingMode: 'environment' })
       return stream
     }
@@ -60,6 +70,47 @@ before(async () => {
   })
   await page.goto(server.resolvedUrls.local[0])
 })
+
+for (const [n, onPlan] of [[5, true], [7, false]]) {
+  test(`a ${n}x${n} lesson resumes after scanning ${onPlan ? 'a planned cube' : 'a different cube'}`, async () => {
+    const [{ centers, PLAN }, { turnBig }] = await Promise.all([
+      runnerImport('./src/learn/centers.ts', { configFile: false }).then(r => r.module),
+      runnerImport('./src/big-moves.ts', { configFile: false }).then(r => r.module),
+    ])
+    const scanned = await fixture(n)
+    const before = centers(onPlan ? scanned : turnBig(scanned, 'R'), n)
+    const after = centers(scanned, n)
+    const link = (p, step) => `#learn/${n}x${n}/${p.hold}/${p.start}/${PLAN}/${step}`
+    const first = link(before, '4')
+    await page.setViewportSize(n === 5 ? { width: 390, height: 844 } : { width: 1000, height: 585 })
+    await page.goto(server.resolvedUrls.local[0] + first)
+    await page.waitForSelector('.white-line')
+    if (await button('learn-live').getAttribute('aria-pressed') === 'false') await click('learn-live')
+    for (const key of ['Escape', 'ArrowLeft']) {
+      await click('learn-rescan')
+      await page.waitForSelector('.big-scan video')
+      await page.keyboard.press(key)
+      await page.waitForFunction(hash => location.hash === hash, first)
+      assert.equal(await button('learn-live').getAttribute('aria-pressed'), 'true')
+    }
+    await click('learn-rescan')
+    await scanFixture(n)
+    await page.waitForFunction(hash => location.hash === hash, link(after, onPlan ? '0' : 'hold'), { timeout: 30000 })
+    assert.equal(await page.locator('.big-review').count(), 0)
+    assert.equal(await button('learn-live').getAttribute('aria-pressed'), 'true')
+    await page.waitForFunction(() => {
+      const video = document.querySelector('.live-feed video')
+      return video?.readyState >= 2 && window.cameraTracks.filter(t => t.readyState === 'live').length === 1
+    })
+    assert.match(await page.locator('.live-status').innerText(), /I know your cube again/)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lesson-rescan-${n}.png` })
+    if (!onPlan) {
+      await page.keyboard.press('ArrowLeft')
+      await page.waitForFunction(hash => location.hash === hash, first)
+    }
+    await page.setViewportSize({ width: 900, height: 1000 })
+  })
+}
 after(async () => {
   await browser?.close()
   await server?.close()

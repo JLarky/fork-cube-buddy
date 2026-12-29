@@ -65,7 +65,7 @@ import type { Trick } from './engine'
 import { findPattern, patterns, picker } from './patterns'
 import { randomCube, Setup, type SetupCallbacks } from './setup'
 import { Setup2 } from './setup2'
-import { BigSetup, type BigCheck } from './big'
+import { BigSetup, type BigCallbacks, type BigCheck } from './big'
 import { recordButton } from './record-big'
 import { byCenters } from './shuffle-hold'
 import { easyTurns, layersOnly, limits3, shuffleBig } from './shuffle'
@@ -212,7 +212,8 @@ function openAnchor(name: string) {
     const cube = cubeOf(path.slice(1), n)
     if (n === 7 && cube && !planned(cube, n) && !engine.bigProblems(cube).length) return planLink(cube, n, () => openAnchor(name))
     loadLive(`learn${n}`, path[2] ?? '')
-    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ?? bigStart(n, path.length > 1)
+    section = BigLearn.open(engine, n, path.slice(1), render, lessonExits(n, true)) ??
+      bigStart(n, path.length > 1 && !['scan', 'review'].includes(path[1]))
   } else if (place === 'learn') section = new Learn(engine, { changed: rememberPage, speak, redraw: render, restarted, shuffle: shuffleLearned }, path.join('/'))
   if (name === 'library' || name.startsWith('library/')) {
     section = new Library(engine, () => go('lessons'), render, name.split('/')[1])
@@ -275,7 +276,7 @@ const learnBig = (n: Big, manual: boolean, cancel = () => openAnchor(`learn/${n}
   return scanBig(n, manual, undefined, cancel)
 }
 
-function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) {
+function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void, rescan?: BigCallbacks['rescan']) {
   const jump = (index: number) => {
     const { progress } = session!
     delete progress.corrections
@@ -293,7 +294,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void) 
     whenPlanned(state, n, 'big-learn', () => openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette)))
   }
   prepareLesson(n) // while they scan
-  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn }, n, check, manual, !!leave)
+  return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn, rescan }, n, check, manual, !!leave)
 }
 
 function pageName() {
@@ -1454,6 +1455,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (live instanceof TurnsLive && e.key === 'Escape') return void live.action('learn-cancel-scan')
   if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
+  if (e.key === 'Escape' && setup instanceof BigSetup && setup.rescanning) return setup.action('cancel')
   const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
   if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
   const target = e.target as HTMLElement
@@ -1557,7 +1559,13 @@ document.addEventListener('click', (e) => {
   if (section instanceof BigLearn && action === 'learn-rescan') {
     const lesson = section.snapshot()
     closeSection()
-    setup = learnBig(bigSize()!, false, () => openLesson(lesson))
+    setup = scanBig(bigSize()!, false, undefined, () => openLesson(lesson.snapshot()), (state, palette) => {
+      const resumed = lesson.snapshot()
+      resumed.acceptScan(state, palette, () => {
+        setLive(true)
+        openLesson(resumed)
+      })
+    })
     return render()
   }
   if (section) {

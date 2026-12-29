@@ -26,6 +26,9 @@ type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigS
 // `made` is all the learner turned, `move` what to turn now, from `state`.
 export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back' | 'other' | 'after'; made: string[]; move: string; state: string }
 
+export const cubeFound = () => t(
+  'I know your cube again. We’ll go on from here.', 'Ich kenne deinen Würfel wieder. Von hier geht’s weiter.')
+
 export class BigLive {
   private camera: Camera
   private coach?: BigFollow
@@ -120,6 +123,10 @@ export class BigLive {
     this.notice = undefined
     this.coach = undefined
     this.message({ status: 'lost', unknown: true })
+  }
+
+  foundCube() {
+    this.notice = { until: performance.now() + 2800, text: cubeFound() }
   }
 
   // Run even if the worker hasn't returned anything. Count deliveries,
@@ -304,8 +311,7 @@ export class BigLive {
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
       this.coach = undefined
-      this.notice = { until: performance.now() + 2800, text: t(
-        'I know your cube again. We’ll go on from here.', 'Ich kenne deinen Würfel wieder. Von hier geht’s weiter.') }
+      this.foundCube()
       this.check.pass()
       this.message({ status: 'checking' })
       this.resume(decision.own.state)

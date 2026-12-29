@@ -27,13 +27,13 @@ export function whenPlanned(start: string, n: Big, action: string, go: () => voi
 }
 
 // The same for a link: there is no screen yet.
-export function planLink(start: string, n: Big, go: () => void) {
+export function planLink(start: string, n: Big, go: () => void, backAction = 'home') {
   const main = document.querySelector('main')!
-  main.innerHTML = `<section class="work planning">${back('home')}<h2 role="status">${planningLesson()}</h2></section>`
+  main.innerHTML = `<section class="work planning">${back(backAction)}<h2 role="status">${planningLesson()}</h2></section>`
   const screen = main.firstElementChild!
   whenPlanned(start, n, '', go, undefined, () => {
     screen.querySelector('h2')!.textContent = t('I couldn’t plan this lesson.', 'Ich konnte diese Lektion nicht planen.')
     screen.insertAdjacentHTML('beforeend', next('plan-again', t('Try again', 'Nochmal')))
-    screen.querySelector('[data-action=plan-again]')!.addEventListener('click', () => planLink(start, n, go))
+    screen.querySelector('[data-action=plan-again]')!.addEventListener('click', () => planLink(start, n, go, backAction))
   })
 }
