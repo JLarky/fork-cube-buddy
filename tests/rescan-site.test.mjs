@@ -103,7 +103,7 @@ async function open(t, viewport) {
     await button('learn-record').click()
     assert.ok((await readFile(await (await movie).path())).length > 0)
     const log = JSON.parse(await readFile(await (await notes).path(), 'utf8'))
-    await page.waitForSelector('.record:not(.on)')
+    await page.locator('.record.on').waitFor({ state: 'hidden' })
     return log
   }
   const hash = () => page.evaluate(() => location.hash)
@@ -264,6 +264,7 @@ test('Re-scan that ends a 5x5 shuffle keeps the recording until it is stopped', 
   await page.waitForTimeout(600)
   const log = await save()
   assert.equal(log.events.findLast((e) => e.rescan).scanned, target)
+  await page.locator('.live-feed video').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
 })
 
