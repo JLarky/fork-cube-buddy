@@ -12,7 +12,7 @@ const { easyTurns, shuffleBig, layersOnly, randomTurns, grade3, limits3 } = awai
 const { gradeBig, shortfall } = await load('./src/big-grade.ts')
 const { traceBig, turnBig, inverseOf } = await load('./src/big-moves.ts')
 const { phrase } = await load('./src/lines.ts')
-const { afterHold, fixed, rotated, rotation, rotations, turnFixed } = await load('./src/shuffle-hold.ts')
+const { afterHold, complementary, fixed, rotated, rotation, rotations, turnFixed, wide } = await load('./src/shuffle-hold.ts')
 const { byCenter, local } = await load('./src/learn/method.ts')
 const { inHold } = await load('./src/learn/in-hold.ts')
 const { holdOf } = await load('./src/learn/big-visibility.ts')
@@ -167,6 +167,45 @@ test('planning from solved fits the phone budget on average', () => {
 const { BigFollow } = await load('./src/learn/big-follow.ts')
 const { defaultPalette } = await load('./src/palette.ts')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+
+// The camera is across the table. A forward tilt puts the learner's top
+// in front of its outline and the learner's back underneath it.
+const boxAcross = (held, tilted = false) => turnBig(held, 'y2', ...tilted ? ["x'"] : [])
+
+for (const n of [5, 7]) {
+  test(`Live names the wide extra turn in the ${n}x${n} hold it sees`, async () => {
+    const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
+    let wideSeen = 0, narrowSeen = 0, undecided = 0
+    for (const [axis, sides] of ['RL', 'UD', 'FB'].entries()) {
+      const move = ['U2', 'F2', 'R2'][axis], after = turnBig(state, move)
+      for (const face of sides) for (let width = 1; width < n; width++) for (const suffix of ['', "'", '2']) {
+        const extra = wide(face, width) + suffix
+        const other = complementary(n, extra), held = turnBig(after, extra)
+        for (const tilted of [false, true]) {
+          const coach = new BigFollow({ state, hold: 'UF', move, phase: 'turn', shuffle: true })
+          const box = boxAcross(held, tilted)
+          const possible = [holdOf(held), rotated(holdOf(held), tilted ? 'x' : "x'")]
+          const ambiguous = possible.includes(holdOf(turnBig(after, other)))
+          const wanted = ambiguous ? fixed(n, extra) : extra
+          let decision
+          for (let at = 0; at <= 2700; at += 100) {
+            decision = coach.read({ at, box, opposite: true, full: [] })
+            if (decision.slip) break
+            assert.equal(decision.advance, undefined, extra)
+          }
+          assert.deepEqual(decision.slip, { kind: 'after', move: wanted }, `${extra}, tilted: ${tilted}`)
+          if (ambiguous) undecided++
+          else if (width > n / 2) wideSeen++
+          else narrowSeen++
+        }
+      }
+    }
+    assert.equal(wideSeen, n === 5 ? 64 : 96)
+    assert.equal(narrowSeen, wideSeen)
+    assert.equal(undecided, n === 5 ? 16 : 24)
+  })
+}
+
 for (const n of [5, 7]) {
   test(`${n}x${n} middle-slice corrections follow the physical hold`, () => {
     const state = turnBig([...faces].map(f => f.repeat(n * n)).join(''), 'U', 'Rw', "F'")

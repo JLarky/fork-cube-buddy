@@ -17,7 +17,7 @@ export class BigEyes implements Eyes {
   private hold = 'UF'
   private screen?: BigScreen
 
-  constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
+  constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void, private shuffle?: true) {
     this.live = new BigLive(n, palette, (count) => {
       const { move, nextMoves = [] } = this.screen!
       if (move) see({ status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) })
@@ -50,7 +50,7 @@ export class BigEyes implements Eyes {
       const move = screen.move && local(hold, screen.move)
       const nextHold = move ? afterHold(this.n, hold, move) : hold
       this.screen = screen.idle ? undefined :
-        { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)) }
+        { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)), shuffle: this.shuffle }
     }
     this.address = address
     this.live.show(container, this.screen, address)

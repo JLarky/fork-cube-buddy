@@ -3,14 +3,15 @@ import { gridRotation } from '../pose/grid'
 import { sizeOf, turnBig } from '../big-moves'
 import { faces, side, type Detection, type RGB } from '../engine'
 import { daylight, difference, hue } from '../palette'
+import { complementary, widthOf } from '../shuffle-hold'
 import type { Big } from '../size'
 import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
-import { BoxFollow } from './box-turns'
+import { BoxFollow, BoxTiles } from './box-turns'
 import { order, tipTurn, type Tip } from './side-tips'
-import { centerOf, checkable, grids, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
+import { centerOf, checkable, grids, holdOf, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
 
 // `box`: single tiles read on the outline of the cube, see BoxFollow.
 export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string }
@@ -19,7 +20,7 @@ export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow
 // those after it: `passed` are the next cubes of the plan.
 // `recover`: go on after the learner's own turns. `verifying`: we just did, and
 // may be wrong. `earlier` is the cube before those turns.
-export type BigScreen = Screen & { before?: string; rewound?: boolean; passed?: string[]; recover?: boolean; verifying?: boolean; earlier?: string }
+export type BigScreen = Screen & { before?: string; rewound?: boolean; passed?: string[]; recover?: boolean; verifying?: boolean; earlier?: string; shuffle?: true }
 export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
@@ -581,6 +582,21 @@ export class BigFollow {
     return { status: 'got', advance: turns }
   }
 
+  private slipRead({ slip, state }: { slip: Slip; state: string }, tiles?: BoxTiles): Read {
+    const { screen } = this
+    if (!screen.shuffle || /^\d[A-Z](?!w)/.test(slip.move)) return { status: 'slip', slip }
+    const n = sizeOf(state) as Big
+    const before = slip.kind === 'after' ? this.actual[0] : screen.state
+    const other = complementary(n, slip.move)
+    const grips = tiles?.playerHolds(state, this.opposite) ?? []
+    const fits = (move: string) => grips.includes(holdOf(turnBig(before, move)))
+    const a = fits(slip.move), b = fits(other)
+    const move = a !== b ? a ? slip.move : other : widthOf(slip.move) > n / 2 ? other : slip.move
+    if (move === slip.move) return { status: 'slip', slip }
+    const kind = slip.kind === 'after' ? 'after' : slips(n, screen.move!).find(s => s.move === move)?.kind ?? 'other'
+    return { status: 'slip', slip: { move, kind } }
+  }
+
   private planned(at: number, seen: View[], opposite?: boolean, box?: string): Read {
     this.opposite = opposite
     if (this.screen.phase === 'done') return { status: 'done' }
@@ -589,7 +605,8 @@ export class BigFollow {
     this.lastSeen ??= at
     // It may be fixed by now, out of sight. Then ask for a side again.
     if (at - this.slipAt > 5000) this.slip = undefined
-    const partial = box && this.box?.read(at, box)
+    const tiles = box && (this.box || this.screen.shuffle) ? BoxTiles.from(box) : undefined
+    const partial = tiles && this.box?.read(at, tiles)
     if (partial) {
       const { advance, slip, tells, other } = partial
       if (advance && !this.against(advance, views)) return this.rewound ? this.say(at, { status: 'back' }) : this.got(advance, views)
@@ -602,7 +619,7 @@ export class BigFollow {
       if (slip !== undefined) {
         this.slip = this.slips[slip]
         this.slipAt = this.lastSeen = at
-        if (!views.length) return this.say(at, { status: 'slip', slip: this.slip.slip })
+        if (!views.length) return this.say(at, this.slipRead(this.slip, tiles))
       }
       // In a lesson we go on from there. After going back they may be further on.
       if (other && !this.rewound && !this.screen.recover) {
@@ -610,7 +627,7 @@ export class BigFollow {
         this.slip = { slip: { kind: after ? 'after' : 'other', move }, state }
         this.slipAt = this.lastSeen = at
         this.calm()
-        return this.say(at, { status: 'slip', slip: this.slip.slip })
+        return this.say(at, this.slipRead(this.slip, tiles))
       }
     }
     if (!views.length) {
@@ -688,6 +705,6 @@ export class BigFollow {
       next = this.ask(at, views, this.asked?.face ?? this.useful.find(f => this.color(f) === next.show)!)
     else if (next.status === 'show' && (this.fitsSince !== undefined || at - this.usefulAt < 3000 || this.useful.some(f => at - this.seenAt(f) < 3000))) next = { status: 'watching' }
     else if (next.status === 'show' && !this.slip) next = this.ask(at, views, this.useful.find(f => this.color(f) === next.show)!)
-    return this.say(at, this.slip ? { status: 'slip', slip: this.slip.slip } : next)
+    return this.say(at, this.slip ? this.slipRead(this.slip, tiles) : next)
   }
 }

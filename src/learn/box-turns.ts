@@ -41,6 +41,10 @@ export class BoxTiles {
     this.code = Uint8Array.from(read.map(t => 6 * faces.indexOf(t.c)))
   }
 
+  static from(text: string) {
+    return new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  }
+
   // How many tiles are wrong if this is the cube, held whichever way suits it
   // best. A turned cube is the same cube: so U2 needs a row that stays.
   misses(state: string) {
@@ -64,6 +68,25 @@ export class BoxTiles {
     const match = { errors: best / 2, hold }
     this.known.set(state, match)
     return match
+  }
+
+  playerHolds(state: string, opposite?: boolean) {
+    const n = sizeOf(state)
+    if (this.count < Math.ceil(.55 * n ** 2)) return []
+    const { errors, hold } = this.closest(state)
+    if (errors > 1) return []
+    const all = holds(state), limit = 2 * (errors + 2)
+    for (let k = 0; k < 24; k++) {
+      if (k === hold) continue
+      let sum = 0
+      for (let j = 0; j < this.at.length && sum < limit; j++) sum += cost[this.code[j] + all[k * state.length + this.at[j]]]
+      if (sum < limit) return []
+    }
+    const place = places(n)[hold], middle = n * n >> 1
+    const center = (f: string) => state[place[faces.indexOf(f) * n * n + middle]]
+    // The camera looks at F in its outline. Across the table it sees our
+    // back, and a forward tilt can bring our top onto F and our back onto D.
+    return (opposite ? ['UB', 'FU'] : ['UF', 'FD']).map(pair => [...pair].map(center).join(''))
   }
 
   // On a near match, find the well-read tile that speaks for an extra turn.
@@ -209,9 +232,7 @@ export class BoxFollow {
     return repeated
   }
 
-  // `text`: a letter for each tile of the outline, '.' for one we can't read.
-  read(at: number, text: string): BoxRead {
-    const tiles = new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  read(at: number, tiles: BoxTiles): BoxRead {
     if (tiles.count < this.least) return {}
     const errors = this.states.map(s => tiles.misses(s))
     const doubtful = this.extra(at, tiles, errors)

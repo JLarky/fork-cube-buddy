@@ -136,7 +136,7 @@ export class TurnsLive {
 
   constructor(engine: Engine, private session: Session, private act: Act) {
     const { palette } = session.progress, see = (decision: Decision) => this.see(decision), n = bigSize()
-    this.eyes = n ? new BigEyes(n, palette, see, act.redraw) : new LearnLive(engine, palette, see, act.redraw)
+    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined) : new LearnLive(engine, palette, see, act.redraw)
   }
 
   get rescan() {
