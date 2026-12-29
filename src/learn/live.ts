@@ -842,14 +842,20 @@ export class Live {
   }
 
   flip() {
-    if (this.rescan) this.rescanAction('learn-cancel-scan')
+    this.failed = false
     this.pause()
     this.viewpoint.pose = this.place = undefined
-    this.reader = undefined
-    this.failed = false
     this.started = true
     void this.camera.flip()
-    if (this.mode.n === 3) this.redraw()
+    if (this.mode.n === 3) {
+      if (this.requested && this.reader) {
+        this.reader.place = undefined
+        this.smallMessage('rescan')
+      } else {
+        this.reader = undefined
+        this.redraw()
+      }
+    } else if (!this.coach) this.message()
   }
 
   dispose() {

@@ -26,7 +26,8 @@ async function open(t, kind, options = {}) {
   await page.addInitScript(() => {
     localStorage['cameraCheck:user'] = '1'
     const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
-    navigator.mediaDevices.getUserMedia = async () => canvas.captureStream()
+    window.cameraOpens = 0
+    navigator.mediaDevices.getUserMedia = async () => (window.cameraOpens++, canvas.captureStream())
     navigator.mediaDevices.enumerateDevices = async () => []
   })
   await page.goto(url)
@@ -122,4 +123,20 @@ test('the 3x3 lesson sets up before showing or counting its first layer turn', a
   assert.ok(await page.evaluate(() => window.drawnMove))
   await primary.click()
   assert.notEqual(await page.evaluate(() => location.hash), hash)
+})
+
+test('switching cameras keeps a requested 3x3 re-scan open', async t => {
+  const page = await open(t, 'shuffle')
+  await page.locator('[data-action=learn-rescan]').click()
+  await page.locator('.live-panel[data-phase=rescan]').waitFor()
+  await page.waitForFunction(() => window.cameraOpens > 0)
+  const before = await page.evaluate(() => {
+    window.requestedScan = window.coach.reader
+    return window.cameraOpens
+  })
+  await page.locator('[data-action=learn-flip]').click()
+  await page.waitForFunction(before => window.cameraOpens > before, before)
+  assert.equal(await page.evaluate(() => window.requestedScan === window.coach.reader), true)
+  assert.equal(await page.locator('.live-panel').getAttribute('data-phase'), 'rescan')
+  assert.equal(await page.locator('.getting-set-up').count(), 0)
 })
