@@ -31,9 +31,7 @@ main:has(.turn-views) { justify-content:start }
 .live-panel.big :is(.live-status,.camera-check:not([hidden]),.live-rescan-card) { flex:none; height:86px; min-height:0; padding:4px 10px; font-size:15px; line-height:1.18; overflow:hidden; text-align:center }
 .live-rescan-card { display:none; background:#162b24; color:#93d9bc }
 .live-panel.big[data-phase=rescan] .live-rescan-card { display:grid; align-content:center; justify-items:center; gap:2px; overflow:auto }
-.live-panel.big[data-phase=rescan] :is(.live-status,.camera-check,.check-ticks,.check-open),
-.live-panel.big.scan-updated :is(.camera-check,.check-ticks) { display:none }
-.live-panel.big.scan-updated .live-status { display:flex }
+.live-panel.big[data-phase=rescan] :is(.live-status,.check-open) { display:none }
 .learn .live-rescan-card .scan-progress:not([hidden]) { padding:0; background:none }
 .live-rescan-card .scan-progress i { width:14px }
 .live-rescan-card button { font:inherit; font-size:.85em; background:none; border:0; color:var(--text); text-decoration:underline; cursor:pointer }

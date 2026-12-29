@@ -24,8 +24,8 @@
 .check-open[aria-expanded=true] { color:#ffda32 }
 /* One message at a time. Without a camera, or when Live needs a scan or is
    done, its own message counts. */
-.live-panel:is([data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) :is(.camera-check,.check-ticks) { display:none }
-.live-panel.checking:not([data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) .live-status { display:none }
+.live-panel:is(.scan-updated,[data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) :is(.camera-check,.check-ticks) { display:none }
+.live-panel.checking:not(.scan-updated,[data-phase=failed],[data-phase=scan],[data-phase=rescan],[data-phase=solved],[data-phase=done]) .live-status { display:none }
 @media (max-width:650px) {
   .camera-check { padding:4px 5px 6px }
   .check-hint { font-size:13px }

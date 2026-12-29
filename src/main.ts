@@ -495,7 +495,7 @@ function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
           return
         }
         searching = undefined
-        start({ ...progress, route: { ...result, target, ...kind } })
+        start({ ...progress, route: { ...result, target, ...kind } }, !!kind.shuffle)
       },
       preset ? inverse(preset.moves) : undefined,
     ),
@@ -534,7 +534,7 @@ function startShuffle(cube: Progress, from: Kind = {}) {
         if (turns >= learnLimit || attempts >= 10) {
           searching = undefined
           const chosen = turns >= learnLimit ? { moves, target } : best!
-          start({ ...cube, route: { ...kind, moves: chosen.moves.join(' '), target: chosen.target } })
+          start({ ...cube, route: { ...kind, moves: chosen.moves.join(' '), target: chosen.target } }, true)
         } else next()
       })
     }
@@ -624,10 +624,10 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
-// Shuffles on the page of a lesson: all of a big cube, and those of Learn v2.
+// Shuffles on the lesson page. The 2x2 uses the original flow.
 const lessonShuffle = () => {
   const route = session?.progress.route
-  return !!route && (route.learn !== undefined || (!!route.shuffle && !!bigSize()))
+  return !!route && (route.learn !== undefined || !!route.shuffle && !small())
 }
 const startLive = () =>
   lessonShuffle() || bigSize() ? new TurnsLive(engine, session!, {
@@ -635,7 +635,7 @@ const startLive = () =>
     changed: () => go('turn'),
     redraw: render,
     found: (start) => startShuffle({ ...fromHere(), start }, fromLearn()),
-    rescan: (state, palette, ready) => resumeBigShuffle(bigSize()!, state, palette, ready),
+    rescan: (state, palette, ready) => resumeShuffle(bigSize() ?? 3, state, palette, ready),
   }, shuffleTrouble) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
@@ -801,7 +801,7 @@ function openSetup(mode: string) {
   const n = bigSize()
   if (n) {
     if (mode === 'check' && session?.progress.route?.shuffle) {
-      setup = scanBig(n, false, undefined, undefined, (state, palette) => resumeBigShuffle(n, state, palette))
+      setup = scanBig(n, false, undefined, undefined, (state, palette) => resumeShuffle(n, state, palette))
       return render()
     }
     const check =
@@ -838,11 +838,11 @@ function openSetup(mode: string) {
   )
   render()
 }
-function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette'], ready?: (where?: string) => void) {
+function resumeShuffle(n: 3 | Big, state: string, palette?: Progress['palette'], ready?: (where?: string) => void) {
   shuffleSetup = false
   const { progress, timeline, turns } = session!
   const { index } = progress, route = progress.route!
-  const start = steady(state, progress.start)
+  const start = n === 3 ? state : steady(state, progress.start)
   const at = timeline.reduce((best, cube, i) =>
     cube === start && (best < 0 || Math.abs(i - index) < Math.abs(best - index)) ? i : best, -1)
   const next = { ...progress, palette: palette ?? progress.palette }
@@ -867,8 +867,8 @@ function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette'], 
   // Moves are in center notation, so the same suffix works from the new cube.
   const hold = currentHold(session!)
   const rest: string[] = turns.slice(index).map(turn => turn.move)
-  let target = rest.filter(move => !rotation(move)).reduce(turnFixed, start)
-  if (gradeBig(target, n).grade !== 'well') {
+  let target = n === 3 ? engine.apply(start, layersOnly(rest).join(' ')) : layersOnly(rest).reduce(turnFixed, start)
+  if (n !== 3 && gradeBig(target, n).grade !== 'well') {
     const endingHold = rest.reduce((grip, move) => afterHold(n, grip, local(grip, move)), hold)
     const extra = shuffleBig(target, n, Math.random, endingHold)
     rest.push(...extra.moves.split(' '))
@@ -885,7 +885,7 @@ function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette'], 
 function editBigShuffle(n: Big) {
   const current = fromHere()
   stopLive()
-  setup = scanBig(n, true, undefined, undefined, (state, palette) => resumeBigShuffle(n, state, palette))
+  setup = scanBig(n, true, undefined, undefined, (state, palette) => resumeShuffle(n, state, palette))
     .open(current.start, current.palette)
   render()
 }
@@ -1499,7 +1499,7 @@ function render() {
   // On a big cube, say which layers turn and show where the turn leads.
   const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
   const finishingRecording = recordingAfterShuffleScan()
-  const roomy = big && (view !== 'done' || !!finishingRecording)
+  const roomy = !!finishingRecording || big && view !== 'done'
   solve(
     `${roomy ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
       ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${roomy ? `<div class="rest-views">${ahead ? restViews() : ''}</div></div>` : ''}
@@ -1536,12 +1536,14 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  const scanningBig = section instanceof BigLearn ? section.rescanning : big && live instanceof TurnsLive && live.rescan
+  const scanning = section instanceof BigLearn || section instanceof Learn ? section.rescanning : live instanceof TurnsLive && live.rescan
   const scanKey = rescanKey(e.key)
-  if (scanningBig && scanKey) {
+  if (scanning && scanKey) {
+    const control = (e.target as HTMLElement).closest('button')
+    if (scanKey === 'stay' && e.key !== 'ArrowRight' && control?.matches('.live-tools button, .scan-progress + button')) return
     e.preventDefault()
-    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && (e.target as HTMLElement).closest('.learn-live [data-action=learn-rescan]')) {
-      if (section instanceof BigLearn) section.action('learn-cancel-scan')
+    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && control?.matches('.learn-live [data-action=learn-rescan]')) {
+      if (section instanceof BigLearn || section instanceof Learn) section.action('learn-cancel-scan')
       else if (live instanceof TurnsLive) live.action('learn-cancel-scan')
     }
     return
@@ -1728,7 +1730,7 @@ document.addEventListener('click', (e) => {
     const n = bigSize()
     if (action === 'learn-enter-current' && n) return editBigShuffle(n)
     if (action === 'learn-side-scan' || action === 'learn-enter-current') return openSetup('check')
-    if (n && live instanceof TurnsLive && live.rescan) {
+    if (live instanceof TurnsLive && live.rescan) {
       if (action === 'prev' || action === 'leave-shuffle') return void live.action('learn-cancel-scan')
       if (action === 'advance' || action === 'play') return
     }

@@ -3,15 +3,14 @@ import { local } from './learn/method'
 import { slips } from './learn/big-slips'
 import { slipWords } from './learn/slip-words'
 import { inverseOf, sizeOf, turnBig } from './big-moves'
-import type { Engine } from './engine'
+import type { Engine, RGB } from './engine'
 import type { Decision, Screen } from './learn/follow-camera'
-import { LearnLive } from './learn/live'
+import { Live } from './learn/live'
 import type { plan } from './lessons'
 import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
 import type { HoldTrouble } from './learn/hold-setup'
-import type { Rescan } from './learn/big-live'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -19,14 +18,16 @@ type Act = {
   changed: () => void
   redraw: () => void
   found: (state: string) => void // they hold another cube
-  rescan?: Rescan['accept']
+  rescan?: (state: string, palette: RGB[] | undefined, ready: (where?: string) => void) => void
 }
 // Camera, panel and matcher. This is all that depends on the size of the cube.
 export type Eyes = {
   readonly rescan: boolean
+  readonly canSetUp: boolean
+  readonly recordingActive: boolean
   leaving(how: string): void
   confirm(hold: string): void
-  show(container: Element, screen: Screen, address: string): void
+  show(container: Element, screen: Screen, address: string, finishSetup?: () => void): void
   showHands?(container: Element): void
   action(name: string): boolean // undefined buttons are someone else's
   flip(): void
@@ -167,18 +168,20 @@ export class TurnsLive {
   private slips = { index: -1, count: 0 }
 
   constructor(engine: Engine, private session: Session, private act: Act, holdTrouble?: HoldTrouble) {
-    const { palette } = session.progress, see = (decision: Decision) => this.see(decision), n = bigSize()
+    const { palette } = session.progress, see = (decision: Decision, scanned?: boolean) =>
+      scanned && decision.state && act.rescan ? act.rescan(decision.state, this.session.progress.palette, () => {}) : this.see(decision)
+    const n = bigSize()
     this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble,
       act.rescan && session.progress.route?.shuffle ? { engine, accept: act.rescan } : undefined)
-      : new LearnLive(engine, palette, see, act.redraw)
+      : new Live({ n: 3, engine, advance: see, redraw: act.redraw }, palette)
   }
 
   get rescan() {
-    return this.eyes.rescan
+    return this.eyes instanceof Live ? this.eyes.scanning : this.eyes.rescan
   }
 
-  get canSetUp() { return this.eyes instanceof BigEyes && this.eyes.canSetUp }
-  get recordingActive() { return this.eyes instanceof BigEyes && this.eyes.recordingActive }
+  get canSetUp() { return this.eyes.canSetUp }
+  get recordingActive() { return this.eyes.recordingActive }
   private get grip() {
     return currentHold(this.session)
   }
@@ -311,8 +314,7 @@ export class TurnsLive {
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
     const address = `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim()
-    if (this.eyes instanceof BigEyes) this.eyes.show(container, screen, address, finishSetup)
-    else this.eyes.show(container, screen, address)
+    this.eyes.show(container, screen, address, finishSetup)
   }
 
   action(name: string) {

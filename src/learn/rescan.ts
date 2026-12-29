@@ -1,6 +1,4 @@
 import { defaultPalette, hex } from '../palette'
-import type { RGB } from '../engine'
-import type { Recording } from './record'
 import { icon, t } from '../ui'
 
 export const scanInstruction = 'Turn your cube around slowly so I can see every side.'
@@ -16,11 +14,6 @@ export function rescanKey(key: string) {
   if (key === ' ' || key === 'ArrowRight' || key === 'Enter') return 'stay'
 }
 
-type ScanEvent = { rescan: 'started' | 'cancelled' } | { rescan: 'accepted'; scanned: string; palette: RGB[] }
-export function recordScan(recording: Recording | undefined, event: ScanEvent | { scanned: string }) {
-  recording?.add(event)
-}
-
 // The two readers collect different data, but show the same six progress squares.
 export class ScanCard {
   private progress = document.createElement('div')
@@ -31,7 +24,7 @@ export class ScanCard {
   constructor(panel: Element) {
     this.progress.className = 'scan-progress'
     this.progress.innerHTML = defaultPalette.map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
-    this.link.textContent = 'Scan side by side instead'
+    this.link.textContent = t('Scan side by side instead', 'Stattdessen Seite für Seite scannen')
     this.link.dataset.action = 'learn-side-scan'
     this.link.hidden = this.progress.hidden = true
     panel.append(this.progress, this.link)

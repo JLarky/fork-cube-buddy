@@ -8,8 +8,8 @@ const limits = {
   score: .35,
   steep: 43, // degrees above the horizontal sides
   topOnFront: .27, // the outline's D is visible below the learner's top (F)
-  corner: { 5: 27, 7: 34 }, // minimum yaw from the nearest side, at most 45°
-  size: { 5: .28, 7: .34 }, // fraction of the 480px camera square
+  corner: { 3: 20, 5: 27, 7: 34 }, // minimum yaw from the nearest side, at most 45°
+  size: { 3: .23, 5: .28, 7: .34 }, // fraction of the 480px camera square
   center: .19,
   steady: 1000,
   gap: 750,
@@ -20,7 +20,7 @@ const limits = {
 
 type Help = 'missing' | 'lower' | 'corner' | 'closer' | 'middle' | 'good'
 
-export function readHold(box: BoxView | undefined, n: Big) {
+export function readHold(box: BoxView | undefined, n: 3 | Big) {
   if (!box || box.score < limits.score || !box.sides.length) return
   const f = box.facing
   // Opposite faces cancel the perspective offset in facing(). In this fit U

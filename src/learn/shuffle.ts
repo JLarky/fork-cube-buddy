@@ -9,7 +9,7 @@ import { back, icon, next, t } from '../ui'
 import { PlaceEdge, letter, say } from './edge'
 import { color, cubes, smallViews } from './hold'
 import { inHold } from './in-hold'
-import { cubeFound } from './big-live'
+import { cubeFound } from './live'
 import { letterKey } from './learn'
 import { local } from './method'
 import { holdTitle } from './hold-setup'
@@ -17,8 +17,7 @@ import { holdTitle } from './hold-setup'
 type Session = ReturnType<typeof plan>
 type Show = (state: string, options: CubeOptions) => void
 
-// Every shuffle of a big cube, and those that Learn v2 started, look and work
-// like its lesson. The session and its keys are those of every shuffle.
+// Shuffles use the same camera session and controls as Learn v2.
 export function mountShuffle(session: Session, turning: boolean, live: TurnsLive | undefined, show: Show, rescanned = false, finishSetup?: () => void) {
   const { progress: { index, route }, timeline, turns } = session
   const { move, undo, text, state: now = timeline[index] } = correction(session) ?? { move: turns[index].move as string }

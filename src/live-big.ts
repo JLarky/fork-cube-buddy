@@ -1,6 +1,6 @@
 import { afterHold, byCenters } from './shuffle-hold'
 import type { RGB } from './engine'
-import { BigLive, type Rescan } from './learn/big-live'
+import { Live, type Rescan } from './learn/live'
 import type { BigScreen } from './learn/big-follow'
 import type { Decision, Screen } from './learn/follow-camera'
 import { inHold } from './learn/in-hold'
@@ -13,24 +13,24 @@ import type { HoldTrouble } from './learn/hold-setup'
 // center here and as the learner sees them there.
 export class BigEyes implements Eyes {
   get rescan() { return this.live.rescanning }
-  private live: BigLive
+  private live: Live
   private address?: string
   private hold = 'UF'
   private screen?: BigScreen
 
   constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void,
     private shuffle?: true, holdTrouble?: HoldTrouble, rescan?: Rescan) {
-    this.live = new BigLive(n, palette, (count) => {
+    this.live = new Live({ n, advance: count => {
       const { move, nextMoves = [] } = this.screen!
       if (move) see({ status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) })
       else see({ status: 'got', confirm: true, moves: count > 1 ? this.seen(nextMoves) : undefined })
-    }, 'turns', (decision) => {
+    }, name: 'turns', changed: decision => {
       const { fix } = this.live
       const regrasp = decision?.regrasp
       if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen(fix.made), wrong: true, regrasp })
       else if (regrasp) see({ status: 'hold', regrasp })
       else redraw()
-    }, undefined, holdTrouble, rescan)
+    }, holdTrouble, rescan }, palette)
   }
 
   private seen(moves: string[]) {
@@ -68,12 +68,7 @@ export class BigEyes implements Eyes {
   }
 
   action(name: string) {
-    if (this.live.rescanAction(name)) return true
-    if (name === 'learn-log') this.live.save()
-    else if (name === 'learn-record') this.live.record()
-    else if (name === 'learn-flip') this.live.flip()
-    else return false
-    return true
+    return this.live.action(name)
   }
   flip() {
     this.live.flip()

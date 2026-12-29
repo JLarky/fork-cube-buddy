@@ -11,7 +11,7 @@ import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, r
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { inHold } from './in-hold'
 import { regrip } from './grips'
-import { BigLive, cubeFound } from './big-live'
+import { Live, cubeFound } from './live'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { address, cubeOf, stepIn, stepName } from './big-address'
@@ -48,7 +48,7 @@ export class BigLearn {
     if (hold === this.plan.hold) this.index = 0
     return this
   }
-  private live?: BigLive
+  private live?: Live
   get rescanning() { return !!this.live?.rescanning }
   get cameraMissing() { return !this.live?.canSetUp }
   private holdTrouble = new HoldTrouble()
@@ -359,7 +359,7 @@ export class BigLearn {
     keepLive(key(n), this.plan.start)
     // The camera isn't needed at the end.
     if (done && !(this.scanFinished && this.live?.recordingActive)) this.dispose()
-    else if (!done && liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+    else if (!done && liveOn() && !document.hidden) this.live ??= new Live({ n, advance: count => {
       this.setupPending = false
       this.returning = undefined
       this.cancelPlan()
@@ -367,15 +367,14 @@ export class BigLearn {
       const from = this.index + Number(isFind(this.plan.steps[this.index]))
       this.index = from + count + Number(count === 2 && this.screen?.screen.phase === 'grasp' && isFind(this.plan.steps[from + 1]))
       this.redraw()
-    }, undefined, () => this.redraw(), state => this.resume(state), this.holdTrouble, {
-      engine: this.engine,
-      accept: (state, palette, ready, wanted, failed) => this.acceptScan(state, palette, () => {
+    }, changed: () => this.redraw(), resume: state => this.resume(state), holdTrouble: this.holdTrouble,
+    rescan: { engine: this.engine, accept: (state, palette, ready, wanted, failed) => this.acceptScan(state, palette, () => {
         ready(this.scanFinished ? t('All centers are complete.', 'Alle Mitten sind fertig.')
           : t(`Continuing with the ${this.place}.`, `Weiter geht’s mit ${this.place}.`))
         this.exits.replace?.()
         this.redraw()
       }, { wanted, failed }),
-    })
+    } }, this.palette)
     if (this.live) this.getPlanner()
     const find = isFind(step) ? step : undefined
     const grip = isGrip(step) ? step : undefined
