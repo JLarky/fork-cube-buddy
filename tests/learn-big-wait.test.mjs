@@ -70,6 +70,36 @@ test('Continue opens the lesson with one press, even if the plan was nearly ther
   await page.close()
 })
 
+test('a pending Continue survives a language change and ends on leaving the page', async () => {
+  const options = { saved: { path: lesson(fixture, 3) }, slow: 4000, quickIdle: true }
+  const { page, press, at, label, errors } = await open('#learn/7x7', options)
+  await page.waitForSelector('[data-action=learn-cube]')
+  await press('Space')
+  assert.match(await label('learn-cube'), /planning/i)
+  await page.locator('#language').selectOption('de')
+  assert.match(await label('learn-cube'), /plane deine Lektion/i)
+  await at(`${fixture}/${PLAN}/3`)
+  await page.waitForSelector('.white-line')
+  assert.deepEqual(errors, [])
+  await page.close()
+
+  const leaving = await open('#learn/7x7', options)
+  await leaving.page.waitForSelector('[data-action=learn-cube]')
+  await leaving.press('Space')
+  assert.match(await leaving.label('learn-cube'), /planning/i)
+  await leaving.press('ArrowLeft')
+  await leaving.page.waitForSelector('.welcome')
+  await leaving.page.waitForFunction(async state => {
+    const { planned } = await import('/src/learn/centers.ts')
+    return planned(state, 7)
+  }, fixture)
+  // Let the pending click's scheduled slice run too.
+  await leaving.page.waitForTimeout(options.slow + 250)
+  assert.equal(await leaving.page.locator('.welcome').count(), 1)
+  assert.deepEqual(leaving.errors, [])
+  await leaving.page.close()
+})
+
 test('only the button that was pressed says that the lesson is being planned', async () => {
   const { page, click, press, at, label, errors } = await open('#7x7/solver', { slow: 60 })
   await click('manual')
