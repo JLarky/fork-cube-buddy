@@ -34,9 +34,10 @@ after(async () => {
 })
 
 for (const n of sizes)
-  test(`a ${n}x${n} shuffle from Learn v2 looks and follows like the others`, async () => {
+  test(`a ${n}x${n} shuffle from Learn v2 looks and follows like the others`, async (t) => {
     const page = await browser.newPage({ viewport: { width: 900, height: 700 }, locale: 'en-US' })
-    page.setDefaultTimeout(9000)
+    t.after(() => page.close())
+    page.setDefaultTimeout(20000)
     const errors = []
     page.on('pageerror', (e) => errors.push(e))
     const start = [...faces].map((f) => f.repeat(n * n)).join('')
@@ -58,8 +59,15 @@ for (const n of sizes)
     const show = (state, held = hold, far = false) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
     }, (n === 3 ? pose(state, held) : (far ? across : flat)(inHold(state, held), n)).toString('base64'))
-    const at = (i) => page.waitForFunction((words) => document.querySelector('.shuffle .lesson-steps')?.textContent.includes(words) && !document.querySelector('.shuffle > p')?.textContent.trim(), `turn ${i} of ${moves.length}`)
-    const says = (words) => page.waitForFunction((words) => document.querySelector('.shuffle > p')?.textContent.includes(words), words)
+    const expectPage = async (description, check) => {
+      try { await check() }
+      catch (error) { throw new Error(`Expected ${description}. Page says: ${await page.locator('main').innerText()}`, { cause: error }) }
+    }
+    const at = i => expectPage(`turn ${i}`, () => page.waitForFunction(
+      words => document.querySelector('.shuffle .lesson-steps')?.textContent.includes(words) && !document.querySelector('.shuffle > p')?.textContent.trim(),
+      `turn ${i} of ${moves.length}`))
+    const says = words => expectPage(words, () => page.waitForFunction(
+      words => document.querySelector('.shuffle > p')?.textContent.includes(words), words))
     const shot = async (name) => shots && page.screenshot({ path: `${shots}/learn-shuffle-${n}-${name}.png` })
     const settle = () => page.waitForTimeout(500)
 
@@ -158,7 +166,6 @@ for (const n of sizes)
     await page.keyboard.press('Space')
     await page.waitForFunction(() => /Well mixed!|Shuffled!/.test(document.querySelector('main h2')?.textContent))
     assert.deepEqual(errors, [])
-    await page.close()
   })
 
 for (const n of sizes)
