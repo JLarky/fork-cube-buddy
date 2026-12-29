@@ -45,7 +45,13 @@ test('Live restores the planned hold after a 7x7 turn made in another grip', { s
     localStorage.size = '7'
     localStorage.progress = JSON.stringify(progress)
     localStorage['cameraCheck:user'] = '1'
-    navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream()
+    // Keep drawing: a camera without a first frame holds back the page's load event.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      setInterval(() => context.fillRect(0, 0, 1, 1), 100)
+      return canvas.captureStream()
+    }
     navigator.mediaDevices.enumerateDevices = async () => []
   }, progress)
   try {
