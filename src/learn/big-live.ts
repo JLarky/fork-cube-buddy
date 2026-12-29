@@ -20,7 +20,7 @@ import { SideHint } from './side-hint'
 import { Outline } from './outline'
 import { Stranger } from './stranger'
 import { tipWords } from './side-words'
-import { HoldPicture, HoldSetup, HoldTrouble, holdTitle, readHold } from './hold-setup'
+import { HoldPicture, HoldSetup, HoldTrouble, holdTitle, nameFront, readHold } from './hold-setup'
 import { BoxTiles } from './box-turns'
 import { BigScan } from '../big-scan'
 import type { PairFit } from '../pose/pair-fit'
@@ -96,7 +96,7 @@ export class BigLive {
       (full, _, at, __, box, fit) => {
         const seen = this.outline.see(box, this.palette)
         if (this.scan) return this.scanFrame(full, at, fit)
-        this.observe({ at, full, ...seen && { box: seen } }, box)
+        this.observe({ at, full, ...seen && nameFront(seen, box!) }, box)
       },
       () => {},
       () => {
@@ -465,10 +465,11 @@ export class BigLive {
       const goal = holdOf(coach.screen.state), help = hold?.help ?? 'missing'
       const tiles = frame.box ? BoxTiles.from(frame.box) : undefined
       const visible = tiles?.playerHold(coach.screen.state, frame.opposite)
-      const held = !stranger && (visible ? visible === goal ||
+      const other = frame.corner && BoxTiles.from(turnBig(frame.box!, frame.corner)).playerHold(coach.screen.state, frame.opposite)
+      const held = !stranger && (visible ? visible === goal || other === goal ||
         !!decision.held && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
         : !!decision.held || !!this.hands?.right)
-      setup.steady.read(frame.at, help, held)
+      setup.steady.read(frame.at, help, held, frame.slow)
       setup.picture.show(hold && box, help, hold?.right, this.button('mirror').getAttribute('aria-pressed') === 'true',
         held ? undefined : holdTitle(goal))
       this.hands?.setupRight(held && help === 'good')

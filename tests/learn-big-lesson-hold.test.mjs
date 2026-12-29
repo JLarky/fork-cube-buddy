@@ -119,6 +119,18 @@ for (const n of [5, 7]) {
     assert.equal(coach.needsHold, false)
   })
 
+  test(`${n}x${n} lesson: a corner toward the camera is no other hold`, () => {
+    for (const [held, corner] of [[tipped[1], "y'"], [tipped[2], 'y']]) {
+      const { coach } = start()
+      const look = (more) => { for (let i = 0; i < 20; i++) coach.read({ at: at += 100, full: [], box: box(held), opposite: true, ...more }) }
+      let at = 1000
+      look({ corner })
+      assert.equal(coach.needsHold, false)
+      look()
+      assert.equal(coach.needsHold, true, 'the same cube, clearly turned')
+    }
+  })
+
   test(`${n}x${n} lesson: Space passes the hold, and a whole-cube turn ends it`, () => {
     const { coach, play, viewpoint } = start()
     play(tipped[1], 1500)

@@ -16,7 +16,7 @@ import { centerOf, checkable, grids, holdOf, mirrors, misses, otherTurns, rivals
 
 // `box`: single tiles read on the outline of the cube, see BoxFollow.
 // `settling`: the setup view is still waiting for a steady hold.
-export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string; settling?: true }
+export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string; corner?: string; settling?: true }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done, and so may
 // those after it: `passed` are the next cubes of the plan.
@@ -264,6 +264,7 @@ export class BigFollow {
   private lessonHoldVotes = new Votes(2200, 650)
   private lessonUndoVotes = new Votes(2000, 450)
   private lessonUndoGrip?: { move: string; hold: string }
+  private corner = false // two sides face the camera alike: the front is unsure
   private restoreSkipped = false
   private askedAt = -Infinity
   private questionCount = 0
@@ -330,7 +331,7 @@ export class BigFollow {
     if (!this.screen.recover || !this.screen.move || this.rewound || this.restoreSkipped) return
     const state = this.screen.state, want = holdOf(state)
     const candidate = before || this.needsHold ? tiles.playerHold(state, opposite) : undefined
-    const seen = before || candidate === want ? candidate : undefined
+    const seen = candidate === want || before && !this.corner ? candidate : undefined
     const alternate = seen && (seen === want || at - this.camera.showedSide < 8000 ||
       !tiles.playerHolds(state, opposite).includes(want))
     if (this.lessonHoldVotes.enough(at, holdKey(alternate ? seen : undefined), !seen) && seen) {
@@ -628,7 +629,8 @@ export class BigFollow {
     return this.needsHold && !result.advance && !result.slip && !result.own ? { ...result, restore: true } : result
   }
 
-  private readTurn({ at, full, opposite, slow, box, settling }: BigFrame): Read {
+  private readTurn({ at, full, opposite, slow, box, corner, settling }: BigFrame): Read {
+    this.corner = !!corner
     this.slow = !!slow
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
     this.readable = seen.length > 0
@@ -811,7 +813,8 @@ export class BigFollow {
     const restoreHold = () => {
       if (!this.screen.checkHold) return
       const state = this.screen.state, expected = holdOf(state)
-      const seen = partial && partial.tells === 'before' ? tiles?.playerHold(state, opposite) : undefined
+      const held = partial && partial.tells === 'before' ? tiles?.playerHold(state, opposite) : undefined
+      const seen = this.corner && held !== expected ? undefined : held
       const away = seen && seen !== expected && !tiles!.playerHolds(state, opposite).includes(expected) ? seen : undefined
       if (this.holdVotes.enough(at, holdKey(away), !tiles)) return this.last = { status: 'hold', regrasp: away }
     }

@@ -1,6 +1,7 @@
 import { Euler, Quaternion, Vector3 } from 'three'
 import type { BoxView } from '../pose/box-reader'
 import { camera, project, sides, visible } from '../pose/geometry'
+import { turnBig } from '../big-moves'
 import type { Big } from '../size'
 import { colorName, t } from '../ui'
 
@@ -13,6 +14,7 @@ const limits = {
   center: .19,
   steady: 1000,
   gap: 750,
+  slowGap: 2500, // a slow phone reads few pictures
   slowTurn: 4000,
   slowTurns: 3,
   lowerFor: 4200,
@@ -40,6 +42,20 @@ export function readHold(box: BoxView | undefined, n: Big) {
   return { help, steep, right: right >= 0 }
 }
 
+// Near 45° two sides face the camera alike, and the outline may call either
+// one the front. Name the clearly nearer one, and tell when neither is: `corner`
+// is the whole-cube turn that gives the other name.
+export function nameFront(letters: string, { facing: f }: BoxView): { box: string; corner?: string } {
+  const axis = (face: number) => (f[face] - f[face + 3]) / 2
+  // The top is U with the front below it, or F with the front on D.
+  const tilted = f[0] <= .05, right = axis(1), front = tilted ? -axis(0) : axis(2)
+  if (front <= 0) return { box: letters }
+  const yaw = Math.atan2(Math.abs(right), front) * 180 / Math.PI
+  const turn = (tilted ? 'z' : 'y') + (right > 0 ? '' : "'")
+  if (yaw > 48) return { box: turnBig(letters, turn) }
+  return { box: letters, ...yaw > 42 && { corner: turn } }
+}
+
 export function holdTitle(hold: string) {
   const [top, front] = [...hold].map(colorName)
   return t(`${top} on top, ${front.toLowerCase()} in front`, `${top} oben, ${front} vorne`)
@@ -60,8 +76,8 @@ export class HoldSetup {
   private heldSince?: number
   ready = false
 
-  read(at: number, help: Help, held = false) {
-    const gap = at - (this.last ?? at) > limits.gap
+  read(at: number, help: Help, held = false, slow = false) {
+    const gap = at - (this.last ?? at) > (slow ? limits.slowGap : limits.gap)
     if (!held || gap) this.heldSince = undefined
     if (!held || help !== 'good' || gap) this.since = undefined
     this.last = at
