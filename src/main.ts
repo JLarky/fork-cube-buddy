@@ -1540,10 +1540,12 @@ document.addEventListener('keydown', (e) => {
   const scanning = section instanceof BigLearn || section instanceof Learn ? section.rescanning : live instanceof TurnsLive && live.rescan
   const scanKey = rescanKey(e.key)
   if (scanning && scanKey) {
-    const control = (e.target as HTMLElement).closest('button')
-    if (scanKey === 'stay' && e.key !== 'ArrowRight' && control?.matches('.live-tools button, .scan-progress + button')) return
+    const target = e.target as HTMLElement
+    if (target.closest('dialog, input, select, textarea')) return
+    if (scanKey === 'stay' && e.key !== 'ArrowRight' && target.closest('.live-tools button, .scan-progress + button')) return
     e.preventDefault()
-    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && control?.matches('.learn-live [data-action=learn-rescan]')) {
+    if (e.repeat) return
+    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && target.closest('.learn-live [data-action=learn-rescan]')) {
       if (section instanceof BigLearn || section instanceof Learn) section.action('learn-cancel-scan')
       else if (live instanceof TurnsLive) live.action('learn-cancel-scan')
     }
@@ -1672,7 +1674,7 @@ document.addEventListener('click', (e) => {
         setLive(true)
         openLesson(resumed)
       })
-    }).open(lesson.cube, lesson.palette)
+    }).open(lesson.editable, lesson.palette)
     return render()
   }
   if (section) {

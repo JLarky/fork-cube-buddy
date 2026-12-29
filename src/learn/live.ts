@@ -26,7 +26,7 @@ import { SideHint } from './side-hint'
 import { Outline } from './outline'
 import { Stranger } from './stranger'
 import { tipWords } from './side-words'
-import { HoldPicture, HoldSetup, HoldTrouble, holdTitle, readHold } from './hold-setup'
+import { HoldPicture, HoldSetup, HoldTrouble, holdTitle, nameFront, readHold } from './hold-setup'
 import { BoxTiles } from './box-turns'
 import { BigScan } from '../big-scan'
 import type { PairFit } from '../pose/pair-fit'
@@ -143,7 +143,7 @@ export class Live {
       if (n === 3) return this.observeSmall({ at, full, detail })
       const seen = this.outline.see(box, this.palette)
       if (this.scan) return this.scanFrame(full, at, fit)
-      this.observe({ at, full, ...seen && { box: seen } }, box)
+      this.observe({ at, full, ...seen && nameFront(seen, box!) }, box)
     }, () => {}, () => {
       this.started = false
       this.failed = true
@@ -235,6 +235,7 @@ export class Live {
     } else if (this.scan) {
       this.endScan()
       this.recording?.add({ rescan: 'cancelled' })
+      this.watching = performance.now()
       this.message(this.coach?.current)
     }
     return true
@@ -565,10 +566,11 @@ export class Live {
       const goal = holdOf(coach.screen.state)
       const tiles = frame.box ? BoxTiles.from(frame.box) : undefined
       const visible = tiles?.playerHold(coach.screen.state, frame.opposite)
-      const held = !stranger && (visible ? visible === goal ||
+      const other = frame.corner && BoxTiles.from(turnBig(frame.box!, frame.corner)).playerHold(coach.screen.state, frame.opposite)
+      const held = !stranger && (visible ? visible === goal || other === goal ||
         !!decision.held && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
         : !!decision.held || !!this.hands.right)
-      this.drawHold(frame.at, goal, box, held)
+      this.drawHold(frame.at, goal, box, held, frame.slow)
     }
     if (!stranger && coach.readable) this.readable = performance.now()
     const first = this.frames.at(-1)?.id !== this.id
@@ -609,10 +611,10 @@ export class Live {
     }
   }
 
-  private drawHold(at: number, goal: string, box: BoxView | undefined, held: boolean) {
+  private drawHold(at: number, goal: string, box: BoxView | undefined, held: boolean, slow?: boolean) {
     const hold = readHold(box, this.n), help = hold?.help ?? 'missing'
     const setup = this.setup!
-    setup.steady.read(at, help, held)
+    setup.steady.read(at, help, held, slow)
     setup.picture.show(hold && box, help, hold?.right, this.button('mirror').getAttribute('aria-pressed') === 'true',
       held ? undefined : holdTitle(goal))
     this.hands.setupRight(held && help === 'good')

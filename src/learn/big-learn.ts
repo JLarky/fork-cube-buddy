@@ -115,6 +115,8 @@ export class BigLearn {
   get cube() {
     return this.plan.states[Math.max(0, this.index)]
   }
+  // The same as the scanner and the color editor hold it.
+  get editable() { return upright(this.cube) }
 
   // One section per center, with the final pair sharing a section.
   private get stages() {

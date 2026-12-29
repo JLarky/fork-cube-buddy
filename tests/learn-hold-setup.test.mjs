@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
 import { Euler, Quaternion, Vector3 } from 'three'
+import { pose, size } from './live-pictures.mjs'
 
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { facing } = await load('pose/box')
 const { camera, project, sides, standard } = await load('pose/geometry')
-const { readHold, HoldSetup, HoldTrouble, visibleHold } = await load('learn/hold-setup')
+const { turnBig } = await load('big-moves')
+const { nameFront, readHold, HoldSetup, HoldTrouble, visibleHold } = await load('learn/hold-setup')
 
 test('a clear learner view identifies an undo grip and a symmetric corner leaves it open', () => {
   for (const hold of ['UF', 'DR', 'BR']) assert.equal(visibleHold(standard(hold)), hold)
@@ -40,27 +43,54 @@ test('setup recognizes a corner from either side, including a top that has becom
   assert.equal(readHold(outline(26, 30), 7).help, 'corner')
 })
 
-test('setup needs a second of good readings and resets after a gap or a poor hold', () => {
-  const hold = new HoldSetup()
-  for (const at of [0, 400, 800]) hold.read(at, 'good', true)
-  assert.equal(hold.ready, false)
-  hold.read(1000, 'good', true)
-  assert.equal(hold.ready, true)
-  hold.read(1100, 'lower', true)
-  assert.equal(hold.ready, false)
-  hold.read(1200, 'good', true)
-  hold.read(2200, 'good', true)
-  assert.equal(hold.ready, false)
+test('the nearer side is the front, and near 45° either may be', () => {
+  const letters = [...'URFDLB'].map(f => f.repeat(25)).join('')
+  for (const yaw of [-30, -5, 0, 20, 36]) assert.deepEqual(nameFront(letters, outline(26, yaw)), { box: letters })
+  for (const [yaw, turn] of [[-44, 'y'], [44, "y'"]])
+    assert.deepEqual(nameFront(letters, outline(26, yaw)), { box: letters, corner: turn })
+  for (const [yaw, turn] of [[-60, 'y'], [60, "y'"]])
+    assert.deepEqual(nameFront(letters, outline(26, yaw)), { box: turnBig(letters, turn) })
+  // The top may be called F, and then the front is D.
+  const tilted = yaw => {
+    const { facing: [u, r, f, d, l, b] } = outline(26, yaw)
+    return { facing: [b, r, u, f, l, d] }
+  }
+  assert.deepEqual(nameFront(letters, tilted(-30)), { box: letters })
+  for (const [yaw, turn] of [[-44, 'z'], [44, "z'"]]) assert.deepEqual(nameFront(letters, tilted(yaw)), { box: letters, corner: turn })
+  for (const [yaw, turn] of [[-60, 'z'], [60, "z'"]]) assert.deepEqual(nameFront(letters, tilted(yaw)), { box: turnBig(letters, turn) })
 })
 
-test('colors come first and a steady correct hold can pass at a poor camera angle', () => {
+test('a slow phone passes too, but not over a long gap', () => {
   const hold = new HoldSetup()
-  for (let at = 0; at <= 4500; at += 500) hold.read(at, 'good', false)
+  for (const at of [0, 900]) hold.read(at, 'good', true, true)
   assert.equal(hold.ready, false)
-  for (let at = 5000; at < 9000; at += 500) hold.read(at, 'lower', true)
-  assert.equal(hold.ready, false)
-  hold.read(9000, 'lower', true)
+  hold.read(1800, 'good', true, true)
   assert.equal(hold.ready, true)
+  const gone = new HoldSetup()
+  for (const at of [0, 3000]) gone.read(at, 'good', true, true)
+  assert.equal(gone.ready, false)
+})
+
+test('setup needs a second of the right colors in a good hold, or four without', () => {
+  const play = (help, held, times) => {
+    const hold = new HoldSetup()
+    for (const at of times) hold.read(at, help, held)
+    return hold.ready
+  }
+  const until = end => Array.from({ length: end / 100 + 1 }, (_, i) => 100 * i)
+  assert.equal(play('good', true, until(900)), false)
+  assert.equal(play('good', true, until(1000)), true)
+  for (const help of ['lower', 'corner', 'closer', 'middle']) {
+    assert.equal(play(help, true, until(3900)), false)
+    assert.equal(play(help, true, until(4000)), true)
+  }
+  assert.equal(play('good', false, until(20000)), false, 'the wrong colors never pass')
+  assert.equal(play('good', true, [0, 400, 1200]), false, 'nothing was seen in between')
+  const hold = new HoldSetup()
+  for (const at of until(3900)) hold.read(at, 'lower', true)
+  hold.read(4000, 'lower', false)
+  hold.read(4100, 'lower', true)
+  assert.equal(hold.ready, false, 'begins again after the wrong colors')
 })
 
 test('camera height advice waits for several slow turns in a steep hold', () => {
@@ -71,4 +101,25 @@ test('camera height advice waits for several slow turns in a steep hold', () => 
     if (at < 16000) assert.equal(trouble.words, undefined)
   }
   assert.match(trouble.words, /Lower the camera/)
+})
+
+for (const n of [5, 7]) test(`${n}x${n} hold keeps its name in pictures of either corner`, async () => {
+  const wasm = await readFile(new URL('../src/engine.wasm', import.meta.url))
+  globalThis.fetch = async () => ({ arrayBuffer: async () => wasm })
+  const { createEngine } = await load('engine'), { scanBig } = await load('locate'), { paint } = await load('pose/box-colors')
+  const { BoxReader } = await load('pose/box-reader'), { BoxTiles } = await load('learn/box-turns')
+  const engine = await createEngine(), solved = [...'URFDLB'].map(f => f.repeat(n * n)).join('')
+  for (const cube of [solved, turnBig(solved, 'Rw', 'U', 'Fw2')]) for (const yaw of [-.75, -.66, .66, .75]) for (const front of ['UL', 'UF']) {
+    const held = front === 'UF' ? cube : turnBig(cube, "y'")
+    const q = new Quaternion().setFromEuler(new Euler(.5, Math.PI - yaw, 0))
+    const image = { data: new Uint8ClampedArray(pose(held, 'UF', n, q, 5.8)), width: size, height: size }
+    const view = new BoxReader(n).read(image, scanBig(engine, image, n, {}).full, {}, 100, 1e9)
+    assert.ok(view)
+    const letters = Array(6 * n * n).fill('.')
+    for (const tile of view.tiles) letters[tile.i] = paint(tile) || '.'
+    const { box, corner } = nameFront(letters.join(''), view)
+    const names = [box, ...corner ? [turnBig(box, corner)] : []].map(b => BoxTiles.from(b).playerHold(cube, true))
+    assert.ok(names.includes(front), `${front} at ${yaw}: ${names}`)
+    if (Math.abs(yaw) < .7) assert.deepEqual(names, [front])
+  }
 })
