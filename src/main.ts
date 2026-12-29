@@ -82,7 +82,6 @@ import { Speed } from './speed'
 import { Library } from './library'
 import { look } from './learn/look'
 import { BigLearn, type Exits } from './learn/big-learn'
-import { cubeFound } from './learn/big-live'
 import { steady } from './learn/big-visibility'
 import { BigStart } from './learn/big-start'
 import { cubeOf } from './learn/big-address'
@@ -92,6 +91,7 @@ import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
 import { HoldTrouble } from './learn/hold-setup'
+import { rescanKey } from './learn/rescan'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
 import './turn-view.css'
@@ -265,6 +265,7 @@ function lessonExits(n: Big, learning: boolean): Exits {
     return reviewCube({ start, palette, index: 0, practice: false })
   }
   return {
+    replace: () => navigation.replaceNext(),
     back: (start, palette) => {
       if (learning) {
         closeSection()
@@ -301,7 +302,7 @@ function scanBig(n: Big, manual: boolean, check?: BigCheck, leave?: () => void, 
   const shuffle = (start: string, palette?: Progress['palette']) =>
     startShuffle({ start, practice: false, index: 0, palette }, leave ? { learn: '' } : fromLearn())
   const learn = (state: string, palette?: Progress['palette']) => {
-    whenPlanned(state, n, 'big-learn', () => openLesson(new BigLearn(centers(state, n), render, lessonExits(n, !!leave), palette)))
+    whenPlanned(state, n, 'big-learn', () => openLesson(new BigLearn(engine, centers(state, n), render, lessonExits(n, !!leave), palette)))
   }
   prepareLesson(n) // while they scan
   return new BigSetup(engine, { changed: rememberPage, speak, cancel, show, begin: start, shuffle, jump, learn, rescan }, n, check, manual, !!leave)
@@ -634,6 +635,7 @@ const startLive = () =>
     changed: () => go('turn'),
     redraw: render,
     found: (start) => startShuffle({ ...fromHere(), start }, fromLearn()),
+    rescan: (state, palette, ready) => resumeBigShuffle(bigSize()!, state, palette, ready),
   }, shuffleTrouble) : small() ? new Live2(render, liveAdvance) : new Live(engine, render, liveAdvance)
 function stopLive() {
   live?.stop()
@@ -836,7 +838,7 @@ function openSetup(mode: string) {
   )
   render()
 }
-function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette']) {
+function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette'], ready?: (where?: string) => void) {
   shuffleSetup = false
   const { progress, timeline, turns } = session!
   const { index } = progress, route = progress.route!
@@ -847,10 +849,18 @@ function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette']) 
   delete next.corrections
   delete next.regrasp
   setLive(true)
+  const continueAt = (turn: number) => {
+    if (!ready) return
+    ready(session!.progress.index < session!.turns.length
+      ? t(`Continuing at turn ${turn}.`, `Weiter geht’s mit Zug ${turn}.`)
+      : t('The shuffle is complete.', 'Der Würfel ist fertig gemischt.'))
+    navigation.replaceNext()
+  }
   if (at >= 0) {
     next.index = at
     next.route = { ...route, ask: at }
     session = { ...session!, progress: next }
+    continueAt((route.offset ?? 0) + at + 1)
     return go('turn', true)
   }
 
@@ -868,8 +878,20 @@ function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette']) 
   next.index = 0
   next.route = { ...route, moves: rest.join(' '), target, hold, ask: 0, offset: (route.offset ?? 0) + index }
   session = plan(engine, next)
-  go('hold', true)
+  continueAt((next.route.offset ?? 0) + 1)
+  go(ready ? 'turn' : 'hold', true)
 }
+
+function editBigShuffle(n: Big) {
+  const current = fromHere()
+  stopLive()
+  setup = scanBig(n, true, undefined, undefined, (state, palette) => resumeBigShuffle(n, state, palette))
+    .open(current.start, current.palette)
+  render()
+}
+
+const recordingAfterShuffleScan = () =>
+  view === 'done' && shuffleRescanned && live instanceof TurnsLive && live.recordingActive ? live : undefined
 
 // Opening a shuffle from home is a preview until its first turn is done. Leave
 // the previous solve and its Live setting intact if they back out before that.
@@ -927,7 +949,7 @@ function go(to: typeof view, rescanned = false) {
       if (explanation === 'teacher' && !hunting.list && !session.progress.route && first?.stage > 2)
         return beginLesson(first)
     } else delete session.progress.choosing
-    if (view === 'done') stopLive()
+    if (view === 'done' && !recordingAfterShuffleScan()) stopLive()
     if (!session.progress.practice && !previewShuffle(session.progress)) {
       if (view === 'done') localStorage.removeItem('progress')
       else localStorage.progress = JSON.stringify(session.progress)
@@ -980,7 +1002,7 @@ function render() {
     if (!previewShuffle(active.progress)) keepLive('solve', active.progress.start)
     if (canLive && liveOn() && !document.hidden) live ??= startLive()
   }
-  if (!active || !canLive) stopLive()
+  if (!active || !canLive && !recordingAfterShuffleScan()) stopLive()
   else if (view === 'turn' && detail === 'play') live?.prepare(active)
   else if (view === 'hold' && liveThroughout() && !returned) live?.hold(active)
   else if (live instanceof TurnsLive) live.watch(active)
@@ -1320,7 +1342,7 @@ function render() {
     // A big cube's shuffle was only judged by its colors.
     const title = big ? t('Shuffled!', 'Fertig gemischt!') : t('Well mixed!', 'Gut gemischt!')
     content = `<span class="trophy">${icon('Shuffle', 58)}</span><h2>${title}</h2>
-      ${shuffleRescanned ? `<small role="status">${cubeFound()}</small>` : ''}
+      ${shuffleRescanned ? `<small role="status">${t('Cube updated. The shuffle is complete.', 'Würfel aktualisiert. Der Würfel ist fertig gemischt.')}</small>` : ''}
       <p>${t('Your cube is ready. What now?', 'Dein Würfel ist bereit. Und jetzt?')}</p>`
     const learning = route.learn !== undefined
     const solveIt = t('Solve it', 'Lösen'), learnIt = t('Learn to solve it', 'Lösen lernen')
@@ -1476,7 +1498,8 @@ function render() {
         : ''
   // On a big cube, say which layers turn and show where the turn leads.
   const ahead = big && view === 'turn' && move ? turnBig(display, move) : undefined
-  const roomy = big && view !== 'done'
+  const finishingRecording = recordingAfterShuffleScan()
+  const roomy = big && (view !== 'done' || !!finishingRecording)
   solve(
     `${roomy ? '<div class="turn-views">' : ''}<div class="stage"><div id="model"></div>
       ${offer ? btn('tricks', explanation === 'teacher' ? t('Start lesson', 'Lektion starten') : t('Pick a trick', 'Trick wählen'), 'Puzzle', 'try-tricks') : ''}</div>${roomy ? `<div class="rest-views">${ahead ? restViews() : ''}</div></div>` : ''}
@@ -1488,6 +1511,7 @@ function render() {
     guide && view === 'hold' ? 'entry' : '',
     action,
   )
+  if (finishingRecording) finishingRecording.showDone(main.querySelector('.rest-views')!, session!)
   show(display, {
     move, piece, carry, orientation: shuffling && view === 'turn' && (carry || detail === 'result') ? turns[index + 1]?.hold ?? session!.endHold : hold, glide: guide && view === 'hold',
     heads: big || (shuffling && state.length === 54),
@@ -1512,8 +1536,20 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  if (live instanceof TurnsLive && e.key === 'Escape') return void live.action('learn-cancel-scan')
-  if (section instanceof Learn && e.key === 'Escape') return section.action('learn-cancel-scan')
+  const scanningBig = section instanceof BigLearn ? section.rescanning : big && live instanceof TurnsLive && live.rescan
+  const scanKey = rescanKey(e.key)
+  if (scanningBig && scanKey) {
+    e.preventDefault()
+    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && (e.target as HTMLElement).closest('.learn-live [data-action=learn-rescan]')) {
+      if (section instanceof BigLearn) section.action('learn-cancel-scan')
+      else if (live instanceof TurnsLive) live.action('learn-cancel-scan')
+    }
+    return
+  }
+  if (e.key === 'Escape' && scanKey) {
+    if (live instanceof TurnsLive) return void live.action(scanKey)
+    if (section instanceof Learn) return section.action(scanKey)
+  }
   if (e.key === 'Escape' && setup instanceof BigSetup && setup.rescanning) return setup.action('cancel')
   const leaving = e.key === 'Escape' && !!setup?.page.endsWith('/record')
   if (!leaving && e.key !== ' ' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -1615,7 +1651,7 @@ document.addEventListener('click', (e) => {
   if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
     return setupPll(section, action)
-  if (section instanceof BigLearn && action === 'learn-rescan') {
+  if (section instanceof BigLearn && (action === 'learn-enter-current' || action === 'learn-rescan' && section.cameraMissing)) {
     const lesson = section.snapshot()
     closeSection()
     setup = scanBig(bigSize()!, false, undefined, () => openLesson(lesson.snapshot()), (state, palette) => {
@@ -1624,7 +1660,7 @@ document.addEventListener('click', (e) => {
         setLive(true)
         openLesson(resumed)
       })
-    })
+    }).open(lesson.cube, lesson.palette)
     return render()
   }
   if (section) {
@@ -1689,12 +1725,22 @@ document.addEventListener('click', (e) => {
   }
   if (lessonShuffle()) {
     if (action === 'learn-letters') return main.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
+    const n = bigSize()
+    if (action === 'learn-enter-current' && n) return editBigShuffle(n)
     if (action === 'learn-side-scan' || action === 'learn-enter-current') return openSetup('check')
-    if (action === 'learn-rescan' && bigSize()) return openSetup('check')
+    if (n && live instanceof TurnsLive && live.rescan) {
+      if (action === 'prev' || action === 'leave-shuffle') return void live.action('learn-cancel-scan')
+      if (action === 'advance' || action === 'play') return
+    }
     if (action === 'learn-rescan' && !live) {
       setLive(true)
       live = startLive()
+      if (n && live instanceof TurnsLive && live.canSetUp) {
+        live.action(action)
+        return render()
+      }
     }
+    if (action === 'learn-rescan' && n && live instanceof TurnsLive && !live.canSetUp) return editBigShuffle(n)
   }
   if (action === 'notation') {
     if (pllSetup) pllSetup.notation = !pllSetup.notation
@@ -1869,7 +1915,7 @@ document.addEventListener('click', (e) => {
     const n = bigSize()
     if (n) {
       const hold = currentHold(session)
-      return whenPlanned(start, n, 'learn-mixed', () => openLesson(new BigLearn(centers(start, n), render, lessonExits(n, true), palette).fromHold(hold)))
+      return whenPlanned(start, n, 'learn-mixed', () => openLesson(new BigLearn(engine, centers(start, n), render, lessonExits(n, true), palette).fromHold(hold)))
     }
     return openAnchor(`learn/${learnCube(engine, start, palette, undefined, currentHold(session))}`)
   }

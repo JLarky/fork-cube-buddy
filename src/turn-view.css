@@ -28,7 +28,15 @@ main:has(.turn-views) { justify-content:start }
 .live-panel.big .live-window { flex:1; min-height:0; aspect-ratio:auto }
 .live-panel.big .live-tools { flex:none; padding:4px 8px; gap:4px; flex-wrap:nowrap }
 .live-panel.big .live-tools .tool { flex:none; width:34px; height:34px; min-height:34px }
-.live-panel.big :is(.live-status,.camera-check:not([hidden])) { flex:none; height:86px; min-height:0; padding:4px 10px; font-size:15px; line-height:1.18; overflow:hidden; text-align:center }
+.live-panel.big :is(.live-status,.camera-check:not([hidden]),.live-rescan-card) { flex:none; height:86px; min-height:0; padding:4px 10px; font-size:15px; line-height:1.18; overflow:hidden; text-align:center }
+.live-rescan-card { display:none; background:#162b24; color:#93d9bc }
+.live-panel.big[data-phase=rescan] .live-rescan-card { display:grid; align-content:center; justify-items:center; gap:2px; overflow:auto }
+.live-panel.big[data-phase=rescan] :is(.live-status,.camera-check,.check-ticks,.check-open),
+.live-panel.big.scan-updated :is(.camera-check,.check-ticks) { display:none }
+.live-panel.big.scan-updated .live-status { display:flex }
+.learn .live-rescan-card .scan-progress:not([hidden]) { padding:0; background:none }
+.live-rescan-card .scan-progress i { width:14px }
+.live-rescan-card button { font:inherit; font-size:.85em; background:none; border:0; color:var(--text); text-decoration:underline; cursor:pointer }
 .live-panel.big .check-extra { display:none }
 .live-panel.big .camera-check svg { max-height:70px }
 
@@ -103,7 +111,8 @@ main:has(.turn-views) { justify-content:start }
   .live-panel.big .live-window { border-radius:6px }
   .turn-views .live-panel.big .live-window { aspect-ratio:1 }
   .big-cubes .live-panel.big .live-window { height:100%; min-height:90px }
-  .live-panel.big :is(.live-status,.camera-check:not([hidden])) { position:absolute; left:0; bottom:0; right:136px; height:62px; font-size:13px; line-height:1.12; padding:2px 6px; border-radius:6px; align-content:center }
+  .live-panel.big :is(.live-status,.camera-check:not([hidden]),.live-rescan-card) { position:absolute; left:0; bottom:0; right:136px; height:62px; font-size:13px; line-height:1.12; padding:2px 6px; border-radius:6px; align-content:center }
+  .live-panel.big[data-phase=rescan] .live-rescan-card { align-content:safe center }
   .live-panel.big .camera-check:not([hidden]) { grid-template-columns:52px minmax(0,1fr); gap:0 4px; padding:0 4px; align-items:center }
   .checking .camera-check { display:grid }
   .live-panel.big .check-drawing { grid-row:1; margin:0 }

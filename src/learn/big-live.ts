@@ -1,7 +1,7 @@
 import type { Quaternion } from 'three'
 import { keepAwake } from '../awake'
 import { Camera, isRear, type ScanTiming } from '../camera'
-import type { RGB } from '../engine'
+import { faces, type Detection, type Engine, type RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
 import type { BoxView } from '../pose/box-reader'
@@ -22,9 +22,18 @@ import { Stranger } from './stranger'
 import { tipWords } from './side-words'
 import { HoldPicture, HoldSetup, HoldTrouble, holdTitle, readHold } from './hold-setup'
 import { BoxTiles } from './box-turns'
+import { BigScan } from '../big-scan'
+import type { PairFit } from '../pose/pair-fit'
+import { rememberPalette } from '../palette'
+import { recordScan, rescanAction, ScanCard, scanInstruction, ScanNotice } from './rescan'
 
 // `busy`: Live was still thinking about earlier pictures.
-type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigScreen; decision: Read }
+type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigScreen; decision: Read; palette?: RGB[] | null; afterScan?: true }
+
+export type Rescan = {
+  engine: Engine
+  accept: (state: string, palette: RGB[], ready: (where?: string) => void, wanted: () => boolean, failed: () => void) => void
+}
 
 // `made` is all the learner turned, `move` what to turn now, from `state`.
 export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back' | 'other' | 'after'; made: string[]; move: string; state: string; hold?: string }
@@ -59,10 +68,16 @@ export class BigLive {
   private health = setInterval(() => this.checkRate(), 1000)
   private notice?: { until: number; text: string }
   private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture }
+  private scan?: { collector: BigScan; at: number; waiting?: string }
+  private scanText = document.createElement('div')
+  private scanCard: ScanCard
+  private scanNotice = new ScanNotice<string>()
+  private scanPanel = document.createElement('div')
+  private afterScan?: true
 
   constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void,
     private name = 'white-line', private changed: (decision?: Read) => void = () => {},
-    private resume?: (state: string) => void, private holdTrouble = new HoldTrouble()) {
+    private resume?: (state: string) => void, private holdTrouble = new HoldTrouble(), private rescanTo?: Rescan) {
     this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
@@ -72,10 +87,15 @@ export class BigLive {
         ${canRecord() ? '<button class="tool record" data-action="learn-record"><i></i><span></span></button>' : ''}
         ${tool('learn-flip', '', 'SwitchCamera')}${mirrorTool()}
       </div>`
-    this.panel.append(this.status)
+    this.scanPanel.className = 'live-rescan-card'
+    this.scanText.role = 'status'
+    this.scanPanel.append(this.scanText)
+    this.scanCard = new ScanCard(this.scanPanel)
+    this.panel.append(this.status, this.scanPanel)
     this.camera = new Camera(
-      (full, _, at, __, box) => {
+      (full, _, at, __, box, fit) => {
         const seen = this.outline.see(box, this.palette)
+        if (this.scan) return this.scanFrame(full, at, fit)
         this.observe({ at, full, ...seen && { box: seen } }, box)
       },
       () => {},
@@ -88,7 +108,7 @@ export class BigLive {
           this.changed()
         }
       },
-      () => this.coach, false, n,
+      () => this.scan ?? this.coach, false, n,
     )
     this.camera.timing = sample => {
       this.timings.push({ ...sample, trackerHz: this.hands?.trackerHz ?? 0 })
@@ -107,10 +127,107 @@ export class BigLive {
   }
 
   get canSetUp() { return !this.failed }
+  get rescanning() { return !!this.scan }
+  get recordingActive() { return !!this.recording }
   get needsHold() { return !this.failed && this.coach?.needsHold && !this.fix }
   get lessonHold() { return this.needsHold ? this.viewpoint.lessonHold?.seen : undefined }
   carriesHold(state: string) { return !this.failed && this.viewpoint.lessonHold?.want === holdOf(state) }
   skipHold() { this.coach?.skipHold() }
+
+  rescanAction(name: string) {
+    const next = rescanAction(name, this.rescanning)
+    if (next === undefined || !this.rescanTo || next && this.failed) return false
+    if (next) {
+      this.scan = { collector: new BigScan(this.rescanTo.engine, this.n, true), at: performance.now() }
+      this.scanNotice.clear()
+      recordScan(this.recording, { rescan: 'started' })
+      clearTimeout(this.thinking)
+      this.thinking = undefined
+      this.hint.clear()
+      if (this.hands) this.hands.scanning = true
+      this.drawScan()
+    } else if (this.scan) {
+      this.endScan()
+      recordScan(this.recording, { rescan: 'cancelled' })
+      this.message(this.coach?.current)
+    }
+    return true
+  }
+
+  private endScan() {
+    this.scan = undefined
+    if (this.camera.pair && this.camera.zoom) this.camera.zoom.look = {}
+    this.camera.pair = false
+    this.camera.rivals = undefined
+    this.scanCard.update(false)
+    this.scanCard.button(false)
+    if (this.hands) this.hands.scanning = false
+  }
+
+  private drawScan() {
+    const scan = this.scan!
+    const { samples, draft } = scan.collector
+    const missing = [...faces].filter(face => !samples[face])
+    const pair = !draft?.uncertain && draft?.alternatives && draft.seam
+    const colors = [...(draft?.uncertain || pair || (draft?.alternatives ? draft.loose : '') || '')].map(colorName)
+    const show = colors.join(', ')
+    const text = this.failed ? t('No camera. Enter the colors to continue.', 'Keine Kamera. Gib die Farben ein.') :
+      scan.waiting ?? (pair ? t(`Show these sides together: ${show}.`, `Zeig diese Seiten zusammen: ${show}.`)
+        : colors.length ? t(`Show these sides again: ${show}.`, `Zeig diese Seiten noch einmal: ${show}.`)
+        : draft ? t('The colors are unclear. Show the sides again.', 'Die Farben sind nicht eindeutig. Zeig die Seiten noch einmal.')
+        : missing.length === 1 ? t(`Show the side with the ${colorName(missing[0]).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(missing[0])} in der Mitte.`)
+        : t(scanInstruction, 'Dreh den Würfel langsam, damit ich alle Seiten sehe.'))
+    if (this.scanText.textContent !== text) this.scanText.textContent = text
+    this.panel.dataset.phase = 'rescan'
+    this.scanCard.button(true)
+    this.scanCard.update(true, [...faces].map(face => samples[face]), {
+      action: 'learn-enter-current', text: t('Edit colors by hand', 'Farben von Hand bearbeiten'),
+    })
+  }
+
+  private scanFrame(full: Detection[], at: number, fit?: PairFit) {
+    const scan = this.scan!
+    if (scan.waiting || at < scan.at || document.hidden || this.failed) return
+    const { collector } = scan
+    const update = collector.observe(full, false, fit)
+    const result = collector.accept(update)
+    if (result) {
+      const { state, palette } = result
+      scan.waiting = t('Cube scanned. Finding your place…', 'Würfel gescannt. Ich suche deinen Platz…')
+      this.drawScan()
+      this.rescanTo!.accept(state, palette, where => {
+        if (this.scan !== scan) return
+        this.endScan()
+        recordScan(this.recording, { rescan: 'accepted', scanned: state, palette })
+        this.camera.palette = this.palette = palette
+        this.afterScan = true
+        rememberPalette(this.n, palette)
+        this.viewpoint = new Viewpoint()
+        this.sides.clear()
+        this.setup = undefined
+        this.shown = undefined
+        this.coach = undefined
+        this.check.pass()
+        this.scanNotice.show(t('Cube updated.', 'Würfel aktualisiert.') + (where ? ' ' + where : ''),
+          () => this.message(this.coach?.current), 4500)
+        this.message()
+      }, () => this.scan === scan, () => {
+        scan.waiting = t('I couldn’t find a place to continue. Cancel or edit the colors.', 'Ich konnte keinen passenden Schritt finden. Brich ab oder bearbeite die Farben.')
+        this.drawScan()
+      })
+      return
+    }
+    if (update !== undefined) {
+      const { draft, rivals, samples } = collector
+      const pair = !!draft && draft.alternatives > 1 && !!draft.loose
+      if (this.camera.pair !== pair && this.camera.zoom) this.camera.zoom.look = {}
+      this.camera.pair = pair
+      this.camera.rivals = pair && rivals.length > 1 ? {
+        cubes: rivals.map(r => r.state), palette: [...faces].map(f => samples[f][this.n ** 2 >> 1]),
+      } : undefined
+      this.drawScan()
+    }
+  }
 
   private button(action: string) {
     return this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
@@ -146,7 +263,7 @@ export class BigLive {
   // while the matcher continues to use the original capture times.
   private checkRate() {
     const now = performance.now()
-    if (!this.coach || document.hidden || this.failed || now - this.watching < 3000) return
+    if (this.scan || !this.coach || document.hidden || this.failed || now - this.watching < 3000) return
     const recent = this.timings.slice(-8).filter(t => !t.dropped && now - t.at - t.age < 3000)
     const help = now - this.readable >= 3000
       ? t('Hold one side flat towards the camera and uncover the edges.', 'Halte eine Seite gerade zur Kamera und lass die Kanten frei.')
@@ -181,13 +298,16 @@ export class BigLive {
   }
 
   private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
-    if (this.stranger.seen && !this.failed && this.coach) return this.strange()
+    this.panel.classList.toggle('scan-updated', !!this.scanNotice.value && !this.scan)
+    if (this.scan) return this.drawScan()
+    if (!this.scanNotice.value && this.stranger.seen && !this.failed && this.coach) return this.strange()
     const asking = this.failed || this.setup || this.needsHold ? undefined : tip, screen = this.here?.screen
     const lowerCamera = (status === 'watching' || status === 'checking') ? this.holdTrouble.words : undefined
     this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
+      this.scanNotice.value ? this.scanNotice.value :
       this.notice && performance.now() < this.notice.until ? this.notice.text :
       unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
       this.needsHold && screen ? holdTitle(holdOf(screen.state)) :
@@ -239,7 +359,7 @@ export class BigLive {
   // It sees the cube held right for a while, maybe before the side reader does.
   private held() {
     const screen = this.coach?.screen
-    if (screen?.phase !== 'grasp' || this.coach!.waiting || this.stranger.seen || document.hidden || this.failed) return
+    if (this.scan || screen?.phase !== 'grasp' || this.coach!.waiting || this.stranger.seen || document.hidden || this.failed) return
     if (this.setup) return
     this.finishGrasp(screen)
   }
@@ -307,7 +427,7 @@ export class BigLive {
 
   // The learner says it is turned back: look for the turn afresh.
   undone() {
-    if (!this.coach) return
+    if (this.scan || !this.coach) return
     this.id++
     this.coach = new BigFollow(this.coach.screen, this.palette, this.sides, this.viewpoint)
     this.message(this.coach.current)
@@ -353,7 +473,10 @@ export class BigLive {
       this.hands?.setupRight(held && help === 'good')
     }
     if (!stranger && coach.readable) this.readable = performance.now()
-    this.frames.push({ ...frame, busy, stranger, screen: coach.screen, id: this.id, decision })
+    const first = this.frames.at(-1)?.id !== this.id
+    this.frames.push({ ...frame, busy, stranger, screen: coach.screen, id: this.id, decision,
+      ...(first ? { palette: this.palette ?? null, afterScan: this.afterScan } : {}) })
+    this.afterScan = undefined
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
@@ -412,9 +535,11 @@ export class BigLive {
     }, since => ({
       n: this.n, palette: this.palette, began: since, timings: this.timings.filter(t => t.at >= since), frames: this.frames.filter(f => f.at >= since),
     }), { frames: this.frames.slice(), timings: this.timings.slice() }, this.name, this.panel.querySelector('video')!)
+    if (this.scan) recordScan(this.recording, { rescan: 'started' })
   }
 
   flip() {
+    this.rescanAction('learn-cancel-scan')
     this.recording?.stop()
     liveBudget.reset()
     this.hands?.reset()
@@ -431,6 +556,9 @@ export class BigLive {
     clearInterval(this.health)
     clearTimeout(this.thinking)
     document.removeEventListener('visibilitychange', this.visibility)
+    this.rescanAction('learn-cancel-scan')
+    this.scanNotice.clear()
+    this.scanCard.dispose()
     this.recording?.stop()
     this.sleep()
     this.check.dispose()

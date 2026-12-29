@@ -11,6 +11,7 @@ import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
 import type { HoldTrouble } from './learn/hold-setup'
+import type { Rescan } from './learn/big-live'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -18,6 +19,7 @@ type Act = {
   changed: () => void
   redraw: () => void
   found: (state: string) => void // they hold another cube
+  rescan?: Rescan['accept']
 }
 // Camera, panel and matcher. This is all that depends on the size of the cube.
 export type Eyes = {
@@ -166,7 +168,9 @@ export class TurnsLive {
 
   constructor(engine: Engine, private session: Session, private act: Act, holdTrouble?: HoldTrouble) {
     const { palette } = session.progress, see = (decision: Decision) => this.see(decision), n = bigSize()
-    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble) : new LearnLive(engine, palette, see, act.redraw)
+    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble,
+      act.rescan && session.progress.route?.shuffle ? { engine, accept: act.rescan } : undefined)
+      : new LearnLive(engine, palette, see, act.redraw)
   }
 
   get rescan() {
@@ -174,6 +178,7 @@ export class TurnsLive {
   }
 
   get canSetUp() { return this.eyes instanceof BigEyes && this.eyes.canSetUp }
+  get recordingActive() { return this.eyes instanceof BigEyes && this.eyes.recordingActive }
   private get grip() {
     return currentHold(this.session)
   }
@@ -277,6 +282,10 @@ export class TurnsLive {
 
   showHands(container: Element) {
     this.eyes.showHands?.(container)
+  }
+
+  showDone(container: Element, session: Session) {
+    this.eyes.show(container, { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }, 'done')
   }
 
   show(container: Element, finishSetup?: () => void) {

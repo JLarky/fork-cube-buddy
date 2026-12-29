@@ -43,7 +43,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
       <button class="btn link" data-action="live" aria-pressed="${!!live}">${icon('Camera')} Live</button></div>
     <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${offset + Math.min(index + 1, turns.length)} ${t('of', 'von')} ${offset + turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
     <h2>${finishSetup ? holdTitle(target ?? hold) : title}</h2>${finishSetup ? '' : big ? `<p class="words"><span>${words}</span></p>` : words ? `<p>${words}</p>` : ''}
-    ${rescanned ? `<small role="status">${cubeFound()}</small>` : ''}
+    ${rescanned && (!big || !live) ? `<small role="status">${cubeFound()}</small>` : ''}
     ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
       <div class="small-views${turning && !target && !finishSetup ? ' with-after' : ''}">${turning && !target && !finishSetup ? restViews() : ''}
         <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure></div></div>` : cubes(true)}

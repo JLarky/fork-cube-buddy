@@ -1,3 +1,4 @@
+import { rescanAction } from './rescan'
 import './learn.css'
 import { solved, startOf, type Engine, type RGB } from '../engine'
 import { halfway, type CubeOptions } from '../cube'
@@ -439,7 +440,7 @@ export class Learn {
         return this.cb.redraw()
       }
       const live = this.startLive()
-      live.rescan = action === 'learn-rescan' && !live.scanning
+      live.rescan = rescanAction(action, live.scanning)!
       return this.cb.redraw()
     }
     if (action === 'learn-log') return this.live?.save()

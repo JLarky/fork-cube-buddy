@@ -23,7 +23,7 @@ import { byCenter, local } from './method'
 
 type Exit = (state: string, palette?: RGB[]) => void
 // `back` leads to the cube we started with, the others go on with the result.
-export type Exits = { back: Exit; review: Exit; solve: Exit }
+export type Exits = { back: Exit; review: Exit; solve: Exit; replace?: () => void }
 
 // The last lesson of each size: its address after learn/5x5/, and the colors.
 const key = (n: Big) => `learn${n}`
@@ -49,6 +49,8 @@ export class BigLearn {
     return this
   }
   private live?: BigLive
+  get rescanning() { return !!this.live?.rescanning }
+  get cameraMissing() { return !this.live?.canSetUp }
   private holdTrouble = new HoldTrouble()
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
   private get settingUp() {
@@ -56,6 +58,7 @@ export class BigLearn {
   }
 
   constructor(
+    private engine: Engine,
     private plan: CenterPlan,
     private redraw: () => void,
     private exits: Exits,
@@ -73,7 +76,7 @@ export class BigLearn {
     const plan = centers(start, n), index = stepIn(path, plan), last = saved(n)
     if (index === undefined) return
     const same = last?.path.split('/')[1] === start
-    const lesson = new BigLearn(plan, redraw, exits, same ? last!.palette : undefined, index)
+    const lesson = new BigLearn(engine, plan, redraw, exits, same ? last!.palette : undefined, index)
     if (same) lesson.initialHold = last!.initialHold
     if (same && Array.isArray(last!.previous)) {
       // Steps of another version mean something else: begin those cubes again.
@@ -121,8 +124,11 @@ export class BigLearn {
       if (list.some(l => l.key === key)) continue
       list.push({ key, from: i, colors: key, name: s.partner ? t('Last two', 'Die letzten zwei') : colorName(s.center) })
     }
-    if (whole(this.plan.states[0]).includes('U') && !list.some(l => l.key.includes('U'))) list.unshift({ key: 'U', from: -1, colors: 'U', name: colorName('U') })
-    return list.map((l, i) => ({ ...l, to: list[i + 1]?.from ?? moves.length }))
+    const ready = whole(this.plan.start)
+    const earlier = [...(this.previous.length ? ready : ready.includes('U') ? 'U' : '')]
+      .filter(color => !list.some(stage => stage.colors.includes(color)))
+      .map(color => ({ key: color, from: -1, to: this.previous.length ? -1 : list[0]?.from ?? moves.length, colors: color, name: colorName(color) }))
+    return [...earlier, ...list.map((l, i) => ({ ...l, to: list[i + 1]?.from ?? moves.length }))]
   }
 
   private header() {
@@ -138,7 +144,7 @@ export class BigLearn {
     return `learn/${n}x${n}/${address(this.plan, stepName(this.plan, this.index))}`
   }
   snapshot() {
-    const copy = new BigLearn(this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.setupPending)
+    const copy = new BigLearn(this.engine, this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.setupPending)
     copy.initialHold = this.initialHold
     copy.trust = this.trust
     copy.holdTrouble = this.holdTrouble
@@ -149,6 +155,7 @@ export class BigLearn {
   // the running camera session while navigating within this same lesson.
   restoreLive(saved: BigLearn) {
     if (!this.live || saved.plan !== this.plan) return false
+    this.live.rescanAction('learn-cancel-scan')
     this.cancelPlan()
     this.index = saved.index
     this.redraw()
@@ -188,20 +195,31 @@ export class BigLearn {
   }
 
   private rescannedAt?: number
-  acceptScan(state: string, palette: RGB[] | undefined, open: () => void) {
+  private scanFinished = false
+  acceptScan(state: string, palette: RGB[] | undefined, open: () => void,
+    inPlace?: { wanted: () => boolean; failed: () => void }) {
     const now = upright(state), { states, n } = this.plan
     const at = states.reduce((best, candidate, i) =>
       (best < 0 || Math.abs(i - this.index) < Math.abs(best - this.index)) && upright(candidate) === now ? i : best, -1)
     const go = () => {
-      if (at < 0) this.replan(centers(now, n), this.cube)
-      else if (at !== 0 || this.index >= 0) this.index = at
+      if (inPlace && !inPlace.wanted()) return
+      this.cancelPlan()
+      this.returning = undefined
+      if (at < 0) {
+        this.replan(centers(now, n), this.cube)
+        if (inPlace && !this.plan.moves.length) this.index = 0
+      } else if (at !== 0 || this.index >= 0 || inPlace && !this.plan.moves.length) this.index = at
       this.palette = palette ?? this.palette
       this.trust = undefined
       this.setupPending = false
-      this.rescannedAt = this.index
+      this.screen = undefined
+      this.reach.last = undefined
+      this.scanFinished = !!inPlace && this.index === this.plan.moves.length
+      this.rescannedAt = !inPlace || this.scanFinished ? this.index : undefined
       open()
     }
-    if (at < 0) planLink(now, n, go, 'cancel')
+    if (at < 0 && inPlace) whenPlanned(now, n, '', go, inPlace.wanted, inPlace.failed)
+    else if (at < 0) planLink(now, n, go, 'cancel')
     else go()
   }
 
@@ -256,6 +274,17 @@ export class BigLearn {
   }
 
   action(action: string) {
+    if (this.live?.rescanAction(action)) {
+      if (this.rescanning) {
+        this.cancelPlan()
+        this.returning = undefined
+      }
+      return
+    }
+    if (this.rescanning && action.startsWith('line-')) {
+      if (action === 'line-back') this.live?.rescanAction('learn-cancel-scan')
+      return
+    }
     if (action === 'learn-log') return this.live?.save()
     if (action === 'learn-record') return this.live?.record()
     if (action === 'learn-undone') return this.live?.undone()
@@ -329,8 +358,8 @@ export class BigLearn {
     const step = steps[this.index]
     keepLive(key(n), this.plan.start)
     // The camera isn't needed at the end.
-    if (done) this.dispose()
-    else if (liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
+    if (done && !(this.scanFinished && this.live?.recordingActive)) this.dispose()
+    else if (!done && liveOn() && !document.hidden) this.live ??= new BigLive(n, this.palette, count => {
       this.setupPending = false
       this.returning = undefined
       this.cancelPlan()
@@ -338,7 +367,15 @@ export class BigLearn {
       const from = this.index + Number(isFind(this.plan.steps[this.index]))
       this.index = from + count + Number(count === 2 && this.screen?.screen.phase === 'grasp' && isFind(this.plan.steps[from + 1]))
       this.redraw()
-    }, undefined, () => this.redraw(), state => this.resume(state), this.holdTrouble)
+    }, undefined, () => this.redraw(), state => this.resume(state), this.holdTrouble, {
+      engine: this.engine,
+      accept: (state, palette, ready, wanted, failed) => this.acceptScan(state, palette, () => {
+        ready(this.scanFinished ? t('All centers are complete.', 'Alle Mitten sind fertig.')
+          : t(`Continuing with the ${this.place}.`, `Weiter geht’s mit ${this.place}.`))
+        this.exits.replace?.()
+        this.redraw()
+      }, { wanted, failed }),
+    })
     if (this.live) this.getPlanner()
     const find = isFind(step) ? step : undefined
     const grip = isGrip(step) ? step : undefined
@@ -393,14 +430,15 @@ export class BigLearn {
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
-        ${this.live ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
+        ${this.live && !done ? btn('learn-rescan', t('Re-scan', 'Neu scannen'), 'ScanLine', 'link') : ''}
         ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
       </div>
       ${this.header()}
       <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
       <h2>${setup || realign ? holdTitle(holdOf(state)) : words.title}</h2>${early && !setup && !realign ? `<strong class="find-action">${upcoming}</strong>` : ''}
       ${setup || realign ? '' : `<p class="words"><span>${words.text}</span></p>`}
-      ${this.rescannedAt !== undefined ? `<small role="status">${cubeFound()}</small>` : ''}
+      ${this.rescannedAt !== undefined && !(this.scanFinished && this.live) ? `<small role="status">${this.scanFinished
+        ? t('Cube updated. All centers are complete.', 'Würfel aktualisiert. Alle Mitten sind fertig.') : cubeFound()}</small>` : ''}
       <small>${upcoming && !early && !setup && !realign ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding || setup ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
       <div class="cubes big-cubes${realign ? ' realign-hold' : ''}">
         <div class="stage"><div id="model"></div></div>
