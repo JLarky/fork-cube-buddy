@@ -89,6 +89,19 @@ export class BoxTiles {
     return (opposite ? ['UB', 'FU'] : ['UF', 'FD']).map(pair => [...pair].map(center).join(''))
   }
 
+  playerHold(state: string, opposite?: boolean) {
+    const area = state.length / 6
+    let top = 0, bottom = 0
+    for (const i of this.at) {
+      if (i < area) top++
+      else if (i >= 3 * area && i < 4 * area) bottom++
+    }
+    // Use the two views only when the outline shows which one we have.
+    const least = Math.ceil(Math.sqrt(area))
+    if (top >= least && !bottom) return this.playerHolds(state, opposite)[0]
+    if (bottom >= least && !top) return this.playerHolds(state, opposite)[1]
+  }
+
   // On a near match, find the well-read tile that speaks for an extra turn.
   // The fixed centers give both states the same hold in this picture.
   extraEvidence(state: string, extras: () => string[]) {
@@ -146,6 +159,7 @@ export type BoxRead = {
   advance?: number // as many turns are made
   slip?: number // this wrong turn is
   other?: Other // or this one, which we didn't think of
+  candidate?: Other // one picture fits an otherwise unnamed turn
   tells?: 'before' | 'after' // this picture alone
 }
 
@@ -265,7 +279,7 @@ export class BoxFollow {
     const wrong = this.wrong.enough(at, slip + 1, false) ? slip : undefined
     const found = this.astray.enough(at, other, false) ? this.further[other - 1] : undefined
     return {
-      advance, slip: wrong, other: found,
+      advance, slip: wrong, other: found, candidate: other ? this.further[other - 1] : undefined,
       tells: turns && !doubtful ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
     }
   }

@@ -3,7 +3,7 @@ import { sizeOf, turnBig } from '../big-moves'
 import type { CubeOptions } from '../cube'
 import { gripInstruction, instruction, type plan } from '../lessons'
 import type { LayerMove, Move } from '../lines'
-import { currentHold, correction, type TurnsLive } from '../live-turns'
+import { currentHold, correction, regraspTarget, type TurnsLive } from '../live-turns'
 import { didIt, dock, ready, restCanvases, restViews, turnedBack, turnLetters } from '../turn-view'
 import { back, icon, next, t } from '../ui'
 import { PlaceEdge, letter, say } from './edge'
@@ -22,15 +22,16 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
   const { move, undo, text, state: now = timeline[index] } = correction(session) ?? { move: turns[index].move as string }
   const big = sizeOf(now) > 3
   const hold = currentHold(session)
-  const target = turning && !text ? turns[index].targetHold : undefined
+  const realign = turning ? regraspTarget(session) : undefined
+  const target = realign ?? (turning && !text ? turns[index].targetHold : undefined)
   const state = big ? inHold(now, hold) : now
   const [top, front] = [...hold].map(color)
   const shown = local(hold, move) as Move | LayerMove
-  const title = !turning ? t('Hold it like this', 'Halte ihn so')
+  const title = !turning || realign ? t('Hold it like this', 'Halte ihn so')
     : target ? gripInstruction(target) + ' ' + turnLetters(shown)
     : big ? instruction(shown) + ' ' + turnLetters(shown) : t(say(shown), instruction(shown)) + letter(shown)
   // One look at the hold, together with the first turn: seeing that is enough.
-  const words = text ?? (!turning || (route!.ask === index)
+  const words = realign ? gripInstruction(realign) : text ?? (!turning || (route!.ask === index)
     ? t(`Look at the centers. Keep ${top} on top and ${front} in front.`, `Schau auf die Mitten: ${top} oben und ${front} vorne.`) : '')
   document.querySelector('main')!.innerHTML = `<section class="work learn shuffle${big ? ' white-line' : ''}">
     ${back(turning ? 'prev' : 'leave-shuffle')}
@@ -42,7 +43,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
     ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
       <div class="small-views${turning && !target ? ' with-after' : ''}">${turning && !target ? restViews() : ''}
         <figure class="behind"><canvas></canvas><figcaption>${t('From behind', 'Von hinten')}</figcaption></figure></div></div>` : cubes(true)}
-    ${dock(turning ? next('advance', undo ? turnedBack() : didIt()) : next('play', ready()))}
+    ${dock(turning ? next('advance', realign ? ready() : undo ? turnedBack() : didIt()) : next('play', ready()))}
     ${big ? '' : letterKey}</section>`
   const container = document.querySelector('.cubes')!
   live?.show(container)

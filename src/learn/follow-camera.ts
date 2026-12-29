@@ -13,6 +13,8 @@ export type Screen = {
   nextMoves?: string[] // by center, before any result or regrasp
   halves?: string[] // halfway through the last of those
   target?: string // new hold on a regrasp
+  realign?: true // restore the shuffle's planned hold
+  checkHold?: true // check the hold again after an undo
   phase: 'turn' | 'grasp' | 'yellow' | 'placed' | 'done'
   wideTurn?: boolean
   wideGrip?: boolean // temporary grip between f and f'
@@ -26,6 +28,8 @@ export type Decision = {
   state?: string
   moves?: string[]
   confirm?: boolean
+  wrong?: true
+  regrasp?: string // the actual hold before the reported moves
 }
 
 function area({ corners: [a, b, , d] }: View) {

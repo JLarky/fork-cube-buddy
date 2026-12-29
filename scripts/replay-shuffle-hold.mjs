@@ -34,3 +34,24 @@ assert.equal(advances.length, 33)
 assert.ok(extra)
 console.log('Unchanged advance times (seconds)', advances.join(' '))
 console.log(extra)
+
+const following = frames.filter(frame => frame.id === 37)
+for (const [label, after] of [['After the old undo', 198.5], ['After the turn from the other hold', 202]]) {
+  const screen = { ...following[0].screen, shuffle: true, checkHold: after < 200 }
+  const coach = new BigFollow(screen, palette)
+  let fixed
+  for (const frame of following.filter(frame => frame.at - frames[0].at >= after * 1000)) {
+    const decision = coach.read(frame)
+    assert.equal(decision.advance, undefined)
+    if (decision.regrasp) {
+      assert.equal(decision.regrasp, 'DR')
+      if (after < 200) assert.equal(decision.slip, undefined)
+      else assert.deepEqual(decision.slip, { kind: 'other', move: '4Fw2' })
+      fixed = seconds(frame.at)
+      break
+    }
+    assert.equal(decision.slip, undefined)
+  }
+  assert.ok(fixed, label)
+  console.log(`${label} at ${fixed} s, saw yellow on top and red in front`)
+}

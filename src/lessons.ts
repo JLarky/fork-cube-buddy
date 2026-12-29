@@ -30,6 +30,7 @@ export type Progress = {
   palette?: RGB[]
   lessons?: Lesson[]
   corrections?: { moves: string[]; returning: boolean }
+  regrasp?: { index: number; hold: string; beforeUndo?: true }
   choosing?: boolean
   // `shuffle` leads to a mixed cube, not a solved one. Otherwise a big cube's route turns it into a 3x3 first: that takes `split` turns.
   route?: { moves: string; target: string; optimal?: boolean; split?: number } & Kind

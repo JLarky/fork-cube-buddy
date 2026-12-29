@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
 import { camera, faces, see } from './cube-view.mjs'
@@ -11,6 +12,7 @@ import { setupRotation } from './rotation.mjs'
 globalThis.localStorage = { language: 'en' }
 const load = async (file) => (await runnerImport(`./src/${file}.ts`, { configFile: false })).module
 const { traceBig, turnBig } = await load('big-moves')
+const { turnFixed } = await load('shuffle-hold')
 const { defaultPalette } = await load('palette')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
 const shots = process.env.SHOTS
@@ -30,6 +32,79 @@ before(async () => {
 after(async () => {
   await browser?.close()
   await server?.close()
+})
+
+test('Live restores the planned hold after a 7x7 turn made in another grip', { skip: !sizes.includes(7) }, async () => {
+  const n = 7, move = '4Uw2'
+  const start = (await readFile(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8')).trim()
+  const state = turnFixed(start, 'R2'), target = turnFixed(state, move)
+  const progress = { start, practice: false, index: 1, route: { moves: `R2 ${move}`, target, shuffle: true } }
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+  page.setDefaultTimeout(9000)
+  await page.addInitScript((progress) => {
+    localStorage.size = '7'
+    localStorage.progress = JSON.stringify(progress)
+    localStorage['cameraCheck:user'] = '1'
+    navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream()
+    navigator.mediaDevices.enumerateDevices = async () => []
+  }, progress)
+  try {
+    await page.goto(url + '#7x7')
+    await page.evaluate(async () => {
+      const { BigLive } = await import('/src/learn/big-live.ts')
+      const show = BigLive.prototype.show
+      BigLive.prototype.show = function (...args) {
+        window.shuffleLive = this
+        return show.apply(this, args)
+      }
+    })
+    await page.locator('[data-action=resume]').click()
+    const toggle = page.locator('.shuffle [data-action=live]')
+    if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+    await page.waitForFunction(() => window.shuffleLive?.coach?.screen.move)
+    const outline = (held, visible = faces) => {
+      const box = turnBig(held, 'y2')
+      return [...faces].map((f, i) => visible.includes(f) ? box.slice(i * 49, (i + 1) * 49) : '.'.repeat(49)).join('')
+    }
+    const feed = box => page.evaluate((box) => {
+      const live = window.shuffleLive, coach = live.coach
+      const start = Math.max(performance.now(), (live.frames.at(-1)?.at ?? 0) + 100)
+      for (let i = 0; i <= 25 && live.coach === coach; i++)
+        live.observe({ at: start + 100 * i, full: [], box })
+    }, box)
+    const heading = page.locator('.shuffle h2'), letters = heading.locator('.turn-letters')
+    const hold = page.getByRole('heading', { name: 'Hold it like this' })
+    const held = turnBig(state, 'x')
+    await feed(outline(turnBig(held, move)))
+    await page.locator('.shuffle .words', { hasText: 'Undo this turn' }).waitFor()
+    assert.equal(await letters.innerText(), move)
+    await feed(outline(held))
+    await hold.waitFor()
+    assert.match(await page.locator('.shuffle .words').innerText(), /white is on top and green is in front/)
+    if (shots) await page.screenshot({ path: `${shots}/live-7-regrasp.png` })
+    await feed(outline(held, 'UFR'))
+    assert.equal(await hold.count(), 1)
+    await feed(outline(state, 'UFR'))
+    await letters.waitFor()
+    assert.equal(await letters.innerText(), move)
+
+    const firstWrong = turnBig(state, 'R')
+    await feed(outline(firstWrong))
+    assert.equal(await letters.innerText(), 'R′')
+    await feed(outline(turnBig(firstWrong, 'F')))
+    await hold.waitFor()
+    if (shots) await page.screenshot({ path: `${shots}/live-7-repeat-regrasp.png` })
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await letters.innerText(), 'F′')
+    await feed(outline(firstWrong))
+    assert.equal(await letters.innerText(), 'R′')
+    await feed(outline(state))
+    assert.equal(await letters.innerText(), move)
+    await feed(outline(turnBig(state, move)))
+    await page.getByRole('heading', { name: /Shuffled!|Well mixed!/ }).waitFor()
+  } finally {
+    await page.close()
+  }
 })
 
 for (const n of sizes)
