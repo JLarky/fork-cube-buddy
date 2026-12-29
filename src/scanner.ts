@@ -44,7 +44,8 @@ export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], re
     const start = faces.indexOf(f) * count
     return draft.state.slice(start, start + count) === draft.state[start].repeat(count)
   }
-  const single = both.length === 2 && oneColor(both[0]) !== oneColor(both[1])
+  // Big cubes only; keep the existing 3x3 prompt unchanged.
+  const single = count > 9 && both.length === 2 && oneColor(both[0]) !== oneColor(both[1])
   const [a, b] = (single && oneColor(both[1]) ? [both[1], both[0]] : [...both]).map((f) => paint(f))
   const hint = open ? t(
     `Show the side with the ${paint(open)} center together with any side next to it.`,

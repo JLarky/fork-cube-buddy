@@ -39,7 +39,7 @@ test('a single turn needs a named pair of sides and cannot be reviewed as a gues
   const run = scan(state, 42)
   assert.equal(run.setup.mode, 'scan')
   assert.match(run.prompt.title, /two sides at once/)
-  assert.match(run.prompt.hint, /the \w+ side and the side with the \w+ center/)
+  assert.match(run.prompt.hint, /\w+ and \w+ centers/)
   assert.equal(run.prompt.both.length, 2)
   assert.ok(run.prompt.several)
   run.setup.action('review-scan')
