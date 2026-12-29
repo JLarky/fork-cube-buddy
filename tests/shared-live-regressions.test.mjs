@@ -6,6 +6,8 @@ import { createServer } from 'vite'
 const solved = [...'URFDLB'].map(face => face.repeat(9)).join('')
 const scramble = 'URRFULRLRBDFDRRBUFUUDLFBDRLLFURDBLFRFDBFLBBDFDULBBLUUD'
 let server, browser, url
+// Calls into the page have no limit of their own: a stalled browser must fail, not hang.
+const limit = { timeout: 90000 }
 
 before(async () => {
   server = await createServer({ server: { host: '127.0.0.1', hmr: false, port: 0 }, logLevel: 'error' })
@@ -17,7 +19,7 @@ before(async () => {
 after(async () => {
   await browser?.close()
   await server?.close()
-})
+}, limit)
 
 async function open(t, kind, options = {}) {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 } })
@@ -26,6 +28,8 @@ async function open(t, kind, options = {}) {
   await page.addInitScript(() => {
     localStorage['cameraCheck:user'] = '1'
     const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+    const pen = canvas.getContext('2d')
+    setInterval(() => pen.fillRect(0, 0, 480, 480), 100) // a camera goes on sending pictures
     window.cameraOpens = 0
     navigator.mediaDevices.getUserMedia = async () => (window.cameraOpens++, canvas.captureStream())
     navigator.mediaDevices.enumerateDevices = async () => []
@@ -47,7 +51,7 @@ async function open(t, kind, options = {}) {
     }
     const engine = await createEngine()
     if (kind === 'lesson') {
-      const state = options.layer ? engine.apply(solved, 'F2') : scramble
+      const state = options.layer ? engine.apply(solved, options.layer) : scramble
       const hold = options.layer ? lessonHold(engine, state) : undefined
       const path = learnCube(engine, state, undefined, undefined, hold)
       localStorage['live:learn'] = state
@@ -77,10 +81,10 @@ const decide = (page, decision) => page.evaluate(decision => {
   reader.read = read
 }, decision)
 
-test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', async t => {
+test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', limit, async t => {
   for (const kind of ['lesson', 'shuffle']) {
     for (const action of ['Space', 'ArrowRight', 'ArrowLeft', 'main button', 'Back button']) {
-      const page = await open(t, kind, { layer: true })
+      const page = await open(t, kind, { layer: 'F2' })
       const position = () => kind === 'lesson' ? page.evaluate(() => location.hash) : page.locator('.lesson-steps').innerText()
       const main = page.locator('.dock .primary')
       if (kind === 'lesson' && await page.locator('.getting-set-up').count()) await main.click()
@@ -106,7 +110,7 @@ test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', as
     await page.close()
   }
 })
-test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', async t => {
+test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', limit, async t => {
   const page = await open(t, 'shuffle', { index: 16, moves: "R U L F R U L F R U L F R U L F U B'" })
   await page.locator('[data-action=learn-rescan]').click()
   await decide(page, { status: 'got', state: solved })
@@ -116,8 +120,8 @@ test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', as
   assert.ok(saved.route.moves.split(' ').filter(move => !/^[xyz]/.test(move)).length >= 16, saved.route.moves)
 })
 
-test('the 3x3 lesson sets up before showing or counting its first layer turn', async t => {
-  const page = await open(t, 'lesson', { layer: true })
+test('the 3x3 lesson sets up before showing or counting its first layer turn', limit, async t => {
+  const page = await open(t, 'lesson', { layer: 'F2' })
   const setup = page.locator('.getting-set-up')
   await setup.waitFor()
   const primary = page.locator('.dock .primary')
@@ -136,7 +140,20 @@ test('the 3x3 lesson sets up before showing or counting its first layer turn', a
   assert.notEqual(await page.evaluate(() => location.hash), hash)
 })
 
-test('switching cameras keeps a requested 3x3 re-scan open', async t => {
+test('Ready on the 3x3 start screen leads to a Find screen, not past it', limit, async t => {
+  const page = await open(t, 'lesson', { layer: "F D F'" })
+  await page.locator('.getting-set-up').waitFor()
+  const hash = await page.evaluate(() => location.hash)
+  assert.match(hash, /\/find-/)
+  await page.locator('.dock .primary').click()
+  await page.locator('.getting-set-up').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => location.hash), hash)
+  assert.equal(await page.locator('.find-action').count(), 1)
+  await page.locator('.dock .primary').click()
+  assert.notEqual(await page.evaluate(() => location.hash), hash)
+})
+
+test('switching cameras keeps a requested 3x3 re-scan open', limit, async t => {
   const page = await open(t, 'shuffle')
   await page.locator('[data-action=learn-rescan]').click()
   await page.locator('.live-panel[data-phase=rescan]').waitFor()
@@ -152,9 +169,9 @@ test('switching cameras keeps a requested 3x3 re-scan open', async t => {
   assert.equal(await page.locator('.getting-set-up').count(), 0)
 })
 
-test('a quarter of a 3x3 double turn in a tipped hold continues the double turn', async t => {
+test('a quarter of a 3x3 double turn in a tipped hold continues the double turn', limit, async t => {
   const page = await open(t, 'shuffle', { index: 0, moves: 'R2 U' })
-  await page.evaluate(() => Object.defineProperty(window.coach.hands, 'otherHold', { value: 'FD' }))
+  await page.evaluate(() => { Object.defineProperty(window.coach.hands, 'otherHold', { value: 'FD' }) })
   await decide(page, { status: 'got', moves: ["R'"] })
   assert.match(await page.locator('.shuffle h2 + p').innerText(), /One more quarter turn in the same direction/)
   assert.equal((await page.evaluate(() => JSON.parse(localStorage.progress))).index, 0)

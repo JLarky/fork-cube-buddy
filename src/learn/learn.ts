@@ -415,7 +415,8 @@ export class Learn {
     if (forward && this.blockAdvance()) return
     if (forward && this.live?.settingUp) {
       this.holdReadyFor = this.cube!.start
-      if (action === 'edge-did') return this.cb.redraw()
+      // The start screen covers this turn or Find screen: show it before going on.
+      if (action.startsWith('edge-')) return this.cb.redraw()
     }
     if (action === 'learn-letters') return document.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
     if (action === 'learn-mix') {
