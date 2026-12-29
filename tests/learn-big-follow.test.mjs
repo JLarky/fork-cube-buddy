@@ -162,15 +162,23 @@ for (const n of [5, 7]) {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     const picture = frame(turnBig(state, 'U'))
     hidden.read({ at: 0, full: [picture] })
-    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F', tip: { side: 'F', turn: 'x', fits: false } })
+    assert.deepEqual(read(hidden, [picture], 3000), { status: 'watching' })
   })
 
-  test(`${n}x${n} waits three seconds before asking for another side when it can't tell`, () => {
-    const hidden = new BigFollow({ ...screen, move: 'U' })
-    const picture = frame(turnBig(state, 'U'))
-    assert.deepEqual(hidden.read({ at: 500, full: [picture] }), { status: 'watching' })
-    assert.deepEqual(hidden.read({ at: 3400, full: [picture] }), { status: 'watching' })
-    assert.equal(hidden.read({ at: 3500, full: [picture] }).show, 'F')
+  test(`${n}x${n} asks for the front as soon as a wide turn looks made but its width is hidden`, () => {
+    const width = n === 5 ? 3 : 4, move = `${width}Uw`
+    const hidden = new BigFollow({ ...screen, move, nextMoves: [] })
+    const after = steady(turnBig(state, move), state)
+    const wider = steady(turnBig(state, `${width + 1}Uw`), state)
+    const mask = cube => [...cube].map((c, i) => after[i] === wider[i] ? c : '.').join('')
+    for (const at of [500, 3400, 3500, 6000])
+      assert.equal(hidden.read({ at, full: [frame(state)], box: mask(state), opposite: true }).tip, undefined)
+    for (const at of [6100, 6200, 6500]) {
+      const read = hidden.read({ at, full: [], box: mask(after), opposite: true })
+      assert.equal(read.tip?.moreFront, true)
+      assert.equal(read.advance, undefined)
+    }
+    assert.equal(hidden.read({ at: 6600, full: [frame(state)], box: state, opposite: true }).tip, undefined)
   })
 
   test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
@@ -231,7 +239,7 @@ for (const n of [5, 7]) {
     // Out of sight, it may be fixed by now.
     const hidden = new BigFollow(screen, defaultPalette)
     assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
-    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F', tip: { side: 'F', turn: "y'", fits: false } })
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'watching' })
     // Any other turn stays unnamed.
     for (const move of lineTurns(n)) {
       // On the 5x5, Lw and 3Rw differ only by the hold.
@@ -325,7 +333,7 @@ for (const n of [5, 7]) {
     }
     assert.ok(seen.length <= 3, JSON.stringify(seen))
     for (let i = 1; i < seen.length; i++) assert.ok(i === 1 || seen[i].at - seen[i - 1].at >= 1000, JSON.stringify(seen))
-    assert.equal(seen.at(-1).text, 'showF')
+    assert.equal(seen.at(-1).text, 'watchingundefined')
   })
 
   test(`${n}x${n} takes one clear side for the turn, whatever a half-covered one shows, but not against a clear one`, () => {
@@ -359,7 +367,7 @@ for (const n of [5, 7]) {
     assert.equal(run(poor, [0, 1100, 2200]), undefined, 'the first one is too old')
   })
 
-  test(`${n}x${n} asks for the side this camera sees best, and for none that was just there`, () => {
+  test(`${n}x${n} keeps watching an inconclusive spinning face even after a wait`, () => {
     const blind = frame(state, 'R')
     const asks = (sides, opposite, from = 10000) => {
       const coach = new BigFollow(screen, defaultPalette, new Map(sides))
@@ -368,10 +376,9 @@ for (const n of [5, 7]) {
         if (status === 'show') return [show, at - from]
       }
     }
-    assert.deepEqual(asks([]), ['F', 3000])
-    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['F', 3000])
-    assert.deepEqual(asks([['F', 5000]], true), ['B', 3000])
-    assert.deepEqual(asks([['D', 9500]], true), ['B', 3000])
+    assert.equal(asks([]), undefined)
+    assert.equal(asks([['B', 5000], ['F', 4000]]), undefined)
+    assert.equal(asks([['F', 5000]], true), undefined)
   })
 }
 
