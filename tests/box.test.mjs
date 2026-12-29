@@ -391,9 +391,9 @@ for (const [viewport, locale, says] of [
   if (locale === 'en-US') await page.evaluate(async () => {
     const { Live } = await import('/src/learn/live.ts')
     const observe = Live.prototype.observe
-    Live.prototype.observe = function (frame) {
+    Live.prototype.observe = function (...args) {
       window.live = this
-      return observe.call(this, frame)
+      return observe.apply(this, args)
     }
   })
   await page.show(start)
@@ -429,8 +429,11 @@ for (const [viewport, locale, says] of [
   await button.waitFor({ state: 'detached' })
   await page.show(joinedOtherwise(start))
   await button.waitFor({ timeout: 20000 })
+  const address = page.url()
   await button.click()
-  await page.locator('.live-panel').waitFor({ state: 'detached' })
+  await page.locator('.live-rescan-card').waitFor()
+  assert.equal(page.url(), address)
+  assert.equal(await place(), first)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}-scan.png` })
   assert.deepEqual(page.errors, [])
 })
