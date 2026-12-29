@@ -275,6 +275,14 @@ for (const n of [5, 7]) test(`${n}x${n} notices a cube that isn't ours by two si
     const w = new Stranger()
     for (let i = 0; i < 300; i++) assert.equal(w.read(i * 100, text(turnBig(near, ...moves)), next), false, moves.join(' '))
   }
+  // A solved cube from above, read one tile off, has a stripe like the next turn makes.
+  if (n === 5) {
+    const striped = '.'.repeat(50) + 'U'.repeat(24) + '.' + 'UB...UBBBBUBBBBUBBB.U.BB.' + '.'.repeat(50), cube = solved(5)
+    for (const move of lineTurns(5)) for (const then of ['F', "2F'", 'U', 'Rw2']) {
+      const w = new Stranger(), next = [cube, turnBig(cube, move), turnBig(cube, move, then)]
+      for (let i = 0; i < 150; i++) assert.equal(w.read(i * 100, striped, next), false, move + ' ' + then)
+    }
+  }
   // One tile off, a side doesn't look like ours.
   const off = [...text(state)].map((_, i) => i % n ? text(state)[i - 1] : '.').join('')
   assert.equal(seenAt([off]), undefined)
@@ -350,8 +358,11 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   assert.equal(await count('.live-outline polygon'), 3)
   assert.ok(await off() < .3, 'on its tile')
   await page.locator('[data-action=mirror]').click()
+  // The drawing goes for a moment if a picture takes long: wait for the next one.
   await page.waitForTimeout(400)
-  assert.ok(await off() < .3, 'mirrored as well')
+  let far
+  for (let i = 0; i < 50 && (far = await off()) === Infinity; i++) await page.waitForTimeout(50)
+  assert.ok(far < .3, `mirrored as well, ${far} tiles off`)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/outline-${viewport.width}.png` })
   assert.deepEqual(await layout(), steady, 'nothing jumps')
 
