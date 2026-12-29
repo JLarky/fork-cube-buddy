@@ -206,6 +206,18 @@ export function tiles({ data, width: w }: ImageData, frame: Look, pose: Pose, le
   return found
 }
 
+// How many of one side's crossings have their dark hole where it should be.
+export function gaps(light: Uint8Array, w: number, frame: Look, pose: Pose, face: number) {
+  const { n, camera } = frame, side = rows(frame)[face], m = n - 1
+  const at = (i: number, j: number) => project(pose, side.at(2 * i / n - 1, 2 * j / n - 1), camera)
+  let hits = 0
+  for (let j = 1; j < n; j++) for (let i = 1; i < n; i++) {
+    const [l, r, u, d] = [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)]
+    if (hole(light, w, at(i, j), [(r[0] - l[0]) / 2, (r[1] - l[1]) / 2], [(d[0] - u[0]) / 2, (d[1] - u[1]) / 2], .2)) hits++
+  }
+  return hits / m / m
+}
+
 // The two ways a flat side can lean, for one found by the scanner. `right` and
 // `down`: its grid lies that many tiles off, and what is beyond the side is left out.
 export function guesses(d: Detection, frame: Look, right = 0, down = 0) {

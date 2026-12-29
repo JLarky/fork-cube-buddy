@@ -3,7 +3,7 @@ import { holds } from '../learn/box-turns'
 import { tiltedGrids } from '../junctions'
 import type { Look } from '../locate'
 import { daylight, difference } from '../palette'
-import { brightness, facing, guesses, settle, tiles, type Tile } from './box'
+import { brightness, facing, gaps, guesses, settle, tiles, type Tile } from './box'
 import { distance, project, rows, sides, type Frame, type Pixel, type Pose } from './geometry'
 
 // All six sides are read, but a few cubes still fit them. Which one is in the
@@ -45,7 +45,10 @@ export class PairFitter {
 
     const judge = (pose: Pose, lens: number, d?: Detection) => {
       const frame = frames[lens], box = settle(image, light, frame, pose)
-      if (!box || sides.some(s => facing(box, s.face) >= flattest && !bordered(image, frame, box, s.face))) return
+      if (!box) return
+      // White in front of a white wall shows no edge, but a wall has no gaps.
+      const front = sides.filter(s => facing(box, s.face) >= flattest), open = front.filter(s => !bordered(image, frame, box, s.face))
+      if (open.length === front.length || open.some(s => gaps(light, w, frame, box, s.face) < .5)) return
       // It must still lie on the side it came from.
       if (d) {
         const { at } = rows(frame)[2], middle = n * n >> 1, size = distance(d.points[middle], d.points[middle + 1])
@@ -61,8 +64,11 @@ export class PairFitter {
       }
     }
     const good = () => !!best && best.score > .93 * best.read.length
-    // The lens that worked last time first. The next picture goes on with the
-    // ones there is no time for in this one.
+    // A cube held still is where it was. Then the lens that worked last time,
+    // and the next ones: the next picture goes on with those
+    // there is no time for in this one.
+    const { last } = this, recent = last && at - last.at < 400
+    if (recent) judge(last.pose, last.lens)
     const order = [0, 1, 2, 3].map(i => (this.lens + i) % lenses.length)
     for (const lens of order) {
       if (good()) break
@@ -80,8 +86,6 @@ export class PairFitter {
         if (good() || ++tried === 3) break
       }
     }
-    const { last } = this
-    if (!good() && last && at - last.at < 400) judge(last.pose, last.lens)
     if (!best || !sure(best, all[best.cube], n)) {
       this.lens = (order[3] + 1) % lenses.length
       return
@@ -144,7 +148,7 @@ function sure({ read, hold }: Placed, drawn: Uint8Array, n: number) {
   const good = seen(read, count).filter(f => {
     const side = read.filter(t => Math.floor(t.i / count) === f && t.code >= 0)
     const right = side.filter(t => drawn[hold * 6 * count + t.i] === t.code).length
-    return right >= .6 * count && right >= .9 * side.length
+    return right >= .5 * count && right >= .9 * side.length
   })
   return good.length > 1
 }
@@ -163,7 +167,7 @@ function ruledOut(read: Read[], best: Uint8Array, hold: number, other: Uint8Arra
       if (costs[b] - costs[a] > 8) pro++
       else if (costs[a] - costs[b] > 8) contra++
     }
-    if (!differ || pro < (differ < 4 ? differ : .7 * differ) || contra > .1 * differ) return false
+    if (!differ || pro - 5 * contra < (differ < 4 ? differ : .5 * differ)) return false
   }
   return true
 }
