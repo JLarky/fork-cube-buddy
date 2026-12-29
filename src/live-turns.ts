@@ -1,4 +1,4 @@
-import { afterHold, byCenters, turnFixed } from './shuffle-hold'
+import { afterHold, byCenters, fixed, turnFixed } from './shuffle-hold'
 import { local } from './learn/method'
 import { slips } from './learn/big-slips'
 import { slipWords } from './learn/slip-words'
@@ -61,9 +61,9 @@ export function correction({ progress: { index, corrections }, timeline, turns }
     }
   }
   if (!returning && slip.length === 1 && wanted && !turns[index].targetHold && (n === 5 || n === 7)) {
-    const wrong = slips(n, wanted).find(s => s.move === last)
-    if (wrong && (wrong.kind === 'more' || wrong.kind === 'fewer'))
-      return { move: inverseOf(last), undo: true, state, text: slipWords({ ...wrong, move: local(turns[index].hold ?? 'UF', last) }, n) }
+    // Live may read a wide turn as its complement in the center frame.
+    const wrong = slips(n, wanted).find(s => (s.kind === 'more' || s.kind === 'fewer') && fixed(n, s.move) === fixed(n, last))
+    if (wrong) return { move: inverseOf(last), undo: true, state, text: slipWords({ ...wrong, move: local(turns[index].hold ?? 'UF', last) }, n) }
   }
   const text = returning ? t('Undo this turn to go back on your cube.', 'Dreh diesen Zug zurück, dann stimmt dein Würfel wieder.')
     : t('That was a different turn. Turn it back, and we go on.', 'Das war ein anderer Zug. Dreh ihn zurück, dann geht’s weiter.')

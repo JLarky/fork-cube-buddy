@@ -115,10 +115,14 @@ for (const n of sizes)
     await at(5)
     await settle()
     // The wrong way, back and right in one go.
-    await show(turnBig(states[4], "U'"))
+    // Use a single physical view for both states so the two turns don't
+    // look like a change of hold across independent flat side snapshots.
+    await show(states[4], hold, true)
+    await settle()
+    await show(turnBig(states[4], "U'"), hold, true)
     await says('Turn it back')
     await settle()
-    await show(states[5])
+    await show(states[5], hold, true)
     await at(6)
     await settle()
 
@@ -150,7 +154,7 @@ for (const n of sizes)
     await at(8)
     await settle()
     if (n > 3) {
-      await show(turnBig(states[6], (n - 2) + 'Rw'), 'UF')
+      await show(turnBig(states[6], (n - 2) + 'Rw'), 'UF', true)
       await says('one layer too few')
       await settle()
       await show(states[6], 'UF')
