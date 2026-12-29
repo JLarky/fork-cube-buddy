@@ -47,7 +47,12 @@ export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'mis
 export const cubeFound = () => t(
   'I know your cube again. We’ll go on from here.', 'Ich kenne deinen Würfel wieder. Von hier geht’s weiter.')
 
-const noCamera = () => t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.')
+const noCamera = () => t('No camera. You can still use the buttons.', 'Keine Kamera. Du kannst die Schaltflächen weiterhin benutzen.')
+const turnToHold = (hold: string) => {
+  const [top, front] = [...hold].map(colorName)
+  return t(`Turn the whole cube: ${top.toLowerCase()} on top, ${front.toLowerCase()} facing you.`,
+    `Dreh den ganzen Würfel: ${top} oben, ${front} zu dir.`)
+}
 const checking = () => t('Checking…', 'Prüfe…')
 const watching = () => t('Watching your turn.', 'Ich beobachte deine Drehung.')
 const scanHelp = () => t(scanInstruction, 'Dreh den Würfel langsam, damit ich alle Seiten sehe.')
@@ -418,7 +423,7 @@ export class Live {
       this.scanNotice.value ? this.scanNotice.value :
       this.notice && performance.now() < this.notice.until ? this.notice.text :
       unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
-      this.needsHold && screen ? holdTitle(holdOf(screen.state)) :
+      this.needsHold && screen ? turnToHold(holdOf(screen.state)) :
       status === 'lost' && show ? this.askWords(show, beside, different) :
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
@@ -431,7 +436,7 @@ export class Live {
       status === 'tilt' && top ? t('Show the turned side and the top together.', 'Zeig die gedrehte Seite und die Oberseite zusammen.') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? checking() :
-      status === 'hold' ? holdTitle(holdOf(this.here!.screen.state)) :
+      status === 'hold' ? turnToHold(holdOf(this.here!.screen.state)) :
       status === 'back' && !this.here!.screen.move ? t('You already hold it like this. Go on with Space.', 'So hältst du ihn schon. Mach mit der Leertaste weiter.') :
       status === 'back' ? t('This turn is already done. Turn it back, or go on with Space.', 'Diesen Zug hast du schon gemacht. Dreh ihn zurück oder mach mit der Leertaste weiter.') :
       show ? t(`Show the side with the ${colorName(show).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(show)} in der Mitte.`) :
@@ -505,7 +510,10 @@ export class Live {
 
   private showBig(screen: BigScreen | undefined, address: string) {
     this.hint.redrawn()
-    if (screen && screen === this.shown) return this.message(this.coach?.current)
+    if (screen && screen === this.shown) {
+      this.message(this.coach?.current)
+      return this.hint.redrawn() // The page draws its cube after this.
+    }
     this.watching = performance.now()
     this.help = undefined
     this.shown = screen
