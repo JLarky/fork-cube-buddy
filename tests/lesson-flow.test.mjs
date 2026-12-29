@@ -302,7 +302,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900
           await page.goto(url + learnBig(n, state, step))
           await page.waitForSelector('.white-line')
           await check(`${n}x${n} ${step}`)
-          assert.ok(await page.locator('.line-top').isVisible(), 'the top is always there')
+          // With Live, the hold screen shows only how the camera sees the cube.
+          if (live && step === 'hold') assert.ok(await page.locator('.getting-set-up .setup-hold').isVisible())
+          else assert.ok(await page.locator('.line-top').isVisible(), 'the top is always there')
           const covered = await page.evaluate(() => {
             const [a, b] = ['.hands', '.line-top'].map((s) => document.querySelector(s)?.getBoundingClientRect())
             return !!a && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1

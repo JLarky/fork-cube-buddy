@@ -55,9 +55,10 @@ for (const n of sizes)
       navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
       navigator.mediaDevices.enumerateDevices = async () => []
     }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: n === 3 ? states.at(-1) : turnBig(states[6], 'L', 'D'), shuffle: true, learn: '', hold, ask: 0 } } })
+    // The camera sits across the table: it sees the back of a big cube as they hold it.
     const show = (state, held = hold, far = false) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
-    }, (n === 3 ? pose(state, held) : (far ? across : flat)(inHold(state, held), n)).toString('base64'))
+    }, (n === 3 ? pose(state, held) : far ? across(inHold(state, held), n) : flat(turnBig(inHold(state, held), 'y2'), n)).toString('base64'))
     const at = (i) => page.waitForFunction((words) => document.querySelector('.shuffle .lesson-steps')?.textContent.includes(words) && !document.querySelector('.shuffle > p')?.textContent.trim(), `turn ${i} of ${moves.length}`)
     const says = (words) => page.waitForFunction((words) => document.querySelector('.shuffle > p')?.textContent.includes(words), words)
     const shot = async (name) => shots && page.screenshot({ path: `${shots}/learn-shuffle-${n}-${name}.png` })
@@ -108,6 +109,12 @@ for (const n of sizes)
     await settle()
     // The wrong way, back and right in one go.
     await show(turnBig(states[4], "U'"))
+    if (n > 3) {
+      // A second time on the same turn: perhaps they hold it wrong, so the hold comes first.
+      await says('Turn the whole cube so white is on top and blue is in front')
+      assert.match(await page.locator('.lesson-steps').innerText(), /turn 5 of/)
+      await page.keyboard.press('Space')
+    }
     await says('Turn it back')
     await settle()
     await show(states[5])
@@ -143,7 +150,10 @@ for (const n of sizes)
     await settle()
     if (n > 3) {
       await show(turnBig(states[6], (n - 2) + 'Rw'), 'UF')
-      await says('one layer too few')
+      // The two left layers look the same but for the hold, and two flat sides may not tell it.
+      await says('back')
+      const back = await page.locator('.turn-letters').innerText()
+      assert.match(await page.locator('.shuffle > p').innerText(), { 'Lw′': /different turn/, [`${n - 2}Rw′`]: /too few|That was \w+ layers/ }[back])
       await settle()
       await show(states[6], 'UF')
       await at(8)
