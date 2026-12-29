@@ -12,7 +12,7 @@ import { inHold } from './in-hold'
 import { cubeFound } from './big-live'
 import { letterKey } from './learn'
 import { local } from './method'
-import { setupTitle, setupWords } from './hold-setup'
+import { holdTitle } from './hold-setup'
 
 type Session = ReturnType<typeof plan>
 type Show = (state: string, options: CubeOptions) => void
@@ -42,8 +42,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
       <button class="btn link" data-action="learn-rescan" aria-pressed="${!!live?.rescan}">${icon('ScanLine')} ${t('Re-scan', 'Neu scannen')}</button>
       <button class="btn link" data-action="live" aria-pressed="${!!live}">${icon('Camera')} Live</button></div>
     <div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${offset + Math.min(index + 1, turns.length)} ${t('of', 'von')} ${offset + turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>
-    <h2>${finishSetup ? setupTitle() : title}</h2>${big ? `<p class="words"><span>${finishSetup ? setupWords() : words}</span></p>` : words ? `<p>${words}</p>` : ''}
-    ${finishSetup && target ? `<small>${gripInstruction(target)}</small>` : ''}
+    <h2>${finishSetup ? holdTitle(target ?? hold) : title}</h2>${finishSetup ? '' : big ? `<p class="words"><span>${words}</span></p>` : words ? `<p>${words}</p>` : ''}
     ${rescanned ? `<small role="status">${cubeFound()}</small>` : ''}
     ${big ? `<div class="cubes big-cubes"><div class="stage"><div id="model"></div></div>
       <div class="small-views${turning && !target && !finishSetup ? ' with-after' : ''}">${turning && !target && !finishSetup ? restViews() : ''}

@@ -18,7 +18,8 @@ import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns, turnsLeftMarkup } from './turns-left'
-import { HoldTrouble, setupTitle, setupWords } from './hold-setup'
+import { HoldTrouble, holdTitle } from './hold-setup'
+import { byCenter, local } from './method'
 
 type Exit = (state: string, palette?: RGB[]) => void
 // `back` leads to the cube we started with, the others go on with the result.
@@ -265,6 +266,13 @@ export class BigLearn {
       return this.redraw()
     }
     if (action === 'line-back' && this.returning) return
+    if (this.live?.needsHold) {
+      if (action === 'line-next') {
+        this.live.skipHold()
+        return this.redraw()
+      }
+      if (action === 'line-back') this.live.skipHold()
+    }
     const setup = this.settingUp
     if (action.startsWith('line-')) {
       this.setupPending = false
@@ -336,14 +344,18 @@ export class BigLearn {
     const grip = isGrip(step) ? step : undefined
     const setup = this.settingUp
     const coming = steps[index + 1] // what comes after Find
-    const holding = first || !!grip
+    const wait = find ? index + 1 : index, waiting = steps[wait]
+    const gripping = first || isGrip(waiting), aimed = states[!first && isGrip(waiting) ? wait + 1 : wait]
+    const realign = !gripping && !done && (this.screen?.index === this.index
+      ? this.live?.needsHold : this.live?.carriesHold(aimed))
+    const holding = first || !!grip || !!realign
     // On a whole-cube turn, show where it leads.
     const planned = states[grip ? index + 1 : index]
     // Live saw another turn: show the way back from there.
     const fix = !holding && !done && this.screen?.index === this.index ? this.live?.fix : undefined
-    const state = fix?.state ?? planned
+    const state = setup || realign ? aimed : fix?.hold ? inHold(fix.state, fix.hold) : fix?.state ?? planned
     const top = centerOf(state, 'U'), facing = centerOf(state, 'F')
-    const move = holding ? undefined : fix?.move ?? (moves[this.index] || undefined)
+    const move = holding ? undefined : fix?.hold ? local(fix.hold, byCenter(holdOf(fix.state), fix.move)) : fix?.move ?? (moves[this.index] || undefined)
     const middle = (n * n - 1) / 2
     const front = colorName(facing)
     // The side with the line: the last one can end up in front, or below for a while.
@@ -377,7 +389,7 @@ export class BigLearn {
     // With Live, Find already shows what to do next, as on the 3×3.
     const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : slideWords(this.plan, index + 1)?.title ?? instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
     const early = !!this.live && !!upcoming
-    const shown = setup ? undefined : early && !isGrip(coming) ? moves[index + 1] : move
+    const shown = setup || realign ? undefined : early && !isGrip(coming) ? moves[index + 1] : move
     $('main').innerHTML = `<section class="work learn white-line">
       ${back('line-back')}
       <div class="learn-live">
@@ -386,11 +398,11 @@ export class BigLearn {
       </div>
       ${this.header()}
       <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
-      <h2>${setup ? setupTitle() : words.title}</h2>${early && !setup ? `<strong class="find-action">${upcoming}</strong>` : ''}
-      <p class="words"><span>${setup ? setupWords() : words.text}</span></p>
+      <h2>${setup || realign ? holdTitle(holdOf(state)) : words.title}</h2>${early && !setup && !realign ? `<strong class="find-action">${upcoming}</strong>` : ''}
+      ${setup || realign ? '' : `<p class="words"><span>${words.text}</span></p>`}
       ${this.rescannedAt !== undefined ? `<small role="status">${cubeFound()}</small>` : ''}
-      <small>${upcoming && !early && !setup ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding && !setup ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
-      <div class="cubes big-cubes">
+      <small>${upcoming && !early && !setup && !realign ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding || setup ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
+      <div class="cubes big-cubes${realign ? ' realign-hold' : ''}">
         <div class="stage"><div id="model"></div></div>
         <div class="small-views${shown ? ' with-after' : ''}">
           ${shown ? restViews() : ''}
@@ -404,7 +416,6 @@ export class BigLearn {
     centerCurrent($('.plan'))
     centerCurrent($('.lesson-steps'))
     // What the camera waits for: on Find, the turn after it.
-    const wait = find ? index + 1 : index, waiting = steps[wait]
     // Turns to come that may be made at once: the whole trick, or one more.
     const ahead: string[] = []
     for (let i = wait + 1; i < moves.length && ahead.length < 2 && moves[i] && !isGrip(steps[i]); i++) {
@@ -412,7 +423,6 @@ export class BigLearn {
       if (ahead.length && s.first) break
       ahead.push(moves[i])
     }
-    const gripping = first || isGrip(waiting), aimed = states[isGrip(waiting) ? wait + 1 : wait]
     const before = isGrip(waiting) ? states[wait] : first && this.initialHold && this.initialHold !== this.plan.hold
       ? inHold(this.plan.start, this.initialHold) : undefined
     const followingStep = first ? 0 : wait + 1
@@ -435,10 +445,11 @@ export class BigLearn {
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : step.target
     for (const s of targets) tiles[s - shownSide * n * n]?.classList.add('target')
     // The sides that were on top and in front, as we hold the cube now.
-    const from = before && [...'UF'].map(f => [...faces].find(g => centerOf(state, g) === centerOf(before, f))).join('')
+    const priorHold = realign ? this.live?.lessonHold : before && holdOf(before)
+    const from = priorHold && [...priorHold].map(color => [...faces].find(g => centerOf(state, g) === color)).join('')
     show(state, {
       steady: true, heads: true, move: shown, carry: holding ? from ?? 'BU' : undefined,
-      markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix
+      markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix?.hold ? undefined : fix
         // The marked pieces went along with the wrong turn.
         ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), ...fix.made)].flatMap((c, i) => c === '1' ? i : [])
         : step.focus,

@@ -2,7 +2,7 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import type { BoxView } from '../pose/box-reader'
 import { camera, project, sides, visible } from '../pose/geometry'
 import type { Big } from '../size'
-import { t } from '../ui'
+import { colorName, t } from '../ui'
 
 const limits = {
   score: .35,
@@ -40,8 +40,10 @@ export function readHold(box: BoxView | undefined, n: Big) {
   return { help, steep, right: right >= 0 }
 }
 
-export const setupTitle = () => t('Get set up', 'Richte dich ein')
-export const setupWords = () => t('Hold the cube the way you like to solve.', 'Halte den Würfel so, wie du ihn beim Lösen am liebsten hältst.')
+export function holdTitle(hold: string) {
+  const [top, front] = [...hold].map(colorName)
+  return t(`${top} on top, ${front.toLowerCase()} in front`, `${top} oben, ${front} vorne`)
+}
 const lower = () => t('Lower the camera or tilt the screen, so it sees more of the front.', 'Stell die Kamera tiefer oder neige den Bildschirm, damit die Kamera mehr von der Vorderseite sieht.')
 const words = (help: Help) => ({
   missing: () => t('Bring the cube into view.', 'Halte den Würfel ins Bild.'),
@@ -55,13 +57,17 @@ const words = (help: Help) => ({
 export class HoldSetup {
   private since?: number
   private last?: number
+  private heldSince?: number
   ready = false
 
-  read(at: number, help: Help) {
-    if (help !== 'good' || at - (this.last ?? at) > limits.gap) this.since = undefined
+  read(at: number, help: Help, held = false) {
+    const gap = at - (this.last ?? at) > limits.gap
+    if (!held || gap) this.heldSince = undefined
+    if (!held || help !== 'good' || gap) this.since = undefined
     this.last = at
-    if (help === 'good') this.since ??= at
-    this.ready = this.since !== undefined && at - this.since >= limits.steady
+    if (held) this.heldSince ??= at
+    if (held && help === 'good') this.since ??= at
+    this.ready = at - (this.since ?? Infinity) >= limits.steady || at - (this.heldSince ?? Infinity) >= 4000
   }
 }
 
@@ -112,7 +118,7 @@ export class HoldPicture {
     this.element.append(this.canvas, this.label)
   }
 
-  show(box: BoxView | undefined, help: Help, right = true, mirrored = false) {
+  show(box: BoxView | undefined, help: Help, right = true, mirrored = false, instruction?: string) {
     this.canvas.classList.toggle('mirrored', mirrored)
     const ctx = this.canvas.getContext('2d')!
     ctx.clearRect(0, 0, 480, 480)
@@ -142,7 +148,7 @@ export class HoldPicture {
         ctx.fill()
       }
     }
-    const text = words(help)
+    const text = instruction ?? words(help)
     if (this.label.textContent !== text) this.label.textContent = text
   }
 }

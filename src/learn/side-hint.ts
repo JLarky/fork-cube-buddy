@@ -41,13 +41,14 @@ export class SideHint {
   }
 
   // The camera has seen that side, or enough of another one.
-  seen() {
+  seen(hold?: string) {
     if (!this.shown) return
     this.restore()
     this.shown = undefined
     this.line.classList.add('seen')
     this.line.innerHTML = icon('Check', 20) + t('Seen!', 'Gesehen!')
-    this.tick = setTimeout(() => this.clear(), 900)
+    if (hold) this.line.append(' ' + t('Back to the previous hold. ', 'Halte den Würfel wieder wie vorher. ') + hold)
+    this.tick = setTimeout(() => this.clear(), hold ? 1900 : 900)
   }
 
   // The page was drawn again, and the big cube with it.
