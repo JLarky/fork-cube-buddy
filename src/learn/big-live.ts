@@ -137,10 +137,11 @@ export class BigLive {
       this.help && !slip && status !== 'back' && status !== 'done' ? this.help :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
-      status === 'done' ? this.n === 5 ? t('All centers complete!', 'Alle Mitten fertig!') : t('White center complete!', 'Weiße Mitte fertig!') :
+      status === 'done' ? t('All centers complete!', 'Alle Mitten fertig!') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :
       status === 'hold' ? this.holdWords(this.here!.screen) :
+      status === 'back' && !this.here!.screen.move ? t('You already hold it like this. Go on with Space.', 'So hältst du ihn schon. Mach mit der Leertaste weiter.') :
       status === 'back' ? t('This turn is already done. Turn it back, or go on with Space.', 'Diesen Zug hast du schon gemacht. Dreh ihn zurück oder mach mit der Leertaste weiter.') :
       show ? t(`Show the side with the ${colorName(show).toLowerCase()} center.`, `Zeig die Seite mit ${colorName(show)} in der Mitte.`) :
       t('Watching your turn.', 'Ich beobachte deine Drehung.')
@@ -174,7 +175,7 @@ export class BigLive {
   // It sees the cube held right for a while, maybe before the side reader does.
   private held() {
     const screen = this.coach?.screen
-    if (screen?.phase !== 'grasp' || document.hidden || this.failed) return
+    if (screen?.phase !== 'grasp' || this.coach!.waiting || document.hidden || this.failed) return
     this.hands!.accept(holdOf(screen.state))
     this.recording?.add({ held: holdOf(screen.state) })
     this.check.pass()

@@ -1,4 +1,4 @@
-import { instruction, stageName, type Turn } from './lessons'
+import { gripInstruction, instruction, stageName, type Turn } from './lessons'
 import { trickName } from './coach'
 import { colorName, german, t, turnWords } from './ui'
 import { trickTitle } from './trick-copy'
@@ -55,7 +55,7 @@ export class Transcript {
       label.append(this.highlight, t('Highlight current turn', 'Aktuellen Zug markieren'))
       this.panel.replaceChildren(title, this.list, label)
       this.list.innerHTML = turns
-        .map(({ local: move, stage, goal, beat, trick, guided, step }, i) => {
+        .map(({ local: move, targetHold, stage, goal, beat, trick, guided, step }, i) => {
           const heading =
             turns[i - 1]?.stage === stage
               ? ''
@@ -70,7 +70,7 @@ export class Transcript {
           const marker = beat
             ? `data-trick="${beat.trick}" title="${trickName(beat)} · ${beat.number}/${beat.length}"`
             : ''
-          return `<li ${marker}>${heading}${active}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code><span>${turnWords(instruction(move))}</span></button></li>`
+          return `<li ${marker}>${heading}${active}${group}<button data-action="jump-${i}"><span>${i + 1}</span><code>${move}</code><span>${targetHold ? gripInstruction(targetHold) : turnWords(instruction(move))}</span></button></li>`
         })
         .join('')
     }

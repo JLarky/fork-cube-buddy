@@ -1,7 +1,6 @@
 import { turnBig } from '../big-moves'
 import type { CenterStep } from './centers'
 import { goes } from './grips'
-import type { WhiteStep } from './white-center'
 
 // Two turns of the same layers, one right after the other, are one turn for the
 // hand: two quarter turns make a half turn, and opposite ones cancel out.
@@ -30,10 +29,7 @@ export function join(trail: string[], moves: string[], cost: (move: string) => n
 
 // Join them in a finished plan, across tricks and lines. Never across a turn of
 // the whole cube: after that the same letters are other layers.
-type Step = WhiteStep | CenterStep
-const trick = (step: Step) => 'trick' in step ? step.trick : undefined
-const closing = (step: Step) => step.goal === 'back' || trick(step) === 3
-export function joinTurns<S extends Step>(n: number, plan: { moves: string[], states: string[], steps: S[] }) {
+export function joinTurns<S extends CenterStep>(n: number, plan: { moves: string[], states: string[], steps: S[] }) {
   const moves: string[] = [], steps: S[] = [], states = [plan.states[0]]
   // What the next step takes over from one that is gone.
   let left: { pieces?: number[], part?: number, first?: boolean, whole?: boolean } = {}
@@ -64,6 +60,8 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
     const to = goes(n, move)
     if (step.pieces) left = { ...left, part: step.part, pieces: step.pieces.map(s => to[s]) }
     if (!both) {
+      // The line now begins with the next turn. Its pieces lie as they did.
+      if (before.pieces && before.part === step.part) left = { ...left, first: true, part: before.part, pieces: before.pieces }
       // A cancelled setup turn can leave a standalone lift after a closed trick.
       if (bare && 'center' in before) left.first = before.first
       // The layers don't go back yet.
@@ -76,7 +74,7 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
       }
       continue
     }
-    const closes = closing(before), opens = step.goal === 'over' || trick(step) === 1
+    const closes = before.goal === 'back', opens = step.goal === 'over'
     // The pieces of the first turn, or those of the second where they were then.
     const same = before.part === step.part, there = goes(n, last!)
     const back = (slots: number[]) => slots.map(s => there.indexOf(s))
@@ -86,10 +84,10 @@ export function joinTurns<S extends Step>(n: number, plan: { moves: string[], st
       ...step, first: before.first || before.slide === 2, part: before.part, pieces: before.pieces,
       focus: same ? back(step.focus) : before.focus,
       target: same && /^\d?U/.test(move) ? back(step.target) : same ? step.target : before.target,
-      ...turn ? { goal: 'switch' } : step.goal === 'first' ? { goal: 'align' } : {},
+      ...turn ? { goal: 'switch' } : {},
       joins: !turn ? undefined : closes && opens ? same ? 'tricks' : 'lines' : closes ? 'close' : opens ? 'open' : 'both',
       finished: same && 'finished' in step && step.finished,
-      face: between ? both[0] : undefined, story: undefined, slide: undefined, trick: undefined,
+      face: between ? both[0] : undefined, story: undefined, slide: undefined,
     } as S)
     moves.push(both)
     states.push(turnBig(states.at(-1)!, both))

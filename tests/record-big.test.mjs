@@ -238,6 +238,7 @@ test('from a finished shuffle, and back to it', async () => {
     localStorage.progress = JSON.stringify(saved)
     return saved.route
   })
+  const started = await page.evaluate(() => JSON.parse(localStorage.progress).start)
   await page.goto(`${url}#7x7`)
   await page.reload()
   await click('resume')
@@ -260,7 +261,15 @@ test('from a finished shuffle, and back to it', async () => {
   const notes = await saved()
   assert.equal(notes.state, route.target)
   assert.equal(notes.from, 'shuffle')
-  assert.equal(notes.turns, route.moves)
+  // The turns as they were shown, from the hold they began in, lead to this cube.
+  // Wide ones across the middle take the hold along.
+  assert.equal(notes.hold, 'UF')
+  const replayed = await page.evaluate(async ({ start, turns, target }) => {
+    const { turnBig } = await import('/src/big-moves.ts'), { steady } = await import('/src/learn/big-visibility.ts')
+    return steady(turnBig(start, ...turns.split(' ')), target)
+  }, { start: started, turns: notes.turns, target: route.target })
+  assert.equal(replayed, route.target)
+  assert.equal(notes.turns.split(' ').length, route.moves.split(' ').length)
   await page.keyboard.press('Space')
   await page.locator('h2', { hasText: 'Shuffled!' }).waitFor()
   assert.deepEqual(errors, [])

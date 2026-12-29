@@ -31,21 +31,3 @@ export function regrip(state: string, top: string, front: string) {
 const wide = (k: number) => (k > 2 ? k : '') + (k > 1 ? 'Uw' : 'U')
 // All turns of the top and more layers below it, except the bottom.
 export const tops = (n: number) => Array.from({ length: n - 2 }, (_, i) => wide(i + 2))
-export function slides(n: number, most: number) {
-  const list: string[][] = []
-  for (let deep = 2; deep < n; deep++) for (let keep = Math.max(1, deep - most); keep < deep; keep++)
-    for (const tail of ['', "'", '2']) list.push([wide(deep) + tail, inverseOf(wide(keep) + tail)])
-  return list
-}
-
-// A slide that ends by turning the top back, and then a turn of the top: that
-// looks like doing and undoing. Turn the top first, it comes to the same.
-export function topFirst<T extends { moves: string[] }>(path: T[], together: (a: T, b: T) => boolean = () => true) {
-  const list = path.slice()
-  for (let i = 1; i < list.length; i++) {
-    const [a, b] = [list[i - 1], list[i]]
-    if (a.moves.length === 2 && a.moves[1][0] === 'U' && a.moves[1][1] !== 'w' && b.moves.length === 1 && b.moves[0][0] === 'U' && together(a, b))
-      [list[i - 1], list[i]] = [b, a]
-  }
-  return list
-}

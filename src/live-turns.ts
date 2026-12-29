@@ -1,4 +1,8 @@
-import { inverseOf, turnBig } from './big-moves'
+import { afterHold, fixed } from './shuffle-hold'
+import { local } from './learn/method'
+import { slips } from './learn/big-slips'
+import { slipWords } from './learn/slip-words'
+import { inverseOf, sizeOf, turnBig } from './big-moves'
 import type { Engine } from './engine'
 import type { Decision, Screen } from './learn/follow-camera'
 import { LearnLive } from './learn/live'
@@ -51,7 +55,8 @@ export function correction({ progress: { index, corrections }, timeline, turns }
   const { moves: slip, returning } = corrections
   const last = slip.at(-1)
   if (!last) return
-  const state = turnBig(timeline[index], ...slip)
+  const n = sizeOf(timeline[index])
+  const state = turnBig(timeline[index], ...slip.map(m => fixed(n, m)))
   const wanted = turns[index]?.move
   if (wanted && slip.length === 1 && base(wanted) === base(last) && !returning) {
     const rest = (quarters(wanted) - quarters(last) + 4) % 4
@@ -61,6 +66,11 @@ export function correction({ progress: { index, corrections }, timeline, turns }
       text: wanted.endsWith('2') ? t('One more quarter turn in the same direction.', 'Noch eine Vierteldrehung in dieselbe Richtung.')
         : t('That was a half turn. Go back once.', 'Das war eine halbe Drehung. Dreh einmal zurück.'),
     }
+  }
+  if (!returning && slip.length === 1 && wanted && !turns[index].targetHold && (n === 5 || n === 7)) {
+    const wrong = slips(n, wanted).find(s => s.move === last)
+    if (wrong && (wrong.kind === 'more' || wrong.kind === 'fewer'))
+      return { move: inverseOf(last), undo: true, state, text: slipWords({ ...wrong, move: local(turns[index].hold ?? 'UF', last) }, n) }
   }
   const text = returning ? t('Undo this turn to go back on your cube.', 'Dreh diesen Zug zurück, dann stimmt dein Würfel wieder.')
     : t('That was a different turn. Turn it back, and we go on.', 'Das war ein anderer Zug. Dreh ihn zurück, dann geht’s weiter.')
@@ -92,9 +102,18 @@ export function applyTurns({ progress, turns }: Session, moves: string[]) {
 
 export function stepBack({ progress, turns }: Session) {
   if (!progress.index) return
+  if (turns[progress.index - 1].targetHold) return
   const moves = together([turns[progress.index - 1].move, ...(progress.corrections?.moves ?? [])])
   if (moves.length) progress.corrections = { moves, returning: true }
   else delete progress.corrections
+}
+
+// A slip or a turn we are undoing can itself have carried the middles.
+export function currentHold({ turns, progress, endHold }: Session) {
+  let hold = turns[progress.index]?.hold ?? endHold
+  for (const move of progress.corrections?.moves ?? [])
+    hold = afterHold(sizeOf(progress.start), hold, local(hold, move))
+  return hold
 }
 
 // Live for the turns of a shuffle or a big cube's solution: what counts as
@@ -124,12 +143,12 @@ export class TurnsLive {
     return this.eyes.rescan
   }
   private get grip() {
-    return this.session.progress.route?.hold ?? 'UF'
+    return currentHold(this.session)
   }
   // Don't skip the screen between two stages.
   private get ahead() {
     const rest = this.session.turns.slice(this.index)
-    const other = rest.findIndex((turn) => turn.stage !== rest[0].stage)
+    const other = rest.findIndex((turn) => turn.stage !== rest[0].stage || !!turn.targetHold)
     return rest.slice(0, other < 0 ? undefined : other).map((turn) => turn.move as string)
   }
 
@@ -166,12 +185,14 @@ export class TurnsLive {
   private see({ state, moves, confirm }: Decision) {
     if (state) {
       const { progress, timeline } = this.session
-      const at = timeline.indexOf(state)
+      const at = timeline[this.index] === state ? this.index : timeline.indexOf(state)
       if (at < 0) return this.act.found(state)
       delete progress.corrections
       if (at > this.index) return this.act.advance(at - this.index)
       progress.index = at
       this.act.changed()
+    } else if (confirm && this.turning && this.session.turns[this.index]?.targetHold && !this.task) {
+      this.act.advance(1)
     } else if (moves && this.turning) this.made(moves)
     else if (confirm && !this.turning && !this.stay) {
       this.act.advance(0)
@@ -183,7 +204,7 @@ export class TurnsLive {
   did() {
     const { task } = this
     this.eyes.leaving('button or key')
-    this.eyes.confirm(this.grip)
+    this.eyes.confirm(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
     if (task) this.made([task.move])
     return !!task
   }
@@ -202,7 +223,11 @@ export class TurnsLive {
     const { turning, grip: hold, task } = this
     const state = task?.state ?? this.session.timeline[this.index]
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
-    if (!turning) {
+    const target = this.session.turns[this.index]?.targetHold
+    if (turning && target && !task) {
+      screen.phase = 'grasp'
+      screen.target = target
+    } else if (!turning) {
       screen.target = hold
       if (bigSize() && !task) screen.nextMoves = this.ahead.slice(0, 1)
     } else {

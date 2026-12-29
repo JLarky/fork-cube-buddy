@@ -1,6 +1,7 @@
+import { afterHold, fixed, rotation, widthOf } from './shuffle-hold'
 import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from './engine'
 import { colorName, t } from './ui'
-import { turnBig } from './big-moves'
+import { sizeOf, turnBig } from './big-moves'
 import { phrase, type Move, type Cue, type LayerMove } from './lines'
 import type { Drill } from './practice'
 import { findPattern } from './patterns'
@@ -9,6 +10,8 @@ import { coaching, type Beat } from './coach'
 import { local as inHold } from './learn/method'
 
 export type Turn = {
+  hold?: string
+  targetHold?: string
   step: number
   total: number
   stage: number
@@ -59,20 +62,27 @@ export function plan(engine: Engine, progress: Progress) {
   if (!lessons) throw Error('Invalid cube')
   const timeline = [progress.start],
     turns: Turn[] = []
+  const n = sizeOf(progress.start)
+  let hold = route?.hold ?? 'UF'
   for (const { moves, stage, goal, piece, trick } of lessons) {
     if (!moves) continue
     const group = moves.split(' ')
-    if (group.some((move) => !(big ? /^(3?[URFDLB]w|[23]?[URFDLB])['2]?$/ : /^[URFDLB]['2]?$/).test(move))) throw Error('Invalid move')
+    const layer = big ? /^([3-6]?[URFDLB]w|[23]?[URFDLB])['2]?$/ : /^[URFDLB]['2]?$/
+    if (group.some(move => !(route?.shuffle && rotation(move)) && (!layer.test(move) || widthOf(move) >= n)))
+      throw Error('Invalid move')
     const start = timeline.length - 1
     for (const move of group)
-      timeline.push(big ? turnBig(timeline.at(-1)!, move) : engine.apply(timeline.at(-1)!, move))
+      timeline.push(rotation(move) ? timeline.at(-1)! : big ? turnBig(timeline.at(-1)!, route?.shuffle ? fixed(n, move) : move) : engine.apply(timeline.at(-1)!, move))
     const beats = route || trick ? [] : coaching(goal, group, piece, timeline.slice(start))
     const guided = beats.length
       ? (engine.guided(timeline[start], goal, piece, moves) ?? undefined)
       : undefined
     group.forEach((move, i) => {
-      const local = route?.hold ? (inHold(route.hold, move) as Move) : localMove(move, trick)
+      const before = hold
+      const local = route ? (inHold(before, move) as Move) : localMove(move, trick)
+      if (route?.shuffle) hold = afterHold(n, before, local)
       turns.push({
+        hold: route ? before : undefined, targetHold: rotation(move) ? hold : undefined,
         step: i + 1,
         total: group.length,
         stage,
@@ -87,7 +97,7 @@ export function plan(engine: Engine, progress: Progress) {
     })
   }
   if (timeline.at(-1) !== (route?.target ?? solved)) throw Error('Incomplete solution')
-  return { timeline, turns, lessons, progress, drill, preparing }
+  return { timeline, turns, lessons, progress, drill, preparing, endHold: hold }
 }
 
 export function inverse(moves: string) {
@@ -266,6 +276,12 @@ export function explain(turn: Turn, before: string, after: string) {
       )
   }
   throw Error('Unknown lesson')
+}
+
+export function gripInstruction(hold: string) {
+  const [up, front] = [...hold].map(colorName)
+  return t(`Turn the whole cube so ${up.toLowerCase()} is on top and ${front.toLowerCase()} is in front.`,
+    `Dreh den ganzen Würfel, bis ${up} oben und ${front} vorne ist.`)
 }
 
 export function instruction(move: Move | LayerMove) {

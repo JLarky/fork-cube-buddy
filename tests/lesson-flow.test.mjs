@@ -11,7 +11,7 @@ const fixture = async (n) => (await readFile(new URL(`./fixtures/big/${n}/state.
 const five = await fixture(5), seven = await fixture(7)
 const three = 'URRFULRLRBDFDRRBUFUUDLFBDRLLFURDBLFRFDBFLBBDFDULBBLUUD'
 const learn3 = `#learn/cube/UF/${three}/-/yellow`
-const learnBig = (n, state, step) => `#learn/${n}x${n}/${centers(state, n).hold}/${state}/v3/${step}`
+const learnBig = (n, state, step) => `#learn/${n}x${n}/${centers(state, n).hold}/${state}/v5/${step}`
 const colors = { U: '#f8f8f4', R: '#d02838', F: '#08a868', D: '#ffd800', L: '#ff7a10', B: '#1868e0' }
 let server, browser, url
 const errors = []
@@ -298,7 +298,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900
       }
       for (const [n, state] of [[5, five], [7, seven]]) {
         const { moves } = centers(state, n)
-        for (const step of ['hold', 0, 1, moves.length - 1, n === 5 ? 'centers' : 'done']) {
+        for (const step of ['hold', 0, 1, moves.length - 1, 'centers']) {
           await page.goto(url + learnBig(n, state, step))
           await page.waitForSelector('.white-line')
           await check(`${n}x${n} ${step}`)
