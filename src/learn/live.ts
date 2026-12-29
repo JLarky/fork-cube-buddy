@@ -190,6 +190,7 @@ export class Live {
   get scanning() { return this.rescan || this.hands.scanning }
   get wrongHold() { return this.hands.right === false }
   leaving(how: string) {
+    if (this.mode.n !== 3) return
     this.exit = how
     this.requested = false
   }
@@ -707,7 +708,12 @@ export class Live {
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
     this.exit = 'live'
-    this.mode.advance(decision, requested)
+    // Keep the reader's decision in the log. A recognized wrong move can be
+    // drawn in the real grip when the independent pose guide saw it steadily.
+    const expected = [coach.screen.move, ...coach.screen.nextMoves ?? []]
+    const other = !coach.screen.wideGrip && !coach.screen.wideTurn &&
+      decision.moves?.some((move, i) => move !== expected[i]) && this.hands.otherHold
+    this.mode.advance(other ? { ...decision, wrong: true, regrasp: other } : decision, requested)
   }
 
   // On a screen about the hold, a steady right one goes on by itself.
@@ -731,6 +737,7 @@ export class Live {
   }
 
   confirm(hold: string) {
+    if (this.mode.n !== 3) return
     this.hands.lineUp(hold)
     this.place = this.reader?.teach(hold, performance.now()) ?? this.place
     this.manual = true

@@ -1,4 +1,4 @@
-import { afterHold, turnFixed } from './shuffle-hold'
+import { afterHold, byCenters, turnFixed } from './shuffle-hold'
 import { local } from './learn/method'
 import { slips } from './learn/big-slips'
 import { slipWords } from './learn/slip-words'
@@ -7,11 +7,12 @@ import type { Engine, RGB } from './engine'
 import type { Decision, Screen } from './learn/follow-camera'
 import { Live } from './learn/live'
 import type { plan } from './lessons'
-import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
 import type { HoldTrouble } from './learn/hold-setup'
 import type { CameraStep } from './learn/step-page'
+import type { BigScreen, Read } from './learn/big-follow'
+import { inHold } from './learn/in-hold'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -20,17 +21,6 @@ type Act = {
   redraw: () => void
   found: (state: string) => void // they hold another cube
   rescan?: (state: string, palette: RGB[] | undefined, ready: (where?: string) => void) => void
-}
-// Camera, panel and matcher. This is all that depends on the size of the cube.
-export type Eyes = {
-  readonly rescan: boolean
-  readonly canSetUp: boolean
-  readonly recordingActive: boolean
-  leaving(how: string): void
-  confirm(hold: string): void
-  action(name: string): boolean // undefined buttons are someone else's
-  flip(): void
-  dispose(): void
 }
 export type Task = { move: string; undo?: boolean; text?: string; state?: string }
 
@@ -146,12 +136,22 @@ export function finishRegrasp(session: Session) {
   return true
 }
 
+export function turnStep(session: Session, turning = true) {
+  const { progress: { index }, turns, timeline } = session
+  const task = correction(session), hold = currentHold(session), turn = turns[index]
+  const realign = turning ? regraspTarget(session) : undefined
+  const target = realign ?? (turning && !task ? turn?.targetHold : undefined)
+  return { task, hold, realign, target, move: task?.move ?? turn?.move, state: task?.state ?? timeline[index] }
+}
+
 // Live for the turns of a shuffle or a big cube's solution: what counts as
 // done, what to do about other turns, and what to look for next.
 export class TurnsLive {
   readonly observed = undefined
   readonly phase = undefined
-  private eyes: Live | BigEyes
+  private live: Live
+  private n: 3 | 5 | 7
+  private frame?: { address: string; screen?: BigScreen; hold: string }
   private turning = false
   private get index() {
     return this.session.progress.index
@@ -169,18 +169,31 @@ export class TurnsLive {
   constructor(engine: Engine, private session: Session, private act: Act, holdTrouble?: HoldTrouble) {
     const { palette } = session.progress, see = (decision: Decision, scanned?: boolean) =>
       scanned && decision.state && act.rescan ? act.rescan(decision.state, this.session.progress.palette, () => {}) : this.see(decision)
-    const n = bigSize()
-    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble,
-      act.rescan && session.progress.route?.shuffle ? { engine, accept: act.rescan } : undefined)
-      : new Live({ n: 3, engine, advance: see, redraw: act.redraw }, palette)
+    const n = this.n = bigSize() ?? 3
+    this.live = new Live(n === 3 ? { n, engine, advance: see, redraw: act.redraw } : {
+      n, name: 'turns', holdTrouble,
+      rescan: act.rescan && session.progress.route?.shuffle ? { engine, accept: act.rescan } : undefined,
+      advance: count => {
+        const { move, nextMoves = [] } = this.frame!.screen!
+        const moves = this.readMoves((move ? [move, ...nextMoves] : nextMoves).slice(0, count - Number(!move)))
+        this.see({ status: 'got', confirm: !move, moves: moves.length ? moves : undefined })
+      },
+      changed: decision => this.changedGrip(decision),
+    }, palette)
   }
 
-  get rescan() {
-    return this.eyes instanceof Live ? this.eyes.scanning : this.eyes.rescan
+  private readMoves(moves: string[]) { return byCenters(this.n, this.frame!.hold, moves) }
+
+  private changedGrip(decision?: Read) {
+    const { fix } = this.live, regrasp = decision?.regrasp
+    if (fix && fix.kind !== 'back') this.see({ status: 'got', moves: this.readMoves(fix.made), wrong: true, regrasp })
+    else if (regrasp) this.see({ status: 'hold', regrasp })
+    else this.act.redraw()
   }
 
-  get canSetUp() { return this.eyes.canSetUp }
-  get recordingActive() { return this.eyes.recordingActive }
+  get rescan() { return this.live.scanning }
+  get canSetUp() { return this.live.canSetUp }
+  get recordingActive() { return this.live.recordingActive }
   private get grip() {
     return currentHold(this.session)
   }
@@ -267,16 +280,16 @@ export class TurnsLive {
   // The button says that the turn on the screen is done.
   did() {
     const { task } = this
-    this.eyes.leaving('button or key')
+    this.live.leaving('button or key')
     if (this.heldAgain()) return true
-    this.eyes.confirm(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
+    this.live.confirm(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
     if (task) this.made([task.move])
     return !!task
   }
 
   // Their cube stays as it is: show how to turn it back.
   back() {
-    this.eyes.leaving('back')
+    this.live.leaving('back')
     this.checkHoldAt = undefined
     this.slips.count = 0
     stepBack(this.session)
@@ -284,8 +297,7 @@ export class TurnsLive {
 
   showDone(container: Element, session: Session) {
     const screen: Screen = { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }
-    const frame = this.eyes instanceof BigEyes ? this.eyes.frame(screen, 'done') : { live: this.eyes, screen, address: 'done' }
-    frame.live.show(container, frame.screen, frame.address)
+    this.live.show(container, this.readerScreen(screen, 'done'), 'done')
   }
 
   show(container: Element) {
@@ -294,12 +306,10 @@ export class TurnsLive {
   }
 
   cameraStep(finish?: () => void): CameraStep {
-    const { turning, grip: hold, task } = this
-    const state = task?.state ?? this.session.timeline[this.index]
+    const { turning } = this
+    const { state, hold, task, realign, target } = turnStep(this.session, turning)
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
-    const realign = regraspTarget(this.session)
-    const target = realign ?? this.session.turns[this.index]?.targetHold
-    if (turning && target && (realign || !task)) {
+    if (target) {
       screen.phase = 'grasp'
       screen.target = target
       if (realign) screen.realign = true
@@ -316,16 +326,34 @@ export class TurnsLive {
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
     const address = `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim()
-    return this.eyes instanceof BigEyes ? this.eyes.frame(screen, address, finish) : { live: this.eyes, screen, address, finish }
+    return { live: this.live, screen: this.readerScreen(screen, address), address, finish }
+  }
+
+  // The big reader follows the local turn on an oriented cube. The 3x3
+  // reader keeps the cube and its moves in center notation.
+  private readerScreen(screen: Screen, address: string): BigScreen | undefined {
+    if (this.n === 3) return screen
+    const hold = screen.target ?? screen.hold, state = inHold(screen.state, hold)
+    if (this.frame?.address === address && this.frame.screen?.state === state && this.frame.screen?.realign === screen.realign)
+      return this.frame.screen
+    const move = screen.move && local(hold, screen.move)
+    const [next] = screen.nextMoves ?? []
+    const nextMoves = next && base(next) !== (screen.move && base(screen.move))
+      ? [local(move ? afterHold(this.n, hold, move) : hold, next)] : undefined
+    const before = hold === screen.hold ? undefined : inHold(screen.state, screen.hold)
+    const localScreen: BigScreen | undefined = screen.idle ? undefined :
+      { ...screen, state, before, hold: 'UF', move, nextMoves, shuffle: this.session.progress.route?.shuffle ? true : undefined }
+    this.frame = { address, hold, screen: localScreen }
+    return localScreen
   }
 
   action(name: string) {
-    return this.eyes.action(name)
+    return this.live.action(name)
   }
   flip() {
-    this.eyes.flip()
+    this.live.flip()
   }
   stop() {
-    this.eyes.dispose()
+    this.live.dispose()
   }
 }

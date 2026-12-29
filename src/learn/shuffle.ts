@@ -3,10 +3,10 @@ import { sizeOf, turnBig } from '../big-moves'
 import type { CubeOptions } from '../cube'
 import { gripInstruction, instruction, type plan } from '../lessons'
 import type { LayerMove, Move } from '../lines'
-import { currentHold, correction, regraspTarget, type TurnsLive } from '../live-turns'
+import { turnStep, type TurnsLive } from '../live-turns'
 import { turnLetters } from '../turn-view'
 import { icon, t } from '../ui'
-import { PlaceEdge, letter, say } from './edge'
+import { letter, say, turnDrawing } from './edge'
 import { color } from './hold'
 import { inHold } from './in-hold'
 import { cubeFound } from './live'
@@ -19,15 +19,13 @@ type Show = (state: string, options: CubeOptions) => void
 
 // Shuffles use the same camera session and controls as Learn v2.
 export function mountShuffle(session: Session, turning: boolean, live: TurnsLive | undefined, show: Show, rescanned = false, finishSetup?: () => void) {
-  const { progress: { index, route }, timeline, turns } = session
-  const { move, undo, text, state: now = timeline[index] } = correction(session) ?? { move: turns[index].move as string }
+  const { progress: { index, route }, turns } = session
+  const { hold, realign, target, state: now, move, task } = turnStep(session, turning)
+  const { undo, text } = task ?? {}
   const big = sizeOf(now) > 3
-  const hold = currentHold(session)
-  const realign = turning ? regraspTarget(session) : undefined
-  const target = realign ?? (turning && !text ? turns[index].targetHold : undefined)
   const state = big ? inHold(now, hold) : now
   const [top, front] = [...hold].map(color)
-  const shown = local(hold, move) as Move | LayerMove
+  const shown = local(hold, move!) as Move | LayerMove
   const offset = route?.offset ?? 0
   const title = !turning || realign ? t('Hold it like this', 'Halte ihn so')
     : target ? gripInstruction(target) + ' ' + turnLetters(shown)
@@ -36,8 +34,6 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
   const words = realign ? gripInstruction(realign) : text ?? (!turning || (route!.ask === index)
     ? t(`Look at the centers. Keep ${top} on top and ${front} in front.`, `Schau auf die Mitten: ${top} oben und ${front} vorne.`) : '')
   const played = turning && !target && !finishSetup
-  const turn = big || !turning || target ? undefined
-    : new PlaceEdge({ title, move: shown, pair: {} }, hold, { did() {}, back() {}, next() {} })
   mountStep(document.querySelector('main')!, {
     variant: big ? 'shuffle white-line' : 'shuffle', back: turning ? 'prev' : 'leave-shuffle',
     controls: { on: !!live, scan: true, scanning: live?.rescan, toggle: 'live' },
@@ -50,7 +46,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
     state: target ? now : state,
     cube: target ? { orientation: target, carry: hold, steady: true }
       : big ? { steady: true, heads: true, move: played ? shown : undefined }
-      : { orientation: hold, heads: true, steady: true, ...turn?.options(!!live) },
+      : { orientation: hold, heads: true, steady: true, ...turnDrawing(hold, played ? shown : undefined) },
     camera: live?.cameraStep(finishSetup), end: big ? '' : letterKey,
   }, show)
   return target || finishSetup ? undefined : shown

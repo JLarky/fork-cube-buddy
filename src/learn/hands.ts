@@ -7,6 +7,7 @@ import { display, pairMarkup, View, watch } from '../pose/view'
 import type { Reading } from '../pose/pipeline'
 import { liveBudget } from './live-budget'
 import { drawArrow, Guide } from './guide'
+import { visibleHold } from './hold-setup'
 
 const tracker: Name = 'Combined'
 
@@ -92,6 +93,11 @@ export class Hands {
   // Does the hold fit the big cube? Undefined if we can't tell.
   get right() {
     return this.guide && this.aligned && performance.now() - this.seen < 400 ? this.guide.right : undefined
+  }
+
+  get otherHold() {
+    return this.right === false && this.near && this.steady && this.seen - this.steady.at >= 500
+      ? visibleHold(this.near) : undefined
   }
 
   private unsure() {

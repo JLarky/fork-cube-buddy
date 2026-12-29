@@ -24,6 +24,15 @@ export function say(local: string) {
 const notation = (move: string) => move === 'L2' ? "L2'" : move
 export const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${notation(local)}">${notation(local)}</button>`
 
+export function turnDrawing(hold: string, move?: string, middle?: { hold: string; move: string }): CubeOptions {
+  return {
+    ...(middle && { orientation: middle.hold }),
+    move: middle ? middle.move : move?.startsWith('f') ? hold[1].toLowerCase() + move.slice(1) : move && byCenter(hold, move),
+    reverseHalf: move === 'L2',
+    twice: move === 'U2', // the top goes step by step, until it fits
+  }
+}
+
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
   preview?: ReturnType<typeof preview>
@@ -262,10 +271,7 @@ export class PlaceEdge {
     return {
       steady: true,
       ...(preview?.target && { orientation: preview.target, carry: this.hold }),
-      ...(middle && { orientation: middle.hold }),
-      move: middle ? middle.move : move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
-      reverseHalf: move === 'L2',
-      twice: move === 'U2', // the top goes step by step, until it fits
+      ...turnDrawing(this.hold, move, middle),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),
       only: [...pieces, 'D', ...[edge ?? '', ...placed].map((e) => e[1] ?? '')],
       ...(this.scene.pair && { only: undefined, ...this.scene.pair }),

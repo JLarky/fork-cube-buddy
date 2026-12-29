@@ -367,7 +367,7 @@ export class Learn {
     save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
   }
 
-  private observed({ moves, confirm, state }: Decision) {
+  private observed({ moves, confirm, state, regrasp }: Decision) {
     const cube = this.cube!
     this.holdReadyFor = state ?? cube.start
     this.forward = true
@@ -392,6 +392,7 @@ export class Learn {
       this.change({}, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge) {
       if (this.correction) return this.correct(moves[0])
+      if (regrasp) return this.change({ real: [...cube.real ?? cube.made, ...moves], grip: regrasp })
       const made = addTurns(this.engine, cube, moves)
       const hold = lesson.scene.preview?.target ?? cube.hold
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
