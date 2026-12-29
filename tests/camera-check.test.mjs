@@ -64,7 +64,7 @@ const start = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.
 const { hold } = centers(start, 5)
 
 // A phone whose camera sees nothing until `window.cube` is set, then one side.
-async function open({ camera = true, locale = 'en-US' } = {}) {
+async function open({ camera = true, locale = 'en-US', skipSetup = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale, hasTouch: true, isMobile: true })
   page.setDefaultTimeout(8000)
   page.on('pageerror', (error) => errors.push(error))
@@ -105,12 +105,19 @@ async function open({ camera = true, locale = 'en-US' } = {}) {
   }, { camera, colors })
   await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/v5/hold`)
   await page.locator('[data-action=learn-live]').click()
+  if (skipSetup) {
+    await page.locator('.getting-set-up').waitFor()
+    await page.keyboard.press('Space')
+    await step(page, '0')
+    await page.keyboard.press('ArrowLeft')
+    await step(page, 'hold')
+  }
   return page
 }
 const step = (page, name) => page.waitForFunction((s) => location.hash.endsWith('/' + s), name)
 
 test('the camera check follows the camera in use, never blocks, and leaves once the cube is easy to see', async () => {
-  const page = await open()
+  const page = await open({ skipSetup: true })
   const card = page.locator('.camera-check'), hint = page.locator('.check-hint')
   const says = (text) => hint.filter({ hasText: text }).waitFor()
   await says('Show me your cube.')
@@ -163,7 +170,7 @@ test('the camera check follows the camera in use, never blocks, and leaves once 
 test('the screen stays on while Live runs, also after the page was hidden', async () => {
   const page = await open()
   const held = () => page.evaluate(() => window.locks.map((l) => !l.released))
-  await page.locator('.camera-check').waitFor()
+  await page.waitForFunction(() => window.locks.length === 1)
   assert.deepEqual(await held(), [true])
   await page.evaluate(() => {
     const change = (hidden) => {
@@ -195,7 +202,7 @@ test('without a camera there is no check, and the lesson goes on by hand', async
 
 test('a late wake lock request cannot outlive a second Live session', async () => {
   const page = await open()
-  await page.locator('.camera-check').waitFor()
+  await page.waitForFunction(() => window.locks.length === 1)
   await page.evaluate(async () => {
     const change = (hidden) => {
       Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
@@ -227,7 +234,7 @@ test('camera tips respect front and rear camera labels without facingMode', asyn
 })
 
 test('the camera check leaves room for the main action on a short phone', async () => {
-  const page = await open({ locale: 'de-DE' })
+  const page = await open({ locale: 'de-DE', skipSetup: true })
   await page.setViewportSize({ width: 360, height: 640 })
   await page.locator('.camera-check').waitFor()
   for (const stepName of ['hold', '0', '1']) {
