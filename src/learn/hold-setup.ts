@@ -1,3 +1,4 @@
+import type { Live } from './live'
 import { Euler, Quaternion, Vector3 } from 'three'
 import type { BoxView } from '../pose/box-reader'
 import { camera, normal, project, sides, visible } from '../pose/geometry'
@@ -97,6 +98,14 @@ export class HoldSetup {
     if (held && help === 'good') this.since ??= at
     this.ready = at - (this.since ?? Infinity) >= limits.steady || at - (this.heldSince ?? Infinity) >= 4000
   }
+}
+
+// Is the start screen still to come? It asks for the hold once for each cube, with Live on.
+export class StartScreen {
+  constructor(private passed: boolean | string = false) {}
+  pass(cube?: string) { this.passed = cube ?? true }
+  copy() { return new StartScreen(this.passed) }
+  waits(live?: Live, cube?: string) { return !!live?.canSetUp && this.passed !== true && (!cube || cube !== this.passed) }
 }
 
 // Give placement advice once, based on the hold across several slow turns.

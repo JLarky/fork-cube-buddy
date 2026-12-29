@@ -9,6 +9,7 @@ import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
 import { btn, icon, next, t } from '../ui'
 import { byCenter, local } from './method'
+import { StartScreen } from './hold-setup'
 import { Live } from './live'
 import { mountStep, type CameraStep } from './step-page'
 import type { Decision, Screen } from './follow-camera'
@@ -80,7 +81,7 @@ export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?
 export class Learn {
   private invalid = false
   private live?: Live
-  private holdReadyFor?: string
+  private startScreen = new StartScreen()
   get rescanning() { return !!this.live?.rescan }
   private automaticAt = -Infinity
   private yellowVerified = false
@@ -370,7 +371,7 @@ export class Learn {
 
   private observed({ moves, confirm, state, regrasp }: Decision) {
     const cube = this.cube!
-    this.holdReadyFor = state ?? cube.start
+    this.startScreen.pass(state ?? cube.start)
     this.forward = true
     const lesson = this.correction ?? this.lesson
     this.automaticAt = performance.now()
@@ -414,7 +415,7 @@ export class Learn {
     if (rescanNavigation(this.live, action)) return
     if (forward && this.blockAdvance()) return
     if (forward && this.live?.settingUp) {
-      this.holdReadyFor = this.cube!.start
+      this.startScreen.pass(this.cube!.start)
       // The start screen covers this turn or Find screen: show it before going on.
       if (action.startsWith('edge-')) return this.cb.redraw()
     }
@@ -455,10 +456,10 @@ export class Learn {
     if (this.live?.action(action)) return
     this.yellowVerified = false
     this.forward = ['edge-did', 'edge-next', 'grasp-done', 'hold-next'].includes(action)
-    this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
-    if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
-    if (action === 'hold-done' && this.lesson instanceof TurnOver) this.live?.confirm(this.lesson.target)
-    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
+    this.live?.reader.leave?.(action.endsWith('-back') ? 'back' : 'button or key')
+    if (action === 'edge-did' || action === 'hold-next') this.live?.reader.confirm?.(this.cube!.hold)
+    if (action === 'hold-done' && this.lesson instanceof TurnOver) this.live?.reader.confirm?.(this.lesson.target)
+    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.reader.confirm?.(this.lesson.plan.hold)
 
     if (action === 'scan' || action === 'manual') {
       const current = this.setup ? this.draft() : load(this.engine).draft?.setup
@@ -563,11 +564,10 @@ export class Learn {
             screen.target = lesson.target
           }
         }
-        const setup = !done && !this.rescanning && this.live.canSetUp && !turned && this.holdReadyFor !== this.cube.start &&
-          (screen.phase !== 'placed')
+        const setup = !done && !this.rescanning && !turned && screen.phase !== 'placed' && this.startScreen.waits(this.live, this.cube.start)
         if (setup) setupHold = screen.target ?? screen.hold
         camera = { live: this.live, screen, address: address(this.cube), half: screen.target ? halfway(hold, screen.target) : undefined,
-          finish: setup ? () => { this.holdReadyFor = this.cube!.start; this.cb.redraw() } : undefined }
+          finish: setup ? () => { this.startScreen.pass(this.cube!.start); this.cb.redraw() } : undefined }
       }
       return mountStep(main, {
         ...body, variant: done ? 'complete' : '', back: lesson.back, header: stepBar(this.engine, this.cube),

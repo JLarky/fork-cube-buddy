@@ -30,6 +30,8 @@ export type StepBody = {
   advance?: Button
 }
 
+// Without a screen the camera stays on, but nothing counts. `half` is the way the
+// big cube turns over on a screen about the hold, `finish` ends the start screen.
 export type CameraStep = { live: Live; screen?: BigScreen; address: string; half?: Quaternion; finish?: () => void }
 type Page = StepBody & {
   variant?: string
@@ -81,7 +83,7 @@ export function mountStep(root: Element, page: Page, show: (state: string, optio
   root.querySelectorAll<HTMLElement>('.white-line .plan, .lesson-steps').forEach(centerCurrent)
   if (camera) {
     const container = root.querySelector('.cubes')!
-    camera.live.show(container, camera.screen, camera.address, camera.finish, camera.half, true)
+    camera.live.show(container, camera, true)
   }
   const tileGrid = root.querySelector('.line-top .grid')
   for (const tile of views?.marked ?? []) tileGrid?.children[tile]?.classList.add('target')

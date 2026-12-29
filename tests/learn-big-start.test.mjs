@@ -88,8 +88,8 @@ for (const n of [5, 7])
     await click('learn')
     await at('#' + home)
     await page.reload()
-    // The name of the step comes as soon as there was time for the plan.
-    await page.getByText(/Continue: white center/i).waitFor()
+    // The name of the step comes as soon as there was time for the plan: up to ten seconds on a 7x7 here.
+    await page.getByText(/Continue: white center/i).waitFor({ timeout: 40000 })
     await page.goBack()
     await page.waitForSelector('.welcome')
     await page.goForward()

@@ -1,4 +1,4 @@
-import type { Fix } from './learn/live'
+import type { Fix } from './learn/live-readers'
 import { t } from './ui'
 
 // The main button has two names, and always the same place.

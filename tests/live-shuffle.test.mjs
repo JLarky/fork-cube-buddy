@@ -67,15 +67,15 @@ test('Live restores the planned hold after a 7x7 turn made in another grip', { s
     await page.locator('[data-action=resume]').click()
     const toggle = page.locator('.shuffle [data-action=live]')
     if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
-    await page.waitForFunction(() => window.shuffleLive?.coach?.screen.move)
+    await page.waitForFunction(() => window.shuffleLive?.reader.coach?.screen.move)
     const outline = (held, visible = faces) => {
       const box = turnBig(held, 'y2')
       return [...faces].map((f, i) => visible.includes(f) ? box.slice(i * 49, (i + 1) * 49) : '.'.repeat(49)).join('')
     }
     const feed = box => page.evaluate((box) => {
-      const live = window.shuffleLive, coach = live.coach
+      const live = window.shuffleLive, coach = live.reader.coach
       const start = Math.max(performance.now(), (live.frames.at(-1)?.at ?? 0) + 100)
-      for (let i = 0; i <= 25 && live.coach === coach; i++)
+      for (let i = 0; i <= 25 && live.reader.coach === coach; i++)
         live.observe({ at: start + 100 * i, full: [], box })
     }, box)
     const heading = page.locator('.shuffle h2'), letters = heading.locator('.turn-letters')

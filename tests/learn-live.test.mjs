@@ -583,7 +583,7 @@ test('a late press or held key cannot mark another turn after Live advances', as
   lesson.action('edge-did')
   assert.equal(actions, 0)
   assert(lesson.blockAdvance(false, at + 699))
-  assert(!lesson.blockAdvance(false, at + 700))
+  assert(!lesson.blockAdvance(false, at + 701)) // at + 700 - at can be a hair less than 700
   assert(lesson.blockAdvance(true, at + 900))
   // Without Live an edge goes on by itself, too. A held key may go on then.
   lesson.live = undefined

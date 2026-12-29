@@ -60,7 +60,7 @@ async function open(t, kind, options = {}) {
     const moves = options.moves ?? "R U F2 B'",
       start = options.start ?? scramble, index = options.index ?? 1
     const target = engine.apply(start, moves)
-    localStorage.progress = JSON.stringify({ start, index, practice: false, route: { moves, target, shuffle: true, learn: '' } })
+    localStorage.progress = JSON.stringify({ start, index, practice: false, route: { moves, target, shuffle: true, learn: '', hold: options.hold } })
     localStorage['live:solve'] = start
     return '#solve'
   }, { kind, options, solved, scramble })
@@ -70,14 +70,14 @@ async function open(t, kind, options = {}) {
   await live.waitFor()
   if (await live.getAttribute('aria-pressed') !== 'true') await live.click()
   await panel.waitFor()
-  await page.waitForFunction(() => !!window.coach?.reader)
+  await page.waitForFunction(() => !!window.coach?.reader.coach)
   return page
 }
 
 const decide = (page, decision) => page.evaluate(decision => {
-  const live = window.coach, reader = live.reader, read = reader.read
+  const live = window.coach, reader = live.reader.coach, read = reader.read
   reader.read = () => decision
-  live.observeSmall({ at: performance.now() })
+  live.observe({ at: performance.now() })
   reader.read = read
 }, decision)
 
@@ -159,12 +159,12 @@ test('switching cameras keeps a requested 3x3 re-scan open', limit, async t => {
   await page.locator('.live-panel[data-phase=rescan]').waitFor()
   await page.waitForFunction(() => window.cameraOpens > 0)
   const before = await page.evaluate(() => {
-    window.requestedScan = window.coach.reader
+    window.requestedScan = window.coach.reader.coach
     return window.cameraOpens
   })
   await page.locator('[data-action=learn-flip]').click()
   await page.waitForFunction(before => window.cameraOpens > before, before)
-  assert.equal(await page.evaluate(() => window.requestedScan === window.coach.reader), true)
+  assert.equal(await page.evaluate(() => window.requestedScan === window.coach.reader.coach), true)
   assert.equal(await page.locator('.live-panel').getAttribute('data-phase'), 'rescan')
   assert.equal(await page.locator('.getting-set-up').count(), 0)
 })
@@ -175,4 +175,14 @@ test('a quarter of a 3x3 double turn in a tipped hold continues the double turn'
   await decide(page, { status: 'got', moves: ["R'"] })
   assert.match(await page.locator('.shuffle h2 + p').innerText(), /One more quarter turn in the same direction/)
   assert.equal((await page.evaluate(() => JSON.parse(localStorage.progress))).index, 0)
+})
+
+test('the tracker following the turned layer is not another hold', limit, async t => {
+  for (const [seen, words] of [['UR', /That was a different turn/], ['UL', /Undo this turn/]]) {
+    const page = await open(t, 'shuffle', { index: 0, moves: 'R F', hold: 'UB' })
+    await page.evaluate(seen => { Object.defineProperty(window.coach.hands, 'otherHold', { value: seen }) }, seen)
+    await decide(page, { status: 'got', moves: ["U'"] })
+    assert.match(await page.locator('.shuffle h2 + p').innerText(), words, seen)
+    await page.close()
+  }
 })

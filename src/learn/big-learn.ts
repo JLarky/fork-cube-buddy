@@ -11,14 +11,15 @@ import { fixWords } from '../turn-view'
 import { $, btn, colorName, dot, grid, icon, t } from '../ui'
 import { inHold } from './in-hold'
 import { regrip } from './grips'
-import { Live, cubeFound } from './live'
+import { Live } from './live'
+import { cubeFound } from './live-words'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns } from './turns-left'
-import { HoldTrouble, holdTitle } from './hold-setup'
+import { HoldTrouble, holdTitle, StartScreen } from './hold-setup'
 import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
 import { rescanNavigation } from './rescan'
@@ -56,7 +57,7 @@ export class BigLearn {
   private holdTrouble = new HoldTrouble()
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
   private get settingUp() {
-    return this.setupPending && this.index <= 0 && this.plan.moves.length > 0 && !!this.live?.canSetUp
+    return this.index <= 0 && this.plan.moves.length > 0 && this.startScreen.waits(this.live)
   }
 
   constructor(
@@ -69,7 +70,7 @@ export class BigLearn {
     private previous: Previous[] = [],
     // How far we have been, for the header, and the step shown last.
     private reach: { index: number; last?: number } = { index },
-    private setupPending = index < 0,
+    private startScreen = new StartScreen(index >= 0),
   ) {}
 
   static open(engine: Engine, n: Big, path: string[], redraw: () => void, exits: Exits) {
@@ -148,7 +149,7 @@ export class BigLearn {
     return `learn/${n}x${n}/${address(this.plan, stepName(this.plan, this.index))}`
   }
   snapshot() {
-    const copy = new BigLearn(this.engine, this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.setupPending)
+    const copy = new BigLearn(this.engine, this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.startScreen.copy())
     copy.initialHold = this.initialHold
     copy.trust = this.trust
     copy.holdTrouble = this.holdTrouble
@@ -215,7 +216,7 @@ export class BigLearn {
       } else if (at !== 0 || this.index >= 0 || inPlace && !this.plan.moves.length) this.index = at
       this.palette = palette ?? this.palette
       this.trust = undefined
-      this.setupPending = false
+      this.startScreen.pass()
       this.screen = undefined
       this.reach.last = undefined
       this.scanFinished = !!inPlace && this.index === this.plan.moves.length
@@ -271,7 +272,7 @@ export class BigLearn {
         go(centers(now, n))
       } catch {
         this.cancelPlan()
-        this.live?.failedPlan()
+        this.live?.reader.failedPlan?.()
       }
     }
     worker.postMessage({ state: now, n })
@@ -294,14 +295,14 @@ export class BigLearn {
     if (action === 'line-back' && this.returning) return
     if (this.live?.needsHold) {
       if (action === 'line-next') {
-        this.live.skipHold()
+        this.live.reader.skipHold?.()
         return this.redraw()
       }
-      if (action === 'line-back') this.live.skipHold()
+      if (action === 'line-back') this.live.reader.skipHold?.()
     }
     const setup = this.settingUp
     if (action.startsWith('line-')) {
-      this.setupPending = false
+      this.startScreen.pass()
       this.rescannedAt = undefined
       this.returning = undefined
       this.cancelPlan()
@@ -316,7 +317,7 @@ export class BigLearn {
       if (setup && this.index === 0 && !isGrip(this.plan.steps[0])) return this.redraw()
       if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
       // A slice correction also completes the turn shown after Find.
-      const fix = this.live?.fix
+      const fix = this.live?.reader.fix
       if (isFind(this.plan.steps[this.index]) && (fix?.kind === 'extra' || fix?.kind === 'missing')) this.index++
       this.index++
     } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
@@ -357,7 +358,7 @@ export class BigLearn {
     // The camera isn't needed at the end.
     if (done && !(this.scanFinished && this.live?.recordingActive)) this.dispose()
     else if (!done && liveOn() && !document.hidden) this.live ??= new Live({ n, advance: count => {
-      this.setupPending = false
+      this.startScreen.pass()
       this.returning = undefined
       this.cancelPlan()
       // On a Find screen they already made the turn after it.
@@ -385,7 +386,7 @@ export class BigLearn {
     // On a whole-cube turn, show where it leads.
     const planned = states[grip ? index + 1 : index]
     // Live saw another turn: show the way back from there.
-    const fix = !holding && !done && this.screen?.index === this.index ? this.live?.fix : undefined
+    const fix = !holding && !done && this.screen?.index === this.index ? this.live?.reader.fix : undefined
     const state = setup || realign ? aimed : fix?.hold ? inHold(fix.state, fix.hold) : fix?.state ?? planned
     const top = centerOf(state, 'U'), facing = centerOf(state, 'F')
     const move = holding ? undefined : fix?.hold ? local(fix.hold, byCenter(holdOf(fix.state), fix.move)) : fix?.move ?? (moves[this.index] || undefined)
