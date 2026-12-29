@@ -68,15 +68,15 @@ function cubeViews(big: boolean, live: boolean, views?: Views) {
 export function mountStep(root: Element, page: Page, show: (state: string, options: CubeOptions) => void) {
   const { turns, camera, views, setupHold } = page
   const big = page.state.length > 54
-  const words = page.words === undefined ? [] : [page.words].flat()
+  const words = setupHold || page.words === undefined ? [] : [page.words].flat()
   root.innerHTML = `<section data-lesson-step class="work learn${page.variant ? ' ' + page.variant : ''}">
     ${back(page.back)}${controls(page.controls)}${page.header}
-    ${planMarkup(big ? page.plan : page.plan || undefined, turns?.left, turns?.started, page.told)}
+    ${planMarkup(setupHold ? undefined : big ? page.plan : page.plan || undefined, turns?.left, turns?.started, !setupHold && page.told)}
     <h2>${setupHold ? holdTitle(setupHold) : page.title}</h2>
-    ${page.prompt ? `<strong class="find-action">${page.prompt}</strong>` : ''}
-    ${words.map(word => big ? `<p class="words"><span>${word}</span></p>` : `<p>${word}</p>`).join('')}${page.detail ?? ''}
+    ${!setupHold && page.prompt ? `<strong class="find-action">${page.prompt}</strong>` : ''}
+    ${words.map(word => big ? `<p class="words"><span>${word}</span></p>` : `<p>${word}</p>`).join('')}${setupHold ? '' : page.detail ?? ''}
     ${cubeViews(big, !!camera, views)}
-    ${page.extra ?? ''}${page.advance ? dock(next(page.advance.action, page.advance.label)) : ''}${page.end ?? ''}
+    ${page.extra ?? ''}${page.advance ? dock(next(page.advance.action, setupHold ? ready() : page.advance.label)) : ''}${page.end ?? ''}
   </section>`
   root.querySelectorAll<HTMLElement>('.white-line .plan, .lesson-steps').forEach(centerCurrent)
   if (camera) {
@@ -88,6 +88,7 @@ export function mountStep(root: Element, page: Page, show: (state: string, optio
   const canvas = (selector: string) => root.querySelector<HTMLCanvasElement>(selector) ?? undefined
   show(page.state, {
     ...page.cube,
+    move: setupHold ? undefined : page.cube.move,
     tilted: canvas('.tilted canvas'), behind: canvas('.behind canvas'), progress: canvas('.cross-progress canvas'),
     after: views?.after ? { state: views.after, ...restCanvases() } : undefined,
   })

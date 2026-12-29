@@ -31,13 +31,18 @@ async function open(t, kind, options = {}) {
   })
   await page.goto(url)
   const hash = await page.evaluate(async ({ kind, options, solved, scramble }) => {
-    const [{ Live }, { createEngine }, { learnCube, lessonHold }] = await Promise.all([
-      import('/src/learn/live.ts'), import('/src/engine.ts'), import('/src/learn/learn.ts'),
+    const [{ Live }, { createEngine }, { learnCube, lessonHold }, { Cube }] = await Promise.all([
+      import('/src/learn/live.ts'), import('/src/engine.ts'), import('/src/learn/learn.ts'), import('/src/cube.ts'),
     ])
     const show = Live.prototype.show
     Live.prototype.show = function (...args) {
       window.coach = this
       return show.apply(this, args)
+    }
+    const draw = Cube.prototype.show
+    Cube.prototype.show = function (state, options) {
+      window.drawnMove = options.move
+      return draw.call(this, state, options)
     }
     const engine = await createEngine()
     if (kind === 'lesson') {
@@ -97,4 +102,24 @@ test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', as
   const saved = await page.evaluate(() => JSON.parse(localStorage.progress))
   assert.equal(saved.index, 0)
   assert.ok(saved.route.moves.split(' ').filter(move => !/^[xyz]/.test(move)).length >= 16, saved.route.moves)
+})
+
+test('the 3x3 lesson sets up before showing or counting its first layer turn', async t => {
+  const page = await open(t, 'lesson', { layer: true })
+  const setup = page.locator('.getting-set-up')
+  await setup.waitFor()
+  const primary = page.locator('.dock .primary')
+  assert.equal(await primary.getAttribute('data-action'), 'edge-did', 'the underlying screen is a layer turn')
+  assert.match(await page.locator('main h2').innerText(), /on top, .* in front/)
+  assert.match(await primary.innerText(), /^Ready$/i)
+  assert.equal(await page.locator('main .find-action, main h2 ~ p, main h2 ~ small').count(), 0)
+  assert.equal(await page.evaluate(() => window.drawnMove), undefined)
+  const hash = await page.evaluate(() => location.hash)
+  await primary.click()
+  assert.equal(await page.evaluate(() => location.hash), hash)
+  await setup.waitFor({ state: 'detached' })
+  assert.match(await primary.innerText(), /I did it!/i)
+  assert.ok(await page.evaluate(() => window.drawnMove))
+  await primary.click()
+  assert.notEqual(await page.evaluate(() => location.hash), hash)
 })

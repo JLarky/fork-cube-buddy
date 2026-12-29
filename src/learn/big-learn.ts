@@ -18,7 +18,7 @@ import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns } from './turns-left'
-import { HoldTrouble } from './hold-setup'
+import { HoldTrouble, holdTitle } from './hold-setup'
 import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
 
@@ -462,8 +462,8 @@ export class BigLearn {
       controls: { on: !!this.live, scan: !!this.live && !done, scanning: this.rescanning, toggle: done ? undefined : 'learn-live' },
       plan: [line, told].filter(Boolean).join(' · '), told: !!told,
       turns: { left, started: this.previous.length > 0 || left < total },
-      setupHold: setup || realign ? holdOf(state) : undefined,
-      title: words.title, prompt: early && !setup && !realign ? upcoming : undefined,
+      setupHold: setup ? holdOf(state) : undefined,
+      title: realign ? holdTitle(holdOf(state)) : words.title, prompt: early && !setup && !realign ? upcoming : undefined,
       words: setup || realign ? undefined : words.text,
       detail: notice + `<small>${detail}</small>`, advance,
       extra: `<div class="row extras">${done ? btn('line-review', t('Review cube', 'Würfel prüfen'), 'ScanLine', 'link') : ''}</div>`,
