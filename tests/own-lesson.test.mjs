@@ -51,15 +51,15 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     const full = ['UF', 'FR', 'RB', 'BL'].map(sides => [...sides].map(f => see(camera({ [sides[0]]: 1, [sides[1]]: 1 }, 0), target, f, paints)))
     // `then` happens at once, while the new plan is being made.
     const turnOwn = then => page.evaluate(async ([full, then]) => {
-      const live = window.live, first = live.shown
+      const live = window.live, first = live.reader.shown
       const later = ms => new Promise(done => setTimeout(done, ms))
       let at = performance.now()
-      for (const sides of full) for (let j = 0; j < 25 && live.coach && live.shown === first; j++) {
+      for (const sides of full) for (let j = 0; j < 25 && live.reader.coach && live.reader.shown === first; j++) {
         live.observe({ at: at += 100, full: sides })
         await later(20)
-        if (j > 17 && live.coach?.current.status === 'lost') break
+        if (j > 17 && live.reader.coach?.current.status === 'lost') break
       }
-      if (live.coach) throw Error('Live did not find the cube')
+      if (live.reader.coach) throw Error('Live did not find the cube')
       const here = location.href
       if (then === 'home') document.querySelector('[data-action=home]').click()
       else if (then) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))
@@ -71,7 +71,7 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     assert.equal(page.url(), url.replace(/\d+$/, i + 1))
     await page.keyboard.press('ArrowLeft')
     await page.waitForURL(url)
-    assert.ok(await page.evaluate(() => !!window.live.coach), 'Live watches again')
+    assert.ok(await page.evaluate(() => !!window.live.reader.coach), 'Live watches again')
     const sent = await turnOwn()
     assert.equal(sent, url, 'planning goes on elsewhere')
     await page.waitForURL(u => u.href.endsWith('/' + canonical + '/v5/hold'))

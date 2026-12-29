@@ -11,7 +11,8 @@ import { fixWords } from '../turn-view'
 import { $, btn, colorName, dot, grid, icon, t } from '../ui'
 import { inHold } from './in-hold'
 import { regrip } from './grips'
-import { Live, cubeFound } from './live'
+import { Live } from './live'
+import { cubeFound } from './live-words'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { address, cubeOf, stepIn, stepName } from './big-address'
@@ -271,7 +272,7 @@ export class BigLearn {
         go(centers(now, n))
       } catch {
         this.cancelPlan()
-        this.live?.failedPlan()
+        this.live?.reader.failedPlan?.()
       }
     }
     worker.postMessage({ state: now, n })
@@ -294,10 +295,10 @@ export class BigLearn {
     if (action === 'line-back' && this.returning) return
     if (this.live?.needsHold) {
       if (action === 'line-next') {
-        this.live.skipHold()
+        this.live.reader.skipHold?.()
         return this.redraw()
       }
-      if (action === 'line-back') this.live.skipHold()
+      if (action === 'line-back') this.live.reader.skipHold?.()
     }
     const setup = this.settingUp
     if (action.startsWith('line-')) {
@@ -316,7 +317,7 @@ export class BigLearn {
       if (setup && this.index === 0 && !isGrip(this.plan.steps[0])) return this.redraw()
       if (this.index === this.plan.moves.length) return this.exits.solve(this.plan.result, this.palette)
       // A slice correction also completes the turn shown after Find.
-      const fix = this.live?.fix
+      const fix = this.live?.reader.fix
       if (isFind(this.plan.steps[this.index]) && (fix?.kind === 'extra' || fix?.kind === 'missing')) this.index++
       this.index++
     } else if (action === 'line-review') return this.exits.review(this.plan.result, this.palette)
@@ -385,7 +386,7 @@ export class BigLearn {
     // On a whole-cube turn, show where it leads.
     const planned = states[grip ? index + 1 : index]
     // Live saw another turn: show the way back from there.
-    const fix = !holding && !done && this.screen?.index === this.index ? this.live?.fix : undefined
+    const fix = !holding && !done && this.screen?.index === this.index ? this.live?.reader.fix : undefined
     const state = setup || realign ? aimed : fix?.hold ? inHold(fix.state, fix.hold) : fix?.state ?? planned
     const top = centerOf(state, 'U'), facing = centerOf(state, 'F')
     const move = holding ? undefined : fix?.hold ? local(fix.hold, byCenter(holdOf(fix.state), fix.move)) : fix?.move ?? (moves[this.index] || undefined)

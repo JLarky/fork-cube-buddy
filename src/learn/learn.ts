@@ -455,10 +455,10 @@ export class Learn {
     if (this.live?.action(action)) return
     this.yellowVerified = false
     this.forward = ['edge-did', 'edge-next', 'grasp-done', 'hold-next'].includes(action)
-    this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
-    if (action === 'edge-did' || action === 'hold-next') this.live?.confirm(this.cube!.hold)
-    if (action === 'hold-done' && this.lesson instanceof TurnOver) this.live?.confirm(this.lesson.target)
-    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.confirm(this.lesson.plan.hold)
+    this.live?.reader.leave?.(action.endsWith('-back') ? 'back' : 'button or key')
+    if (action === 'edge-did' || action === 'hold-next') this.live?.reader.confirm?.(this.cube!.hold)
+    if (action === 'hold-done' && this.lesson instanceof TurnOver) this.live?.reader.confirm?.(this.lesson.target)
+    if (action === 'grasp-done' && this.lesson instanceof Regrasp) this.live?.reader.confirm?.(this.lesson.plan.hold)
 
     if (action === 'scan' || action === 'manual') {
       const current = this.setup ? this.draft() : load(this.engine).draft?.setup

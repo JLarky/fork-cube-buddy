@@ -70,14 +70,14 @@ async function open(t, kind, options = {}) {
   await live.waitFor()
   if (await live.getAttribute('aria-pressed') !== 'true') await live.click()
   await panel.waitFor()
-  await page.waitForFunction(() => !!window.coach?.reader)
+  await page.waitForFunction(() => !!window.coach?.reader.coach)
   return page
 }
 
 const decide = (page, decision) => page.evaluate(decision => {
-  const live = window.coach, reader = live.reader, read = reader.read
+  const live = window.coach, reader = live.reader.coach, read = reader.read
   reader.read = () => decision
-  live.observeSmall({ at: performance.now() })
+  live.observe({ at: performance.now() })
   reader.read = read
 }, decision)
 
@@ -159,12 +159,12 @@ test('switching cameras keeps a requested 3x3 re-scan open', limit, async t => {
   await page.locator('.live-panel[data-phase=rescan]').waitFor()
   await page.waitForFunction(() => window.cameraOpens > 0)
   const before = await page.evaluate(() => {
-    window.requestedScan = window.coach.reader
+    window.requestedScan = window.coach.reader.coach
     return window.cameraOpens
   })
   await page.locator('[data-action=learn-flip]').click()
   await page.waitForFunction(before => window.cameraOpens > before, before)
-  assert.equal(await page.evaluate(() => window.requestedScan === window.coach.reader), true)
+  assert.equal(await page.evaluate(() => window.requestedScan === window.coach.reader.coach), true)
   assert.equal(await page.locator('.live-panel').getAttribute('data-phase'), 'rescan')
   assert.equal(await page.locator('.getting-set-up').count(), 0)
 })

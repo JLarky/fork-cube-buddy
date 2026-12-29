@@ -153,15 +153,9 @@ export class TurnsLive {
   private n: 3 | 5 | 7
   private frame?: { address: string; screen?: BigScreen; hold: string }
   private turning = false
-  private get index() {
-    return this.session.progress.index
-  }
-  private get slip() {
-    return this.session.progress.corrections?.moves ?? []
-  }
-  private get returning() {
-    return !!this.session.progress.corrections?.returning
-  }
+  private get index() { return this.session.progress.index }
+  private get slip() { return this.session.progress.corrections?.moves ?? [] }
+  private get returning() { return !!this.session.progress.corrections?.returning }
   private stay = false
   private checkHoldAt?: number
   private slips = { index: -1, count: 0 }
@@ -185,15 +179,13 @@ export class TurnsLive {
   private readMoves(moves: string[]) { return byCenters(this.n, this.frame!.hold, moves) }
 
   private changedGrip(decision?: Read) {
-    const { fix } = this.live, regrasp = decision?.regrasp
+    const { fix } = this.live.reader, regrasp = decision?.regrasp
     if (fix && fix.kind !== 'back') this.see({ status: 'got', moves: this.readMoves(fix.made), wrong: true, regrasp })
     else if (regrasp) this.see({ status: 'hold', regrasp })
     else this.act.redraw()
   }
 
-  private get grip() {
-    return currentHold(this.session)
-  }
+  private get grip() { return currentHold(this.session) }
   // Don't skip the screen between two stages.
   private get ahead() {
     const rest = this.session.turns.slice(this.index)
@@ -201,28 +193,18 @@ export class TurnsLive {
     return rest.slice(0, other < 0 ? undefined : other).map((turn) => turn.move as string)
   }
 
-  private follow(session: Session, turning: boolean) {
+  private follow(session: Session, turning: boolean, stay = false) {
     this.session = session
     this.turning = turning
+    this.stay = stay
   }
-  hold(session: Session) {
-    this.stay = false
-    this.follow(session, false)
-  }
-  prepare(session: Session) {
-    this.stay = false
-    this.follow(session, true)
-  }
+  hold(session: Session) { this.follow(session, false) }
+  prepare(session: Session) { this.follow(session, true) }
   // Keep the picture, without going on by itself.
-  watch(session = this.session) {
-    this.stay = true
-    this.follow(session, false)
-  }
+  watch(session = this.session) { this.follow(session, false, true) }
   reset() {}
 
-  get task() {
-    return correction(this.session)
-  }
+  get task() { return correction(this.session) }
 
   // These turns were made, on top of what we knew.
   private made(moves: string[], wrong = false, regrasp?: string) {
@@ -238,7 +220,7 @@ export class TurnsLive {
     if (wrong && !regrasp && progress.route?.shuffle && progress.corrections && ++this.slips.count >= 2) {
       progress.regrasp = { index: this.index, hold: recovery(this.session)?.hold ?? plannedHold(this.session), beforeUndo: true }
     }
-    if (undoing && !progress.corrections && progress.route?.shuffle && this.n !== 3)
+    if (undoing && !progress.corrections && progress.route?.shuffle)
       this.checkHoldAt = this.index + count
     if (count) this.act.advance(count)
     else this.act.changed()
@@ -278,16 +260,16 @@ export class TurnsLive {
   // The button says that the turn on the screen is done.
   did() {
     const { task } = this
-    this.live.leaving('button or key')
+    this.live.reader.leave?.('button or key')
     if (this.heldAgain()) return true
-    this.live.confirm(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
+    this.live.reader.confirm?.(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
     if (task) this.made([task.move])
     return !!task
   }
 
   // Their cube stays as it is: show how to turn it back.
   back() {
-    this.live.leaving('back')
+    this.live.reader.leave?.('back')
     this.checkHoldAt = undefined
     this.slips.count = 0
     stepBack(this.session)
@@ -295,13 +277,10 @@ export class TurnsLive {
 
   showDone(container: Element, session: Session) {
     const screen: Screen = { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }
-    this.live.show(container, this.readerScreen(screen, 'done'), 'done')
+    this.live.show(container, { screen: this.readerScreen(screen, 'done'), address: 'done' })
   }
 
-  show(container: Element) {
-    const camera = this.cameraStep()
-    camera.live.show(container, camera.screen, camera.address)
-  }
+  show(container: Element) { this.live.show(container, this.cameraStep()) }
 
   cameraStep(step = turnStep(this.session, this.turning), finish?: () => void): CameraStep {
     const { turning } = this
@@ -344,5 +323,4 @@ export class TurnsLive {
     this.frame = { address, hold, screen: localScreen }
     return localScreen
   }
-
 }

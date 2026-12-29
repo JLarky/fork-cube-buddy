@@ -8,6 +8,7 @@ import type { Reading } from '../pose/pipeline'
 import { liveBudget } from './live-budget'
 import { drawArrow, Guide } from './guide'
 import { visibleHold } from './hold-setup'
+import { t } from '../ui'
 
 const tracker: Name = 'Combined'
 
@@ -46,15 +47,13 @@ export class Hands {
     private video: HTMLVideoElement,
     private palette = defaultPalette,
     private held: () => void,
-    private sample: (at: number, stickers: [number, RGB][]) => void = () => {},
+    private pose: (row: Reading | undefined, at: number) => void = () => {},
     private n = 3,
-    [caption, ...sides] = ['In your hands', 'Your side', 'Far side'],
-    private pose?: (row: Reading | undefined, at: number) => void,
   ) {
     this.figure.className = 'hands'
-    this.figure.innerHTML = `<figcaption>${caption}</figcaption>` + pairMarkup
+    this.figure.innerHTML = `<figcaption>${t('In your hands', 'In deinen Händen')}</figcaption>` + pairMarkup
     this.pair = this.figure.querySelector('.pose-pair')!
-    this.pair.querySelectorAll('span').forEach((span, i) => (span.firstChild!.textContent = sides[i]))
+    this.pair.querySelectorAll('span').forEach((span, i) => (span.firstChild!.textContent = i ? t('Far side', 'Andere Seite') : t('Your side', 'Deine Seite')))
     const near = this.pair.querySelector('canvas')!
     near.width = near.height = 640
     video.addEventListener('playing', this.start)
@@ -78,8 +77,7 @@ export class Hands {
           if (this.n === 3 || !this.learned || performance.now() - this.seen > (liveBudget.slow ? 600 : 300)) this.unsure()
         }
         display(this.pair, this.n, row, this.view, this.colors, this.around)
-        if (at !== undefined) this.pose?.(row, at)
-        if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
+        if (at !== undefined) this.pose(row, at)
       },
       [tracker],
       this.palette,
