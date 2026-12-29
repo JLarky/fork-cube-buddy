@@ -24,7 +24,7 @@ export class BigEyes implements Eyes {
       else see({ status: 'got', confirm: true, moves: count > 1 ? this.seen(nextMoves) : undefined })
     }, 'turns', () => {
       const { fix } = this.live
-      if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen([fix.made]) })
+      if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen(fix.made) })
       else redraw()
     })
   }

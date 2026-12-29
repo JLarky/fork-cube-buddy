@@ -1,5 +1,7 @@
+import { junctionFace, tiltedFace } from './junctions'
 import { outerRow } from './big-moves'
 import type { Detection, Engine } from './engine'
+import type { Rivals } from './pose/pair-fit'
 
 // A square of the picture: its middle and side, as shares of the whole.
 export type Area = { x: number; y: number; side: number }
@@ -101,7 +103,7 @@ function sharpen(image: ImageData, reach: number) {
 // Scan a big cube near and far. The detector reads 480 pixels, and a tile
 // needs about 15 of them. A camera has more: so find the cube in the whole
 // picture, then read that part of it as sharp as the camera sees it.
-export type Look = { area?: Area; sharp?: boolean }
+export type Look = { area?: Area; sharp?: boolean; pair?: boolean; rivals?: Rivals }
 export type Seen = { full: Detection[]; area?: Area; tile: number }
 const whole: Area = { x: 0.5, y: 0.5, side: 1 }
 const closest = 320 // enlarging fewer camera pixels shows nothing new
@@ -137,6 +139,9 @@ export class Zoom {
       return
     }
     if (full.length) {
+      // A complete grid of junctions is already readable. Keep its scale
+      // for the confirmation instead of zooming in on the next frame.
+      if (full[0].junction) return
       const points = full.flatMap((d) => d.points).map((p) => p.map((v) => v / 480))
       const [x, y] = [0, 1].map((k) => points.map((p) => p[k]))
       const box = [x, y].map((v) => [Math.min(...v), Math.max(...v)])
@@ -161,8 +166,16 @@ export class Zoom {
   }
 }
 
-export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp }: Look): Seen {
+export function scanBig(engine: Engine, image: ImageData, n: number, { area, sharp, pair }: Look, junctionUntil = Infinity): Seen {
   const full = engine.detectBig(sharp ? sharpen(image, 2) : image, n)
+  if (!full.length && performance.now() < junctionUntil) {
+    const face = junctionFace(image, n, junctionUntil)
+    if (face) full.push(face)
+  }
+  if (pair && !full.length) {
+    const face = tiltedFace(image, n)
+    if (face) full.push(face)
+  }
   if (area) {
     const { x, y, side } = area
     for (const d of full)
@@ -172,4 +185,16 @@ export function scanBig(engine: Engine, image: ImageData, n: number, { area, sha
   // Only a closer look shows small tiles.
   const tile = full.length || found ? 0 : engine.tileSize(image)
   return { full, area: found, tile }
+}
+
+// One per camera worker. Let the usual zoom retry first.
+// Stay on the fallback while it is working so Live can confirm a reading
+// on consecutive frames. A normal detection resets the streak.
+export class LiveScan {
+  private misses = 0
+  read(engine: Engine, image: ImageData, n: number, { area, sharp }: Look, start: number) {
+    const seen = scanBig(engine, image, n, { area, sharp }, this.misses >= 2 ? start + 80 : 0)
+    this.misses = seen.full.length && !seen.full[0].junction ? 0 : this.misses + 1
+    return seen
+  }
 }

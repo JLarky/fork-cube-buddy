@@ -143,7 +143,6 @@ for (const n of [5, 7])
     await click('resume')
     await press('Space')
     await press('Space')
-    await press('Space')
     await shot('shuffled')
     await click('learn-mixed')
     // The shuffle ends in the usual hold: some lessons go straight on from there.

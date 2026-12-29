@@ -1,7 +1,12 @@
-import { createEngine } from './engine'
-import { scanBig, type Look } from './locate'
+import { createEngine, type RGB } from './engine'
+import { LiveScan, scanBig, type Look } from './locate'
+import { BoxReader } from './pose/box-reader'
+import { PairFitter } from './pose/pair-fit'
 
 const ready = createEngine()
+const liveScan = new LiveScan()
+let reader: BoxReader | undefined
+let fitter: PairFitter | undefined
 
 let surface: OffscreenCanvasRenderingContext2D | undefined
 function crop(source: VideoFrame, { area = { x: .5, y: .5, side: 1 } }: Look = {}) {
@@ -13,9 +18,9 @@ function crop(source: VideoFrame, { area = { x: .5, y: .5, side: 1 } }: Look = {
   return surface.getImageData(0, 0, 480, 480)
 }
 
-type Sample = { source?: VideoFrame; frame?: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look }
+type Sample = { source?: VideoFrame; frame?: ImageData; live: boolean; detail?: ImageData; corners?: boolean; big?: number; look?: Look; tiles?: number; palette?: RGB[] }
 
-self.onmessage = async ({ data: { frame, source, live, detail, corners, big, look } }: MessageEvent<Sample>) => {
+self.onmessage = async ({ data: { frame, source, live, detail, corners, big, look, tiles, palette } }: MessageEvent<Sample>) => {
   let elapsed = 0
   if (source) {
     const start = performance.now()
@@ -33,8 +38,22 @@ self.onmessage = async ({ data: { frame, source, live, detail, corners, big, loo
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
     const start = performance.now()
-    const seen = scanBig(engine, frame, big, look ?? {})
-    return self.postMessage({ full: seen.full, seen, crop: elapsed, scan: performance.now() - start })
+    const seen = live
+      ? liveScan.read(engine, frame, big, look ?? {}, start - elapsed)
+      : scanBig(engine, frame, big, look ?? {})
+    // Live also follows the whole cube, from the same picture.
+    let box
+    if (tiles) {
+      if (reader?.n !== big) reader = new BoxReader(big)
+      box = reader.read(frame, seen.full, look ?? {}, start, tiles, palette)
+    }
+    // The scan asks which of a few cubes this is.
+    let fit
+    if (look?.rivals) {
+      if (fitter?.n !== big) fitter = new PairFitter(big)
+      fit = fitter.read(frame, seen.full, look, look.rivals, start)
+    }
+    return self.postMessage({ full: seen.full, seen, box, fit, crop: elapsed, scan: performance.now() - start })
   }
   const full = engine.detectAll(frame, live)
   // Even two good grids can be mostly covered or miscolored. Let Live

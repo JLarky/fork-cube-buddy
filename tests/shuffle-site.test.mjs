@@ -62,19 +62,25 @@ for (const n of sizes)
     assert.equal(await button('fast').count() + await button('big-solve').count(), 1)
     await shot('card')
 
+    // A big cube begins with the first turn, the 3x3 of the solver with the hold.
+    const opened = async () => {
+      await page.waitForSelector(n === 3 ? '[data-action=play]' : '.shuffle [data-action=advance]')
+      return Number((n === 3 ? await text('.goal') : await text('.lesson-steps')).match(/(\d+)( turns)?$/)[1])
+    }
     await page.keyboard.press('Space')
-    await page.waitForSelector('[data-action=play]')
-    assert.match(await text('.goal'), n === 3 ? /Shuffle · \d+ turns/ : n === 5 ? /Shuffle · 30 turns/ : /Shuffle · 50 turns/)
-    const count = Number((await text('.goal')).match(/\d+/)[0])
+    const count = await opened()
+    if (n !== 3) {
+      assert.equal(count, n === 5 ? 30 : 50)
+      assert.match(await text('.shuffle h2 + p'), /Keep white on top and green in front/)
+    }
     // Back to the card and in again.
     await page.keyboard.press('ArrowLeft')
     await page.waitForSelector('.mix-card .primary')
     await page.keyboard.press('Space')
-    await page.waitForSelector('[data-action=play]')
-    const total = Number((await text('.goal')).match(/\d+/)[0])
+    const total = await opened()
     if (n !== 3) assert.equal(total, count)
-    await page.keyboard.press('Space')
-    const position = () => text('.progress + small')
+    else await page.keyboard.press('Space')
+    const position = async () => (await text(n === 3 ? '.progress + small' : '.lesson-steps')).replace(/^.*· t/, 'T')
     assert.equal(await position(), `Turn 1 of ${total}`)
     await page.keyboard.press('Space')
     await page.keyboard.press('ArrowRight')
@@ -100,14 +106,16 @@ for (const n of sizes)
     await page.reload()
     assert.match(await button('resume').innerText(), /Keep shuffling/i)
     await click('resume')
-    assert.match(await text('.goal'), new RegExp(`Shuffle · ${total - 1} turns`))
-    await page.keyboard.press('Space')
+    if (n === 3) {
+      assert.match(await text('.goal'), new RegExp(`Shuffle · ${total - 1} turns`))
+      await page.keyboard.press('Space')
+    } else assert.match(await text('.shuffle h2 + p'), /Look at the centers/)
     assert.equal(await position(), `Turn 2 of ${total}`)
 
     let shown = ''
     for (let i = 2; i <= total; i++) {
       assert.equal(await position(), `Turn ${i} of ${total}`)
-      const words = await text('.lesson-copy h2')
+      const words = await text('h2')
       assert.doesNotMatch(await text('main'), /solv/i)
       if (!shown && (n === 7 ? /three/.test(words) : i === 4)) {
         shown = words
@@ -124,22 +132,22 @@ for (const n of sizes)
     await page.keyboard.press('Space')
 
     await click('shuffle')
-    await page.waitForSelector('[data-action=play]')
+    await opened()
     await page.keyboard.press('ArrowLeft')
     await page.waitForSelector('.mix-card[data-grade=well]')
     assert.notEqual(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
     await shot('well')
     await click('shuffle')
-    await page.waitForSelector('[data-action=play]')
+    await opened()
     await page.keyboard.press('Space')
-    await click('check') // no camera here
+    await click(n === 3 ? 'check' : 'learn-rescan') // no camera here
     await page.waitForSelector('.scan')
     await click('switch-manual')
     if (n !== 3) {
       // A cube from elsewhere: shuffle from there.
       assert.equal(await page.locator('.mix-card').count(), 0)
       await page.keyboard.press('Space')
-      assert.match(await text('.goal'), new RegExp(`Shuffle · ${total} turns`))
+      assert.equal(await opened(), total)
     } else await page.goBack().catch(() => {})
     await page.evaluate(() => {
       const saved = JSON.parse(localStorage.progress)
@@ -149,7 +157,7 @@ for (const n of sizes)
     await page.goto(url + (n === 3 ? '' : `#${n}x${n}`))
     await page.reload()
     await click('resume')
-    await page.keyboard.press('Space')
+    if (n === 3) await page.keyboard.press('Space')
     await page.keyboard.press('Space')
     if (n === 3) {
       await click('learn-mixed')
@@ -160,5 +168,47 @@ for (const n of sizes)
       await page.waitForSelector('.big-solve')
     }
     assert.deepEqual(errors, [])
+    await page.close()
+  })
+
+for (const n of [5, 7])
+  test(`a ${n}x${n} can shuffle straight from home without losing a saved solve on Back`, async () => {
+    const page = await browser.newPage({ viewport: n === 5 ? { width: 1200, height: 860 } : { width: 390, height: 844 }, locale: 'en-US' })
+    page.setDefaultTimeout(8000)
+    const saved = JSON.stringify({ start: 'F'.repeat(n * n * 6), index: 4, practice: false })
+    await page.goto(url + `#${n}x${n}`)
+    const palette = await page.evaluate(async ({ saved, n }) => {
+      const { defaultPalette, rememberPalette } = await import('/src/palette.ts')
+      const custom = defaultPalette.map(c => c.map(v => v - 1))
+      rememberPalette(5, custom)
+      localStorage.progress = saved
+      localStorage['live:solve'] = 'old'
+      return n === 5 ? custom : defaultPalette
+    }, { saved, n })
+    await page.reload()
+    const card = page.locator('[data-action=shuffle-solved]')
+    assert.match(await card.innerText(), /02\s+Shuffle my solved cube/i)
+    if (shots) await page.screenshot({ path: `${shots}/home-${n}.png` })
+    await card.click()
+    await page.waitForSelector('.shuffle [data-action=advance]')
+    await page.waitForSelector('.live-panel', { state: 'attached' })
+    // Nothing of it is saved yet, so a reload doesn't open the other solve.
+    assert.match(page.url(), /\/shuffle$/)
+    await page.reload()
+    await card.click()
+    await page.waitForSelector('.shuffle [data-action=advance]')
+    await page.keyboard.press('ArrowLeft')
+    await card.waitFor()
+    assert.deepEqual(await page.evaluate(() => [localStorage.progress, localStorage['live:solve']]), [saved, 'old'])
+    assert.match(await page.locator('[data-action=resume]').innerText(), /Keep solving/i)
+    await card.click()
+    await page.keyboard.press('Space')
+    const progress = await page.evaluate(() => JSON.parse(localStorage.progress))
+    assert.deepEqual(progress.palette, palette)
+    assert.equal(progress.start, [...'URFDLB'].map(f => f.repeat(n * n)).join(''))
+    assert.ok(progress.route.shuffle)
+    assert.match(await page.locator('.lesson-steps').innerText(), new RegExp(`turn 2 of ${n === 5 ? 30 : 50}$`))
+    await page.reload()
+    assert.match(await page.locator('.lesson-steps').innerText(), /turn 2 of/, 'and a reload stays')
     await page.close()
   })

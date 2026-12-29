@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { faces } from './cube-view.mjs'
+import { solidPicture } from './solid-picture.mjs'
 
 // Big cubes end to end: the 5x5 and 7x7 buttons, the camera scan of all six
 // sides, the review, fixing a tile, and the state as text. The pictures are
@@ -165,7 +167,7 @@ test('the scanned 7x7 plays a real worker solution through both stages', async (
   await page.waitForSelector('.welcome')
 })
 
-test('big cubes start on the same two pages as the 2x2', async () => {
+test('big cubes have three start cards and a separate solver page', async () => {
   const pressed = (n) => button(`size-${n}`).getAttribute('aria-pressed')
   await page.evaluate(() => localStorage.clear())
   await page.goto(server.resolvedUrls.local[0])
@@ -178,8 +180,9 @@ test('big cubes start on the same two pages as the 2x2', async () => {
     await click(`size-${n}`)
     assert.match(page.url(), new RegExp(`#${n}x${n}$`))
     assert.equal(await pressed(n), 'true')
-    assert.equal(await page.locator('.destination').count(), 2)
-    assert.equal(await page.locator('.destination svg rect').count(), 2 * 3 * n * n)
+    assert.deepEqual(await page.locator('.destination').evaluateAll(cards => cards.map(c => c.dataset.action)),
+      ['solver', 'shuffle-solved', 'learn'])
+    assert.equal(await page.locator('.destination svg rect').count(), 3 * 3 * n * n)
     // A link and a reload open it too, without starting the camera.
     await page.reload()
     assert.equal(await pressed(n), 'true')
@@ -207,7 +210,7 @@ test('big cubes start on the same two pages as the 2x2', async () => {
 
 test('big cube home, solver, scan and color editor follow the keyboard', async () => {
   await page.goto(server.resolvedUrls.local[0] + '#7x7')
-  await page.waitForSelector('.welcome .destinations.two')
+  await page.waitForSelector('.welcome .destinations.three')
   await page.keyboard.press('Space')
   await button('scan').waitFor()
   await page.keyboard.press('ArrowRight')
@@ -224,4 +227,122 @@ test('big cube home, solver, scan and color editor follow the keyboard', async (
   await button('manual').waitFor()
   await page.keyboard.press('ArrowLeft')
   await page.waitForSelector('.welcome')
+})
+
+test('five solid faces go straight to an editable review with a rescan', async () => {
+  await page.goto(server.resolvedUrls.local[0] + '#7x7')
+  await page.reload()
+  await click('solver')
+  await click('scan')
+  await page.waitForSelector('.big-scan .feed video')
+  // Stickerless 7x7 under even light. Only the small junctions are dark.
+  for (const [i, color] of ['#0fa850', '#d3191f', '#1352db', '#f7690e', '#efefe7'].entries()) {
+    await page.evaluate(async color => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      const pen = canvas.getContext('2d')
+      pen.fillStyle = '#504840'
+      pen.fillRect(0, 0, 480, 480)
+      pen.fillStyle = color
+      pen.fillRect(112, 112, 256, 256)
+      pen.fillStyle = '#101010'
+      for (let y = 160; y <= 320; y += 32)
+        for (let x = 160; x <= 320; x += 32) pen.fillRect(x - 1, y - 1, 3, 3)
+      await window.showPicture(canvas.toDataURL())
+    }, color)
+    if (i < 4) await page.waitForFunction(i => document.querySelectorAll('.thumbnail.saved').length > i, i)
+  }
+  await page.waitForSelector('.big-review')
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /Five sides were solved/)
+  assert.equal(await page.locator('.mix-card .primary').getAttribute('data-action'), 'shuffle')
+  await click('big-edit-D')
+  await click('big-paint-F')
+  await click('big-cell-1')
+  await click('big-review')
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /can’t be a real cube/i)
+  await click('big-rescan')
+  await page.waitForSelector('.big-scan')
+})
+
+test('two sides that cannot be read never keep the scan waiting', async () => {
+  const day = { U: [239, 239, 231], R: [211, 25, 31], F: [15, 168, 80], D: [246, 209, 29], L: [247, 105, 14], B: [19, 82, 219] }
+  // One U turn from solved.
+  const state = [...faces].map((f) => [...f.repeat(25)]).map((side, i) => {
+    const next = { R: 'B', F: 'R', L: 'F', B: 'L' }[faces[i]]
+    return next ? next.repeat(5) + side.slice(5).join('') : side.join('')
+  }).join('')
+  const show = (weights, options) => {
+    const { data } = solidPicture(state, weights, day, options)
+    return page.evaluate(async (text) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 480
+      const pixels = Uint8ClampedArray.from(atob(text), (c) => c.charCodeAt(0))
+      canvas.getContext('2d').putImageData(new ImageData(pixels, 480), 0, 0)
+      await window.showPicture(canvas.toDataURL())
+    }, Buffer.from(data).toString('base64'))
+  }
+  const cubes = page.locator('.which button')
+  async function sixSides() {
+    await page.goto(server.resolvedUrls.local[0] + '#5x5')
+    await page.reload()
+    await click('solver')
+    await click('scan')
+    await page.waitForSelector('.big-scan .feed video')
+    for (const [i, f] of [...'FRBLUD'].entries()) {
+      await show({ [f]: 1 })
+      await page.waitForFunction((i) => document.querySelectorAll('.thumbnail.saved').length > i, i)
+    }
+    assert.equal(await title(), 'Show two sides at once')
+    assert.equal(await cubes.count(), 0)
+  }
+  await sixSides()
+  await show({ U: 1, R: 0.8 })
+  await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), state)
+
+  await sixSides()
+  await page.waitForFunction(() => /I see only one side/.test(document.querySelector('.status').textContent))
+  await cubes.first().waitFor({ timeout: 15000 })
+  await page.keyboard.press('ArrowLeft')
+  await button('scan').waitFor()
+
+  // Space steps in and never picks by itself, not even pressed twice or held.
+  await sixSides()
+  await cubes.first().waitFor({ timeout: 15000 })
+  const focused = () => page.evaluate(() => [...document.querySelectorAll('.which button')].indexOf(document.activeElement))
+  const all = await cubes.evaluateAll((list) => list.map((b) => b.dataset.action.slice(6)))
+  assert.ok(all.length > 1 && all.length < 5 && all.includes(state), all.length)
+  assert.equal(await page.locator('.which h3').innerText(), 'Which one is yours?')
+  assert.equal(new Set(await cubes.evaluateAll((list) => list.map((b) => b.innerHTML))).size, all.length)
+  assert.equal(await focused(), -1)
+  await page.keyboard.down('Space')
+  await page.keyboard.down('Space')
+  await page.keyboard.up('Space')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(100)
+  assert.equal(await focused(), 0)
+  await page.keyboard.press('ArrowLeft') // steps out again
+  assert.equal(await focused(), -1)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await focused(), 1)
+  // The camera keeps looking, and that must not take the focus away.
+  await show({ U: 1 })
+  await page.waitForTimeout(700)
+  assert.equal(await focused(), 1)
+  await page.keyboard.press('Space')
+  await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), all[1])
+  assert.ok(await page.locator('.faces .unsure').count())
+  assert.match(await page.locator('.big-review [role=status]').innerText(), /Double-check the marked sides/)
+  await page.keyboard.press('ArrowLeft')
+  await button('scan').waitFor()
+
+  // While the cubes show, the camera may still find out by itself.
+  await sixSides()
+  await cubes.first().waitFor({ timeout: 15000 })
+  await show({ U: 1, R: 0.8 })
+  await page.waitForSelector('.big-review')
+  assert.equal(await page.locator('.big-state').innerText(), state)
+  assert.equal(await page.locator('.faces .unsure').count(), 0)
 })

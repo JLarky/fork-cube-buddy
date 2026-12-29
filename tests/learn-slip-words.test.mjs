@@ -22,3 +22,15 @@ test('every correction reaches the requested state or restarts the step', () => 
     }
   }
 })
+
+test('any other turn, and one too many, can be turned back', () => {
+  for (const move of ['Fw2', "R'", '2D']) {
+    const back = turnBig(Array.from({ length: 150 }, (_, i) => String.fromCharCode(i)).join(''), move)
+    for (const [kind, first] of [['other', 'different turn'], ['after', 'one turn too many']]) {
+      const text = slipWords({ kind, move }, 5, 'U2')
+      assert.match(text, new RegExp(first))
+      assert.equal(/step again/.test(text), kind === 'other')
+      assert.equal(turnBig(back, text.match(/\((.*)\)/)[1]), Array.from({ length: 150 }, (_, i) => String.fromCharCode(i)).join(''))
+    }
+  }
+})

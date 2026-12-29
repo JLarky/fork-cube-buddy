@@ -15,12 +15,16 @@ import { canRecord, download, Recording } from './record'
 import { inverseOf, turnBig } from '../big-moves'
 import { sliceFix } from './big-slips'
 import { slipWords } from './slip-words'
+import { SideHint } from './side-hint'
+import { Outline } from './outline'
+import { Stranger } from './stranger'
+import { tipWords } from './side-words'
 
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
 
-// `made` is what the learner turned, `move` what to turn now, from `state`.
-export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back'; made: string; move: string; state: string }
+// `made` is all the learner turned, `move` what to turn now, from `state`.
+export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back' | 'other' | 'after'; made: string[]; move: string; state: string }
 
 export class BigLive {
   private camera: Camera
@@ -38,8 +42,11 @@ export class BigLive {
   private thinking?: ReturnType<typeof setTimeout>
   private failed = false
   private check: CameraCheck
+  private outline: Outline
+  private stranger = new Stranger()
   private sleep = keepAwake()
   private hands?: Hands
+  private hint = new SideHint()
   private watching = performance.now()
   private readable = -Infinity
   private help?: string
@@ -58,7 +65,10 @@ export class BigLive {
       </div>`
     this.panel.append(this.status)
     this.camera = new Camera(
-      (full, _, at) => this.observe({ at, full }),
+      (full, _, at, __, box) => {
+        const seen = this.outline.see(box, this.palette)
+        this.observe({ at, full, ...seen && { box: seen } })
+      },
       () => {},
       () => {
         this.failed = true
@@ -75,6 +85,9 @@ export class BigLive {
       liveBudget.sample(sample.at, sample.age)
     }
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
+    this.outline = new Outline(this.panel, n)
+    this.camera.tiles = () => this.outline.time
+    this.camera.palette = palette
     this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
     if (!document.hidden) void this.camera.start()
@@ -125,7 +138,32 @@ export class BigLive {
     this.message(this.coach.current)
   }
 
-  private message({ status, show, beside, slip, unknown, different }: Partial<Read> = {}) {
+  // Our cube before this turn, after it and after those we know of.
+  private cubes({ state, move, nextMoves = [], passed = [], earlier }: BigScreen) {
+    const states = [state]
+    for (const m of [...move ? [move] : [], ...nextMoves]) states.push(turnBig(states.at(-1)!, m))
+    return [...states, ...passed, ...earlier ? [earlier] : []]
+  }
+
+  // Two sides say it is another cube. Keep the button as it is while they aim.
+  private strange() {
+    const text = t('This doesn’t look like the cube I know.', 'Das sieht nicht nach dem Würfel aus, den ich kenne.')
+    const again = t('Scan it again?', 'Neu scannen?')
+    this.hint.show(undefined, '')
+    this.panel.dataset.phase = 'strange'
+    this.panel.classList.add('manual')
+    if (this.status.textContent === text + again) return
+    const button = document.createElement('button')
+    // The page has one for this already, by either name.
+    button.dataset.action = document.querySelector('[data-action="learn-rescan"]') ? 'learn-rescan' : 'check'
+    button.textContent = again
+    this.status.replaceChildren(text, button)
+  }
+
+  private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
+    if (this.stranger.seen && !this.failed && this.coach && status !== 'slip' && status !== 'got') return this.strange()
+    const asking = this.failed ? undefined : tip, screen = this.here?.screen
+    this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
     this.status.textContent = this.failed ? t('No camera. Use Space to continue.', 'Keine Kamera. Mit der Leertaste geht’s weiter.') :
@@ -134,10 +172,12 @@ export class BigLive {
       status === 'lost' && show ? this.askWords(show, beside, different) :
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
+      tip ? tipWords(tip) :
       this.help && !slip && status !== 'back' && status !== 'done' ? this.help :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
       status === 'done' ? t('All centers complete!', 'Alle Mitten fertig!') :
+      status === 'tilt' && top ? t('Show the turned side and the top together.', 'Zeig die gedrehte Seite und die Oberseite zusammen.') :
       status === 'tilt' ? t('Show two sides and uncover the edges.', 'Zeig zwei Seiten und lass die Kanten frei.') :
       status === 'checking' ? t('Checking…', 'Prüfe…') :
       status === 'hold' ? this.holdWords(this.here!.screen) :
@@ -191,8 +231,13 @@ export class BigLive {
     flip.title = flip.ariaLabel = t('Switch camera', 'Kamera wechseln')
     const mirror = this.button('mirror')
     mirror.title = mirror.ariaLabel = t('Mirror camera preview', 'Kamerabild spiegeln')
+    this.outline.label()
     if (canRecord()) this.recordLabel()
-    if (screen && screen === this.shown) return this.message(this.coach?.current)
+    this.hint.redrawn()
+    if (screen && screen === this.shown) {
+      this.message(this.coach?.current)
+      return this.hint.redrawn() // the page draws its cube after this
+    }
     this.watching = performance.now()
     this.help = undefined
     this.shown = screen
@@ -201,6 +246,7 @@ export class BigLive {
       return this.message()
     }
     this.here = { screen, address }
+    this.stranger = new Stranger()
     this.recording?.screen(this.here)
     this.id++
     this.coach = screen.phase === 'done' ? undefined : new BigFollow(screen, this.palette, this.sides, this.viewpoint)
@@ -213,11 +259,12 @@ export class BigLive {
     const { screen, current } = this.coach ?? {}
     if (!screen?.move || !current) return
     const { state, move } = screen, { status, slip } = current
-    if (status === 'back') return { kind: 'back', made: move, move: inverseOf(move), state: turnBig(state, move) }
+    if (status === 'back') return { kind: 'back', made: [move], move: inverseOf(move), state: turnBig(state, move) }
     if (status !== 'slip' || !slip) return
     const slice = sliceFix(slip, move, this.n)
-    if (slice) return { ...slice, made: slip.move, state: turnBig(state, slip.move) }
-    return { kind: slip.kind, made: slip.move, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, slip.move) }
+    if (slice) return { ...slice, made: [slip.move], state: turnBig(state, slip.move) }
+    const made = slip.kind === 'after' ? [move, slip.move] : [slip.move]
+    return { kind: slip.kind, made, move: inverseOf(slip.kind === 'half' ? move : slip.move), state: turnBig(state, ...made) }
   }
 
   // The learner says it is turned back: look for the turn afresh.
@@ -240,9 +287,10 @@ export class BigLive {
     if (!coach || document.hidden || this.failed) return
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const busy = coach.busy || undefined
-    if (coach.screen.phase === 'grasp') frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
+    frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
     const decision = coach.read(frame)
+    if (frame.box) this.stranger.read(frame.at, frame.box, this.cubes(coach.screen))
     if (coach.readable) this.readable = performance.now()
     this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
@@ -255,11 +303,13 @@ export class BigLive {
       this.message({ status: 'checking' })
       this.resume(decision.own.state)
     } else if (decision.advance) {
+      this.hint.seen()
       this.check.pass()
       if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
     } else {
+      if (coach.answered === frame.at) this.hint.seen()
       this.message(decision)
       this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
       if (this.fix?.kind !== kind) this.changed()
@@ -295,6 +345,7 @@ export class BigLive {
     this.recording?.stop()
     liveBudget.reset()
     this.hands?.reset()
+    this.outline.clear()
     this.viewpoint.pose = undefined
     this.failed = false
     this.interrupt()
@@ -309,7 +360,9 @@ export class BigLive {
     this.recording?.stop()
     this.sleep()
     this.check.dispose()
+    this.outline.clear()
     this.hands?.dispose()
+    this.hint.clear()
     this.coach = undefined
     this.camera.dispose()
   }

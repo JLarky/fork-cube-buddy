@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runnerImport } from 'vite'
 import { axes, camera, faces, project, see, striped } from './cube-view.mjs'
+import { solidPicture } from './solid-picture.mjs'
 
 // Scanning a 7x7 from what a camera would find in each picture, up to the
 // review: which cubes one side at a time is enough for, and what to ask then.
@@ -59,7 +60,7 @@ test('stripes seen one side at a time ask for two sides, and never finish', () =
     run.round()
     assert.equal(run.setup.mode, 'scan')
     assert.match(run.prompt.title, /two sides at once/)
-    assert.match(run.prompt.hint, /like the small one, with the \w+ and \w+ centers/)
+    assert.match(run.prompt.hint, /the small one<.*these<\/span>, with the \w+ and \w+ centers/)
     assert.equal(run.prompt.uncertain, '')
     assert.ok(run.prompt.both && run.prompt.several && run.prompt.loose.length > 2)
   }
@@ -150,3 +151,273 @@ test('lamp light gives the same colors as daylight', () => {
   const warm = [...'LDLDLDLRF'].map((c) => day[c])
   assert.deepEqual(daylight(warm), warm)
 })
+
+const { scanBig, LiveScan } = await load('./src/locate.ts')
+
+// Isolate the fallback with dim intersections but no lines at all. The
+// optional continuation puts the supposed right edge inside a second face.
+function junctionImage(n, continued = false) {
+  const width = 240, data = new Uint8ClampedArray(width ** 2 * 4)
+  const step = 24, outer = n === 7 ? 36 : 24
+  const half = step * (n - 2) / 2 + outer
+  const inside = (i) => Math.abs(i) < half
+  const hole = (i) => Math.abs(i) <= half - outer && Math.abs(i) % step === step / 2
+  for (let y = -120; y < 120; y++)
+    for (let x = -120; x < 120; x++) {
+      if (!inside(y) || !(inside(x) || (continued && x > 0))) continue
+      const wrong = x < outer - half && y < outer - half
+      const c = hole(x) && hole(y) ? [10, 10, 10] : wrong ? day.L : day.F
+      data.set(c, 4 * ((y + 120) * width + x + 120))
+    }
+  return { width, height: width, data }
+}
+
+for (const n of [5, 7])
+  test(`junctions on a ${n}x${n} need four boundaries and a second matching picture`, () => {
+    const missed = { detectBig: () => [], tileSize: () => 0 }
+    const read = (image) => scanBig(missed, image, n, {}).full
+    const picture = junctionImage(n)
+    const [face] = read(picture)
+    assert.ok(face.junction)
+    assert.deepEqual(face.colors, [day.L, ...Array(n * n - 1).fill(day.F)])
+    assert.deepEqual(read(junctionImage(n, true)), [])
+    const hit = { ...face, junction: false }
+    assert.deepEqual(scanBig({ detectBig: () => [hit] }, picture, n, {}).full, [hit])
+    const setup = new BigSetup(engine, {}, n)
+    setup.observe([face], false)
+    setup.observe([face], true) // Capture repeats the last frame
+    assert.deepEqual(setup.samples, {})
+    setup.observe([{ ...face, colors: Array(n * n).fill(day.F) }], true)
+    setup.observe(read(picture), true)
+    assert.deepEqual(setup.samples, {})
+    setup.observe(read(picture), false)
+    assert.deepEqual(setup.samples.F, face.colors)
+  })
+
+const { Setup } = await load('./src/setup.ts')
+
+for (const n of [3, 5, 7]) {
+  const start = [...faces].map(f => f.repeat(n * n)).join('')
+  const read = (f, state = start, paints = day) => see(camera({ [f]: 1 }, 0), state, f, paints)
+  function scanner(check) {
+    const s = n === 3
+      ? new Setup(engine, {}, 'scan', check, false, undefined, 'Use this cube')
+      : new BigSetup(engine, {}, n, check)
+    s.render = () => {}
+    return s
+  }
+  function show(s, order, state = start, paints = day) {
+    for (const f of order)
+      for (let i = 0; i < 2 && s.mode === 'scan'; i++) s.observe([read(f, state, paints)], false)
+  }
+
+  test(`a solved ${n}x${n} can leave any side until last, with two readings of the other five`, () => {
+    for (const last of faces) {
+      const order = faces.replace(last, '')
+      const s = scanner()
+      show(s, order.slice(0, 4))
+      assert.equal(s.mode, 'scan')
+      const fifth = read(order[4])
+      s.observe([fifth], false)
+      s.observe([fifth], true)
+      assert.equal(s.mode, 'scan', 'Capture of the same frame cannot confirm the side')
+      s.observe([read(order[4])], false)
+      assert.equal(s.mode, 'review', last)
+      assert.equal(s.state, start)
+      assert.ok(s.filled && s.live.on)
+      assert.equal(s.centers.length, 6)
+    }
+    const check = scanner({ timeline: [start], current: 0 })
+    show(check, 'FRBLU')
+    assert.equal(check.mode, 'scan')
+  })
+
+  test(`no five-side shortcut on a ${n}x${n} with a hidden cycle, solved belt or a doubtful tile`, () => {
+    const middle = (n + 1) / 2
+    const belt = traceBig(start, [middle + 'R2', 'F2', middle + 'R2', 'F2']).at(-1)
+    const hidden = traceBig(start, "D L2 F2 R R U' R U R U R U' R' U' R2 R' F2 L2 D'".split(' ')).at(-1)
+    assert.equal(belt.slice(n*n, 3*n*n) + belt.slice(4*n*n), start.slice(n*n, 3*n*n) + start.slice(4*n*n))
+    assert.equal(hidden.slice(0, 3*n*n), start.slice(0, 3*n*n))
+    for (const [state, order, paints] of [
+      [belt, 'FRBLU', day],
+      [belt, 'FRBLU', { ...day, D: [237, 226, 212] }],
+      [hidden, 'URFLB', day],
+    ]) {
+      assert.notEqual(state, start)
+      const s = scanner()
+      show(s, order, state, paints)
+      assert.equal(s.mode, 'scan')
+    }
+    for (const [f, other] of [['R', day.L], ['R', [220, 51, 30]], ['U', [237, 226, 212]],
+      ['F', [255, 255, 255]], ['F', [187, 136, 96]], ['F', [0, 0, 0]]]) {
+      const s = scanner()
+      const v = read(f)
+      v.colors[0] = other
+      s.observe([v], false)
+      show(s, f === 'R' ? 'RUFDB' : 'FRBLU')
+      assert.equal(s.mode, 'scan', 'one bad tile must survive later clean readings')
+    }
+  })
+}
+
+test('Live tries junctions after two misses, keeps confirming and respects the frame budget', t => {
+  t.mock.method(performance, 'now', () => 500)
+  const live = new LiveScan()
+  const image = junctionImage(5)
+  const engine = { detectBig: () => [], tileSize: () => 0 }
+  const read = (start = 500) => live.read(engine, image, 5, {}, start).full
+  assert.deepEqual(read(), [])
+  assert.deepEqual(read(), [])
+  assert.deepEqual(read(400), [], 'a slow primary scan has used the available time')
+  assert.ok(read()[0].junction)
+  assert.ok(read()[0].junction)
+  const primary = { ...read()[0], junction: false }
+  engine.detectBig = () => [primary]
+  assert.deepEqual(read(), [primary])
+  engine.detectBig = () => []
+  assert.deepEqual(read(), [])
+})
+
+const { PairFitter } = await load('./src/pose/pair-fit.ts')
+const { clearestPair, rivals } = await load('./src/rivals.ts')
+const { views } = await load('./src/which.ts')
+const { rotate } = await load('./src/tracker.ts')
+const { holds } = await load('./src/learn/box-turns.ts')
+
+for (const n of [5, 7]) {
+  // One turn from solved: single sides fit two cubes, turned at the white or
+  // at the yellow layer.
+  const plain = [...faces].map((f) => f.repeat(n * n)).join('')
+  const start = traceBig(plain, 'U').at(-1)
+  const other = ['D', "D'"].map((m) => traceBig(plain, [m]).at(-1)).find((s) => s[2 * n * n - 1] === start[n * n])
+  const palette = [...faces].map((f) => day[f])
+  // `only`: the scanner finds nothing but the side with this center.
+  function look(state, weights, options, { fitter = new PairFitter(n), only, cubes = [start, other] } = {}) {
+    const image = solidPicture(state, weights, day, options), area = options?.area
+    let { full } = scanBig(engine, image, n, { area, pair: true })
+    if (only) full = full.filter((d) => difference(d.colors[(n * n - 1) / 2], day[only]) < 14)
+    let fit
+    for (let i = 0; i < 2 && !fit; i++) fit = fitter.read(image, full, { area }, { cubes, palette }, 0)
+    return { full, fit }
+  }
+  function almost(state = start) {
+    const nothing = () => {}
+    const s = new BigSetup(engine, { changed: nothing, speak: nothing, cancel: nothing, show: nothing }, n)
+    s.render = nothing
+    s.scanner = { update: (p) => (s.asked = p), dispose: nothing }
+    for (const f of 'FRBLUD')
+      for (const roll of [0.2, 0.25]) {
+        s.nextAttempt = 0
+        s.observe(scanBig(engine, solidPicture(state, { [f]: 1 }, day, { roll }), n, {}).full, false)
+      }
+    assert.equal(s.mode, 'scan')
+    assert.deepEqual([...s.asked.cubes].sort(), [start, other].sort())
+    return s
+  }
+  const show = (s, { full, fit }) => s.observe(full, false, fit)
+
+  test(`a picture of two sides tells two ${n}x${n} apart with any lens, crop, outer rows and light`, () => {
+    const crop = { x: 0.56, y: 0.44, side: 0.5 }
+    for (const options of [{}, { lens: 0.72 }, { lens: 0.9 }, { lens: 1.7 }, { area: crop }, { area: crop, lens: 0.9 }, { hole: 0.25 },
+      ...(n === 7 ? [{ outer: 1.3 }, { outer: 1.65 }, { outer: 1.3, lens: 0.9 }] : [{ outer: 1.2 }])])
+      for (const [state, not] of [[start, other], [other, start]])
+        for (const sides of ['UR', 'RD', 'FR']) {
+          const { fit } = look(state, { [sides[0]]: 1, [sides[1]]: 0.8 }, options)
+          assert.ok(fit, JSON.stringify([sides, options]))
+          assert.deepEqual([fit.fits, fit.out], [[state], [not]], JSON.stringify([sides, options]))
+          assert.equal([...fit.faces].sort().join(), [...sides].sort().join())
+          assert.equal(fit.outline.length, 2)
+          assert.ok(fit.tiles.length > 1.7 * n * n)
+        }
+  })
+
+  test(`one side of a ${n}x${n} and a wall like white plastic settle nothing`, () => {
+    for (const f of 'URFDLB') for (const weights of [{ [f]: 1 }, { [f]: 1, [f === 'U' ? 'R' : 'U']: 0.001 }])
+      for (const back of [[80, 72, 64], [196, 180, 160], [235, 232, 225], [200, 60, 50]])
+        assert.equal(look(start, weights, { back }).fit?.out.length ?? 0, 0, f + back)
+  })
+
+  test(`a ${n}x${n} seen very flat on its second side never points at the wrong cube`, () => {
+    // Placed leaning the other way, dark background once passed for white.
+    const hidden = traceBig(plain, "D L2 F2 R R U' R U R U R U' R' U' R2 R' F2 L2 D'".split(' ')).at(-1)
+    const cubes = rivals(engine, { state: hidden, rotations: [0, 0, 0, 0, 0, 0], loose: faces, uncertain: '' }).map((r) => r.state)
+    assert.ok(cubes.length > 1 && cubes.includes(hidden))
+    for (const sides of ['LF', 'LB', 'RU', 'DF', 'LD']) for (const least of [0.4, 0.45, 0.6]) for (const lens of [0.9, 1.6])
+      assert.ok(!look(hidden, { [sides[0]]: 1, [sides[1]]: least }, { lens, roll: least * 9 }, { cubes }).fit?.out.includes(hidden))
+  })
+
+  test(`white and red found in turns, never together, still settle an almost solved ${n}x${n}`, () => {
+    for (const state of [start, other]) {
+      const s = almost(state), fitter = new PairFitter(n)
+      for (const [i, only] of [...'UR'].entries()) {
+        const seen = look(state, { U: 1 - 0.03 * i, R: 0.85 }, { roll: 0.3 + 0.03 * i }, { fitter, only })
+        assert.ok(seen.full.length < 2)
+        assert.equal(s.mode, 'scan', 'one picture is not enough')
+        show(s, seen)
+      }
+      assert.equal(s.mode, 'review')
+      assert.equal(s.state, state)
+      assert.equal(s.flagged, '')
+    }
+  })
+
+  test(`a ${n}x${n} turned between two pictures settles nothing`, () => {
+    const s = almost(), fitter = new PairFitter(n)
+    for (const [i, state] of [start, other, start, other].entries()) {
+      const seen = look(state, { U: 1, R: 0.8 }, { roll: 0.3 + 0.02 * i }, { fitter, only: 'UR'[i % 2] })
+      assert.ok(seen.fit)
+      s.observe([], false, seen.fit)
+      assert.equal(s.mode, 'scan')
+    }
+    // Flat pictures of one side each say nothing about how they join.
+    for (const f of 'URUR') show(s, look(start, { [f]: 1 }, { roll: 0.2 }, { fitter: new PairFitter(n) }))
+    assert.equal(s.mode, 'scan')
+  })
+
+  test(`the pair asked for on a ${n}x${n} tells most, and the small cube shows only what is certain`, () => {
+    const s = almost(), { both, certain, samples } = s.asked
+    assert.equal(both, clearestPair([start, other]))
+    // Two striped sides: whichever is read, the other one is another side.
+    assert.ok(!/[UD]/.test(both), both)
+    for (const [i, f] of [...faces].entries()) for (let k = 0; k < n * n; k++) {
+      assert.equal(certain(f, k), start[i * n * n + k] === other[i * n * n + k])
+      if (certain(f, k)) assert.ok(difference(samples[f][k], day[start[i * n * n + k]]) < 14)
+    }
+  })
+
+  test(`an almost solved ${n}x${n} goes to the review of the cube the person picks`, () => {
+    const s = almost(), { loose } = s.draft, cubes = s.asked.cubes
+    assert.deepEqual([...cubes].sort(), [start, other].sort())
+    s.action('which-' + start.replace('U', 'D')) // none of them
+    assert.equal(s.mode, 'scan')
+    s.action('which-' + other)
+    assert.equal(s.mode, 'review')
+    assert.equal(s.state, other)
+    assert.equal(s.flagged, loose)
+    assert.deepEqual(engine.bigProblems(s.state), [])
+  })
+
+  test(`the drawings of up to four ${n}x${n} cubes show the two sides and never look the same`, () => {
+    // Opposite turned sides never show in one drawing: those need two.
+    const turn = (state, f) => {
+      const i = faces.indexOf(f), count = n * n
+      return state.slice(0, i * count) + rotate([...state.slice(i * count, (i + 1) * count)], 1).join('') + state.slice((i + 1) * count)
+    }
+    const stripes = [...faces].map((f, i) => f.repeat(n) + faces[(i + 1) % 6].repeat(n * n - n)).join('')
+    for (const [cubes, pair, many] of [
+      [[start, other], clearestPair([start, other]), 1],
+      [[stripes, turn(stripes, 'R')], 'UR', 1],
+      [[stripes, turn(stripes, 'R'), turn(stripes, 'F')], 'RF', 1],
+      [[stripes, turn(stripes, 'U'), turn(stripes, 'D'), turn(turn(stripes, 'U'), 'D')], 'UF', 2],
+    ]) {
+      const held = views(cubes, pair)
+      assert.equal(held.length, many)
+      const half = cubes[0].length / 2
+      const drawn = cubes.map((c) => held.map((h) => [...holds(c).subarray(h * 2 * half, h * 2 * half + half)].map((k) => faces[k]).join('')))
+      assert.equal(new Set(drawn.map(String)).size, cubes.length)
+      const centers = [0, 1, 2].map((k) => drawn[0][0][k * n * n + (n * n - 1) / 2])
+      assert.ok([...pair].every((f) => centers.includes(f)), centers + pair)
+      assert.match(centers[0], /[UD]/)
+    }
+  })
+}

@@ -206,3 +206,24 @@ export function measuredPalette(state: string, samples: Record<string, RGB[]>) {
     return median(group)
   })
 }
+
+// Keep only the six measured swatches, separately for each cube size.
+export function rememberPalette(n: number, colors: RGB[]) {
+  try {
+    localStorage.setItem(`palette:${n}`, JSON.stringify(colors))
+  } catch {
+    // Scanning still works without persistent storage.
+  }
+}
+
+export function lastPalette(n: number): RGB[] {
+  try {
+    const colors = JSON.parse(localStorage.getItem(`palette:${n}`) ?? 'null')
+    if (Array.isArray(colors) && colors.length === 6 &&
+      colors.every(c => Array.isArray(c) && c.length === 3 && c.every(v => Number.isFinite(v) && v >= 0 && v <= 255)))
+      return colors
+  } catch {
+    // Invalid or unavailable storage.
+  }
+  return defaultPalette
+}

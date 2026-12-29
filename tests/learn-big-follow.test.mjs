@@ -119,15 +119,15 @@ for (const n of [5, 7]) {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     const picture = frame(turnBig(state, 'U'))
     hidden.read({ at: 0, full: [picture] })
-    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F' })
+    assert.deepEqual(read(hidden, [picture], 3000), { status: 'show', show: 'F', tip: { side: 'F', turn: 'x', fits: false } })
   })
 
-  test(`${n}x${n} waits two seconds before asking for another side on a new screen`, () => {
+  test(`${n}x${n} waits three seconds before asking for another side when it can't tell`, () => {
     const hidden = new BigFollow({ ...screen, move: 'U' })
     const picture = frame(turnBig(state, 'U'))
     assert.deepEqual(hidden.read({ at: 500, full: [picture] }), { status: 'watching' })
-    assert.deepEqual(hidden.read({ at: 2400, full: [picture] }), { status: 'watching' })
-    assert.deepEqual(hidden.read({ at: 2500, full: [picture] }), { status: 'show', show: 'F' })
+    assert.deepEqual(hidden.read({ at: 3400, full: [picture] }), { status: 'watching' })
+    assert.equal(hidden.read({ at: 3500, full: [picture] }).show, 'F')
   })
 
   test(`${n}x${n} keeps its votes past a side that can't tell or can't be read, not past a wrong one`, () => {
@@ -188,7 +188,7 @@ for (const n of [5, 7]) {
     // Out of sight, it may be fixed by now.
     const hidden = new BigFollow(screen, defaultPalette)
     assert.equal(play(hidden, 0, turnBig(state, 'Rw2'), 12).status, 'slip')
-    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F' })
+    assert.deepEqual(play(hidden, 1200, state, 60, 'R'), { status: 'show', show: 'F', tip: { side: 'F', turn: "y'", fits: false } })
     // Any other turn stays unnamed.
     for (const move of lineTurns(n)) {
       // On the 5x5, Lw and 3Rw differ only by the hold.
@@ -201,7 +201,7 @@ for (const n of [5, 7]) {
     for (let at = 0; at < 1200; at += 100) assert.notEqual(twice.read({ at, full: [frame(turnBig(state, 'Rw2'))] }).status, 'slip')
   })
 
-  test(`${n}x${n} tells U from D' on a solved cube by two sides, and never by one`, () => {
+  test(`${n}x${n} tells U from D' on a solved cube by two sides, or by one that is upright`, () => {
     const solved = [...faces].map(f => f.repeat(n * n)).join('')
     const both = state => [frame(state, 'U', 1), frame(state, 'F', 2)]
     const coach = move => new BigFollow({ state: solved, hold: 'UF', move, phase: 'turn' }, defaultPalette)
@@ -212,12 +212,57 @@ for (const n of [5, 7]) {
       for (const other of lineTurns(n)) if (other !== move)
         assert.equal(read(coach(move), both(turnBig(solved, other))).advance, undefined, move + ' is not ' + other)
     }
-    assert.equal(coach('U').prompt().status, 'tilt')
-    assert.equal(read(coach('U'), [frame(turnBig(solved, 'U'), 'F')]).advance, undefined)
+    assert.equal(coach('U').current.status, 'watching')
+    assert.equal(read(coach('U'), [frame(turnBig(solved, 'U'), 'F')]).advance, 1)
+    assert.equal(read(coach('U'), [frame(turnBig(solved, "D'"), 'F')]).advance, undefined)
+    // Held askew or upside down, one side can't tell. Two together can.
+    for (const roll of [Math.PI * .75, 0, Math.PI / 2]) {
+      const cam = camera({ U: 1, F: 2 }, roll), after = turnBig(solved, 'U')
+      const full = [...'FU'].map(f => see(cam, after, f, paints, { outer: n === 7 ? 1.5 : 1 }))
+      const one = coach('U')
+      for (let at = 0; at < 3000; at += 100) assert.equal(one.read({ at, full: [full[0]] }).advance, undefined)
+      assert.deepEqual(one.current, { status: 'tilt', top: true })
+      assert.equal(read(coach('U'), full).advance, 1)
+    }
     // Both sides are needed to tell how a solved cube is held.
     const hold = () => new BigFollow({ state: solved, hold: 'UF', phase: 'grasp' }, defaultPalette)
     assert.equal(read(hold(), both(solved)).advance, 1)
     assert.equal(read(hold(), [frame(solved, 'F')]).advance, undefined)
+  })
+
+  test(`${n}x${n} follows the first turn of a solved cube, seen from across or from their side`, () => {
+    const solved = [...faces].map(f => f.repeat(n * n)).join('')
+    const widths = Array.from({ length: n - 1 }, (_, i) => i + 1)
+    const turns = letters => [...letters].flatMap(f => widths.flatMap(k =>
+      ['', "'", '2'].map(tail => (k > 2 ? k : '') + f + (k > 1 ? 'w' : '') + tail)))
+    for (const [side, opposite] of [['B', true], ['F', false]]) {
+      const cam = camera({ [side]: 2, U: 1.5, R: .3 }, Math.PI)
+      // The scanner mostly reads one side per picture. Where the middles went, the picture shows.
+      const pictures = state => [side, 'U'].map(f => see(cam, state, f, paints, { outer: n === 7 ? 1.5 : 1, turns: 1 }))
+      const seen = new Map(['', ...turns('URLDFB')].map(m => [m, pictures(m ? turnBig(solved, m) : solved)]))
+      const start = move => new BigFollow({ state: solved, hold: 'UF', move, phase: 'turn' }, defaultPalette)
+      const accepts = (coach, shown, from = 0) =>
+        [0, 1, 2, 3, 4, 5].some(i => coach.read({ at: from + i * 100, full: shown(i), opposite }).advance)
+      for (const move of turns('URL')) {
+        const after = steady(turnBig(solved, move), solved)
+        const wrong = start(move)
+        let from = 0
+        for (const [made, [flat, top]] of seen) {
+          // Any width and direction of the same layers or those opposite, and one of each other side.
+          const same = !made || 'URFDLB'.indexOf(made.match(/[URFDLB]/)[0]) % 3 === 'URFDLB'.indexOf(move.match(/[URFDLB]/)[0]) % 3
+          if (!same && made.length > 1) continue
+          const right = !!made && steady(turnBig(solved, made), solved) === after
+          const name = `${move} asked, ${made || 'nothing'} made, seen on ${side}`
+          const views = [[flat], [flat, top], [top]]
+          if (made === move) {
+            assert.ok(accepts(start(move), () => [flat]), name)
+            assert.ok(accepts(start(move), () => [flat, top]), name + ' and U')
+            assert.ok(accepts(start(move), i => [i % 2 ? flat : top]), name + ' and U in turns')
+            if (move[0] !== 'U' && !/^\dU/.test(move)) assert.ok(accepts(start(move), () => [top]), name + ': U only')
+          } else if (!right) for (const full of views) assert.ok(!accepts(wrong, () => full, from += 3000), name)
+        }
+      }
+    }
   })
 
   test(`${n}x${n} doesn't count a turn again after going back`, () => {
@@ -271,19 +316,19 @@ for (const n of [5, 7]) {
     assert.equal(run(poor, [0, 1100, 2200]), undefined, 'the first one is too old')
   })
 
-  test(`${n}x${n} asks for the side seen last, the top at the very end, and for none that was just there`, () => {
+  test(`${n}x${n} asks for the side this camera sees best, and for none that was just there`, () => {
     const blind = frame(state, 'R')
-    const asks = (sides, from = 10000) => {
+    const asks = (sides, opposite, from = 10000) => {
       const coach = new BigFollow(screen, defaultPalette, new Map(sides))
       for (let at = from; at < from + 9000; at += 100) {
-        const { status, show } = coach.read({ at, full: [blind] })
+        const { status, show } = coach.read({ at, full: [blind], opposite })
         if (status === 'show') return [show, at - from]
       }
     }
-    assert.deepEqual(asks([]), ['F', 2000])
-    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['B', 2000])
-    assert.deepEqual(asks([['U', 5500], ['F', 100]]), ['F', 2000])
-    assert.deepEqual(asks([['D', 9500]]), ['D', 3500])
+    assert.deepEqual(asks([]), ['F', 3000])
+    assert.deepEqual(asks([['B', 5000], ['F', 4000]]), ['F', 3000])
+    assert.deepEqual(asks([['F', 5000]], true), ['B', 3000])
+    assert.deepEqual(asks([['D', 9500]], true), ['B', 3000])
   })
 }
 

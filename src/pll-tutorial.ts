@@ -1,7 +1,7 @@
 import { again as replay, chunked, color, type Course, prime, type Step, steps } from './course'
 import { pieceAt, pieceLocation } from './cube'
 import { faces, side, solved, startOf } from './engine'
-import { preview } from './patterns'
+import { preview } from './preview'
 import { cases, diagram, frames, sequence, yellowUp, type PLL } from './pll'
 import { btn, colorName, dot, icon, next, t } from './ui'
 

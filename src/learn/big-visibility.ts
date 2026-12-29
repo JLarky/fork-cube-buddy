@@ -45,3 +45,23 @@ export function checkable(face: string, before: string, after: string, others: s
   const distinct = (s: string) => target.every(g => misses(side(s, face), g) >= 2)
   return distinct(before) && others.every(distinct)
 }
+
+// Every other turn of up to all layers but one, as held after it. With wide
+// ones, the middles aren't where they were.
+export function otherTurns(n: Big, before: string, move: string, sides = 'FRULDB') {
+  const after = steady(turnBig(before, move), before)
+  const wide = [...sides].flatMap(f => Array.from({ length: n - 3 }, (_, i) => i + 3)
+    .flatMap(k => ['', "'", '2'].map(tail => k + f + 'w' + tail)))
+  return [...new Set([...lineTurns(n).filter(m => sides.includes(m.match(/[A-Z]/)![0])), ...wide])]
+    .map(m => turnBig(before, m)).map(state => ({ state, steady: steady(state, before) }))
+    .filter(o => o.steady !== after)
+}
+
+// Those after which every side looks the same, but for its roll. On a solved
+// cube that's the turn of the opposite layers.
+export function mirrors(n: Big, before: string, move: string) {
+  const after = steady(turnBig(before, move), before)
+  const sides = ['UD', 'RL', 'FB'].find(s => s.includes(move.match(/[A-Z]/)![0]))!
+  return [...new Set(otherTurns(n, before, move, sides).map(o => o.steady))]
+    .filter(s => [...'URFDLB'].every(f => !checkable(f, s, after, [])))
+}

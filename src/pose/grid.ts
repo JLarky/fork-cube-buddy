@@ -1,3 +1,4 @@
+import { LeastSquares } from '../least-squares'
 import { outline } from './outline'
 import { Quaternion, Vector3 as V } from 'three'
 import type { Detection, Engine, RGB } from '../engine'
@@ -8,7 +9,6 @@ import {
   camera,
   distance,
   fit,
-  LeastSquares,
   project,
   rows,
   sides,
@@ -54,7 +54,7 @@ export function gridRotation(d: Pick<Detection, 'points' | 'outer'>, face: numbe
   return basis(right, up).multiply(basis(side.right, side.up).invert())
 }
 
-function seeds(d: Detection, points: V[], side: Side, { camera }: Frame) {
+export function seeds(d: Pick<Detection, 'points'>, points: V[], side: Side, { camera }: Frame) {
   const { right, up, origin } = axes(d, points, side, camera)
   const normal = right.clone().cross(up)
   const ray = origin.clone().normalize()

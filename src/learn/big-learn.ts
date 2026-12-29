@@ -398,7 +398,7 @@ export class BigLearn {
       steady: true, heads: true, move: shown, carry: holding ? from ?? 'BU' : undefined,
       markedTiles: holding ? [middle, 2 * n * n + middle] : done ? targets : fix
         // The marked pieces went along with the wrong turn.
-        ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), fix.made)].flatMap((c, i) => c === '1' ? i : [])
+        ? [...turnBig(Array.from(state, (_, i) => step.focus.includes(i) ? '1' : '0').join(''), ...fix.made)].flatMap((c, i) => c === '1' ? i : [])
         : step.focus,
       after: shown ? { state: turnBig(state, shown), ...restCanvases() } : undefined,
       behind: $<HTMLCanvasElement>('.behind canvas'),

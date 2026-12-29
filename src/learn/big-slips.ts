@@ -1,8 +1,9 @@
 import { inverseOf, parse } from '../big-moves'
 import type { Big } from '../size'
 
-// A likely wrong turn instead of the one asked for.
-export type Slip = { kind: 'half' | 'reverse' | 'more' | 'fewer'; move: string }
+// A wrong turn instead of the one asked for: a likely one, or any other. Or one
+// more after it.
+export type Slip = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'other' | 'after'; move: string }
 
 // Half of a half turn is on the way there, and "the wrong way" gets there, too.
 export function slips(n: Big, move: string): Slip[] {
