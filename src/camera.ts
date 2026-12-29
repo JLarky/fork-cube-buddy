@@ -230,10 +230,9 @@ export class Camera<T extends Detection | Corner = Detection> {
         this.latestAt = capturedAt
       }
       if (data.seen && this.zoom) {
-        // A crop around the first face may cut off its neighbor. Go
-        // back to the whole picture instead of repeating that crop.
-        if (this.pair && this.zoom.look.area && data.full.length < 2 && !data.fit) this.zoom.look = {}
-        else this.zoom.update(data.seen, Math.min(video.videoWidth, video.videoHeight))
+        const size = Math.min(video.videoWidth, video.videoHeight)
+        if (this.pair) this.zoom.updatePair(data.seen, !!data.fit, size)
+        else this.zoom.update(data.seen, size)
       }
       if (compactTrack && this.zoom) {
         distant = this.zoom.cube === 'far' ? distant + 1 : 0

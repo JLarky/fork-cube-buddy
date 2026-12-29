@@ -14,7 +14,7 @@ type Project = (u: number, v: number) => [number, number]
 // On a solid stickerless face the dark gap between four rounded pieces
 // often survives even when the lines separating two pieces disappear.
 // Several searches of one picture share them.
-const found = new WeakMap<ImageData, Peak[]>()
+const found = new WeakMap<ImageData, Peak[]>(), sides = new WeakMap<ImageData, Cells[]>()
 function holes(image: ImageData, deadline: number) {
   let peaks = found.get(image)
   if (peaks) return peaks
@@ -46,7 +46,7 @@ function dark({ width: w, data }: ImageData, deadline: number) {
   const keep: Peak[] = []
   for (const p of peaks) {
     if (!keep.some((a) => (p.x - a.x) ** 2 + (p.y - a.y) ** 2 < 36)) keep.push(p)
-    if (keep.length === 100) break
+    if (keep.length === 400) break // curtains, hair and fingers have hundreds
   }
   return keep
 }
@@ -124,8 +124,17 @@ function grids(peaks: Peak[], n: number, w: number, deadline: number) {
 // A side close to the lens and tilted has no single pair of axes: its
 // steps shrink on the way. Follow them from hole to hole instead. The
 // wider rows at the edge of the cube stop this from crossing to a neighbor.
-function* grown(peaks: Peak[], n: number, w: number) {
-  const m = n - 1, tried = new Set<Peak>()
+function grown(image: ImageData, n: number) {
+  let all = sides.get(image)
+  if (!all) sides.set(image, all = [...grow(holes(image, Infinity), n, image.width)])
+  return all
+}
+function* grow(peaks: Peak[], n: number, w: number) {
+  const m = n - 1, tried = new Set<Peak>(), cell = 24, across = Math.ceil(w / cell) + 2
+  // By place, to look only at the peaks nearby.
+  const places: Peak[][] = Array.from({ length: across * across }, () => [])
+  const place = (v: number) => Math.max(0, Math.min(across - 1, Math.floor(v / cell) + 1))
+  for (const p of peaks) places[place(p.y) * across + place(p.x)].push(p)
   for (const o of peaks) {
     if (tried.has(o)) continue
     const near = peaks
@@ -145,13 +154,15 @@ function* grown(peaks: Peak[], n: number, w: number) {
             const step = di ? a : b, sign = di + dj
             const x = p.x + sign * step.x, y = p.y + sign * step.y
             let best = 0.22 * Math.hypot(step.x, step.y), next: Peak | undefined
-            for (const q of peaks) {
-              const d = Math.hypot(q.x - x, q.y - y)
-              if (d < best && !used.has(q)) {
-                best = d
-                next = q
+            const right = place(x + best), bottom = place(y + best)
+            for (let row = place(y - best); row <= bottom; row++) for (let col = place(x - best); col <= right; col++)
+              for (const q of places[row * across + col]) {
+                const d = Math.hypot(q.x - x, q.y - y)
+                if (d < best && !used.has(q)) {
+                  best = d
+                  next = q
+                }
               }
-            }
             if (!next) continue
             used.add(next)
             const seen = { ...step, x: sign * (next.x - p.x), y: sign * (next.y - p.y) }
@@ -257,7 +268,7 @@ export function junctionFace(image: ImageData, n: number, until: number) {
   // Use at most 12 ms of the time left before Live's next 80 ms
   // camera tick. Setup has no turn in progress and can finish the search.
   const deadline = until === Infinity ? Infinity : Math.min(until, performance.now() + 12)
-  const peaks = holes(image, deadline)
+  const peaks = holes(image, deadline).slice(0, 100)
   for (const { cells } of grids(peaks, n, image.width, deadline)) {
     if (deadline !== Infinity && performance.now() >= deadline) return
     const at = fit(cells, n, image.width)
@@ -270,7 +281,7 @@ export function junctionFace(image: ImageData, n: number, until: number) {
 // Where whole sides may lie, by their holes alone: covered corners, shade and
 // shine don't matter. To be checked with the colors of a known cube.
 export function* tiltedGrids(image: ImageData, n: number): Generator<Detection> {
-  for (const cells of grown(holes(image, Infinity), n, image.width)) {
+  for (const cells of grown(image, n)) {
     const at = fit(cells, n, image.width, steepest), outer = n > 6 ? 1.5 : 1.2, half = (n - 2) / 2 + outer
     if (!at) continue
     const mid = Array.from({ length: n }, (_, i) => i === 0 ? -half + outer / 2 : i === n - 1 ? half - outer / 2 : i - (n - 1) / 2)
@@ -281,7 +292,7 @@ export function* tiltedGrids(image: ImageData, n: number): Generator<Detection> 
 // Asked for two sides at once, both are tilted. Not for Live or a flat side.
 export function tiltedFace(image: ImageData, n: number) {
   if ((n !== 5 && n !== 7) || image.width !== image.height) return
-  for (const cells of grown(holes(image, Infinity), n, image.width)) {
+  for (const cells of grown(image, n)) {
     const at = fit(cells, n, image.width, steepest)
     for (const rim of at ? rims(n) : []) {
       const face = sample(image, n, at!, rim)

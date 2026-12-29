@@ -263,8 +263,13 @@ export class Scanner {
     $('.status').textContent = text
     this.holdUntil = performance.now() + duration
   }
+  // Two sides are asked for, and not even one of them can be read. Why?
   private pairHint() {
-    return t('Show me both sides, a little closer.', 'Zeig mir beide Seiten, etwas näher.')
+    const cube = this.camera.zoom?.cube
+    if (!cube) return t('I can’t find your cube. Show me the two sides.', 'Ich finde deinen Würfel nicht. Zeig mir die zwei Seiten.')
+    return cube === 'far'
+      ? t('Your cube is too far away. Move closer.', 'Dein Würfel ist zu weit weg. Komm näher.')
+      : t('I see your cube, but not two whole sides. Turn one edge to me, fingers off the colors.', 'Ich sehe deinen Würfel, aber keine zwei ganzen Seiten. Dreh eine Kante zu mir, Finger weg von den Farben.')
   }
   // Why is there no side of a big cube?
   private advice() {

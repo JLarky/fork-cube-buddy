@@ -152,7 +152,7 @@ test('lamp light gives the same colors as daylight', () => {
   assert.deepEqual(daylight(warm), warm)
 })
 
-const { scanBig, LiveScan } = await load('./src/locate.ts')
+const { scanBig, LiveScan, Zoom } = await load('./src/locate.ts')
 
 // Isolate the fallback with dim intersections but no lines at all. The
 // optional continuation puts the supposed right edge inside a second face.
@@ -283,6 +283,36 @@ const { clearestPair, rivals } = await load('./src/rivals.ts')
 const { views } = await load('./src/which.ts')
 const { rotate } = await load('./src/tracker.ts')
 const { holds } = await load('./src/learn/box-turns.ts')
+
+test('a striped 7x7 with white in front of a white wall settles, near and far', () => {
+  // A real case: white and yellow solid, the other sides in stripes, and the
+  // stripes run one way or the other. A curtain and a hand full of dark spots.
+  const rows = { F: 'BRRFFFF', R: 'LBBRRRR', B: 'FLLBBBB', L: 'RFFLLLL' }, wall = [235, 230, 215]
+  const cube = (order) => [...faces].map((f) => (rows[f] ? order([...rows[f]]).map((c) => c.repeat(7)).join('') : f.repeat(49))).join('')
+  const cubes = [cube((r) => r), cube((r) => r.reverse())], palette = [...faces].map((f) => day[f])
+  const picture = (state, weights, options) => {
+    const image = solidPicture(state, weights, day, { back: wall, ...options }), { data, width: w } = image
+    for (let k = 0, seed = 7; k < 500; k++) {
+      const [x, y] = [0, 1].map(() => 8 + (seed = (seed * 48271) % 2147483647) % (w - 16))
+      const ring = [-7, 0, 7].flatMap((b) => [-7, 0, 7].map((a) => 4 * ((y + b) * w + x + a)))
+      if (ring.every((i) => wall.every((v, k) => data[i + k] === v)))
+        for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) data.set([30, 30, 30], 4 * ((y + b) * w + x + a))
+    }
+    return image
+  }
+  for (const state of cubes) for (const sides of ['UF', 'UR', 'UB', 'UL', 'DF', 'DL', 'FR']) for (const [span, weights] of [[210, [0.8, 1]], [75, [1, 0.8]]]) {
+    const fitter = new PairFitter(7), zoom = new Zoom(7), shown = { [sides[0]]: weights[0], [sides[1]]: weights[1] }
+    let settled = 0
+    for (let k = 0; k < 6 && settled < 2; k++) {
+      const look = { ...zoom.look, pair: true }, image = picture(state, shown, { span: span / (look.area?.side ?? 1), lens: 1.1, area: look.area })
+      const seen = scanBig(engine, image, 7, look), fit = fitter.read(image, seen.full, look, { cubes, palette }, 66 * k)
+      assert.ok(!fit?.out.includes(state), sides + span)
+      if (fit?.out.length) settled++
+      zoom.updatePair(seen, !!fit, 1080)
+    }
+    assert.equal(settled, 2, sides + span)
+  }
+})
 
 for (const n of [5, 7]) {
   // One turn from solved: single sides fit two cubes, turned at the white or

@@ -21,7 +21,7 @@ function paint(r: number, g: number, b: number) {
   return hi === g ? (r - b > 0.45 * c ? 2 : 3) : g > 0.9 * hi ? -1 : 4
 }
 
-function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; width: number }) {
+function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; width: number }, stripes = false) {
   const kinds = new Int8Array(n * n)
   for (let i = 0; i < n * n; i++) kinds[i] = paint(data[4 * i], data[4 * i + 1], data[4 * i + 2])
   const cells = Math.floor(n / block)
@@ -42,7 +42,7 @@ function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; widt
       if (y + gap < n && change(kinds[i + gap * n])) down[cell]++
     }
   // A cube has many colors close together, and they change both ways:
-  // stripes and shelves don't.
+  // stripes and shelves don't. Asked for a pair, the cube itself may be striped.
   const busy = new Float32Array(cells * cells).fill(-1)
   for (let y = 0; y < cells; y++)
     for (let x = 0; x < cells; x++) {
@@ -58,7 +58,7 @@ function locate({ data, width: n }: { data: Uint8ClampedArray | Uint8Array; widt
         }
       let count = 0
       for (; seen; seen &= seen - 1) count++
-      if (count >= 4) busy[y * cells + x] = Math.min(3, Math.min(h, v) / 12) - 1
+      if (count >= (stripes ? 3 : 4)) busy[y * cells + x] = Math.min(3, (stripes ? (h + v) / 2 : Math.min(h, v)) / 12) - 1
     }
   // The rectangle with the largest sum.
   let best = 0,
@@ -152,6 +152,13 @@ export class Zoom {
     } else if (!last.area) this.look = area ? this.frame(area, size) : {}
     else this.look = !last.sharp && last.area.side * size < 420 ? { ...last, sharp: true } : {}
   }
+  // While a pair is asked for. A crop around the first side may cut off its
+  // neighbor: go back to the whole picture instead of repeating that crop.
+  updatePair(seen: Seen, fits: boolean, size: number) {
+    if (!this.look.area) this.update(seen, size)
+    else if (!fits && seen.full.length < 2) this.look = {}
+    else if (seen.full.length) this.update(seen, size)
+  }
   // With room for a cube that moves on.
   private frame(area: Area, size: number): Look {
     const side = Math.max(closest / size, 1.6 * area.side)
@@ -181,7 +188,7 @@ export function scanBig(engine: Engine, image: ImageData, n: number, { area, sha
     for (const d of full)
       d.points = d.points.map(([u, v]) => [(x - side / 2) * 480 + u * side, (y - side / 2) * 480 + v * side])
   }
-  const found = area || full.length ? undefined : locate(image)
+  const found = area || full.length ? undefined : locate(image, pair)
   // Only a closer look shows small tiles.
   const tile = full.length || found ? 0 : engine.tileSize(image)
   return { full, area: found, tile }
