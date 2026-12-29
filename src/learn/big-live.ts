@@ -21,7 +21,7 @@ import { Stranger } from './stranger'
 import { tipWords } from './side-words'
 
 // `busy`: Live was still thinking about earlier pictures.
-type Entry = BigFrame & { id: number; busy?: true; screen: BigScreen; decision: Read }
+type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigScreen; decision: Read }
 
 // `made` is all the learner turned, `move` what to turn now, from `state`.
 export type Fix = { kind: 'half' | 'reverse' | 'more' | 'fewer' | 'extra' | 'missing' | 'back' | 'other' | 'after'; made: string[]; move: string; state: string }
@@ -161,7 +161,7 @@ export class BigLive {
   }
 
   private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
-    if (this.stranger.seen && !this.failed && this.coach && status !== 'slip' && status !== 'got') return this.strange()
+    if (this.stranger.seen && !this.failed && this.coach) return this.strange()
     const asking = this.failed ? undefined : tip, screen = this.here?.screen
     this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
@@ -215,7 +215,7 @@ export class BigLive {
   // It sees the cube held right for a while, maybe before the side reader does.
   private held() {
     const screen = this.coach?.screen
-    if (screen?.phase !== 'grasp' || this.coach!.waiting || document.hidden || this.failed) return
+    if (screen?.phase !== 'grasp' || this.coach!.waiting || this.stranger.seen || document.hidden || this.failed) return
     this.hands!.accept(holdOf(screen.state))
     this.recording?.add({ held: holdOf(screen.state) })
     this.check.pass()
@@ -289,10 +289,17 @@ export class BigLive {
     const busy = coach.busy || undefined
     frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
     if ((this.timings.at(-1)?.age ?? 0) >= 350 || frame.at - (this.frames.at(-1)?.at ?? frame.at) >= 400) frame.slow = true
-    const decision = coach.read(frame)
+    const wasStranger = this.stranger.seen
     if (frame.box) this.stranger.read(frame.at, frame.box, this.cubes(coach.screen))
-    if (coach.readable) this.readable = performance.now()
-    this.frames.push({ ...frame, busy, screen: coach.screen, id: this.id, decision })
+    const stranger = this.stranger.seen || undefined
+    if (stranger && !wasStranger) {
+      coach.interrupt()
+      clearTimeout(this.thinking)
+      this.thinking = undefined
+    }
+    const decision: Read = stranger ? { status: 'lost', different: true } : coach.read(frame)
+    if (!stranger && coach.readable) this.readable = performance.now()
+    this.frames.push({ ...frame, busy, stranger, screen: coach.screen, id: this.id, decision })
     const oldest = Math.min(frame.at - 180000, this.recording?.began ?? Infinity)
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
@@ -311,7 +318,7 @@ export class BigLive {
     } else {
       if (coach.answered === frame.at) this.hint.seen()
       this.message(decision)
-      this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
+      if (!stranger) this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
       if (this.fix?.kind !== kind) this.changed()
     }
   }

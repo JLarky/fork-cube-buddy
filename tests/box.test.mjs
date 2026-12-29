@@ -360,6 +360,14 @@ for (const [viewport, locale, says] of [
   const start = turnBig(solved(5), ...randomTurns(5, 40, random)), page = await open(t, viewport, start, ['U2', 'Rw', 'U', 'F'], locale)
   const status = page.locator('.live-status'), button = status.locator('button'), place = () => page.locator('.lesson-steps').innerText()
   const first = await place()
+  if (locale === 'en-US') await page.evaluate(async () => {
+    const { BigLive } = await import('/src/learn/big-live.ts')
+    const observe = BigLive.prototype.observe
+    BigLive.prototype.observe = function (frame) {
+      window.live = this
+      return observe.call(this, frame)
+    }
+  })
   await page.show(start)
   await page.waitForTimeout(5000)
   const steady = await page.layout()
@@ -370,6 +378,16 @@ for (const [viewport, locale, says] of [
   assert.deepEqual(await page.layout(), steady, 'nothing jumps')
   // All of it can be read.
   assert.ok(await status.evaluate(s => s.scrollHeight <= s.clientHeight && s.scrollWidth <= s.clientWidth))
+  if (locale === 'en-US') {
+    const colors = Object.fromEntries([...faces].map((f, i) => [f, palette[i]]))
+    const full = [see(camera({ F: 3, U: 1 }, Math.PI), turnBig(start, 'U2'), 'F', colors)]
+    await page.evaluate(full => {
+      const now = performance.now()
+      for (const offset of [0, 100, 200]) window.live.observe({ at: now + offset, full })
+    }, full)
+    assert.equal(await place(), first, 'a matching side cannot advance while the cube warning is up')
+    assert.match(await status.innerText(), says)
+  }
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}.png` })
   // Space and the arrow go on as always, and it says it again there.
   await page.keyboard.press('Space')
