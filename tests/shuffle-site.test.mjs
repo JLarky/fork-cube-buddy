@@ -140,14 +140,24 @@ for (const n of sizes)
     await click('shuffle')
     await opened()
     await page.keyboard.press('Space')
+    const interrupted = n !== 3 && await page.evaluate(() => JSON.parse(localStorage.progress))
     await click(n === 3 ? 'check' : 'learn-rescan') // no camera here
     await page.waitForSelector('.scan')
     await click('switch-manual')
     if (n !== 3) {
-      // A cube from elsewhere: shuffle from there.
+      // An off-plan cube keeps the remaining turns and asks for the current hold.
       assert.equal(await page.locator('.mix-card').count(), 0)
       await page.keyboard.press('Space')
-      assert.equal(await opened(), total)
+      await button('play').waitFor()
+      assert.equal(await text('.shuffle h2'), 'Hold it like this')
+      const accepted = await page.evaluate(() => JSON.parse(localStorage.progress))
+      assert.equal(accepted.route.offset, interrupted.index)
+      const remaining = interrupted.route.moves.split(' ').slice(interrupted.index)
+      assert.deepEqual(accepted.route.moves.split(' ').slice(0, remaining.length), remaining)
+      await page.keyboard.press('Space')
+      const resumedTotal = interrupted.index + accepted.route.moves.split(' ').length
+      assert.equal(await opened(), resumedTotal)
+      assert.equal(await position(), `Turn ${interrupted.index + 1} of ${resumedTotal}`)
     } else await page.goBack().catch(() => {})
     await page.evaluate(() => {
       const saved = JSON.parse(localStorage.progress)

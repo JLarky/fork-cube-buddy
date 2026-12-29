@@ -125,10 +125,6 @@ export class BigLive {
     this.message({ status: 'lost', unknown: true })
   }
 
-  foundCube() {
-    this.notice = { until: performance.now() + 2800, text: cubeFound() }
-  }
-
   // Run even if the worker hasn't returned anything. Count deliveries,
   // while the matcher continues to use the original capture times.
   private checkRate() {
@@ -311,7 +307,7 @@ export class BigLive {
     while (this.frames[0].at < oldest) this.frames.shift()
     if (decision.own && this.resume) {
       this.coach = undefined
-      this.foundCube()
+      this.notice = { until: performance.now() + 2800, text: cubeFound() }
       this.check.pass()
       this.message({ status: 'checking' })
       this.resume(decision.own.state)

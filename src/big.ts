@@ -374,6 +374,7 @@ export class BigSetup {
 
   private acceptRescan() {
     this.rest()
+    this.mode = 'review'
     this.cb.rescan!(this.state, this.centers)
   }
 

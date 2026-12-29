@@ -179,7 +179,7 @@ export class BigLearn {
     this.live = undefined
   }
 
-  private rescanned = false
+  private rescannedAt?: number
   acceptScan(state: string, palette: RGB[] | undefined, open: () => void) {
     const now = upright(state), { states, n } = this.plan
     const at = states.reduce((best, candidate, i) =>
@@ -189,7 +189,7 @@ export class BigLearn {
       else if (at !== 0 || this.index >= 0) this.index = at
       this.palette = palette ?? this.palette
       this.trust = undefined
-      this.rescanned = true
+      this.rescannedAt = this.index
       open()
     }
     if (at < 0) planLink(now, n, go, 'cancel')
@@ -258,6 +258,7 @@ export class BigLearn {
     }
     if (action === 'line-back' && this.returning) return
     if (action.startsWith('line-')) {
+      this.rescannedAt = undefined
       this.returning = undefined
       this.cancelPlan()
     }
@@ -299,6 +300,7 @@ export class BigLearn {
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
+    if (this.rescannedAt !== this.index) this.rescannedAt = undefined
     this.remember()
     this.reach.index = Math.max(this.reach.index, this.index)
     usePalette(this.palette)
@@ -372,7 +374,7 @@ export class BigLearn {
       ${this.header()}
       <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
       <h2>${words.title}</h2>${early ? `<strong class="find-action">${upcoming}</strong>` : ''}<p class="words"><span>${words.text}</span></p>
-      ${this.rescanned && !this.live ? `<small role="status">${cubeFound()}</small>` : ''}
+      ${this.rescannedAt !== undefined ? `<small role="status">${cubeFound()}</small>` : ''}
       <small>${upcoming && !early ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
       <div class="cubes big-cubes">
         <div class="stage"><div id="model"></div></div>
@@ -411,11 +413,9 @@ export class BigLearn {
     this.reach.last = this.index
     if (this.live) {
       const cubes = $('.white-line .cubes')
-      if (this.rescanned) this.live.foundCube()
       this.live.show(cubes, this.screen.screen, this.page)
       this.live.showHands(cubes, before ? halfway(holdOf(before), holdOf(aimed)) : undefined)
     }
-    this.rescanned = false
     const tiles = $('.line-top .grid').children
     const inner = Array.from({ length: n - 2 }, (_, i) => i + 1)
     const targets = holding ? [middle] : done ? inner.flatMap(r => inner.map(c => r * n + c)) : step.target

@@ -17,6 +17,10 @@ const button = (a) => page.locator(`[data-action="${a}"]`).first()
 const click = (a) => button(a).click()
 const title = () => page.locator('main h2').first().innerText()
 const fixture = n => readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8').then(s => s.trim())
+const liveCamera = () => page.waitForFunction(() => {
+  const video = document.querySelector('.live-feed video')
+  return video?.readyState >= 2 && window.cameraTracks.filter(t => t.readyState === 'live').length === 1
+})
 async function scanFixture(n) {
   await page.waitForSelector('.big-scan .feed video')
   for (const [i, face] of [...'FRBLUD'].entries()) {
@@ -95,14 +99,11 @@ for (const [n, onPlan] of [[5, true], [7, false]]) {
     }
     await click('learn-rescan')
     await scanFixture(n)
-    await page.waitForFunction(hash => location.hash === hash, link(after, onPlan ? '0' : 'hold'), { timeout: 30000 })
+    await page.waitForFunction(hash => location.hash === hash, link(after, onPlan ? '1' : 'hold'), { timeout: 30000 })
     assert.equal(await page.locator('.big-review').count(), 0)
     assert.equal(await button('learn-live').getAttribute('aria-pressed'), 'true')
-    await page.waitForFunction(() => {
-      const video = document.querySelector('.live-feed video')
-      return video?.readyState >= 2 && window.cameraTracks.filter(t => t.readyState === 'live').length === 1
-    })
-    assert.match(await page.locator('.live-status').innerText(), /I know your cube again/)
+    await liveCamera()
+    assert.match(await page.locator('.white-line small[role=status]').innerText(), /I know your cube again/)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lesson-rescan-${n}.png` })
     if (!onPlan) {
       await page.keyboard.press('ArrowLeft')
@@ -116,6 +117,81 @@ after(async () => {
   await server?.close()
   assert.deepEqual(errors, [])
 })
+
+for (const [n, onPlan] of [[5, true], [7, false]]) {
+  test(`a ${n}x${n} shuffle accepts ${onPlan ? 'a planned cube from review' : 'a different cube and extends the remaining turns'}`, async () => {
+    const { turnFixed } = (await runnerImport('./src/shuffle-hold.ts', { configFile: false })).module
+    const { gradeBig } = (await runnerImport('./src/big-grade.ts', { configFile: false })).module
+    const scanned = await fixture(n)
+    const start = turnFixed(scanned, onPlan ? "R'" : 'L')
+    const moves = ['R', 'F', 'U']
+    const route = { moves: moves.join(' '), target: moves.reduce(turnFixed, start), hold: 'UR', shuffle: true }
+    const index = onPlan ? 0 : 2
+    const before = { start, index, route, practice: false, corrections: { moves: ['B'], returning: true } }
+    const solve = server.resolvedUrls.local[0] + `#${n}x${n}/solve`
+    await page.setViewportSize(n === 5 ? { width: 390, height: 844 } : { width: 1000, height: 585 })
+    await page.goto(server.resolvedUrls.local[0])
+    await page.evaluate(progress => localStorage.progress = JSON.stringify(progress), before)
+    await page.goto(solve)
+    await page.waitForSelector('.shuffle')
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.progress))
+    await click('learn-rescan')
+    await page.waitForSelector('.big-scan')
+    await page.keyboard.press('ArrowLeft')
+    await page.waitForSelector('.shuffle')
+    assert.deepEqual((await saved()).corrections, before.corrections)
+    // A reload during the scan can recover the saved shuffle.
+    await click('learn-rescan')
+    await page.reload()
+    await click('resume')
+    await page.waitForSelector('.shuffle')
+    if (onPlan) {
+      // Exercise the scanner's uncertain result without relying on a camera misread.
+      await page.evaluate(async () => {
+        const { BigSetup } = await import('/src/big.ts')
+        const narrow = BigSetup.prototype.narrow
+        BigSetup.prototype.narrow = function (draft) {
+          const result = narrow.call(this, draft)
+          return result.alternatives === 1 ? { ...result, uncertain: 'F' } : result
+        }
+      })
+    }
+    await click('learn-rescan')
+    await scanFixture(n)
+    if (onPlan) {
+      await click('review-scan')
+      await page.waitForSelector('.big-review')
+      assert.equal(await page.locator('.big-state').innerText(), scanned)
+      await page.keyboard.press('ArrowRight')
+    }
+    await page.waitForSelector('.shuffle small[role=status]')
+    assert.match(await page.locator('.shuffle small[role=status]').innerText(), /I know your cube again/)
+    assert.equal(await button('live').getAttribute('aria-pressed'), 'true')
+    await liveCamera()
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/shuffle-rescan-${n}.png` })
+    const after = await saved()
+    assert.equal(after.corrections, undefined)
+    if (onPlan) {
+      assert.equal(after.index, 1)
+      assert.equal(after.route.moves, route.moves)
+    } else {
+      assert.equal(await title(), 'Hold it like this')
+      assert.equal(after.start, scanned)
+      assert.equal(after.route.hold, 'UR')
+      assert.equal(after.route.offset, index)
+      assert.equal(after.route.moves.split(' ')[0], 'U')
+      const end = after.route.moves.split(' ').filter(m => !/^[xyz]/.test(m)).reduce(turnFixed, scanned)
+      assert.equal(end, after.route.target)
+      assert.equal(gradeBig(end, n).grade, 'well')
+      await page.keyboard.press('ArrowRight')
+      await button('advance').waitFor()
+      assert.match(await page.locator('.lesson-steps').innerText(), /turn 3 of /)
+    }
+    await page.keyboard.press('Space')
+    assert.match(await page.locator('.lesson-steps').innerText(), new RegExp(`turn ${onPlan ? 3 : 4} of `))
+    await page.setViewportSize({ width: 900, height: 1000 })
+  })
+}
 
 for (const [n, far] of [[5], [5, true], [7, true], [7]])
   test(`a ${n}x${n} scans side by side to the exact cube${far ? ', held far away' : ''}`, async () => {
