@@ -35,7 +35,7 @@ const flat = (state, face) => {
   const n = Math.sqrt(state.length / 6)
   return see(camera({ [face]: 1 }, Math.PI), state, face, paints, { outer: n === 7 ? 1.5 : 1 })
 }
-// What Live says after three seconds of the top alone.
+// What Live says when it sees just the top after the turn.
 const tip = (state, move, nextMoves) => {
   const coach = new BigFollow({ state, hold: 'UF', phase: 'turn', move, nextMoves }, defaultPalette)
   for (let at = 0; at < 3000; at += 100) if (coach.read({ at, full: [flat(turnBig(state, move), 'U')], opposite: true }).advance) return
@@ -49,7 +49,11 @@ function lesson(n) {
   for (;;) {
     const start = turnBig(solved, ...randomTurns(n, 60, random)), { hold, moves, states, steps } = centers(start, n)
     const turn = (i) => moves[i] && steps[i].goal !== 'grip'
-    const i = moves.findIndex((m, i) => i && turn(i) && moves[i - 1] && turn(i + 1) && tip(states[i], m, [moves[i + 1]])?.fits)
+    const i = moves.findIndex((m, i) => {
+      if (!i || !turn(i) || !moves[i - 1] || !turn(i + 1)) return false
+      const cue = tip(states[i], m, [moves[i + 1]])
+      return cue?.fits && !cue.moreFront
+    })
     if (i > 0) return { hash: `#learn/${n}x${n}/${hold}/${start}/hold`, at: String(i), state: states[i], move: moves[i] }
   }
 }
@@ -132,9 +136,7 @@ for (const [name, n, viewport, make, locale] of [
   const hint = page.locator('.stage .side-hint'), made = turnBig(state, move)
   assert.equal(await hint.count(), 0)
   await show(made, 'U')
-  await page.waitForTimeout(1200)
-  assert.equal(await hint.count(), 0, 'not yet')
-  await hint.waitFor()
+  await hint.waitFor({ timeout: 4000 })
   assert.match(await hint.innerText(), locale ? /^Sieht richtig aus! .+, damit ich .+ sehe\.$/ : /^Looks right! Tip the top .+ so I can see the .+\.$/)
   assert.equal(await page.locator('.live-status').innerText(), await hint.innerText())
   assert.deepEqual(await layout(), steady, 'nothing jumps')

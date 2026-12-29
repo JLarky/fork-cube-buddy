@@ -4,12 +4,11 @@ import { execFileSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { createServer, runnerImport } from 'vite'
-import { across } from './live-pictures.mjs'
+import { Euler, Quaternion } from 'three'
+import { across, pose } from './live-pictures.mjs'
 
 globalThis.localStorage = { language: 'en' }
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
-const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
-const { tipWords } = (await runnerImport('./src/learn/side-words.ts', { configFile: false })).module
 let server, browser, page
 const errors = []
 const press = key => page.keyboard.press(key)
@@ -201,18 +200,19 @@ for (const n of [5, 7]) {
     await page.waitForTimeout(850)
     assert.ok(page.url().endsWith('/hold'), 'upside down')
     // The card from the 3×3 shows the wanted hold beside the cube as we see it.
-    assert.equal(await page.locator('.big-cubes.holding .hands canvas').first().isVisible(), true)
-    if (big(n)) assert.match(await page.locator('.hands').innerText(), /In your hands/) // no room for words on a phone
+    assert.equal(await page.locator('.getting-set-up .setup-hold canvas').isVisible(), true)
+    assert.match(await page.locator('.hands').innerText(), /In your hands/)
     await click('learn-record')
     await page.waitForSelector('.record.on')
     // The top and the back, as the camera across from the learner sees them.
-    const real = state => page.evaluate(data => {
+    const real = (state, corner = false) => page.evaluate(data => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 480
       canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(data), c => c.charCodeAt(0)), 480), 0, 0)
       window.picture = canvas
-    }, across(state, n).toString('base64'))
-    await real(states[0])
+    }, (corner ? pose(state, 'UF', n, new Quaternion().setFromEuler(new Euler(.5, Math.PI - .66, 0)), 5.8)
+      : across(state, n)).toString('base64'))
+    await real(states[0], true)
     // Find comes first, and Live already shows the turn after it.
     await step('0')
     assert.match(await page.locator('.find-action').innerText(), /^(Turn|Slide) /)
@@ -222,22 +222,11 @@ for (const n of [5, 7]) {
       await press('Space')
       await step(String(i))
     }
-    // It asks for the easiest side for this camera to see, as a movement.
-    const center = (state, face) => state[faces.indexOf(face) * n * n + (n * n >> 1)]
+    // The spinning face alone doesn't show whether the turn was made.
     const face = moves[at].match(/[URFDLB]/)[0]
-    const sides = new Map([...['F', 'B', 'U'].map((f, i) => [center(states[0], f), i / 2]), [center(states[at], face), 2]])
-    const outer = n === 7 ? 1.5 : 1
-    const picture = see(camera({ [face]: 1 }, 0), states[at + 1], face, paints, { outer })
-    const coach = new BigFollow({ state: states[at], hold, move: moves[at], phase: 'turn' }, undefined, sides)
-    let decision
-    for (let time = 0; time <= 3500; time += 100) decision = coach.read({ at: time, full: [picture], opposite: true })
-    assert.equal(decision.status, 'show')
-    assert.ok(decision.tip, 'asks with a movement')
     await show(states[at + 1], face)
-    await page.waitForSelector('.live-panel[data-phase=show]', { timeout: 20000 })
-    assert.equal(await page.locator('.live-status').innerText(), tipWords(decision.tip))
-    assert.match(await page.locator('.live-status').innerText(), /^Turned it\? .+ so I can see (?!the top\.)the (back|front|bottom|(left|right) side)\.$/)
-    await page.waitForTimeout(650)
+    await page.waitForTimeout(3600)
+    assert.equal(await page.locator('.side-hint').count(), 0)
     assert.ok(page.url().endsWith('/' + at), 'only the spinning face was visible')
     assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
     const places = () => page.evaluate(() => ['.stage', '.primary'].flatMap(s => {
@@ -382,7 +371,7 @@ for (const n of [5, 7]) {
     const grip = steps.findIndex(s => s.goal === 'grip')
     await page.goto(server.resolvedUrls.local[0] + `#learn/${n}x${n}/${hold}/${start}/v5/${grip + 1}`)
     await page.waitForSelector('.live-panel')
-    await real(states[grip + 1])
+    await real(states[grip + 1], true)
     await passed()
     await press('ArrowLeft')
     await page.waitForSelector('.live-panel[data-phase=back]')
