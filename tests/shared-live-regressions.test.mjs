@@ -89,3 +89,12 @@ test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', as
     }
   }
 })
+test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', async t => {
+  const page = await open(t, 'shuffle', { index: 16, moves: "R U L F R U L F R U L F R U L F U B'" })
+  await page.locator('[data-action=learn-rescan]').click()
+  await decide(page, { status: 'got', state: solved })
+  await page.waitForFunction(state => JSON.parse(localStorage.progress).start === state, solved)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.progress))
+  assert.equal(saved.index, 0)
+  assert.ok(saved.route.moves.split(' ').filter(move => !/^[xyz]/.test(move)).length >= 16, saved.route.moves)
+})

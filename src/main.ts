@@ -865,11 +865,13 @@ function resumeShuffle(n: 3 | Big, state: string, palette?: Progress['palette'],
     return go('turn', true)
   }
 
+  if (n === 3) return startShuffle({ ...next, start, index: 0 }, fromLearn())
+
   // Moves are in center notation, so the same suffix works from the new cube.
   const hold = currentHold(session!)
   const rest: string[] = turns.slice(index).map(turn => turn.move)
-  let target = n === 3 ? engine.apply(start, layersOnly(rest).join(' ')) : layersOnly(rest).reduce(turnFixed, start)
-  if (n !== 3 && gradeBig(target, n).grade !== 'well') {
+  let target = layersOnly(rest).reduce(turnFixed, start)
+  if (gradeBig(target, n).grade !== 'well') {
     const endingHold = rest.reduce((grip, move) => afterHold(n, grip, local(grip, move)), hold)
     const extra = shuffleBig(target, n, Math.random, endingHold)
     rest.push(...extra.moves.split(' '))
