@@ -142,23 +142,27 @@ for (const n of sizes)
     await page.keyboard.press('Space')
     const interrupted = n !== 3 && await page.evaluate(() => JSON.parse(localStorage.progress))
     await click(n === 3 ? 'check' : 'learn-rescan') // no camera here
-    await page.waitForSelector('.scan')
-    await click('switch-manual')
     if (n !== 3) {
-      // An off-plan cube keeps the remaining turns and asks for the current hold.
+      // The scan starts in place. Without a camera it leads to the color
+      // editor, with the cube as we know it.
+      const place = await position()
+      await page.locator('.live-rescan-card', { hasText: 'No camera' }).waitFor()
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await position(), place)
+      await click('learn-enter-current')
+      await page.waitForSelector('.big-review')
       assert.equal(await page.locator('.mix-card').count(), 0)
       await page.keyboard.press('Space')
-      await button('play').waitFor()
-      assert.equal(await text('.shuffle h2'), 'Hold it like this')
+      await page.waitForSelector('.shuffle')
       const accepted = await page.evaluate(() => JSON.parse(localStorage.progress))
-      assert.equal(accepted.route.offset, interrupted.index)
-      const remaining = interrupted.route.moves.split(' ').slice(interrupted.index)
-      assert.deepEqual(accepted.route.moves.split(' ').slice(0, remaining.length), remaining)
-      await page.keyboard.press('Space')
-      const resumedTotal = interrupted.index + accepted.route.moves.split(' ').length
-      assert.equal(await opened(), resumedTotal)
-      assert.equal(await position(), `Turn ${interrupted.index + 1} of ${resumedTotal}`)
-    } else await page.goBack().catch(() => {})
+      assert.equal(accepted.index, interrupted.index)
+      assert.equal(accepted.route.moves, interrupted.route.moves)
+      assert.equal(await position(), place)
+    } else {
+      await page.waitForSelector('.scan')
+      await click('switch-manual')
+      await page.goBack().catch(() => {})
+    }
     await page.evaluate(() => {
       const saved = JSON.parse(localStorage.progress)
       saved.index = saved.route.moves.split(' ').length - 1
@@ -212,6 +216,9 @@ for (const n of [5, 7])
     assert.deepEqual(await page.evaluate(() => [localStorage.progress, localStorage['live:solve']]), [saved, 'old'])
     assert.match(await page.locator('[data-action=resume]').innerText(), /Keep solving/i)
     await card.click()
+    // No camera here, so the first hold is not checked.
+    await page.locator('.live-panel[data-phase=failed]').waitFor({ state: 'attached' })
+    assert.equal(await page.locator('.getting-set-up').count(), 0)
     await page.keyboard.press('Space')
     const progress = await page.evaluate(() => JSON.parse(localStorage.progress))
     assert.deepEqual(progress.palette, palette)

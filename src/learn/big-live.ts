@@ -149,6 +149,7 @@ export class BigLive {
     } else if (this.scan) {
       this.endScan()
       recordScan(this.recording, { rescan: 'cancelled' })
+      this.watching = performance.now() // nothing was read meanwhile
       this.message(this.coach?.current)
     }
     return true

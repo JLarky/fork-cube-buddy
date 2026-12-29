@@ -1539,8 +1539,13 @@ document.addEventListener('keydown', (e) => {
   const scanningBig = section instanceof BigLearn ? section.rescanning : big && live instanceof TurnsLive && live.rescan
   const scanKey = rescanKey(e.key)
   if (scanningBig && scanKey) {
+    const target = e.target as HTMLElement
+    if (target.closest('dialog, input, select, textarea')) return
+    // Enter and Space still press the button that leads to the color editor.
+    if (scanKey === 'stay' && e.key !== 'ArrowRight' && target.closest('.live-rescan-card button')) return
     e.preventDefault()
-    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && (e.target as HTMLElement).closest('.learn-live [data-action=learn-rescan]')) {
+    if (e.repeat) return // the key that began the scan may still be down
+    if (scanKey !== 'stay' || e.key !== 'ArrowRight' && target.closest('.learn-live [data-action=learn-rescan]')) {
       if (section instanceof BigLearn) section.action('learn-cancel-scan')
       else if (live instanceof TurnsLive) live.action('learn-cancel-scan')
     }
@@ -1660,7 +1665,7 @@ document.addEventListener('click', (e) => {
         setLive(true)
         openLesson(resumed)
       })
-    }).open(lesson.cube, lesson.palette)
+    }).open(lesson.editable, lesson.palette)
     return render()
   }
   if (section) {
