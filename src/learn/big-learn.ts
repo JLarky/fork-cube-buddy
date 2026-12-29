@@ -17,6 +17,7 @@ import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWord
 import { address, cubeOf, stepIn, stepName } from './big-address'
 import { whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
+import { countLayerTurns, turnsLeftMarkup } from './turns-left'
 
 type Exit = (state: string, palette?: RGB[]) => void
 // `back` leads to the cube we started with, the others go on with the result.
@@ -334,6 +335,9 @@ export class BigLearn {
       : step?.partner ? t(`Round ${part} of ${count}`, `Runde ${part} von ${count}`)
       : t(`Line ${part} of ${count}`, `Linie ${part} von ${count}`)
     const told = trick || slide ? `<span aria-current="step">${centerWords(this.plan, index, step)}</span>` : ''
+    const total = countLayerTurns(moves, 0, i => isGrip(steps[i]))
+    const left = done ? 0 : countLayerTurns(moves, index, i => isGrip(steps[i]))
+    const leftSpan = turnsLeftMarkup(left, this.previous.length > 0 || left < total)
     // With Live, Find already shows what to do next, as on the 3×3.
     const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : slideWords(this.plan, index + 1)?.title ?? instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
     const early = !!this.live && !!upcoming
@@ -345,7 +349,7 @@ export class BigLearn {
         ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
       </div>
       ${this.header()}
-      <p class="plan${trick || slide ? ' told' : ''}">${[line, told].filter(Boolean).join(' · ')}</p>
+      <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
       <h2>${words.title}</h2>${early ? `<strong class="find-action">${upcoming}</strong>` : ''}<p class="words"><span>${words.text}</span></p>
       <small>${upcoming && !early ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
       <div class="cubes big-cubes">

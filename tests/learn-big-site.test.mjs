@@ -86,7 +86,7 @@ for (const n of [5, 7]) {
       } else if (['over', 'turn', 'back', 'switch'].includes(goal)) {
         assert.match(await words(), /^(One trick, (one|two|three|four|five|six|seven|eight|nine) turns?|(Two|Three|Four|Five) tricks in one go): /)
         assert.equal(await page.locator('.words [aria-current]').innerText(), move.replace("'", '′'))
-      } else if (center) assert.match(await page.locator('.plan').innerText(), /^(Line|Round)( \d|s \d–\d) of \d$/)
+      } else if (center) assert.match(await page.locator('.plan').innerText(), /^(Line|Round)( \d|s \d–\d) of \d · \d+ turns?( left)?$/)
       else assert.equal(await page.locator('.plan [aria-current]').innerText(), move.replace("'", '′'))
       assert.equal(await page.locator('.line-top .target').count(), goal === 'grip' ? 1 : target.filter(s => Math.floor(s / n / n) === Math.floor(target[0] / n / n)).length)
       assert.ok(await page.locator('.white-line .primary').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight))
