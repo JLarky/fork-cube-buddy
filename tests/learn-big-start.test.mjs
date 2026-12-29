@@ -102,12 +102,17 @@ for (const n of [5, 7])
     await page.goForward()
     await page.waitForSelector('.white-line')
 
-    // Another scan, given up, returns to the same step.
+    // A re-scan keeps the step and address while the camera collects sides.
+    await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      navigator.mediaDevices.getUserMedia = async () => canvas.captureStream()
+    })
     await click('learn-live')
     await click('learn-rescan')
-    await page.waitForSelector('.big-scan')
+    await page.waitForSelector('.live-rescan-card')
+    assert.equal(page.url(), lesson)
     await press('ArrowLeft')
-    await page.waitForSelector('.white-line')
+    await page.waitForSelector('.live-rescan-card', { state: 'hidden' })
     assert.equal(page.url(), lesson)
 
     // At the end nothing happens by itself. Space solves the rest.
