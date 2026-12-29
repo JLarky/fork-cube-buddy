@@ -280,9 +280,67 @@ test('Live tries junctions after two misses, keeps confirming and respects the f
 
 const { PairFitter } = await load('./src/pose/pair-fit.ts')
 const { clearestPair, rivals } = await load('./src/rivals.ts')
+const { pairPrompt } = await load('./src/scanner.ts')
 const { views } = await load('./src/which.ts')
 const { rotate } = await load('./src/tracker.ts')
 const { holds } = await load('./src/learn/box-turns.ts')
+
+function pairTold(cubes, pair) {
+  const count = cubes[0].length / 6, drawn = cubes.map(holds), sides = [...pair].map((f) => faces.indexOf(f))
+  let told = 0
+  for (let i = 0; i < cubes.length; i++) for (let j = 0; j < cubes.length; j++) {
+    if (i === j) continue
+    let differ = Infinity
+    for (let h = 0; h < 24; h++) {
+      let sum = 0
+      for (const s of sides) for (let k = s * count; k < (s + 1) * count && sum < differ; k++) {
+        const c = faces.indexOf(cubes[i][k]), d = drawn[j][h * 6 * count + k]
+        if (c !== d) sum += c % 3 === d % 3 && c % 3 < 2 ? .5 : 1
+      }
+      differ = Math.min(differ, sum)
+    }
+    if (differ) told++
+  }
+  return told
+}
+
+function assertMaxTold(cubes, pair) {
+  const best = Math.max(...[...faces].flatMap((a, i) =>
+    [...faces].filter((b, j) => j > i && j % 3 !== i % 3).map((b) => pairTold(cubes, a + b))))
+  assert.equal(pairTold(cubes, pair), best, pair)
+}
+
+test('a 7x7 with solid white and yellow sides asks for one solid side and a striped side', async () => {
+  const side = (rows, rev = false) => (rev ? rows.split(' ').reverse() : rows.split(' ')).map((c) => c.repeat(7)).join('')
+  const make = (rev) => 'U'.repeat(49) + side('F F R R B B L', rev) + side('L L F F R R B', rev)
+    + 'D'.repeat(49) + side('B B L L F F R', rev) + side('R R B B L L F', rev)
+  const cubes = [make(false), make(true)], pair = clearestPair(cubes)
+  assert.equal([...pair].filter((f) => f === 'U' || f === 'D').length, 1, pair)
+  assert.match(pair, /[RFLB]/)
+  assert.equal(pair, 'UR')
+  assertMaxTold(cubes, pair)
+
+  // Prompt names the solid side first when exactly one of the two is solid.
+  const draft = (seam, loose = 'RFLB') => ({ state: cubes[0], seam, loose, rotations: [0, 0, 0, 0, 0, 0], uncertain: '', alternatives: 2 })
+  const palette = [...faces].map((f) => day[f])
+  assert.match(pairPrompt(draft('UF'), { seen: [], joined: false }, palette).hint,
+    /^Hold your cube like <span class="like-small">the small one<\/span><span class="like-these">these<\/span>, so the camera sees the white side and the side with the green center\.$/)
+  assert.match(pairPrompt(draft('FU'), { seen: [], joined: false }, palette).hint,
+    /so the camera sees the white side and the side with the green center\.$/)
+  assert.match(pairPrompt(draft('RF'), { seen: [], joined: false }, palette).hint,
+    /with the red and green centers in view\.$/)
+  assert.equal(pairPrompt(draft('UF', 'F'), { seen: [], joined: false }, palette).hint,
+    'Show the side with the green center together with any side next to it.')
+  const before = localStorage.language
+  try {
+    localStorage.language = 'de'
+    const { pairPrompt: dePrompt } = await load('./src/scanner.ts')
+    assert.match(dePrompt(draft('UF'), { seen: [], joined: false }, palette).hint,
+      /^Halte deinen Würfel wie <span class="like-small">den kleinen<\/span><span class="like-these">diese<\/span>, sodass die Kamera die Seite in Weiß und die Seite mit der Mitte in Grün sieht\.$/)
+  } finally {
+    localStorage.language = before
+  }
+})
 
 for (const n of [5, 7]) {
   // One turn from solved: single sides fit two cubes, turned at the white or
@@ -377,8 +435,10 @@ for (const n of [5, 7]) {
   test(`the pair asked for on a ${n}x${n} tells most, and the small cube shows only what is certain`, () => {
     const s = almost(), { both, certain, samples } = s.asked
     assert.equal(both, clearestPair([start, other]))
-    // Two striped sides: whichever is read, the other one is another side.
-    assert.ok(!/[UD]/.test(both), both)
+    assertMaxTold([start, other], both)
+    // U and D are solid; with least >= 2 * n, prefer one solid side (U before D) plus a turned side.
+    assert.equal([...both].filter((f) => f === 'U' || f === 'D').length, 1, both)
+    assert.match(both, /U/)
     for (const [i, f] of [...faces].entries()) for (let k = 0; k < n * n; k++) {
       assert.equal(certain(f, k), start[i * n * n + k] === other[i * n * n + k])
       if (certain(f, k)) assert.ok(difference(samples[f][k], day[start[i * n * n + k]]) < 14)

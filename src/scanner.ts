@@ -39,10 +39,19 @@ const like = (small: string, these: string) => `<span class="like-small">${small
 export function pairPrompt(draft: Assembly, tracker: Tracker, centers: RGB[], retaking = false, cubes: string[] = []): Prompt {
   const { loose, seam: both } = draft
   const open = loose.length === 1 ? loose : ''
-  const [a, b] = [...both].map((f) => paint(f))
+  const count = draft.state.length / 6
+  const oneColor = (f: string) => {
+    const start = faces.indexOf(f) * count
+    return draft.state.slice(start, start + count) === draft.state[start].repeat(count)
+  }
+  const single = both.length === 2 && oneColor(both[0]) !== oneColor(both[1])
+  const [a, b] = (single && oneColor(both[1]) ? [both[1], both[0]] : [...both]).map((f) => paint(f))
   const hint = open ? t(
     `Show the side with the ${paint(open)} center together with any side next to it.`,
     `Zeig die Seite mit der Mitte in ${paint(open)} zusammen mit irgendeiner Seite daneben.`,
+  ) : single ? t(
+    `Hold your cube like ${like('the small one', 'these')}, so the camera sees the ${a} side and the side with the ${b} center.`,
+    `Halte deinen Würfel wie ${like('den kleinen', 'diese')}, sodass die Kamera die Seite in ${a} und die Seite mit der Mitte in ${b} sieht.`,
   ) : t(
     `Hold your cube like ${like('the small one', 'these')}, with the ${a} and ${b} centers in view.`,
     `Halte deinen Würfel wie ${like('den kleinen', 'diese')}, mit den Mitten in ${a} und ${b} zur Kamera.`,
