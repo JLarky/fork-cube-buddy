@@ -9,6 +9,7 @@ import { across, pose } from './live-pictures.mjs'
 
 globalThis.localStorage = { language: 'en' }
 const { centers } = (await runnerImport('./src/learn/centers.ts', { configFile: false })).module
+const { BigFollow } = (await runnerImport('./src/learn/big-follow.ts', { configFile: false })).module
 let server, browser, page
 const errors = []
 const press = key => page.keyboard.press(key)
