@@ -37,9 +37,9 @@ test('own turn recovery through Live, reload, Left and Space', async (t) => {
     const hook = () => page.evaluate(async () => {
       const { Camera } = await import('/src/camera.ts')
       Camera.prototype.start = async () => {}
-      const { BigLive } = await import('/src/learn/big-live.ts')
-      const show = BigLive.prototype.show
-      BigLive.prototype.show = function (...args) {
+      const { Live } = await import('/src/learn/live.ts')
+      const show = Live.prototype.show
+      Live.prototype.show = function (...args) {
         window.live = this
         return show.apply(this, args)
       }

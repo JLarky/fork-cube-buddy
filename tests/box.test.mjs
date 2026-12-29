@@ -389,9 +389,9 @@ for (const [viewport, locale, says] of [
   const status = page.locator('.live-status'), button = status.locator('button'), place = () => page.locator('.lesson-steps').innerText()
   const first = await place()
   if (locale === 'en-US') await page.evaluate(async () => {
-    const { BigLive } = await import('/src/learn/big-live.ts')
-    const observe = BigLive.prototype.observe
-    BigLive.prototype.observe = function (frame) {
+    const { Live } = await import('/src/learn/live.ts')
+    const observe = Live.prototype.observe
+    Live.prototype.observe = function (frame) {
       window.live = this
       return observe.call(this, frame)
     }

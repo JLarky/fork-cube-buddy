@@ -786,6 +786,7 @@ export class Live {
     if (name === 'learn-log') this.save()
     else if (name === 'learn-record') this.record()
     else if (name === 'learn-flip') this.flip()
+    else if (name === 'learn-undone' && this.n !== 3) this.undone()
     else return false
     return true
   }

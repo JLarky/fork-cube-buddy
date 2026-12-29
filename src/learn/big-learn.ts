@@ -277,7 +277,7 @@ export class BigLearn {
   }
 
   action(action: string) {
-    if (this.live?.rescanAction(action)) {
+    if (this.live?.action(action)) {
       if (this.rescanning) {
         this.cancelPlan()
         this.returning = undefined
@@ -288,10 +288,6 @@ export class BigLearn {
       if (action === 'line-back') this.live?.rescanAction('learn-cancel-scan')
       return
     }
-    if (action === 'learn-log') return this.live?.save()
-    if (action === 'learn-record') return this.live?.record()
-    if (action === 'learn-undone') return this.live?.undone()
-    if (action === 'learn-flip') return this.live?.flip()
     if (action === 'learn-live') {
       setLive(!this.live)
       if (this.live) this.dispose()

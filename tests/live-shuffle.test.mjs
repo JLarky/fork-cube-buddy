@@ -51,9 +51,9 @@ test('Live restores the planned hold after a 7x7 turn made in another grip', { s
   try {
     await page.goto(url + '#7x7')
     await page.evaluate(async () => {
-      const { BigLive } = await import('/src/learn/big-live.ts')
-      const show = BigLive.prototype.show
-      BigLive.prototype.show = function (...args) {
+      const { Live } = await import('/src/learn/live.ts')
+      const show = Live.prototype.show
+      Live.prototype.show = function (...args) {
         window.shuffleLive = this
         return show.apply(this, args)
       }
