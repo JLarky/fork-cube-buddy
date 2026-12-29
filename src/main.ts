@@ -495,7 +495,7 @@ function startFast(progress: Progress, target = solvedCube(), kind: Kind = {}) {
           return
         }
         searching = undefined
-        start({ ...progress, route: { ...result, target, ...kind } }, !!kind.shuffle)
+        start({ ...progress, route: { ...result, target, ...kind } })
       },
       preset ? inverse(preset.moves) : undefined,
     ),
@@ -624,10 +624,10 @@ function pickPattern(id: string) {
     return start({ ...cube, start: target, route: { target: solvedCube(), moves: inverse(moves) } })
   start({ ...cube, route: { moves, target, pattern: id } })
 }
-// Shuffles on the lesson page. The 2x2 uses the original flow.
+// Shuffles on the page of a lesson: all of a big cube, and those of Learn v2.
 const lessonShuffle = () => {
   const route = session?.progress.route
-  return !!route && (route.learn !== undefined || !!route.shuffle && !small())
+  return !!route && (route.learn !== undefined || (!!route.shuffle && !!bigSize()))
 }
 const startLive = () =>
   lessonShuffle() || bigSize() ? new TurnsLive(engine, session!, {
