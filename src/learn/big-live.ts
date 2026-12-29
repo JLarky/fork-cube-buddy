@@ -67,7 +67,7 @@ export class BigLive {
   private help?: string
   private health = setInterval(() => this.checkRate(), 1000)
   private notice?: { until: number; text: string }
-  private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture }
+  private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture; sides?: BigFollow }
   private scan?: { collector: BigScan; at: number; waiting?: string }
   private scanText = document.createElement('div')
   private scanCard: ScanCard
@@ -463,12 +463,15 @@ export class BigLive {
     const setup = this.setup
     if (setup) {
       const goal = holdOf(coach.screen.state), help = hold?.help ?? 'missing'
+      // A shuffle is already at its first turn: read the hold from whole sides, too.
+      if (coach.screen.move) setup.sides ??= new BigFollow({ state: coach.screen.state, hold: coach.screen.hold, phase: 'grasp' }, this.palette)
+      const sides = !!(setup.sides?.read(frame) ?? decision).held
       const tiles = frame.box ? BoxTiles.from(frame.box) : undefined
       const visible = tiles?.playerHold(coach.screen.state, frame.opposite)
       const other = frame.corner && BoxTiles.from(turnBig(frame.box!, frame.corner)).playerHold(coach.screen.state, frame.opposite)
       const held = !stranger && (visible ? visible === goal || other === goal ||
-        !!decision.held && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
-        : !!decision.held || !!this.hands?.right)
+        sides && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
+        : sides || !!this.hands?.right)
       setup.steady.read(frame.at, help, held, frame.slow)
       setup.picture.show(hold && box, help, hold?.right, this.button('mirror').getAttribute('aria-pressed') === 'true',
         held ? undefined : holdTitle(goal))
