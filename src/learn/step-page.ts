@@ -5,7 +5,7 @@ import { centerCurrent, didIt, dock, ready, restCanvases, restViews, turnedBack 
 import type { BigScreen } from './big-follow'
 import { holdTitle } from './hold-setup'
 import type { Live } from './live'
-import { withTurnsLeft } from './turns-left'
+import { planMarkup } from './turns-left'
 
 type Button = { action: string; label?: string }
 export const advanceStep = (action: string, kind: 'hold' | 'turn' | 'undo' | 'continue'): Button => ({
@@ -21,6 +21,7 @@ export function progressMap(pair?: boolean, tilted?: boolean, yellowCross?: bool
 export type StepBody = {
   title: string
   plan?: string
+  told?: boolean
   prompt?: string
   words?: string | string[]
   detail?: string
@@ -70,7 +71,7 @@ export function mountStep(root: Element, page: Page, show: (state: string, optio
   const words = page.words === undefined ? [] : [page.words].flat()
   root.innerHTML = `<section data-lesson-step class="work learn${page.variant ? ' ' + page.variant : ''}">
     ${back(page.back)}${controls(page.controls)}${page.header}
-    ${withTurnsLeft(page.plan ?? '', turns?.left, turns?.started ?? false)}
+    ${planMarkup(big ? page.plan : page.plan || undefined, turns?.left, turns?.started, page.told)}
     <h2>${setupHold ? holdTitle(setupHold) : page.title}</h2>
     ${page.prompt ? `<strong class="find-action">${page.prompt}</strong>` : ''}
     ${words.map(word => big ? `<p class="words"><span>${word}</span></p>` : `<p>${word}</p>`).join('')}${page.detail ?? ''}
@@ -80,8 +81,7 @@ export function mountStep(root: Element, page: Page, show: (state: string, optio
   root.querySelectorAll<HTMLElement>('.white-line .plan, .lesson-steps').forEach(centerCurrent)
   if (camera) {
     const container = root.querySelector('.cubes')!
-    camera.live.show(container, camera.screen, camera.address, camera.finish, camera.half)
-    if (big && camera.screen) camera.live.showHands(container, camera.half)
+    camera.live.show(container, camera.screen, camera.address, camera.finish, camera.half, true)
   }
   const tileGrid = root.querySelector('.line-top .grid')
   for (const tile of views?.marked ?? []) tileGrid?.children[tile]?.classList.add('target')

@@ -33,16 +33,16 @@ export function planLine(plan: Plan, step: number) {
   if (part === 'last') {
     const trick = steps.map(({ letter }, i) => i === step ? `<b aria-current="step">${letter}</b>` : letter)
     if (center === 'twist-corners') return plan.shape === 'bottom' ? '' :
-      `<p class="plan">Twice: ${trick.slice(0, 4).join(' ')} · ${trick.slice(4).join(' ')}</p>`
-    if (center === 'yellow-corners') return `<p class="plan">One trick, eight turns: ${trick.join(' ')}</p>`
+      `Twice: ${trick.slice(0, 4).join(' ')} · ${trick.slice(4).join(' ')}`
+    if (center === 'yellow-corners') return `One trick, eight turns: ${trick.join(' ')}`
     if (plan.shape === 'align') return ''
-    if (plan.shape === 'next') return `<p class="plan">One trick, seven turns: ${trick.slice(0, 7).join(' ')} · then ${trick[7]}</p>`
+    if (plan.shape === 'next') return `One trick, seven turns: ${trick.slice(0, 7).join(' ')} · then ${trick[7]}`
     if (plan.shape === 'opposite') {
       const first = step < 7 ? trick.slice(0, 7).join(' ') : 'Left trick'
       const again = step > 7 ? trick.slice(8).join(' ') : 'left trick again'
-      return `<p class="plan">${first} · ${trick[7]} · ${again}</p>`
+      return `${first} · ${trick[7]} · ${again}`
     }
-    return `<p class="plan">One trick, six turns: ${trick.join(' ')}</p>`
+    return `One trick, six turns: ${trick.join(' ')}`
   }
   if (part === 'pair') {
     const opening = steps.length - 3
@@ -60,7 +60,7 @@ export function planLine(plan: Plan, step: number) {
       else if (step <= opening) line = joined ? 'They’re joined. Put them in.' : 'The corner is over its slot and the edge is across from it. Put them in.'
       else line = 'Put the pair in.'
     }
-    return `<p class="plan">${edgeName(center)} pair · <span aria-current="step">${line}</span></p>`
+    return `${edgeName(center)} pair · <span aria-current="step">${line}</span>`
   }
   const edge = edgeName('U' + center)
   const words = {
@@ -88,7 +88,7 @@ export function planLine(plan: Plan, step: number) {
     const words = !i ? text[0].toUpperCase() + text.slice(1) : last ? 'then ' + text : text
     return `<span ${state}>${words}${last ? '.' : ','}</span>`
   })
-  return `<p class="plan">${[(lead as Record<string, string>)[part] ?? '', ...spans].join(' ')}</p>`
+  return `${[(lead as Record<string, string>)[part] ?? '', ...spans].join(' ')}`
 }
 
 // Turn the whole cube around, yellow still on top, for the next turns.

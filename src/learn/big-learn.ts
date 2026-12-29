@@ -17,7 +17,7 @@ import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWord
 import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
-import { countLayerTurns, turnsLeftMarkup } from './turns-left'
+import { countLayerTurns } from './turns-left'
 import { HoldTrouble } from './hold-setup'
 import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
@@ -424,7 +424,6 @@ export class BigLearn {
     const told = trick || slide ? `<span aria-current="step">${centerWords(this.plan, index, step)}</span>` : ''
     const total = countLayerTurns(moves, 0, i => isGrip(steps[i]))
     const left = done ? 0 : countLayerTurns(moves, index, i => isGrip(steps[i]))
-    const leftSpan = turnsLeftMarkup(left, this.previous.length > 0 || left < total)
     // With Live, Find already shows what to do next, as on the 3×3.
     const upcoming = find && !fix ? isGrip(coming) ? turnWords(this.plan, index + 1).title : slideWords(this.plan, index + 1)?.title ?? instruction(moves[index + 1] as Move | LayerMove).replace(/\.$/, '') : ''
     const early = !!this.live && !!upcoming
@@ -465,7 +464,8 @@ export class BigLearn {
     mountStep($('main'), {
       variant: 'white-line', back: 'line-back', header: this.header(),
       controls: { on: !!this.live, scan: !!this.live && !done, scanning: this.rescanning, toggle: done ? undefined : 'learn-live' },
-      plan: `<p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>`,
+      plan: [line, told].filter(Boolean).join(' · '), told: !!told,
+      turns: { left, started: this.previous.length > 0 || left < total },
       setupHold: setup || realign ? holdOf(state) : undefined,
       title: words.title, prompt: early && !setup && !realign ? upcoming : undefined,
       words: setup || realign ? undefined : words.text,

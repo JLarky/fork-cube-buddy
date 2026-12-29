@@ -82,7 +82,7 @@ export class Live {
   private here?: { address: string; screen: Screen }
   private hands: Hands
   shown?: BigScreen
-  private frames: Entry[] = []
+  private frames: (Entry | SmallEntry)[] = []
   private timings: (ScanTiming & { trackerHz: number })[] = []
   private viewpoint = new Viewpoint()
   private sides = new Map<string, number>()
@@ -109,7 +109,6 @@ export class Live {
   private afterScan?: true
 
   private reader?: FollowCamera
-  private smallFrames: SmallEntry[] = []
   private screens: { at: number; address: string; screen: Screen; left?: string }[] = []
   private screenAt = 0
   private started = false
@@ -447,8 +446,7 @@ export class Live {
 
   // The card "In your hands", as on the 3x3. `half` is the way the big cube
   // turns over on a screen about the hold.
-  showHands(container: Element, half?: Quaternion) {
-    const { state, phase, move = '' } = this.here!.screen
+  private showHands(container: Element, { state, phase, move = '' }: BigScreen, half?: Quaternion) {
     // Its tracker goes by the middles, wherever wide turns have taken them.
     this.hands.wide = move.includes('w')
     this.hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state),
@@ -472,7 +470,7 @@ export class Live {
   }
 
   // Without a screen the camera stays on, but nothing counts.
-  show(container: Element, screen: BigScreen | undefined, address: string, finish?: () => void, half?: Quaternion) {
+  show(container: Element, screen: BigScreen | undefined, address: string, finish?: () => void, half?: Quaternion, hands = false) {
     container.append(this.panel)
     const goal = screen && (this.n === 3 ? screen.target ?? screen.hold : holdOf(screen.state))
     if (!finish || this.failed || !goal) {
@@ -493,7 +491,10 @@ export class Live {
     this.outline.label()
     if (canRecord()) this.recordLabel()
     if (this.n === 3 && screen) this.showSmall(container, screen, address, half)
-    else this.showBig(screen, address)
+    else {
+      this.showBig(screen, address)
+      if (screen && hands) this.showHands(container, screen, half)
+    }
     this.start()
   }
 
@@ -699,7 +700,7 @@ export class Live {
     if (decision.moves) this.recording?.add({ turned: decision.moves })
     if (decision.moves && coach.screen.move) this.holdTrouble.turned(frame.at, this.screenAt)
     if (decision.confirm) this.recording?.add({ held: coach.screen.target ?? coach.screen.hold })
-    this.smallFrames.push({ ...frame, screen: coach.screen, id: this.id, place, decision })
+    this.frames.push({ ...frame, screen: coach.screen, id: this.id, place, decision })
     this.trim(frame.at)
     // Once we see how the cube is held, nobody has to confirm it.
     const status = decision.status === 'confirm' && right !== undefined ? (right ? 'checking' : 'hold') : decision.status
@@ -734,7 +735,7 @@ export class Live {
   private trim(at: number) {
     const oldest = Math.min(at - 180000, this.recording?.began ?? Infinity)
     while (this.screens.length > 1 && this.screens[1].at < oldest) this.screens.shift()
-    for (const entries of [this.frames, this.smallFrames, this.timings])
+    for (const entries of [this.frames, this.timings])
       while (entries.length && entries[0].at < oldest) entries.shift()
   }
 
@@ -791,7 +792,7 @@ export class Live {
 
   private capture(since?: number) {
     const { palette } = this
-    const frames = (this.n === 3 ? this.smallFrames : this.frames).filter(frame => since === undefined || frame.at >= since)
+    const frames = this.frames.filter(frame => since === undefined || frame.at >= since)
     const timing = this.n === 3 ? {} : { n: this.n, timings: this.timings.filter(t => since === undefined || t.at >= since) }
     return { palette, frames, ...(since === undefined ? {} : { began: since }), ...timing }
   }
@@ -818,8 +819,7 @@ export class Live {
     this.trim(performance.now())
     const small = this.mode.n === 3
     const name = this.mode.n === 3 ? 'cross' : this.mode.name ?? 'white-line'
-    const earlier = small ? { frames: this.smallFrames.slice(), screens: this.screens.slice() }
-      : { frames: this.frames.slice(), timings: this.timings.slice() }
+    const earlier = { frames: this.frames.slice(), ...(small ? { screens: this.screens.slice() } : { timings: this.timings.slice() }) }
     this.recording = new Recording(stream, this.here, time => {
       if (time === undefined) {
         this.recording = undefined
