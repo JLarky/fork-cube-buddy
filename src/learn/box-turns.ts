@@ -175,7 +175,7 @@ export class BoxFollow {
   private wrong = new Agreed(5, 500)
   private astray = new Agreed(5, 1500)
   private others?: (Other & { inner: boolean; known: boolean })[]
-  private odd: number[] = [] // when it was a cube further on than asked
+  private odd: { at: number; states: string[] }[] = []
   private extras = new Map<number, string[]>()
   private evidence?: { at: number; keys: Set<string> }
   private doubtfulAt = -Infinity
@@ -222,7 +222,9 @@ export class BoxFollow {
   }
 
   // Lately another cube, one turn away, fitted clearly better than this one.
-  denies(at: number) { return at - this.doubtfulAt < 1200 || this.odd.filter(t => at - t < 1200).length > 1 }
+  denies(at: number, possible: (state: string) => boolean) {
+    return at - this.doubtfulAt < 1200 || this.odd.filter(o => at - o.at < 1200 && o.states.some(possible)).length > 1
+  }
 
   private after(turn: number) {
     let states = this.extras.get(turn)
@@ -270,7 +272,8 @@ export class BoxFollow {
         const most = tiles.misses(state)
         return errors.every((e, i) => e >= Math.max(2 * most, most + (i === 1 ? 1.5 : 2)))
       }
-      if (fits.some(o => better(o.state))) this.odd = [...this.odd.slice(-9), at]
+      const alternatives = fits.filter(o => better(o.state)).map(o => o.state)
+      if (alternatives.length) this.odd = [...this.odd.slice(-9), { at, states: alternatives }]
       const likely = fits.filter(o => tiles.misses(o.state) <= 2).filter((o, _, all) => !o.inner || all.every(p => p.inner))
       if (slip < 0 && errors.every(e => e >= 2) && likely.length === 1 && !likely[0].known && tiles.misses(likely[0].state) <= 1) other = 1 + this.further.indexOf(likely[0])
     } else if (errors[1] <= 1) this.odd = []

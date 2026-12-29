@@ -10,11 +10,47 @@ const { BigFollow } = await load('learn/big-follow')
 const { slips, sliceFix } = await load('learn/big-slips')
 const { slipWords } = await load('learn/slip-words')
 const { lineTurns, steady } = await load('learn/big-visibility')
+const { inHold } = await load('learn/in-hold')
 const { turnBig } = await load('big-moves')
 const { centers } = await load('learn/centers')
 const { randomTurns } = await load('shuffle')
 const { defaultPalette } = await load('palette')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
+
+test('a clear shuffle turn wins over an outline that keeps fitting a different turn', () => {
+  const n = 5, move = "Bw'"
+  const solved = [...faces].map(f => f.repeat(n * n)).join('')
+  const state = turnBig(solved, 'U'), after = turnBig(state, move)
+  const coach = new BigFollow({ state, move, nextMoves: ['D2'], hold: 'UF', phase: 'turn', shuffle: true, checkHold: true })
+  const cam = camera({ U: 1, F: 2 }, Math.PI)
+  const full = [...'UF'].map(f => see(cam, after, f, paints))
+  // The scanner sees the right cube while the outline reads a misplaced
+  // front grid which, by itself, looks like R' of the starting cube.
+  const box = '.'.repeat(50) + 'RRRRU' + 'FFFFU'.repeat(4) + '.'.repeat(75)
+  let decision
+  for (const at of [0, 100, 200]) {
+    decision = coach.read({ at, full, box, opposite: true })
+    if (decision.advance) break
+  }
+  assert.deepEqual(decision, { status: 'got', advance: 1 })
+})
+
+test('a shuffle names the wrong turn if its new hold cannot settle', async () => {
+  const state = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.url), 'utf8')).trim()
+  const coach = new BigFollow({ state, move: "Bw'", hold: 'UF', phase: 'turn', shuffle: true })
+  const wrong = turnBig(state, "Rw'")
+  const boxes = ['UL', 'FL'].map(hold => turnBig(inHold(wrong, hold), 'y2'))
+  let decision, checking = false
+  for (let i = 0; i <= 35; i++) {
+    decision = coach.read({ at: 100 * i, full: [], opposite: true, box: boxes[i % 2] })
+    if (decision.status === 'checking') checking = true
+    if (decision.slip) break
+    assert.equal(decision.advance, undefined)
+  }
+  assert.ok(checking)
+  assert.equal(decision.slip?.kind, 'other')
+  assert.equal(decision.regrasp, undefined)
+})
 
 for (const n of [5, 7]) {
   const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()

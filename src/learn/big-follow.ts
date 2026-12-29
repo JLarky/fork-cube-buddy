@@ -238,6 +238,7 @@ export class BigFollow {
   private holdVotes = new Votes(2000, 650)
   private wrongHoldVotes = new Votes(2000, 500)
   private wrongHoldState?: string
+  private wrongHoldSince?: number
   private slow = false
   private slip?: { slip: Slip; state: string } // the wrong turn we named
   private slipAt = 0 // when a picture last showed it
@@ -509,7 +510,7 @@ export class BigFollow {
     this.wrong = new Votes()
     this.holdVotes = new Votes(2000, 650)
     this.wrongHoldVotes = new Votes(2000, 500)
-    this.wrongHoldState = undefined
+    this.wrongHoldState = this.wrongHoldSince = undefined
     this.slip = this.since = this.lastSeen = this.usefulAt = this.elsewhere = undefined
     this.home()
     this.last = this.initial
@@ -615,6 +616,8 @@ export class BigFollow {
     const candidates = holds.map(hold => afterHold(n, hold, inverseOf(shown!)))
       .filter(hold => hold !== expected && turnFixed(before, local(expected, byCenter(hold, shown!))) === state)
     const hold = candidates.length === 1 ? candidates[0] : undefined
+    if (hold) this.wrongHoldSince ??= at
+    if (at - (this.wrongHoldSince ?? at) >= 2500) return
     if (this.wrongHoldState !== state) {
       this.wrongHoldState = state
       this.wrongHoldVotes = new Votes(2500, span)
@@ -622,6 +625,13 @@ export class BigFollow {
     if (this.wrongHoldVotes.enough(at, holdKey(hold), !holds.length) && hold)
       return this.last = { status: 'slip', slip: { kind: 'other', move: local(expected, byCenter(hold, shown!)) }, regrasp: hold }
     if (hold || !holds.length && this.wrongHoldVotes.recent(at)) return { status: 'checking' }
+  }
+
+  // An outline can sit on the wrong grid. Keep its veto when the full sides
+  // leave the alternative possible, including when its changed strip is hidden.
+  private refutes(state: string, expected: string, views: View[]) {
+    return views.every(v => score(expected, [v]) <= 1) &&
+      views.some(v => v.grids[0].every(Boolean) && !score(expected, [v]) && score(state, [v]) >= 4)
   }
 
   private planned(at: number, seen: View[], opposite?: boolean, box?: string): Read {
@@ -635,10 +645,10 @@ export class BigFollow {
     const tiles = box && (this.box || this.screen.shuffle) ? BoxTiles.from(box) : undefined
     const partial = tiles && this.box?.read(at, tiles)
     if (partial) {
-      const { advance, slip, tells, other, candidate } = partial
+      const { advance, slip, tells } = partial
       if (advance && !this.against(advance, views)) return this.rewound ? this.say(at, { status: 'back' }) : this.got(advance, views)
       if (tells) {
-        this.wrongHoldState = undefined
+        this.wrongHoldState = this.wrongHoldSince = undefined
         if (tells === 'before') this.rewound = false
         this.readable = true
         this.slip = undefined
@@ -647,21 +657,30 @@ export class BigFollow {
       if (slip !== undefined) {
         this.slip = this.slips[slip]
         this.slipAt = this.lastSeen = at
-        if (!views.length) return this.say(at, this.slipRead(at, this.slip, tiles))
       }
-      if (this.screen.shuffle && candidate && !candidate.after) {
+    }
+    const boxSlip = (advance = 0) => {
+      if (!partial) return
+      const { slip, candidate, other } = partial
+      const refuted = (state: string) => this.screen.shuffle && !!advance && this.refutes(state, this.states[advance], views)
+      if (slip !== undefined && !views.length) return this.say(at, this.slipRead(at, this.slips[slip], tiles))
+      if (this.screen.shuffle && !this.rewound && candidate && !candidate.after && !refuted(candidate.state)) {
         const reoriented = this.changedHold(at, candidate.state, tiles!.playerHolds(candidate.state, opposite), 1500)
         if (reoriented?.regrasp) return reoriented
         if (other && reoriented) return this.say(at, reoriented)
       }
       // In a lesson we go on from there. After going back they may be further on.
-      if (other && !this.rewound && !this.screen.recover) {
+      if (other && !this.rewound && !this.screen.recover && !refuted(other.state)) {
         const { move, after, state } = other
         this.slip = { slip: { kind: after ? 'after' : 'other', move }, state }
         this.slipAt = this.lastSeen = at
         this.calm()
         return this.say(at, this.slipRead(at, this.slip, tiles))
       }
+    }
+    if (!this.screen.shuffle) {
+      const wrong = boxSlip()
+      if (wrong) return wrong
     }
     const restoreHold = () => {
       if (!this.screen.checkHold || this.asked) return
@@ -682,6 +701,10 @@ export class BigFollow {
     }
     if (!views.length) {
       // Hands hide the cube while they turn it back.
+      const wrong = this.screen.shuffle && boxSlip()
+      if (wrong) return wrong
+      if (this.last.status === 'checking' && at - (this.wrongHoldSince ?? at) >= 2500)
+        return this.say(at, this.prompt())
       return restoreHold() ?? (at - this.lastSeen > 3000 && !this.slip && !this.asked ? this.say(at, { status: 'lost' }) : this.last)
     }
     this.usefulAt ??= at
@@ -724,8 +747,13 @@ export class BigFollow {
     const enough = nearly || this.votes.enough(at, advance, placed >= 0 && !this.against(this.votes.candidate, views),
       !!advance && (this.perfect(advance, views) || this.slow && scores[advance] === 0), this.slow)
     // One side can look right on a cube that is a turn further.
-    if (enough && !this.box?.denies(at)) {
-      return this.got(nearly ? 1 : advance, views)
+    const expected = nearly ? 1 : advance
+    if (enough && !this.box?.denies(at, state => !this.screen.shuffle || !this.refutes(state, this.states[expected], views))) {
+      return this.got(expected, views)
+    }
+    if (this.screen.shuffle) {
+      const wrong = boxSlip(expected)
+      if (wrong) return wrong
     }
     const restore = restoreHold()
     if (restore) return restore
