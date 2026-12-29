@@ -140,3 +140,11 @@ test('switching cameras keeps a requested 3x3 re-scan open', async t => {
   assert.equal(await page.locator('.live-panel').getAttribute('data-phase'), 'rescan')
   assert.equal(await page.locator('.getting-set-up').count(), 0)
 })
+
+test('a quarter of a 3x3 double turn in a tipped hold continues the double turn', async t => {
+  const page = await open(t, 'shuffle', { index: 0, moves: 'R2 U' })
+  await page.evaluate(() => Object.defineProperty(window.coach.hands, 'otherHold', { value: 'FD' }))
+  await decide(page, { status: 'got', moves: ["R'"] })
+  assert.match(await page.locator('.shuffle h2 + p').innerText(), /One more quarter turn in the same direction/)
+  assert.equal((await page.evaluate(() => JSON.parse(localStorage.progress))).index, 0)
+})

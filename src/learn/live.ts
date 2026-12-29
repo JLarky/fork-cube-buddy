@@ -727,8 +727,14 @@ export class Live {
     // Keep the reader's decision in the log. A recognized wrong move can be
     // drawn in the real grip when the independent pose guide saw it steadily.
     const expected = [coach.screen.move, ...coach.screen.nextMoves ?? []]
+    const moves = decision.moves
+    const wrong = moves?.some((move, i) => {
+      const next = expected[i]
+      if (move === next) return false
+      return !(i === moves.length - 1 && next?.endsWith('2') && move.replace(/'$/, '') === next.slice(0, -1))
+    })
     const other = !coach.screen.wideGrip && !coach.screen.wideTurn &&
-      decision.moves?.some((move, i) => move !== expected[i]) && hands.otherHold
+      wrong && hands.otherHold
     this.mode.advance(other ? { ...decision, wrong: true, regrasp: other } : decision, requested)
   }
 
