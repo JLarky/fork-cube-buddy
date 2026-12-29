@@ -33,6 +33,12 @@ after(async () => {
 
 const fixture = async (n) => (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
 
+// Load this address. A new hash alone may send the open page home, and then that is reloaded.
+async function enter(page, address) {
+  await page.evaluate((address) => history.pushState(null, '', address), address)
+  await page.reload()
+}
+
 async function open(t, viewport) {
   const page = await browser.newPage({ viewport, locale: 'en-US' })
   t.after(() => page.close())
@@ -224,8 +230,7 @@ for (const n of [5, 7]) for (const onPlan of [true, false]) {
     }
     await page.goto(url)
     await page.evaluate((progress) => (localStorage.progress = JSON.stringify(progress)), progress)
-    await page.goto(url + `#${n}x${n}/solve`)
-    await page.reload()
+    await enter(page, url + `#${n}x${n}/solve`)
     await page.waitForSelector('.shuffle')
     if (await button('live').getAttribute('aria-pressed') !== 'true') await button('live').click()
     const words = () => page.locator('.lesson-steps').innerText()
@@ -271,8 +276,7 @@ test('Re-scan that ends a 5x5 shuffle keeps the recording until it is stopped', 
   await page.goto(url)
   await page.evaluate((progress) => (localStorage.progress = JSON.stringify(progress)),
     { start, index: 1, practice: false, route: { moves: 'F R', target, shuffle: true } })
-  await page.goto(url + '#5x5/solve')
-  await page.reload()
+  await enter(page, url + '#5x5/solve')
   await page.waitForSelector('.shuffle')
   if (await button('live').getAttribute('aria-pressed') !== 'true') await button('live').click()
   await record()
@@ -296,8 +300,7 @@ for (const kind of ['lesson', 'shuffle']) test(`Colors by hand instead of a re-s
   await page.goto(url)
   if (kind === 'shuffle') await page.evaluate((progress) => (localStorage.progress = JSON.stringify(progress)),
     { start: scanned, index: 1, practice: false, route: { moves: 'R F U', target: ['R', 'F', 'U'].reduce(turnFixed, scanned), shuffle: true } })
-  await page.goto(url + (kind === 'lesson' ? at : '#5x5/solve'))
-  await page.reload()
+  await enter(page, url + (kind === 'lesson' ? at : '#5x5/solve'))
   await page.waitForSelector(kind === 'lesson' ? '.white-line' : '.shuffle')
   const live = button(kind === 'lesson' ? 'learn-live' : 'live')
   if (await live.getAttribute('aria-pressed') !== 'true') await live.click()
