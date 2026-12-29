@@ -80,7 +80,7 @@ export class Learn {
   private invalid = false
   private live?: Live
   private holdReadyFor?: string
-  get rescanning() { return !!this.live?.scanning }
+  get rescanning() { return !!this.live?.rescan }
   private automaticAt = -Infinity
   private yellowVerified = false
   private solvedAt?: number // when the end screen came up
@@ -572,7 +572,7 @@ export class Learn {
       }
       return mountStep(main, {
         ...body, variant: done ? 'complete' : '', back: lesson.back, header: stepBar(this.engine, this.cube),
-        controls: { on: !!this.live, scan: true, scanning: this.rescanning, toggle: done ? undefined : 'learn-live',
+        controls: { on: !!this.live, scan: true, scanning: this.live?.scanning, toggle: done ? undefined : 'learn-live',
           extra: fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')}</button>` },
         turns: turnsLeft === undefined ? undefined : { left: turnsLeft, started: turned },
         detail: (body.detail ?? '') + (match ? `<small class="match">To match on your cube, ${match}</small>` : ''),

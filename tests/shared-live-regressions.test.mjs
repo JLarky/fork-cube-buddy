@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const solved = [...'URFDLB'].map(face => face.repeat(9)).join('')
+const scramble = 'URRFULRLRBDFDRRBUFUUDLFBDRLLFURDBLFRFDBFLBBDFDULBBLUUD'
+let server, browser, url
+
+before(async () => {
+  server = await createServer({ server: { host: '127.0.0.1', hmr: false, port: 0 }, logLevel: 'error' })
+  await server.listen()
+  url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome',
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--mute-audio'] })
+})
+after(async () => {
+  await browser?.close()
+  await server?.close()
+})
+
+async function open(t, kind, options = {}) {
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(6500)
+  await page.addInitScript(() => {
+    localStorage['cameraCheck:user'] = '1'
+    const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+    navigator.mediaDevices.getUserMedia = async () => canvas.captureStream()
+    navigator.mediaDevices.enumerateDevices = async () => []
+  })
+  await page.goto(url)
+  const hash = await page.evaluate(async ({ kind, options, solved, scramble }) => {
+    const [{ Live }, { createEngine }, { learnCube, lessonHold }] = await Promise.all([
+      import('/src/learn/live.ts'), import('/src/engine.ts'), import('/src/learn/learn.ts'),
+    ])
+    const show = Live.prototype.show
+    Live.prototype.show = function (...args) {
+      window.coach = this
+      return show.apply(this, args)
+    }
+    const engine = await createEngine()
+    if (kind === 'lesson') {
+      const state = options.layer ? engine.apply(solved, 'F2') : scramble
+      const hold = options.layer ? lessonHold(engine, state) : undefined
+      const path = learnCube(engine, state, undefined, undefined, hold)
+      localStorage['live:learn'] = state
+      return '#learn/' + path
+    }
+    const moves = options.moves ?? "R U F2 B'",
+      start = options.start ?? scramble, index = options.index ?? 1
+    const target = engine.apply(start, moves)
+    localStorage.progress = JSON.stringify({ start, index, practice: false, route: { moves, target, shuffle: true, learn: '' } })
+    localStorage['live:solve'] = start
+    return '#solve'
+  }, { kind, options, solved, scramble })
+  await page.evaluate(hash => { location.hash = hash }, hash)
+  const panel = page.locator('.live-panel')
+  const live = page.locator('.learn-live button[data-action$=live]')
+  await live.waitFor()
+  if (await live.getAttribute('aria-pressed') !== 'true') await live.click()
+  await panel.waitFor()
+  await page.waitForFunction(() => !!window.coach?.reader)
+  return page
+}
+
+const decide = (page, decision) => page.evaluate(decision => {
+  const live = window.coach, reader = live.reader, read = reader.read
+  reader.read = () => decision
+  live.observeSmall({ at: performance.now() })
+  reader.read = read
+}, decision)
+
+test('only a requested 3x3 re-scan intercepts lesson and shuffle navigation', async t => {
+  for (const kind of ['lesson', 'shuffle']) {
+    for (const action of ['Space', 'ArrowRight', 'ArrowLeft', 'main button', 'Back button']) {
+      const page = await open(t, kind, { layer: true })
+      const position = () => kind === 'lesson' ? page.evaluate(() => location.hash) : page.locator('.lesson-steps').innerText()
+      const main = page.locator('.dock .primary')
+      if (kind === 'lesson' && await page.locator('.getting-set-up').count()) await main.click()
+      const before = await position()
+      await decide(page, { status: 'scan' })
+      assert.match(await page.locator('.live-status').innerText(), /isn't the cube I expect/)
+      if (action === 'main button') await main.click()
+      else if (action === 'Back button') await page.locator('main .back').first().click()
+      else await page.keyboard.press(action)
+      assert.notEqual(await position(), before, kind + ' ' + action)
+      await page.close()
+    }
+  }
+})

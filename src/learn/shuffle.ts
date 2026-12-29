@@ -37,7 +37,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
   const played = turning && !target && !finishSetup
   mountStep(document.querySelector('main')!, {
     variant: big ? 'shuffle white-line' : 'shuffle', back: turning ? 'prev' : 'leave-shuffle',
-    controls: { on: !!live, scan: true, scanning: live?.rescan, toggle: 'live' },
+    controls: { on: !!live, scan: true, scanning: live?.scanning, toggle: 'live' },
     header: `<div class="lesson-steps"><span>${icon('Shuffle', 16)}${t('Shuffle', 'Mischen')} · ${turning ? `${t('turn', 'Zug')} ${offset + Math.min(index + 1, turns.length)} ${t('of', 'von')} ${offset + turns.length}` : `${turns.length - index} ${t('turns', 'Züge')}`}</span></div>`,
     title, setupHold: finishSetup ? target ?? hold : undefined,
     words: finishSetup || !big && !words ? undefined : words,

@@ -193,7 +193,8 @@ export class TurnsLive {
     else this.act.redraw()
   }
 
-  get rescan() { return this.live.scanning }
+  get rescan() { return this.live.rescan }
+  get scanning() { return this.live.scanning }
   get canSetUp() { return this.live.canSetUp }
   get recordingActive() { return this.live.recordingActive }
   private get grip() {
