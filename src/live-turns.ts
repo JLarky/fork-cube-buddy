@@ -22,7 +22,7 @@ type Act = {
   found: (state: string) => void // they hold another cube
   rescan?: (state: string, palette: RGB[] | undefined, ready: (where?: string) => void) => void
 }
-export type Task = { move: string; undo?: boolean; text?: string; state?: string }
+type Task = { move: string; undo?: boolean; text?: string; state?: string }
 
 const base = (move: string) => move.replace(/['2]$/, '')
 const quarters = (move: string) => (move.endsWith('2') ? 2 : move.endsWith("'") ? 3 : 1)
@@ -123,7 +123,7 @@ export function currentHold(session: Session) {
   return holdAfterMoves(sizeOf(progress.start), recovery(session)?.hold ?? plannedHold(session), progress.corrections?.moves ?? [])
 }
 
-export function regraspTarget(session: Session) {
+function regraspTarget(session: Session) {
   const fix = recovery(session)
   if (!fix) return
   if (fix.beforeUndo) return holdAfterMoves(sizeOf(session.progress.start), plannedHold(session), session.progress.corrections?.moves ?? [])

@@ -36,7 +36,7 @@ import { rescanAction, ScanCard, scanInstruction, ScanNotice } from './rescan'
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigScreen; decision: Read; palette?: RGB[] | null; afterScan?: true }
 
-export type Rescan = {
+type Rescan = {
   engine: Engine
   accept: (state: string, palette: RGB[], ready: (where?: string) => void, wanted: () => boolean, failed: () => void) => void
 }
@@ -422,7 +422,7 @@ export class Live {
       this.scanNotice.value ? this.scanNotice.value :
       this.notice && performance.now() < this.notice.until ? this.notice.text :
       unknown ? t('These sides don’t match a turn I know. Re-scan the cube.', 'Diese Seiten passen zu keiner bekannten Zugfolge. Scanne den Würfel neu.') :
-      this.needsHold && screen ? turnToHold(holdOf(screen.state)) :
+      this.needsHold && screen ? holdTitle(holdOf(screen.state)) :
       status === 'lost' && show ? this.askWords(show, beside, different) :
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :

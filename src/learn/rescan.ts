@@ -3,7 +3,7 @@ import { icon, t } from '../ui'
 import type { Live } from './live'
 
 export const scanInstruction = 'Turn your cube around slowly so I can see every side.'
-export const rescanLabel = (active: boolean) => active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
+const rescanLabel = (active: boolean) => active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
 
 export function rescanAction(name: string, active: boolean) {
   if (name === 'learn-rescan') return !active

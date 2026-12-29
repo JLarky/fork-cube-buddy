@@ -12,7 +12,7 @@ export const advanceStep = (action: string, kind: 'hold' | 'turn' | 'undo' | 'co
   action, label: kind === 'hold' ? ready() : kind === 'turn' ? didIt() : kind === 'undo' ? turnedBack() : undefined,
 })
 
-export type Views = { map?: string; tilted?: boolean; after?: string; extra?: string; realign?: boolean; marked?: number[] }
+type Views = { map?: string; tilted?: boolean; after?: string; extra?: string; realign?: boolean; marked?: number[] }
 export function progressMap(pair?: boolean, tilted?: boolean, yellowCross?: boolean, yellowEdges?: boolean, yellowCorners?: boolean, twisting?: boolean): Views {
   return { tilted, map: twisting ? 'Twist corners progress' : yellowCorners ? 'Yellow corners progress' : yellowEdges ? 'Yellow edges progress'
     : yellowCross ? 'Yellow cross progress' : pair ? 'First two layers progress' : 'White cross progress' }
