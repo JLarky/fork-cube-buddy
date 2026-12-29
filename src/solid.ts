@@ -1,5 +1,5 @@
 import { faces, type Detection, type RGB } from './engine'
-import { defaultPalette, difference, hue } from './palette'
+import { clearColor, defaultPalette, difference } from './palette'
 import { t } from './ui'
 
 export const filledHint = () =>
@@ -7,21 +7,6 @@ export const filledHint = () =>
     'Five sides were solved, so I filled in the last one.',
     'Fünf Seiten waren gelöst. Deshalb habe ich die letzte ergänzt.',
   )
-
-// With no sixth sample, only trust unambiguous conventional colors in
-// daylight. Leave gaps between the hue bands, especially red and orange.
-// A pale yellow under glare must not pass as a slightly warm white.
-function clearColor(c: RGB) {
-  const { h, s } = hue(c)
-  if (Math.max(...c) < 80 || Math.min(...c) > 249) return
-  if (s < 0.085) return 'U'
-  if (s < 0.62) return
-  if (h >= 345 || h <= 4) return 'R'
-  if (h >= 17 && h <= 32) return 'L'
-  if (h >= 43 && h <= 68) return 'D'
-  if (h >= 115 && h <= 170) return 'F'
-  if (h >= 194 && h <= 235) return 'B'
-}
 
 function solid(colors: RGB[]) {
   const center = colors[colors.length >> 1]

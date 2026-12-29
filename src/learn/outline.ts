@@ -68,7 +68,7 @@ export class Outline {
     const letters = Array<string>(6 * this.n ** 2).fill('.')
     let dots = ''
     for (const tile of box.tiles) {
-      const c = palette ? paint(tile, palette) : ''
+      const c = paint(tile, palette)
       if (c) letters[tile.i] = c
       if (c || !palette) dots += `<circle cx="${tile.x.toFixed(1)}" cy="${tile.y.toFixed(1)}" r="${this.n > 5 ? 2.6 : 3.4}" fill="${c ? COLORS[c] : hex(tile.rgb)}"/>`
     }

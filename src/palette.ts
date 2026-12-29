@@ -21,6 +21,20 @@ export function hue([r, g, b]: RGB) {
   return { h: d ? (h * 60 + 360) % 360 : 0, s: d / (hi || 1) }
 }
 
+// Without measured swatches, only trust unambiguous conventional colors in
+// daylight. Leave gaps between hues and reject clipped white glare.
+export function clearColor(c: RGB) {
+  const { h, s } = hue(c)
+  if (Math.max(...c) < 80 || Math.min(...c) > 249) return
+  if (s < 0.085) return 'U'
+  if (s < 0.62) return
+  if (h >= 345 || h <= 4) return 'R'
+  if (h >= 17 && h <= 32) return 'L'
+  if (h >= 43 && h <= 68) return 'D'
+  if (h >= 115 && h <= 170) return 'F'
+  if (h >= 194 && h <= 235) return 'B'
+}
+
 // Ignore changes in exposure and suppress hue on nearly neutral stickers.
 export function difference(a: RGB, b: RGB) {
   const x = hue(a),

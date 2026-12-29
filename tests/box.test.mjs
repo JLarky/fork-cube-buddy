@@ -9,6 +9,7 @@ globalThis.ImageData ??= class { constructor(data, width, height) { Object.assig
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BoxReader } = await load('pose/box-reader')
 const { paint } = await load('pose/box-colors')
+const { Outline } = await load('learn/outline')
 const { BoxTiles } = await load('learn/box-turns')
 const { BigFollow } = await load('learn/big-follow')
 const { Stranger } = await load('learn/stranger')
@@ -124,6 +125,33 @@ test('white needs the tint of the scanned white: not skin, nor glare on blue', (
   assert.equal(read([150, 175, 215]), '')
   assert.equal(paint({ rgb: palette[5], stable: .7 }, palette), '')
   palette.slice(1).forEach((c, i) => assert.equal(read(c), faces[i + 1]))
+})
+
+for (const n of [5, 7]) test(`${n}x${n} outline follows an uncalibrated cube without guessing unclear colors`, () => {
+  let seed = 7
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const state = turnBig(solved(n), ...randomTurns(n, 40, rand)), count = n * n
+  const paints = Object.fromEntries([...faces].map((f, i) => [f, palette[i]]))
+  const outline = { n, on: true, draw() {} }
+  const tile = (i, rgb, stable = 1) => ({ i, x: 30, y: 30, rgb, stable })
+  const read = tiles => Outline.prototype.see.call(outline, { score: .8, sides: [], tiles })
+  assert.equal(read([
+    ...palette.map((rgb, i) => tile(i, rgb)),
+    tile(6, [222, 184, 160]), tile(7, [250, 250, 250]), tile(8, paints.F, .94),
+  ]).slice(0, 9), faces + '...')
+
+  for (const moves of [['U2'], ['U2', 'B']]) {
+    const after = turnBig(state, ...moves), coach = new BigFollow({ state, hold: 'UF', phase: 'turn', move: 'U2', nextMoves: ['Rw'] })
+    const full = [see(camera({ F: 3, U: 1 }, Math.PI), after, 'F', paints, { outer: n === 7 ? 1.5 : 1 })]
+    const box = read([...after].flatMap((c, i) => 'UR'.includes(faces[i / count | 0]) ? [tile(i, paints[c])] : []))
+    let answer
+    for (let at = 0; at <= 3000; at += 100) {
+      answer = coach.read({ at, full, box, opposite: true })
+      if (answer.advance || answer.slip) break
+    }
+    assert.equal(answer.advance, moves.length === 1 ? 1 : undefined)
+    if (moves.length === 2) assert.deepEqual(answer.slip, { kind: 'after', move: 'B' })
+  }
 })
 
 for (const n of [5, 7]) test(`${n}x${n} takes a turn from single tiles of two sides, and no other turn for it`, () => {
