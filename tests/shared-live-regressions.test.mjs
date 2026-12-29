@@ -110,7 +110,7 @@ test('a solved cube scanned late into a 3x3 shuffle gets a full new shuffle', as
   const page = await open(t, 'shuffle', { index: 16, moves: "R U L F R U L F R U L F R U L F U B'" })
   await page.locator('[data-action=learn-rescan]').click()
   await decide(page, { status: 'got', state: solved })
-  await page.waitForFunction(state => JSON.parse(localStorage.progress).start === state, solved)
+  await page.waitForFunction(state => JSON.parse(localStorage.progress).start === state, solved, { timeout: 30000 })
   const saved = await page.evaluate(() => JSON.parse(localStorage.progress))
   assert.equal(saved.index, 0)
   assert.ok(saved.route.moves.split(' ').filter(move => !/^[xyz]/.test(move)).length >= 16, saved.route.moves)

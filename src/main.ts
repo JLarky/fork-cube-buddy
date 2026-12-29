@@ -1654,6 +1654,8 @@ document.addEventListener('click', (e) => {
     return
   }
   if (action === 'home' || action === 'solver' || action === 'lessons') return go(action)
+  if (action === 'learn' && section instanceof Learn && section.rescanning && control.matches('.back'))
+    return section.action(action)
   if (action === 'learn' && bigSize()) return openAnchor(`learn/${size()}x${size()}`)
   if (['library', 'learn', 'speed'].includes(action) || action.startsWith('speed/')) return openAnchor(action)
   if (section instanceof Speed && ['pll-solved', 'pll-scan', 'pll-manual'].includes(action))
