@@ -37,12 +37,16 @@ test('a clear shuffle turn wins over an outline that keeps fitting a different t
 
 test('a shuffle names the wrong turn if its new hold cannot settle', async () => {
   const state = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.url), 'utf8')).trim()
-  const coach = new BigFollow({ state, move: "Bw'", hold: 'UF', phase: 'turn', shuffle: true })
+  const screen = { state, move: "Bw'", hold: 'UF', phase: 'turn', shuffle: true }
+  const coach = new BigFollow(screen)
+  const restored = new BigFollow(screen)
   const wrong = turnBig(state, "Rw'")
   const boxes = ['UL', 'FL'].map(hold => turnBig(inHold(wrong, hold), 'y2'))
   let decision, checking = false
   for (let i = 0; i <= 35; i++) {
-    decision = coach.read({ at: 100 * i, full: [], opposite: true, box: boxes[i % 2] })
+    const frame = { at: 100 * i, full: [], opposite: true, box: boxes[i % 2] }
+    decision = coach.read(frame)
+    if (i <= 16) restored.read(frame)
     if (decision.status === 'checking') checking = true
     if (decision.slip) break
     assert.equal(decision.advance, undefined)
@@ -50,6 +54,9 @@ test('a shuffle names the wrong turn if its new hold cannot settle', async () =>
   assert.ok(checking)
   assert.equal(decision.slip?.kind, 'other')
   assert.equal(decision.regrasp, undefined)
+  assert.equal(restored.current.status, 'checking')
+  const at = 1700, box = turnBig(state, 'y2')
+  assert.equal(restored.read({ at, full: [], opposite: true, box }).status, 'watching')
 })
 
 for (const n of [5, 7]) {

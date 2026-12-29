@@ -648,6 +648,10 @@ export class BigFollow {
       const { advance, slip, tells } = partial
       if (advance && !this.against(advance, views)) return this.rewound ? this.say(at, { status: 'back' }) : this.got(advance, views)
       if (tells) {
+        if (tells === 'before' && !views.length && this.wrongHoldSince !== undefined && this.last.status === 'checking') {
+          this.last = this.initial
+          this.since = at
+        }
         this.wrongHoldState = this.wrongHoldSince = undefined
         if (tells === 'before') this.rewound = false
         this.readable = true
