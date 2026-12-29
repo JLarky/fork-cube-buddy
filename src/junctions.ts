@@ -14,7 +14,7 @@ type Project = (u: number, v: number) => [number, number]
 // On a solid stickerless face the dark gap between four rounded pieces
 // often survives even when the lines separating two pieces disappear.
 // Several searches of one picture share them.
-const found = new WeakMap<ImageData, Peak[]>(), sides = new WeakMap<ImageData, Cells[]>()
+const found = new WeakMap<ImageData, Peak[]>(), sides = new WeakMap<ImageData, { cells: Cells; stray: boolean }[]>()
 function holes(image: ImageData, deadline: number) {
   let peaks = found.get(image)
   if (peaks) return peaks
@@ -130,11 +130,11 @@ function grown(image: ImageData, n: number) {
   return all
 }
 function* grow(peaks: Peak[], n: number, w: number) {
-  const m = n - 1, tried = new Set<Peak>(), cell = 24, across = Math.ceil(w / cell) + 2
+  const m = n - 1, tried = new Set<Peak>(), cell = 24, width = Math.ceil(w / cell) + 2
   // By place, to look only at the peaks nearby.
-  const places: Peak[][] = Array.from({ length: across * across }, () => [])
-  const place = (v: number) => Math.max(0, Math.min(across - 1, Math.floor(v / cell) + 1))
-  for (const p of peaks) places[place(p.y) * across + place(p.x)].push(p)
+  const places: Peak[][] = Array.from({ length: width * width }, () => [])
+  const place = (v: number) => Math.max(0, Math.min(width - 1, Math.floor(v / cell) + 1))
+  for (const p of peaks) places[place(p.y) * width + place(p.x)].push(p)
   for (const o of peaks) {
     if (tried.has(o)) continue
     const near = peaks
@@ -156,7 +156,7 @@ function* grow(peaks: Peak[], n: number, w: number) {
             let best = 0.22 * Math.hypot(step.x, step.y), next: Peak | undefined
             const right = place(x + best), bottom = place(y + best)
             for (let row = place(y - best); row <= bottom; row++) for (let col = place(x - best); col <= right; col++)
-              for (const q of places[row * across + col]) {
+              for (const q of places[row * width + col]) {
                 const d = Math.hypot(q.x - x, q.y - y)
                 if (d < best && !used.has(q)) {
                   best = d
@@ -168,13 +168,22 @@ function* grow(peaks: Peak[], n: number, w: number) {
             const seen = { ...step, x: sign * (next.x - p.x), y: sign * (next.y - p.y) }
             at.set(key, { i: i + di, j: j + dj, p: next, a: di ? seen : a, b: di ? b : seen })
           }
+        // A dark spot beside the cube can pass for one more hole. Take the
+        // square with the most of them, unless there are two such squares.
         const found = [...at.values()]
-        const left = Math.min(...found.map((c) => c.i)), top = Math.min(...found.map((c) => c.j))
-        // More than one way to place the square is no evidence for any.
-        if (Math.max(...found.map((c) => c.i)) - left !== m - 1 || Math.max(...found.map((c) => c.j)) - top !== m - 1) continue
         if (found.length < m * m * 0.8) continue
+        const across = found.map((c) => c.i), down = found.map((c) => c.j)
+        const left = Math.min(...across), right = Math.max(...across), top = Math.min(...down), bottom = Math.max(...down)
+        let best: Cells | undefined, tie = false
+        for (let l = left; l <= right - m + 1; l++) for (let t = top; t <= bottom - m + 1; t++) {
+          const inside = found.filter((c) => c.i >= l && c.i < l + m && c.j >= t && c.j < t + m)
+          if (inside.length < (best?.size ?? 0)) continue
+          tie = inside.length === best?.size
+          best = new Map(inside.map((c) => [c.i - l + (c.j - t) * m, c.p]))
+        }
+        if (!best || tie || best.size < m * m * 0.8) continue
         used.forEach((p) => tried.add(p))
-        yield new Map(found.map((c) => [c.i - left + (c.j - top) * m, c.p])) as Cells
+        yield { cells: best, stray: found.length > best.size }
       }
   }
 }
@@ -281,7 +290,7 @@ export function junctionFace(image: ImageData, n: number, until: number) {
 // Where whole sides may lie, by their holes alone: covered corners, shade and
 // shine don't matter. To be checked with the colors of a known cube.
 export function* tiltedGrids(image: ImageData, n: number): Generator<Detection> {
-  for (const cells of grown(image, n)) {
+  for (const { cells } of grown(image, n)) {
     const at = fit(cells, n, image.width, steepest), outer = n > 6 ? 1.5 : 1.2, half = (n - 2) / 2 + outer
     if (!at) continue
     const mid = Array.from({ length: n }, (_, i) => i === 0 ? -half + outer / 2 : i === n - 1 ? half - outer / 2 : i - (n - 1) / 2)
@@ -292,7 +301,8 @@ export function* tiltedGrids(image: ImageData, n: number): Generator<Detection> 
 // Asked for two sides at once, both are tilted. Not for Live or a flat side.
 export function tiltedFace(image: ImageData, n: number) {
   if ((n !== 5 && n !== 7) || image.width !== image.height) return
-  for (const cells of grown(image, n)) {
+  for (const { cells, stray } of grown(image, n)) {
+    if (stray) continue // only good enough where a known cube is compared next
     const at = fit(cells, n, image.width, steepest)
     for (const rim of at ? rims(n) : []) {
       const face = sample(image, n, at!, rim)
