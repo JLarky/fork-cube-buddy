@@ -40,6 +40,7 @@ export type BigCallbacks = {
   learn: (state: string, palette?: RGB[]) => void
   shuffle: (start: string, palette?: RGB[]) => void
   jump: (index: number) => void
+  rescan?: (state: string, palette?: RGB[]) => void
 }
 export type BigCheck = { timeline: string[]; current: number; shuffling: boolean }
 
@@ -120,6 +121,9 @@ export class BigSetup {
   get page() {
     const name = `${this.n}x${this.n}`
     return `${this.learning ? 'learn/' : ''}${name}/${this.mode === 'solve' ? 'search' : this.mode}`
+  }
+  get rescanning() {
+    return !!this.cb.rescan
   }
   private get count() {
     return this.n * this.n
@@ -271,7 +275,7 @@ export class BigSetup {
     this.samples = this.tracker.samples
     if (Object.keys(this.samples).length < 6) {
       this.draft = undefined
-      const complete = !this.check && this.solid.complete(this.samples, this.n)
+      const complete = !this.check && !this.rescanning && this.solid.complete(this.samples, this.n)
       if (complete) {
         this.samples = complete
         this.filled = true
@@ -362,8 +366,16 @@ export class BigSetup {
     this.copied = false
     this.manual = false
     this.live = { on: !this.photos }
+    if (this.cb.rescan && !this.flagged && !this.engine.bigProblems(this.state).length)
+      return this.acceptRescan()
     this.mode = 'review'
     this.render()
+  }
+
+  private acceptRescan() {
+    this.rest()
+    this.mode = 'review'
+    this.cb.rescan!(this.state, this.centers)
   }
 
   // The colors are judged at once. How many turns the cube takes comes later.
@@ -413,11 +425,12 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length || this.check ? (this.learning ? next('big-learn', use, !!problems.length) : '') : mixCard(this.mix(), [this.learning ? ['big-learn', use] : ['big-solve', solve]], '', this.learning)}
-      ${problems.length || this.check || this.learning ? '' : btn('big-learn', t('Learn v2 · Centers', 'Learn v2 · Mitten'), 'BookOpen', 'link')}
+      ${this.rescanning ? next('big-accept-scan', use, !!problems.length)
+        : problems.length || this.check ? (this.learning ? next('big-learn', use, !!problems.length) : '') : mixCard(this.mix(), [this.learning ? ['big-learn', use] : ['big-solve', solve]], '', this.learning)}
+      ${problems.length || this.check || this.learning || this.rescanning ? '' : btn('big-learn', t('Learn v2 · Centers', 'Learn v2 · Mitten'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${!this.learning && (problems.length || this.check) ? onward() : ''}
+        ${!this.rescanning && !this.learning && (problems.length || this.check) ? onward() : ''}
         ${problems.length || isSolved(this.state) ? '' : recordButton('big-record')}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
@@ -580,6 +593,8 @@ export class BigSetup {
   action(a: string) {
     if (this.film) return this.film.action(a)
     if (a === 'cancel') return this.cb.cancel()
+    if (a === 'big-accept-scan' && this.rescanning && !this.engine.bigProblems(this.state).length)
+      return this.acceptRescan()
     if (a === 'big-learn') {
       if (this.live) useChoice(this.live)
       return this.cb.learn(this.state, this.centers)

@@ -11,11 +11,11 @@ import { centerCurrent, didIt, dock, fixButton, fixWords, ready, restCanvases, r
 import { $, back, btn, colorName, dot, grid, icon, next, t } from '../ui'
 import { inHold } from './in-hold'
 import { regrip } from './grips'
-import { BigLive } from './big-live'
+import { BigLive, cubeFound } from './big-live'
 import { centerOf, holdOf } from './big-visibility'
 import { centerWords, findWords, gripWords, holdWords, isFind, isGrip, slideWords, trickWords, turnWords } from './center-words'
 import { address, cubeOf, stepIn, stepName } from './big-address'
-import { whenPlanned } from './big-wait'
+import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns, turnsLeftMarkup } from './turns-left'
 
@@ -26,6 +26,7 @@ export type Exits = { back: Exit; review: Exit; solve: Exit }
 // The last lesson of each size: its address after learn/5x5/, and the colors.
 const key = (n: Big) => `learn${n}`
 type Previous = { start: string; index: number }
+const upright = (state: string) => turnBig(state, ...regrip(state, 'U', 'F'))
 function saved(n: Big): { path: string; initialHold?: string; palette?: RGB[]; previous?: Previous[] } | undefined {
   try {
     const last = JSON.parse(localStorage.getItem(key(n)) ?? 'null')
@@ -52,7 +53,7 @@ export class BigLearn {
     private plan: CenterPlan,
     private redraw: () => void,
     private exits: Exits,
-    readonly palette?: RGB[],
+    public palette?: RGB[],
     private index = -1,
     private previous: Previous[] = [],
     // How far we have been, for the header, and the step shown last.
@@ -178,12 +179,39 @@ export class BigLearn {
     this.live = undefined
   }
 
+  private rescannedAt?: number
+  acceptScan(state: string, palette: RGB[] | undefined, open: () => void) {
+    const now = upright(state), { states, n } = this.plan
+    const at = states.reduce((best, candidate, i) =>
+      (best < 0 || Math.abs(i - this.index) < Math.abs(best - this.index)) && upright(candidate) === now ? i : best, -1)
+    const go = () => {
+      if (at < 0) this.replan(centers(now, n), this.cube)
+      else if (at !== 0 || this.index >= 0) this.index = at
+      this.palette = palette ?? this.palette
+      this.trust = undefined
+      this.rescannedAt = this.index
+      open()
+    }
+    if (at < 0) planLink(now, n, go, 'cancel')
+    else go()
+  }
+
+  private replan(plan: CenterPlan, earlier: string) {
+    this.planning = false
+    this.screen = undefined
+    this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
+    this.initialHold = undefined
+    this.plan = plan
+    this.index = -1
+    this.trust = { from: -1, earlier }
+    this.reach = { index: -1 }
+  }
+
   // Live knows the cube after the learner's own turns: plan from there. The
   // planner and the address use the scanner's hold, white up and green in front.
   // Keep the old place for Left, even after a reload.
   private resume(state: string) {
     if (this.planning || this.returning) return
-    const upright = (s: string) => turnBig(s, ...regrip(s, 'U', 'F'))
     const { states, moves, n } = this.plan, now = upright(state)
     const earlier = this.screen!.screen.state
     // They were only faster than us.
@@ -194,14 +222,7 @@ export class BigLearn {
       return this.redraw()
     }
     const go = (plan: CenterPlan) => {
-      this.planning = false
-      this.screen = undefined
-      this.previous = [...this.previous, { start: this.plan.start, index: this.index }]
-      this.initialHold = undefined
-      this.plan = plan
-      this.index = -1
-      this.trust = { from: -1, earlier }
-      this.reach = { index: -1 }
+      this.replan(plan, earlier)
       this.redraw()
     }
     // Planning takes a second or more on a phone, so another thread does it. Whoever
@@ -237,6 +258,7 @@ export class BigLearn {
     }
     if (action === 'line-back' && this.returning) return
     if (action.startsWith('line-')) {
+      this.rescannedAt = undefined
       this.returning = undefined
       this.cancelPlan()
     }
@@ -278,6 +300,7 @@ export class BigLearn {
   }
 
   mount(show: (state: string, options?: CubeOptions) => void) {
+    if (this.rescannedAt !== this.index) this.rescannedAt = undefined
     this.remember()
     this.reach.index = Math.max(this.reach.index, this.index)
     usePalette(this.palette)
@@ -351,6 +374,7 @@ export class BigLearn {
       ${this.header()}
       <p class="plan${trick || slide ? ' told' : ''}">${[line, told, leftSpan].filter(Boolean).join(' · ')}</p>
       <h2>${words.title}</h2>${early ? `<strong class="find-action">${upcoming}</strong>` : ''}<p class="words"><span>${words.text}</span></p>
+      ${this.rescannedAt !== undefined ? `<small role="status">${cubeFound()}</small>` : ''}
       <small>${upcoming && !early ? t(`Next: ${upcoming[0].toLowerCase()}${upcoming.slice(1)}.`, `Danach: ${upcoming}.`) : holding ? '' : `${dot(top)}${t(`${colorName(top)} on top`, `${colorName(top)} oben`)} · ${dot(facing)}${t(front + ' in front', front + ' vorne')}`}</small>
       <div class="cubes big-cubes">
         <div class="stage"><div id="model"></div></div>
