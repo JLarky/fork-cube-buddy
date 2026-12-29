@@ -4,6 +4,7 @@ import { Camera, isRear, type ScanTiming } from '../camera'
 import type { RGB } from '../engine'
 import { setLive } from '../live-choice'
 import type { Big } from '../size'
+import type { BoxView } from '../pose/box-reader'
 import { colorName, mirrorTool, t, tool } from '../ui'
 import { liveBudget } from './live-budget'
 import { Hands } from './hands'
@@ -19,6 +20,7 @@ import { SideHint } from './side-hint'
 import { Outline } from './outline'
 import { Stranger } from './stranger'
 import { tipWords } from './side-words'
+import { HoldPicture, HoldSetup, HoldTrouble, readHold } from './hold-setup'
 
 // `busy`: Live was still thinking about earlier pictures.
 type Entry = BigFrame & { id: number; busy?: true; stranger?: true; screen: BigScreen; decision: Read }
@@ -55,8 +57,11 @@ export class BigLive {
   private help?: string
   private health = setInterval(() => this.checkRate(), 1000)
   private notice?: { until: number; text: string }
+  private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture; heldAt?: number }
 
-  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed: (decision?: Read) => void = () => {}, private resume?: (state: string) => void) {
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void,
+    private name = 'white-line', private changed: (decision?: Read) => void = () => {},
+    private resume?: (state: string) => void, private holdTrouble = new HoldTrouble()) {
     this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
@@ -70,13 +75,17 @@ export class BigLive {
     this.camera = new Camera(
       (full, _, at, __, box) => {
         const seen = this.outline.see(box, this.palette)
-        this.observe({ at, full, ...seen && { box: seen } })
+        this.observe({ at, full, ...seen && { box: seen } }, box)
       },
       () => {},
       () => {
         this.failed = true
         setLive(false)
         this.message({ status: 'lost' })
+        if (this.setup) {
+          this.setup = undefined
+          this.changed()
+        }
       },
       () => this.coach, false, n,
     )
@@ -89,12 +98,14 @@ export class BigLive {
     }
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
     this.outline = new Outline(this.panel, n)
-    this.camera.tiles = () => this.outline.time
+    this.camera.tiles = () => this.outline.time(!!this.setup)
     this.camera.palette = palette
     this.check = new CameraCheck(this.panel, n)
     document.addEventListener('visibilitychange', this.visibility)
     if (!document.hidden) void this.camera.start()
   }
+
+  get canSetUp() { return !this.failed }
 
   private button(action: string) {
     return this.panel.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
@@ -103,6 +114,7 @@ export class BigLive {
   // After a break look for the turn afresh, and don't leave a wrong turn on show.
   private interrupt() {
     const { coach, fix } = this
+    this.holdTrouble.interrupt()
     if (!coach) return
     coach.interrupt()
     this.message(coach.current)
@@ -165,7 +177,8 @@ export class BigLive {
 
   private message({ status, show, beside, slip, unknown, different, top, tip }: Partial<Read> = {}) {
     if (this.stranger.seen && !this.failed && this.coach) return this.strange()
-    const asking = this.failed ? undefined : tip, screen = this.here?.screen
+    const asking = this.failed || this.setup ? undefined : tip, screen = this.here?.screen
+    const lowerCamera = (status === 'watching' || status === 'checking') ? this.holdTrouble.words : undefined
     this.hint.show(asking, asking && screen?.move ? turnBig(screen.state, screen.move) : '')
     this.panel.dataset.phase = this.failed ? 'failed' : status ?? 'watch'
     this.panel.classList.toggle('manual', this.failed || status === 'lost' || status === 'slip' || status === 'back')
@@ -176,6 +189,7 @@ export class BigLive {
       different ? t('Your cube looks different. Show it again or re-scan.', 'Dein Würfel sieht anders aus. Zeig ihn noch einmal oder scanne neu.') :
       !status ? t('Camera on. I’ll check your turns.', 'Kamera an. Ich prüfe deine Züge.') :
       tip ? tipWords(tip) :
+      lowerCamera ? lowerCamera :
       this.help && !slip && status !== 'back' && status !== 'done' ? this.help :
       status === 'lost' ? t('I lost track. Show the cube or re-scan.', 'Ich sehe den Stand nicht mehr. Zeig den Würfel oder scanne neu.') :
       slip ? slipWords(slip, this.n, this.here?.screen.move) :
@@ -212,13 +226,18 @@ export class BigLive {
       [t('In your hands', 'In deinen Händen'), t('Your side', 'Deine Seite'), t('Far side', 'Andere Seite')])
     // Its tracker goes by the middles, wherever wide turns have taken them.
     this.hands.wide = move.includes('w')
-    this.hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state), phase === 'grasp', half)
+    this.hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state),
+      phase === 'grasp', half, this.setup?.picture.element)
   }
 
   // It sees the cube held right for a while, maybe before the side reader does.
   private held() {
     const screen = this.coach?.screen
     if (screen?.phase !== 'grasp' || this.coach!.waiting || this.stranger.seen || document.hidden || this.failed) return
+    if (this.setup) {
+      this.setup.heldAt = performance.now()
+      if (!this.setup.steady.ready) return
+    }
     this.hands!.accept(holdOf(screen.state))
     this.recording?.add({ held: holdOf(screen.state) })
     this.check.pass()
@@ -226,8 +245,18 @@ export class BigLive {
   }
 
   // Without a screen the camera stays on, but nothing counts.
-  show(container: Element, screen: BigScreen | undefined, address: string) {
+  show(container: Element, screen: BigScreen | undefined, address: string, finishSetup?: () => void) {
     container.append(this.panel)
+    if (!finishSetup || this.failed) {
+      if (this.setup) this.watching = performance.now()
+      this.setup = undefined
+    }
+    else if (this.setup) this.setup.finish = finishSetup
+    else {
+      this.setup = { finish: finishSetup, steady: new HoldSetup(), picture: new HoldPicture() }
+      this.setup.picture.show(undefined, 'missing')
+    }
+    this.panel.classList.toggle('setting-up', !!this.setup)
     this.check.draw()
     this.button('learn-log').textContent = t('Save log', 'Log spei\u00adchern')
     const flip = this.button('learn-flip')
@@ -284,10 +313,19 @@ export class BigLive {
     this.thinking = this.coach?.think(liveBudget.searchTime) ? setTimeout(this.think, liveBudget.searchRest) : undefined
   }
 
-  private observe(frame: BigFrame) {
+  private observe(frame: BigFrame, box?: BoxView) {
     const coach = this.coach
     const kind = this.fix?.kind
     if (!coach || document.hidden || this.failed) return
+    const hold = readHold(box, this.n)
+    if (this.setup) {
+      const help = hold?.help ?? 'missing'
+      this.setup.steady.read(frame.at, help)
+      this.setup.picture.show(hold && box, help, hold?.right, this.button('mirror').getAttribute('aria-pressed') === 'true')
+      this.hands?.setupRight(help === 'good')
+      if (!this.setup.steady.ready) frame.settling = true
+    }
+    this.holdTrouble.read(frame.at, hold?.steep)
     this.check.see(frame.at, frame.full, undefined, this.camera.zoom?.cube)
     const busy = coach.busy || undefined
     frame.opposite = !isRear(this.camera.stream?.getVideoTracks()[0])
@@ -315,9 +353,16 @@ export class BigLive {
       this.hint.seen()
       this.check.pass()
       if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
+      if (coach.screen.move) this.holdTrouble.turned(frame.at, this.watching)
       this.recording?.add({ advance: decision.advance })
       this.advance(decision.advance)
     } else {
+      if (this.setup?.steady.ready && coach.screen.phase === 'grasp' &&
+        performance.now() - (this.setup.heldAt ?? -Infinity) < 1200 && this.hands?.right && !stranger) return this.held()
+      if (this.setup?.steady.ready && coach.screen.phase !== 'grasp') {
+        this.check.pass()
+        return this.setup.finish()
+      }
       if (coach.answered === frame.at) this.hint.seen()
       this.message(decision)
       if (!stranger) this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
@@ -363,6 +408,7 @@ export class BigLive {
 
   dispose() {
     liveBudget.reset()
+    this.holdTrouble.interrupt()
     clearInterval(this.health)
     clearTimeout(this.thinking)
     document.removeEventListener('visibilitychange', this.visibility)

@@ -20,8 +20,10 @@ export class SideHint {
 
   // `state` is the cube after the turn.
   show(tip: Tip | undefined, state: string) {
-    if (this.tick) return this.place()
-    if (tip && (tip.turn !== this.shown?.turn || tip.side !== this.shown.side || tip.fits !== this.shown.fits)) {
+    if (this.tick && !tip) return this.place()
+    if (this.tick) this.clear()
+    if (tip && (tip.turn !== this.shown?.turn || tip.side !== this.shown.side || tip.fits !== this.shown.fits ||
+      tip.moreFront !== this.shown.moreFront)) {
       this.line.classList.remove('seen')
       this.line.textContent = tipWords(tip)
       this.restore()

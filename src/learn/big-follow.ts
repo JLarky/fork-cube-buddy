@@ -15,7 +15,8 @@ import { order, tipTurn, type Tip } from './side-tips'
 import { centerOf, checkable, grids, holdOf, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
 
 // `box`: single tiles read on the outline of the cube, see BoxFollow.
-export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string }
+// `settling`: the setup view is still waiting for a steady hold.
+export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string; settling?: true }
 // `before` is the same cube as it was held until this whole-cube turn.
 // `rewound`: the learner went back, so the turn may still be done, and so may
 // those after it: `passed` are the next cubes of the plan.
@@ -248,11 +249,10 @@ export class BigFollow {
   private lastSeen?: number
   private last: Read
   private since?: number // when the message last changed
-  private usefulAt?: number
   private rewound: boolean
   private passed: string[]
   private opposite?: boolean
-  private fitsSince?: number // the turn seems made, but another one could be
+  private looksTurned = false // the readings fit the turn, but another one could fit
   private asked?: { face: string; tip: Tip; from: string; moved?: { from: string; at: number } }
   private tried = new Set<string>() // sides they showed us since
   private elsewhere?: number // since when it has been none of those
@@ -296,8 +296,7 @@ export class BigFollow {
   }
 
   private get initial(): Read {
-    const first = this.prompt()
-    return first.status === 'show' ? { status: 'watching' } : first
+    return { status: this.screen.phase === 'done' ? 'done' : this.screen.move ? 'watching' : 'hold' }
   }
 
   get current() { return this.last }
@@ -333,8 +332,9 @@ export class BigFollow {
   private say(at: number, next: Read): Read {
     this.since ??= at
     if (next.status === this.last.status && next.show === this.last.show && next.slip === this.last.slip &&
-      next.tip?.turn === this.last.tip?.turn && next.tip?.fits === this.last.tip?.fits) return this.last
-    if (next.status !== 'checking' && at - this.since < 1000) return this.last
+      next.tip?.turn === this.last.tip?.turn && next.tip?.fits === this.last.tip?.fits &&
+      next.tip?.moreFront === this.last.tip?.moreFront) return this.last
+    if (next.status !== 'checking' && !next.tip && at - this.since < 1000 && !this.last.tip) return this.last
     this.since = at
     return this.last = next
   }
@@ -466,23 +466,40 @@ export class BigFollow {
   }
 
   // Ask for a side, and keep asking until we read it.
-  private ask(at: number, views: View[], face: string): Read {
+  private ask(at: number, views: View[], face: string, moreFront?: true): Read {
     const places = views.map(v => this.place(v.face)), side = this.place(face)
     const natural = order(this.opposite)[0]
-    const from = places.includes(natural) ? natural : places[0] ?? this.asked?.from ?? natural
-    const fits = this.fitsSince !== undefined
-    if (this.asked?.face !== face || this.asked.tip.fits !== fits)
-      this.asked = { face, from, tip: { side, fits, turn: tipTurn(this.actual[0], side, from) } }
+    const from = moreFront ? 'U' : places.includes(natural) ? natural : places[0] ?? this.asked?.from ?? natural
+    const tip = { side, fits: true, turn: tipTurn(this.actual[0], side, from), ...moreFront && { moreFront } }
+    if (this.asked?.face !== face || this.asked.tip.moreFront !== moreFront)
+      this.asked = { face, from, tip }
     else if (from === this.asked.from) this.asked.moved = undefined
     else if (this.asked.moved?.from !== from) this.asked.moved = { from, at }
     // They hold it another way now, so another movement leads there.
     else if (at - this.asked.moved.at >= 1000)
-      this.asked = { face, from, tip: { side, fits, turn: tipTurn(this.actual[0], side, from) } }
+      this.asked = { face, from, tip }
     return { status: 'show', show: this.color(face), tip: this.asked.tip }
   }
 
+  private askAfter(at: number, views: View[]) {
+    if (this.asked) return this.ask(at, views, this.asked.face, this.asked.tip.moreFront)
+    const visible = views.map(v => this.place(v.face))
+    // Across the table this is the learner's back. For a top wide turn,
+    // seeing farther down that face can distinguish the neighboring widths.
+    const front = order(this.opposite)[0]
+    if (/^\d*[UD]w/.test(this.screen.move!) && !visible.includes(front)) {
+      const face = [...faces].find(f => this.place(f) === front)!
+      const after = side(this.states[1], face)
+      if (this.rivals[0].some(s => side(s, face) !== after)) return this.ask(at, views, face, true)
+    }
+    const next = this.prompt(views)
+    if (next.status === 'show') return this.ask(at, views, this.useful.find(f => this.color(f) === next.show)!)
+    return this.tilt
+  }
+
   private calm() {
-    this.fitsSince = this.asked = undefined
+    this.looksTurned = false
+    this.asked = undefined
     this.tried.clear()
   }
 
@@ -511,7 +528,7 @@ export class BigFollow {
     this.holdVotes = new Votes(2000, 650)
     this.wrongHoldVotes = new Votes(2000, 500)
     this.wrongHoldState = this.wrongHoldSince = undefined
-    this.slip = this.since = this.lastSeen = this.usefulAt = this.elsewhere = undefined
+    this.slip = this.since = this.lastSeen = this.elsewhere = undefined
     this.home()
     this.last = this.initial
   }
@@ -533,13 +550,13 @@ export class BigFollow {
 
   get busy() { return !!this.own?.busy }
 
-  read({ at, full, opposite, slow, box }: BigFrame): Read {
+  read({ at, full, opposite, slow, box, settling }: BigFrame): Read {
     this.slow = !!slow
     const seen = full.flatMap(d => view(d, this.centers, this.palette) ?? [])
     this.readable = seen.length > 0
     const planned = this.planned(at, seen, opposite, box)
     const { recover, phase, move, verifying, state, earlier } = this.screen
-    if (!move && planned.advance) return planned
+    if (!move && planned.advance) return settling && planned.advance === 1 ? this.last : planned
     // They went back and then turned something else: look out for that again.
     if (this.rewound && move && seen.length) {
       const odd = seen.some(v => [...this.states, ...this.passed].every(s => score(s, [v]) > 1))
@@ -568,7 +585,7 @@ export class BigFollow {
     if (answer?.own?.state === state || this.restored.enough(at, restored ? 1 : 0, !seen.length, this.slow, this.slow)) {
       this.home()
       this.since = at
-      return this.last = this.prompt(seen)
+      return this.last = this.initial
     }
     if (answer?.own) {
       const advance = this.states.indexOf(answer.own.state)
@@ -653,10 +670,13 @@ export class BigFollow {
           this.since = at
         }
         this.wrongHoldState = this.wrongHoldSince = undefined
-        if (tells === 'before') this.rewound = false
+        if (tells === 'before') {
+          this.rewound = false
+          this.calm()
+        }
         this.readable = true
         this.slip = undefined
-        this.lastSeen = this.usefulAt = at // no need for another side
+        this.lastSeen = at
       }
       if (slip !== undefined) {
         this.slip = this.slips[slip]
@@ -687,7 +707,7 @@ export class BigFollow {
       if (wrong) return wrong
     }
     const restoreHold = () => {
-      if (!this.screen.checkHold || this.asked) return
+      if (!this.screen.checkHold) return
       const state = this.screen.state, expected = holdOf(state)
       const seen = partial && partial.tells === 'before' ? tiles?.playerHold(state, opposite) : undefined
       const away = seen && seen !== expected && !tiles!.playerHolds(state, opposite).includes(expected) ? seen : undefined
@@ -707,11 +727,15 @@ export class BigFollow {
       // Hands hide the cube while they turn it back.
       const wrong = this.screen.shuffle && boxSlip()
       if (wrong) return wrong
+      if (partial?.ambiguous && !this.slip && !this.votes.recent(at)) {
+        this.looksTurned = true
+        return this.say(at, this.askAfter(at, views))
+      }
       if (this.last.status === 'checking' && at - (this.wrongHoldSince ?? at) >= 2500)
-        return this.say(at, this.prompt())
+        return this.say(at, this.initial)
+      if (this.last.tip && !this.asked) return this.say(at, this.initial)
       return restoreHold() ?? (at - this.lastSeen > 3000 && !this.slip && !this.asked ? this.say(at, { status: 'lost' }) : this.last)
     }
-    this.usefulAt ??= at
     this.lastSeen = at
     for (const v of views) this.sides.set(this.color(v.face), at)
     const scores = this.states.map(s => score(s, views))
@@ -763,35 +787,27 @@ export class BigFollow {
     if (restore) return restore
     if (advance) this.mismatch = undefined
     const named = this.wrongTurn(at, views, scores, sure)
-    if (before <= 1 && scores[1] > 1) this.calm()
-    else if (before > 1 && scores[1] <= 1) this.fitsSince ??= at
+    const stillBefore = partial?.tells === 'before' || before <= 1 && scores[1] > 1 || views.length > 1 && views.some(v =>
+      score(this.states[0], [v]) <= 1 && score(this.states[1], [v]) > 1)
+    if (stillBefore) this.calm()
+    else if (before > 1 && scores[1] <= 1 || partial?.ambiguous) this.looksTurned = true
     if (this.asked && views.some(v => v.face === this.asked!.face)) {
       this.tried.add(this.asked.face)
       this.answered = at
       this.asked = undefined
-      this.fitsSince &&= at
+      this.looksTurned = false
     }
     if (this.votes.recent(at) && !this.asked) return this.say(at, { status: 'checking' })
-    let next = this.prompt(views)
-    const useful = next.status === 'watching'
-    if (!named && scores.every(s => s > 1)) {
+    let next = this.initial
+    if (!named && !partial?.ambiguous && scores.every(s => s > 1)) {
       this.mismatch ??= at
       if (at - this.mismatch >= 1600) {
         this.slip = undefined
         this.calm()
         next = { status: 'lost' }
       }
-    } else {
-      this.mismatch = undefined
-      // A thumb can hide the very strip that would settle the turn.
-      if (useful && scores[1] <= 1 && !(at - this.fitsSince! < 2000)) next = this.tilt
-    }
-    // Give a new screen time to turn before asking for another side.
-    if (useful) this.usefulAt = at
-    else if (next.status === 'show' && !this.slip && (this.asked || this.fitsSince !== undefined && at - this.fitsSince >= 2000))
-      next = this.ask(at, views, this.asked?.face ?? this.useful.find(f => this.color(f) === next.show)!)
-    else if (next.status === 'show' && (this.fitsSince !== undefined || at - this.usefulAt < 3000 || this.useful.some(f => at - this.seenAt(f) < 3000))) next = { status: 'watching' }
-    else if (next.status === 'show' && !this.slip) next = this.ask(at, views, this.useful.find(f => this.color(f) === next.show)!)
+    } else this.mismatch = undefined
+    if (!this.slip && this.looksTurned) next = this.askAfter(at, views)
     return this.say(at, this.slip ? this.slipRead(at, this.slip, tiles) : next)
   }
 }

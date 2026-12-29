@@ -47,7 +47,8 @@ export class Outline {
 
   // How long the worker may look in the next picture, in milliseconds. A phone
   // that can't keep up goes on without, and tries again later and later.
-  get time() {
+  time(setup: boolean) {
+    if (setup) return 30
     if (!this.on) return 0
     const now = performance.now()
     if (now < this.restUntil) return 0
@@ -61,6 +62,7 @@ export class Outline {
     }
     return 30
   }
+
 
   // Draws it, and spells out the tiles for the reader.
   see(box?: BoxView, palette?: RGB[]) {

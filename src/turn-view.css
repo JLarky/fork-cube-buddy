@@ -138,3 +138,15 @@ body:has(.dock.dock.dock) main { padding-bottom:calc(96px + env(safe-area-inset-
   .dock [data-action=learn-mixed] { font-size:15px; padding:0 6px; gap:6px; white-space:nowrap }
   .solve .ways:has([data-action=fast]) .btn { font-size:15px; padding:0 12px; white-space:nowrap }
 }
+
+.getting-set-up .hands .pose-pair[hidden] { display:none }
+.learn .big-cubes.big-cubes.getting-set-up .small-views { display:none }
+.getting-set-up .hands figcaption { display:block }
+.getting-set-up .hands .setup-hold p { margin:0 8px 4px; font-size:14px; line-height:1.2; text-wrap:balance }
+.setup-hold canvas.mirrored { transform:scaleX(-1) }
+.live-panel.big.setting-up :is(.live-status,.camera-check,.check-open,.check-ticks) { visibility:hidden }
+@media (max-width:1000px) {
+  .learn .big-cubes.big-cubes.getting-set-up .hands { width:100%; min-width:0 }
+  .learn .big-cubes.big-cubes.getting-set-up .hands canvas { width:min(100%,19svh) }
+  .getting-set-up .hands .setup-hold p { font-size:12px }
+}

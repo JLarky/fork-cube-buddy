@@ -10,6 +10,7 @@ import type { plan } from './lessons'
 import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
+import type { HoldTrouble } from './learn/hold-setup'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -163,14 +164,16 @@ export class TurnsLive {
   private checkHoldAt?: number
   private slips = { index: -1, count: 0 }
 
-  constructor(engine: Engine, private session: Session, private act: Act) {
+  constructor(engine: Engine, private session: Session, private act: Act, holdTrouble?: HoldTrouble) {
     const { palette } = session.progress, see = (decision: Decision) => this.see(decision), n = bigSize()
-    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined) : new LearnLive(engine, palette, see, act.redraw)
+    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble) : new LearnLive(engine, palette, see, act.redraw)
   }
 
   get rescan() {
     return this.eyes.rescan
   }
+
+  get canSetUp() { return this.eyes instanceof BigEyes && this.eyes.canSetUp }
   private get grip() {
     return currentHold(this.session)
   }
@@ -276,7 +279,7 @@ export class TurnsLive {
     this.eyes.showHands?.(container)
   }
 
-  show(container: Element) {
+  show(container: Element, finishSetup?: () => void) {
     const { turning, grip: hold, task } = this
     const state = task?.state ?? this.session.timeline[this.index]
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
@@ -298,7 +301,9 @@ export class TurnsLive {
       screen.nextMoves = task?.undo ? [...this.slip.slice(0, -1).reverse().map(inverseOf), ...right].slice(0, 3) : later.slice(0, 3)
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
-    this.eyes.show(container, screen, `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim())
+    const address = `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim()
+    if (this.eyes instanceof BigEyes) this.eyes.show(container, screen, address, finishSetup)
+    else this.eyes.show(container, screen, address)
   }
 
   action(name: string) {

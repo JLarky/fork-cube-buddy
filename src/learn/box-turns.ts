@@ -161,6 +161,7 @@ export type BoxRead = {
   other?: Other // or this one, which we didn't think of
   candidate?: Other // one picture fits an otherwise unnamed turn
   tells?: 'before' | 'after' // this picture alone
+  ambiguous?: true // changed tiles fit the turn, but its rivals still fit
 }
 
 // Follows a turn by single tiles, all sides in a picture together. Only tiles
@@ -283,6 +284,7 @@ export class BoxFollow {
     const found = this.astray.enough(at, other, false) ? this.further[other - 1] : undefined
     return {
       advance, slip: wrong, other: found, candidate: other ? this.further[other - 1] : undefined,
+      ...(!turns && !doubtful && errors[0] >= 4 && errors[1] <= 1 ? { ambiguous: true } : {}),
       tells: turns && !doubtful ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
     }
   }

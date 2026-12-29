@@ -8,6 +8,7 @@ export type Tip = {
   side: string
   turn: string // the whole-cube turn that brings it to where the camera looks now
   fits: boolean // what we read so far fits the turn, and not the cube before it
+  moreFront?: true
 }
 
 // From easy to hard to show, for a camera across from them or on their side.
