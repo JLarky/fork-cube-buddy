@@ -304,6 +304,8 @@ export class BigFollow {
       this.useful = [...'FRLDBU'].filter(face => checkable(face, state, this.states[1], others))
     }
     if (move && screen.move) this.box = new BoxFollow(this.states, this.rivals, this.slips, [move, ...nextMoves ?? []], this.actual[0])
+    // Turning the whole cube over ends the hold we saw before it.
+    if (screen.recover && !screen.move) camera.lessonHold = undefined
     this.last = this.initial
   }
 
@@ -833,6 +835,8 @@ export class BigFollow {
         this.looksTurned = true
         return this.say(at, this.askAfter(at, views))
       }
+      // The outline alone shows that they turned it back.
+      if (this.last.status === 'slip' && partial?.tells === 'before') return this.say(at, this.initial)
       if (this.last.status === 'checking' && at - (this.wrongHoldSince ?? at) >= 2500)
         return this.say(at, this.initial)
       if (this.last.tip && !this.asked) return this.say(at, this.initial)
