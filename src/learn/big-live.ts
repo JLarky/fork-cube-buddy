@@ -56,7 +56,7 @@ export class BigLive {
   private health = setInterval(() => this.checkRate(), 1000)
   private notice?: { until: number; text: string }
 
-  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed = () => {}, private resume?: (state: string) => void) {
+  constructor(private n: Big, private palette: RGB[] | undefined, private advance: (count: number) => void, private name = 'white-line', private changed: (decision?: Read) => void = () => {}, private resume?: (state: string) => void) {
     this.panel.className = 'live-panel big'
     this.status.className = 'live-status'
     this.status.role = 'status'
@@ -321,7 +321,7 @@ export class BigLive {
       if (coach.answered === frame.at) this.hint.seen()
       this.message(decision)
       if (!stranger) this.thinking ??= setTimeout(this.think, liveBudget.searchRest)
-      if (this.fix?.kind !== kind) this.changed()
+      if (decision.regrasp || this.fix?.kind !== kind) this.changed(decision)
     }
   }
 

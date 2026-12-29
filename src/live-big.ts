@@ -17,14 +17,16 @@ export class BigEyes implements Eyes {
   private hold = 'UF'
   private screen?: BigScreen
 
-  constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void) {
+  constructor(private n: Big, palette: RGB[] | undefined, see: (decision: Decision) => void, redraw: () => void, private shuffle?: true) {
     this.live = new BigLive(n, palette, (count) => {
       const { move, nextMoves = [] } = this.screen!
       if (move) see({ status: 'got', moves: this.seen([move, ...nextMoves].slice(0, count)) })
       else see({ status: 'got', confirm: true, moves: count > 1 ? this.seen(nextMoves) : undefined })
-    }, 'turns', () => {
+    }, 'turns', (decision) => {
       const { fix } = this.live
-      if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen(fix.made) })
+      const regrasp = decision?.regrasp
+      if (fix && fix.kind !== 'back') see({ status: 'got', moves: this.seen(fix.made), wrong: true, regrasp })
+      else if (regrasp) see({ status: 'hold', regrasp })
       else redraw()
     })
   }
@@ -45,12 +47,12 @@ export class BigEyes implements Eyes {
     const hold = screen.target ?? screen.hold
     const state = inHold(screen.state, hold)
     const before = hold !== screen.hold ? inHold(screen.state, screen.hold) : undefined
-    if (address !== this.address || state !== this.screen?.state) {
+    if (address !== this.address || state !== this.screen?.state || screen.realign !== this.screen?.realign) {
       this.hold = hold
       const move = screen.move && local(hold, screen.move)
       const nextHold = move ? afterHold(this.n, hold, move) : hold
       this.screen = screen.idle ? undefined :
-        { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)) }
+        { ...screen, state, before, hold: 'UF', move, nextMoves: this.after(screen)?.map(m => local(nextHold, m)), shuffle: this.shuffle }
     }
     this.address = address
     this.live.show(container, this.screen, address)

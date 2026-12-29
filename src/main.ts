@@ -76,7 +76,7 @@ import { search } from './search'
 import { Live } from './live'
 import { Live2 } from './live2'
 import { keepLive, liveChoice, liveOn, loadLive, setLive, useChoice } from './live-choice'
-import { applyTurns, correction, currentHold, stepBack, TurnsLive } from './live-turns'
+import { applyTurns, correction, currentHold, finishRegrasp, stepBack, TurnsLive } from './live-turns'
 import { Transcript } from './transcript'
 import { Speed } from './speed'
 import { Library } from './library'
@@ -835,6 +835,7 @@ function resumeBigShuffle(n: Big, state: string, palette?: Progress['palette']) 
     cube === start && (best < 0 || Math.abs(i - index) < Math.abs(best - index)) ? i : best, -1)
   const next = { ...progress, palette: palette ?? progress.palette }
   delete next.corrections
+  delete next.regrasp
   setLive(true)
   if (at >= 0) {
     next.index = at
@@ -1866,6 +1867,7 @@ document.addEventListener('click', (e) => {
     if (live instanceof TurnsLive) {
       if (live.did()) return
     } else {
+      if (finishRegrasp(session)) return go('turn')
       const fix = correction(session)
       if (fix && !applyTurns(session, [fix.move])) return go('turn')
     }
@@ -1873,7 +1875,7 @@ document.addEventListener('click', (e) => {
   }
   if (action === 'prev') {
     if (live instanceof TurnsLive) live.back()
-    else if (session.progress.corrections) stepBack(session)
+    else if (session.progress.corrections || session.progress.regrasp) stepBack(session)
     if (session.progress.index === 0) {
       if (lessonShuffle()) return exitShuffle()
       if (liveThroughout()) {

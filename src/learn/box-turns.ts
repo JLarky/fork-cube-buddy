@@ -41,6 +41,10 @@ export class BoxTiles {
     this.code = Uint8Array.from(read.map(t => 6 * faces.indexOf(t.c)))
   }
 
+  static from(text: string) {
+    return new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  }
+
   // How many tiles are wrong if this is the cube, held whichever way suits it
   // best. A turned cube is the same cube: so U2 needs a row that stays.
   misses(state: string) {
@@ -64,6 +68,38 @@ export class BoxTiles {
     const match = { errors: best / 2, hold }
     this.known.set(state, match)
     return match
+  }
+
+  playerHolds(state: string, opposite?: boolean) {
+    const n = sizeOf(state)
+    if (this.count < Math.ceil(.55 * n ** 2)) return []
+    const { errors, hold } = this.closest(state)
+    if (errors > 1) return []
+    const all = holds(state), limit = 2 * (errors + 2)
+    for (let k = 0; k < 24; k++) {
+      if (k === hold) continue
+      let sum = 0
+      for (let j = 0; j < this.at.length && sum < limit; j++) sum += cost[this.code[j] + all[k * state.length + this.at[j]]]
+      if (sum < limit) return []
+    }
+    const place = places(n)[hold], middle = n * n >> 1
+    const center = (f: string) => state[place[faces.indexOf(f) * n * n + middle]]
+    // The camera looks at F in its outline. Across the table it sees our
+    // back, and a forward tilt can bring our top onto F and our back onto D.
+    return (opposite ? ['UB', 'FU'] : ['UF', 'FD']).map(pair => [...pair].map(center).join(''))
+  }
+
+  playerHold(state: string, opposite?: boolean) {
+    const area = state.length / 6
+    let top = 0, bottom = 0
+    for (const i of this.at) {
+      if (i < area) top++
+      else if (i >= 3 * area && i < 4 * area) bottom++
+    }
+    // Use the two views only when the outline shows which one we have.
+    const least = Math.ceil(Math.sqrt(area))
+    if (top >= least && !bottom) return this.playerHolds(state, opposite)[0]
+    if (bottom >= least && !top) return this.playerHolds(state, opposite)[1]
   }
 
   // On a near match, find the well-read tile that speaks for an extra turn.
@@ -123,6 +159,7 @@ export type BoxRead = {
   advance?: number // as many turns are made
   slip?: number // this wrong turn is
   other?: Other // or this one, which we didn't think of
+  candidate?: Other // one picture fits an otherwise unnamed turn
   tells?: 'before' | 'after' // this picture alone
 }
 
@@ -209,9 +246,7 @@ export class BoxFollow {
     return repeated
   }
 
-  // `text`: a letter for each tile of the outline, '.' for one we can't read.
-  read(at: number, text: string): BoxRead {
-    const tiles = new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  read(at: number, tiles: BoxTiles): BoxRead {
     if (tiles.count < this.least) return {}
     const errors = this.states.map(s => tiles.misses(s))
     const doubtful = this.extra(at, tiles, errors)
@@ -244,7 +279,7 @@ export class BoxFollow {
     const wrong = this.wrong.enough(at, slip + 1, false) ? slip : undefined
     const found = this.astray.enough(at, other, false) ? this.further[other - 1] : undefined
     return {
-      advance, slip: wrong, other: found,
+      advance, slip: wrong, other: found, candidate: other ? this.further[other - 1] : undefined,
       tells: turns && !doubtful ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
     }
   }

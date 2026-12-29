@@ -1,16 +1,18 @@
 import { Euler, Quaternion } from 'three'
 import { gridRotation } from '../pose/grid'
-import { sizeOf, turnBig } from '../big-moves'
+import { inverseOf, sizeOf, turnBig } from '../big-moves'
 import { faces, side, type Detection, type RGB } from '../engine'
 import { daylight, difference, hue } from '../palette'
+import { afterHold, complementary, turnFixed, widthOf } from '../shuffle-hold'
 import type { Big } from '../size'
 import { ring, rotate } from '../tracker'
 import type { Screen } from './follow-camera'
 import { OwnTurns, type Recovery } from './own-turns'
 import { slips, type Slip } from './big-slips'
-import { BoxFollow } from './box-turns'
+import { BoxFollow, BoxTiles } from './box-turns'
+import { byCenter, local } from './method'
 import { order, tipTurn, type Tip } from './side-tips'
-import { centerOf, checkable, grids, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
+import { centerOf, checkable, grids, holdOf, mirrors, misses, otherTurns, rivals, rolls, steady } from './big-visibility'
 
 // `box`: single tiles read on the outline of the cube, see BoxFollow.
 export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow?: boolean; box?: string }
@@ -19,7 +21,7 @@ export type BigFrame = { at: number; full: Detection[]; opposite?: boolean; slow
 // those after it: `passed` are the next cubes of the plan.
 // `recover`: go on after the learner's own turns. `verifying`: we just did, and
 // may be wrong. `earlier` is the cube before those turns.
-export type BigScreen = Screen & { before?: string; rewound?: boolean; passed?: string[]; recover?: boolean; verifying?: boolean; earlier?: string }
+export type BigScreen = Screen & { before?: string; rewound?: boolean; passed?: string[]; recover?: boolean; verifying?: boolean; earlier?: string; shuffle?: true }
 export type Read = Recovery & {
   status: 'hold' | 'watching' | 'tilt' | 'show' | 'checking' | 'lost' | 'slip' | 'back' | 'got' | 'done'
   slip?: Slip
@@ -28,6 +30,7 @@ export type Read = Recovery & {
   top?: boolean // only two sides together can tell now
   different?: boolean // not the cube we went on with
   advance?: number
+  regrasp?: string // the learner's hold before the move, if any
 }
 
 // Mask dark seams and fingers. Without measured centers, use hue ranges
@@ -177,7 +180,7 @@ class Votes {
   private times: number[] = []
   private perfect: number[] = []
 
-  constructor(private lasting = 1000) {}
+  constructor(private lasting = 1000, private span = 160) {}
 
   // `agrees`: the picture can't tell, but fits the candidate.
   enough(at: number, candidate: number, agrees: boolean, perfect = false, slow = false) {
@@ -189,7 +192,7 @@ class Votes {
     this.candidate = candidate
     this.times.push(at)
     if (perfect) this.perfect.push(at)
-    return this.times.length >= 3 && at - this.times[0] >= 160 || this.perfect.length >= 2 && at - this.perfect[0] >= 80
+    return this.times.length >= 3 && at - this.times[0] >= this.span || this.perfect.length >= 2 && at - this.perfect[0] >= 80
   }
 
   recent(at: number) { return at - (this.times.at(-1) ?? -Infinity) < 1000 }
@@ -232,6 +235,9 @@ export class BigFollow {
   private box?: BoxFollow
   private wrong = new Votes()
   private votesAway = new Votes() // another hold than the one asked for
+  private holdVotes = new Votes(2000, 650)
+  private wrongHoldVotes = new Votes(2000, 500)
+  private wrongHoldState?: string
   private slow = false
   private slip?: { slip: Slip; state: string } // the wrong turn we named
   private slipAt = 0 // when a picture last showed it
@@ -501,6 +507,9 @@ export class BigFollow {
     this.box?.reset()
     this.votes = new Votes(2000)
     this.wrong = new Votes()
+    this.holdVotes = new Votes(2000, 650)
+    this.wrongHoldVotes = new Votes(2000, 500)
+    this.wrongHoldState = undefined
     this.slip = this.since = this.lastSeen = this.usefulAt = this.elsewhere = undefined
     this.home()
     this.last = this.initial
@@ -581,6 +590,40 @@ export class BigFollow {
     return { status: 'got', advance: turns }
   }
 
+  private slipRead(at: number, { slip, state }: { slip: Slip; state: string }, tiles?: BoxTiles): Read {
+    const { screen } = this
+    if (!screen.shuffle || /^\d[A-Z](?!w)/.test(slip.move)) return { status: 'slip', slip }
+    const n = sizeOf(state) as Big
+    const before = slip.kind === 'after' ? this.actual[0] : screen.state
+    const other = complementary(n, slip.move)
+    const grips = tiles?.playerHolds(state, this.opposite) ?? []
+    if (slip.kind !== 'after') {
+      const sameTurn = this.changedHold(at, state, grips)
+      if (sameTurn) return sameTurn
+    }
+    const fits = (move: string) => grips.includes(holdOf(turnBig(before, move)))
+    const a = fits(slip.move), b = fits(other)
+    const move = a !== b ? a ? slip.move : other : widthOf(slip.move) > n / 2 ? other : slip.move
+    if (move === slip.move) return { status: 'slip', slip }
+    const kind = slip.kind === 'after' ? 'after' : slips(n, screen.move!).find(s => s.move === move)?.kind ?? 'other'
+    return { status: 'slip', slip: { move, kind } }
+  }
+
+  private changedHold(at: number, state: string, holds: string[], span = 500): Read | undefined {
+    const { state: before, move: shown } = this.screen
+    const expected = holdOf(before), n = sizeOf(before)
+    const candidates = holds.map(hold => afterHold(n, hold, inverseOf(shown!)))
+      .filter(hold => hold !== expected && turnFixed(before, local(expected, byCenter(hold, shown!))) === state)
+    const hold = candidates.length === 1 ? candidates[0] : undefined
+    if (this.wrongHoldState !== state) {
+      this.wrongHoldState = state
+      this.wrongHoldVotes = new Votes(2500, span)
+    }
+    if (this.wrongHoldVotes.enough(at, holdKey(hold), !holds.length) && hold)
+      return this.last = { status: 'slip', slip: { kind: 'other', move: local(expected, byCenter(hold, shown!)) }, regrasp: hold }
+    if (hold || !holds.length && this.wrongHoldVotes.recent(at)) return { status: 'checking' }
+  }
+
   private planned(at: number, seen: View[], opposite?: boolean, box?: string): Read {
     this.opposite = opposite
     if (this.screen.phase === 'done') return { status: 'done' }
@@ -589,11 +632,13 @@ export class BigFollow {
     this.lastSeen ??= at
     // It may be fixed by now, out of sight. Then ask for a side again.
     if (at - this.slipAt > 5000) this.slip = undefined
-    const partial = box && this.box?.read(at, box)
+    const tiles = box && (this.box || this.screen.shuffle) ? BoxTiles.from(box) : undefined
+    const partial = tiles && this.box?.read(at, tiles)
     if (partial) {
-      const { advance, slip, tells, other } = partial
+      const { advance, slip, tells, other, candidate } = partial
       if (advance && !this.against(advance, views)) return this.rewound ? this.say(at, { status: 'back' }) : this.got(advance, views)
       if (tells) {
+        this.wrongHoldState = undefined
         if (tells === 'before') this.rewound = false
         this.readable = true
         this.slip = undefined
@@ -602,7 +647,12 @@ export class BigFollow {
       if (slip !== undefined) {
         this.slip = this.slips[slip]
         this.slipAt = this.lastSeen = at
-        if (!views.length) return this.say(at, { status: 'slip', slip: this.slip.slip })
+        if (!views.length) return this.say(at, this.slipRead(at, this.slip, tiles))
+      }
+      if (this.screen.shuffle && candidate && !candidate.after) {
+        const reoriented = this.changedHold(at, candidate.state, tiles!.playerHolds(candidate.state, opposite), 1500)
+        if (reoriented?.regrasp) return reoriented
+        if (other && reoriented) return this.say(at, reoriented)
       }
       // In a lesson we go on from there. After going back they may be further on.
       if (other && !this.rewound && !this.screen.recover) {
@@ -610,12 +660,29 @@ export class BigFollow {
         this.slip = { slip: { kind: after ? 'after' : 'other', move }, state }
         this.slipAt = this.lastSeen = at
         this.calm()
-        return this.say(at, { status: 'slip', slip: this.slip.slip })
+        return this.say(at, this.slipRead(at, this.slip, tiles))
+      }
+    }
+    const restoreHold = () => {
+      if (!this.screen.checkHold || this.asked) return
+      const state = this.screen.state, expected = holdOf(state)
+      const seen = partial && partial.tells === 'before' ? tiles?.playerHold(state, opposite) : undefined
+      const away = seen && seen !== expected && !tiles!.playerHolds(state, opposite).includes(expected) ? seen : undefined
+      if (this.holdVotes.enough(at, holdKey(away), !tiles)) return this.last = { status: 'hold', regrasp: away }
+    }
+    if (this.screen.realign && tiles) {
+      const { state, before } = this.screen, goal = holdOf(state)
+      const holds = tiles.playerHolds(state, opposite)
+      const visible = tiles.playerHold(state, opposite)
+      const right = visible ? visible === goal : before && holds.includes(goal) && !holds.includes(holdOf(before))
+      if (this.holdVotes.enough(at, right ? 1 : 0, !holds.length)) {
+        this.camera.pose = undefined
+        return { status: 'got', advance: 1 }
       }
     }
     if (!views.length) {
       // Hands hide the cube while they turn it back.
-      return at - this.lastSeen > 3000 && !this.slip && !this.asked ? this.say(at, { status: 'lost' }) : this.last
+      return restoreHold() ?? (at - this.lastSeen > 3000 && !this.slip && !this.asked ? this.say(at, { status: 'lost' }) : this.last)
     }
     this.usefulAt ??= at
     this.lastSeen = at
@@ -630,7 +697,7 @@ export class BigFollow {
       const pose = orientation(state, views, sure)
       // Distinct cube holds are at least 90 degrees apart. Stay short of
       // halfway, so no other hold (including the previous one) can fit.
-      const known = this.camera.pose
+      const known = this.screen.realign ? undefined : this.camera.pose
       // A camera across from them must see the cube from there: the front below
       // the top would be the front turned away from them.
       const far = pose && farSide.some(q => pose.angleTo(q) < .72)
@@ -643,7 +710,10 @@ export class BigFollow {
         if (!this.votesAway.enough(at, away ? 1 : 0, !right, false, this.slow)) return this.say(at, { status: right ? 'back' : 'hold' })
         this.rewound = false
       }
-      if (this.votes.enough(at, right ? advance + 1 : 0, !pose, this.slow && scores[advance] === 0, this.slow)) return { status: 'got', advance: advance + 1 }
+      if (this.votes.enough(at, right ? advance + 1 : 0, !pose, this.slow && scores[advance] === 0, this.slow)) {
+        if (this.screen.realign) this.camera.pose = pose
+        return { status: 'got', advance: advance + 1 }
+      }
       return this.say(at, { status: this.votes.recent(at) ? 'checking' : 'hold' })
     }
     if (before <= 1 && scores[1] > 1) this.rewound = false
@@ -657,6 +727,8 @@ export class BigFollow {
     if (enough && !this.box?.denies(at)) {
       return this.got(nearly ? 1 : advance, views)
     }
+    const restore = restoreHold()
+    if (restore) return restore
     if (advance) this.mismatch = undefined
     const named = this.wrongTurn(at, views, scores, sure)
     if (before <= 1 && scores[1] > 1) this.calm()
@@ -688,6 +760,8 @@ export class BigFollow {
       next = this.ask(at, views, this.asked?.face ?? this.useful.find(f => this.color(f) === next.show)!)
     else if (next.status === 'show' && (this.fitsSince !== undefined || at - this.usefulAt < 3000 || this.useful.some(f => at - this.seenAt(f) < 3000))) next = { status: 'watching' }
     else if (next.status === 'show' && !this.slip) next = this.ask(at, views, this.useful.find(f => this.color(f) === next.show)!)
-    return this.say(at, this.slip ? { status: 'slip', slip: this.slip.slip } : next)
+    return this.say(at, this.slip ? this.slipRead(at, this.slip, tiles) : next)
   }
 }
+
+const holdKey = (hold?: string) => hold ? 1 + faces.indexOf(hold[0]) * 6 + faces.indexOf(hold[1]) : 0

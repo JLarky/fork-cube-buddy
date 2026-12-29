@@ -19,14 +19,17 @@ export const rotations = Object.keys(axes)
 // fixed to the centers, 4Uw on a 5x5 is D, with the same suffix.
 export const widthOf = (move: string) => move.includes('w') ? Number(move[0]) || 2 : 1
 export const wide = (face: string, width: number) => width === 1 ? face : (width > 2 ? width : '') + face + 'w'
+export function complementary(n: number, move: string) {
+  const face = move.match(/[URFDLB]/)![0]
+  return wide('DLBURF'['URFDLB'.indexOf(face)], n - widthOf(move)) + (move.match(/['2]$/)?.[0] ?? '')
+}
 const middleSlice = (n: number, move: string) =>
   /^[34][URFDLB]['2]?$/.test(move) && 2 * Number(move[0]) === n + 1
 
 export function fixed(n: number, move: string) {
   const width = widthOf(move)
   if (width <= n / 2) return move
-  const face = move[1]
-  return wide('DLBURF'['URFDLB'.indexOf(face)], n - width) + (move.match(/['2]$/)?.[0] ?? '')
+  return complementary(n, move)
 }
 
 // A lone middle slice can also move the centers. Store the resulting stickers
