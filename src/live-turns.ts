@@ -144,6 +144,8 @@ export function turnStep(session: Session, turning = true) {
   return { task, hold, realign, target, move: task?.move ?? turn?.move, state: task?.state ?? timeline[index] }
 }
 
+type TurnStep = ReturnType<typeof turnStep>
+
 // Live for the turns of a shuffle or a big cube's solution: what counts as
 // done, what to do about other turns, and what to look for next.
 export class TurnsLive {
@@ -241,7 +243,10 @@ export class TurnsLive {
     if (wrong && !regrasp && progress.route?.shuffle && progress.corrections && ++this.slips.count >= 2) {
       progress.regrasp = { index: this.index, hold: recovery(this.session)?.hold ?? plannedHold(this.session), beforeUndo: true }
     }
-    if (undoing && !progress.corrections && progress.route?.shuffle && bigSize()) this.checkHoldAt = this.index + count
+    if (undoing && !progress.corrections) {
+      this.slips.count = 0
+      if (progress.route?.shuffle && this.n !== 3) this.checkHoldAt = this.index + count
+    }
     if (count) this.act.advance(count)
     else this.act.changed()
   }
@@ -305,9 +310,9 @@ export class TurnsLive {
     camera.live.show(container, camera.screen, camera.address)
   }
 
-  cameraStep(finish?: () => void): CameraStep {
+  cameraStep(step = turnStep(this.session, this.turning), finish?: () => void): CameraStep {
     const { turning } = this
-    const { state, hold, task, realign, target } = turnStep(this.session, turning)
+    const { state, hold, task, realign, target } = step
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
     if (target) {
       screen.phase = 'grasp'

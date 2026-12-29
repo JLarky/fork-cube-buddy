@@ -20,7 +20,8 @@ type Show = (state: string, options: CubeOptions) => void
 // Shuffles use the same camera session and controls as Learn v2.
 export function mountShuffle(session: Session, turning: boolean, live: TurnsLive | undefined, show: Show, rescanned = false, finishSetup?: () => void) {
   const { progress: { index, route }, turns } = session
-  const { hold, realign, target, state: now, move, task } = turnStep(session, turning)
+  const step = turnStep(session, turning)
+  const { hold, realign, target, state: now, move, task } = step
   const { undo, text } = task ?? {}
   const big = sizeOf(now) > 3
   const state = big ? inHold(now, hold) : now
@@ -47,7 +48,7 @@ export function mountShuffle(session: Session, turning: boolean, live: TurnsLive
     cube: target ? { orientation: target, carry: hold, steady: true }
       : big ? { steady: true, heads: true, move: played ? shown : undefined }
       : { orientation: hold, heads: true, steady: true, ...turnDrawing(hold, played ? shown : undefined) },
-    camera: live?.cameraStep(finishSetup), end: big ? '' : letterKey,
+    camera: live?.cameraStep(step, finishSetup), end: big ? '' : letterKey,
   }, show)
   return target || finishSetup ? undefined : shown
 }
