@@ -19,7 +19,7 @@ import { address, cubeOf, stepIn, stepName } from './big-address'
 import { planLink, whenPlanned } from './big-wait'
 import { centers, PLAN, whole, type CenterPlan } from './centers'
 import { countLayerTurns } from './turns-left'
-import { HoldTrouble, holdTitle } from './hold-setup'
+import { HoldTrouble, holdTitle, StartScreen } from './hold-setup'
 import { advanceStep, mountStep } from './step-page'
 import { byCenter, local } from './method'
 import { rescanNavigation } from './rescan'
@@ -57,7 +57,7 @@ export class BigLearn {
   private holdTrouble = new HoldTrouble()
   private screen?: { index: number; screen: BigScreen } // one screen per step, however often it is drawn
   private get settingUp() {
-    return this.setupPending && this.index <= 0 && this.plan.moves.length > 0 && !!this.live?.canSetUp
+    return this.index <= 0 && this.plan.moves.length > 0 && this.startScreen.waits(this.live)
   }
 
   constructor(
@@ -70,7 +70,7 @@ export class BigLearn {
     private previous: Previous[] = [],
     // How far we have been, for the header, and the step shown last.
     private reach: { index: number; last?: number } = { index },
-    private setupPending = index < 0,
+    private startScreen = new StartScreen(index >= 0),
   ) {}
 
   static open(engine: Engine, n: Big, path: string[], redraw: () => void, exits: Exits) {
@@ -149,7 +149,7 @@ export class BigLearn {
     return `learn/${n}x${n}/${address(this.plan, stepName(this.plan, this.index))}`
   }
   snapshot() {
-    const copy = new BigLearn(this.engine, this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.setupPending)
+    const copy = new BigLearn(this.engine, this.plan, this.redraw, this.exits, this.palette, this.index, this.previous, this.reach, this.startScreen.copy())
     copy.initialHold = this.initialHold
     copy.trust = this.trust
     copy.holdTrouble = this.holdTrouble
@@ -216,7 +216,7 @@ export class BigLearn {
       } else if (at !== 0 || this.index >= 0 || inPlace && !this.plan.moves.length) this.index = at
       this.palette = palette ?? this.palette
       this.trust = undefined
-      this.setupPending = false
+      this.startScreen.pass()
       this.screen = undefined
       this.reach.last = undefined
       this.scanFinished = !!inPlace && this.index === this.plan.moves.length
@@ -302,7 +302,7 @@ export class BigLearn {
     }
     const setup = this.settingUp
     if (action.startsWith('line-')) {
-      this.setupPending = false
+      this.startScreen.pass()
       this.rescannedAt = undefined
       this.returning = undefined
       this.cancelPlan()
@@ -358,7 +358,7 @@ export class BigLearn {
     // The camera isn't needed at the end.
     if (done && !(this.scanFinished && this.live?.recordingActive)) this.dispose()
     else if (!done && liveOn() && !document.hidden) this.live ??= new Live({ n, advance: count => {
-      this.setupPending = false
+      this.startScreen.pass()
       this.returning = undefined
       this.cancelPlan()
       // On a Find screen they already made the turn after it.

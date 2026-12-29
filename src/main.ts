@@ -91,7 +91,7 @@ import { Learn, learnCube, lessonHold } from './learn/learn'
 import { local } from './learn/method'
 import { mountShuffle } from './learn/shuffle'
 import { stepKey } from './learn/step-page'
-import { HoldTrouble } from './learn/hold-setup'
+import { HoldTrouble, StartScreen } from './learn/hold-setup'
 import { rescanKey, rescanNavigation } from './learn/rescan'
 import { bigMix, home, startPage, type Resume } from './home'
 import { Navigation } from './navigation'
@@ -143,7 +143,7 @@ let searching: { cancel: () => void; retry: () => void; failed?: boolean; shuffl
 let session: ReturnType<typeof plan> | undefined
 let lastMix: Progress | undefined
 let shuffleRescanned = false
-let shuffleSetup = false
+let shuffleStart = new StartScreen(true)
 let shuffleTrouble: HoldTrouble | undefined
 let section: Library | Speed | Learn | BigLearn | BigStart | PosePage | undefined
 // Suspend the case picker (including its training round) while the normal
@@ -179,7 +179,6 @@ function closeSection() {
 }
 function leavePage(withinGuide = false) {
   shuffleRescanned = false
-  shuffleSetup = false
   shuffleTrouble = undefined
   arrived = -1
   closeSection()
@@ -457,7 +456,7 @@ function closeSetup() {
 }
 function start(progress: Progress, setUpShuffle = false) {
   closeSetup()
-  shuffleSetup = setUpShuffle
+  shuffleStart = new StartScreen(!setUpShuffle)
   shuffleTrouble = bigSize() && progress.route?.shuffle ? new HoldTrouble() : undefined
   lastMix = undefined
   session = plan(engine, progress)
@@ -841,7 +840,7 @@ function openSetup(mode: string) {
   render()
 }
 function resumeShuffle(n: 3 | Big, state: string, palette?: Progress['palette'], ready?: (where?: string) => void) {
-  shuffleSetup = false
+  shuffleStart.pass()
   const { progress, timeline, turns } = session!
   const { index } = progress, route = progress.route!
   const start = n === 3 ? state : steady(state, progress.start)
@@ -920,7 +919,7 @@ function go(to: typeof view, rescanned = false) {
     lastMix = undefined
   }
   if (session) {
-    if (session.progress.index) shuffleSetup = false
+    if (session.progress.index) shuffleStart.pass()
     if (session.progress.index >= session.turns.length && !session.progress.corrections) {
       if (session.preparing && session.drill) {
         // Even when a scan changed the path to the exercise, the answer
@@ -1074,8 +1073,8 @@ function render() {
   const big = isBig(state)
   if (lessonShuffle() && (view === 'hold' || view === 'turn')) {
     const eyes = live instanceof TurnsLive ? live : undefined
-    const finishSetup = shuffleSetup && eyes?.live.canSetUp && view === 'turn' && !index && !session!.progress.corrections
-      ? () => { shuffleSetup = false; render() } : undefined
+    const finishSetup = shuffleStart.waits(eyes?.live) && view === 'turn' && !index && !session!.progress.corrections
+      ? () => { shuffleStart.pass(); render() } : undefined
     const shown = mountShuffle(session!, view === 'turn', eyes, show, shuffleRescanned, finishSetup)
     if (!document.hidden) speak(view === 'turn' && shown ? [shown] : [])
     return
@@ -1930,8 +1929,8 @@ document.addEventListener('click', (e) => {
   if (action === 'fast') return startFast(fromHere())
   if (action === 'learn') return start(fromHere())
   if (action === 'advance') {
-    if (shuffleSetup && live instanceof TurnsLive && live.live.canSetUp && main.querySelector('.getting-set-up')) {
-      shuffleSetup = false
+    if (live instanceof TurnsLive && shuffleStart.waits(live.live) && main.querySelector('.getting-set-up')) {
+      shuffleStart.pass()
       if (!session.turns[session.progress.index]?.targetHold) return render()
     }
     if (live instanceof TurnsLive) {
