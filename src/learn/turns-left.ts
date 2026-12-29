@@ -22,3 +22,26 @@ export function turnsLeftMarkup(count: number, started: boolean) {
   const text = turnsLeftText(count, started)
   return text ? `<span class="turns-left">${text}</span>` : ''
 }
+
+// Append the quiet turns-left label to an existing plan line, or add one before the heading.
+export function withTurnsLeft(html: string, count: number | undefined, started: boolean) {
+  if (count === undefined) return html
+  const markup = turnsLeftMarkup(count, started)
+  if (!markup) return html
+  if (html.includes('<p class="plan">')) {
+    return html.replace(/(<p class="plan">[\s\S]*?)(<\/p>)/, `$1 · ${markup}$2`)
+  }
+  return `<p class="plan">${markup}</p>${html}`
+}
+
+export function applyTurnsLeft(section: HTMLElement, count: number, started: boolean) {
+  const markup = turnsLeftMarkup(count, started)
+  if (!markup) return
+  const existing = section.querySelector('p.plan')
+  if (existing) {
+    if (!existing.querySelector('.turns-left')) existing.insertAdjacentHTML('beforeend', ` · ${markup}`)
+    return
+  }
+  const heading = section.querySelector('h2')
+  if (heading) heading.insertAdjacentHTML('beforebegin', `<p class="plan">${markup}</p>`)
+}

@@ -30,7 +30,7 @@ main:has(.learn) { justify-content:start }
   .small-views figcaption { font-size:11px; margin-top:0 }
 }
 .learn .plan { max-width:760px; color:var(--text); font-size:19px; font-weight:600; line-height:1.35; text-wrap:balance }
-.plan .turns-left { color:var(--muted); font-family:'Chivo Variable',system-ui,sans-serif; font-weight:600; font-size:0.9em; word-spacing:normal; white-space:nowrap; font-variant-numeric:tabular-nums }
+.plan .turns-left { color:var(--muted); font-weight:600; font-size:0.9em; white-space:nowrap; font-variant-numeric:tabular-nums }
 .plan [aria-current] { color:var(--accent); font-weight:800 }
 .plan .past { opacity:.45 }
 .learn h2 .letter { font-size:.5em; color:var(--muted); letter-spacing:0 }
@@ -165,7 +165,7 @@ body:has(.learn .hands) header { padding:12px 0 6px }
 .white-line .line-top .grid { width:100% }
 .white-line .grid.big .target { outline:2px solid #ff579e; outline-offset:-1px }
 .white-line .grid.big i:not(.target) { opacity:.65 }
-.white-line .plan { word-spacing:.5em; font-family:'Space Mono',monospace }
+.white-line .plan { word-spacing:normal; font-family:inherit }
 .white-line .small-views { align-items:end }
 .white-line h2 { max-width:22em }
 .white-line p { text-wrap:balance }
@@ -186,7 +186,7 @@ body:has(.learn .hands) header { padding:12px 0 6px }
   .work.white-line p:not(.plan) { font-size:15px; line-height:1.2 }
   .white-line small { font-size:13px }
   .white-line .row .btn { min-height:44px }
-  .work.white-line .plan { font-size:14px; word-spacing:.2em }
+  .work.white-line .plan { font-size:14px }
   .white-line .line-steps span { padding-block:4px }
   .white-line .live-window { width:min(100%,19svh); margin:auto }
 }

@@ -16,7 +16,8 @@ import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
-import { addTurns, firstHold, history, turnHold } from './track'
+import { addTurns, firstHold, history, turnHold, turnsAhead } from './track'
+import { applyTurnsLeft, withTurnsLeft } from './turns-left'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -39,6 +40,14 @@ export const letterKey = `<dialog class="letter-key">
 // back to a page from before brings back how far we were then.
 type Run = { cube?: Cube }
 let latest: Run = {}
+// Cache turns-left counts per cube state so redraws and camera frames never recompute.
+const turnsCache = new Map<string, number | undefined>()
+let turnsWarmed = false
+const turnsKey = (cube: Cube) => [cube.start, cube.startHold ?? '', cube.before.join(''), cube.made.join('')].join('|')
+function rememberTurns(key: string, count: number | undefined) {
+  if (turnsCache.size >= 500) turnsCache.delete(turnsCache.keys().next().value!)
+  turnsCache.set(key, count)
+}
 
 // The hold in which the first turn of the lesson on this cube comes, if they
 // may just as well begin in it.
@@ -87,6 +96,7 @@ export class Learn {
   private sides = 0
   private forward = false // came here by going on, not by going back or reloading
   private passing?: number
+  private pendingTurns?: number
 
   // `wanted` is the address under #learn/ to open when it is first needed.
   constructor(
@@ -283,6 +293,8 @@ export class Learn {
 
   private close() {
     clearTimeout(this.passing)
+    clearTimeout(this.pendingTurns)
+    this.pendingTurns = undefined
     this.forward = false
     this.stopLive()
     if (this.setup?.page === 'scan') this.keep()
@@ -467,6 +479,29 @@ export class Learn {
     else (this.correction ?? this.lesson)?.action(action)
   }
 
+  private turnsLeft(cube: Cube): number | undefined {
+    const key = turnsKey(cube)
+    if (turnsCache.has(key)) return turnsCache.get(key)
+    const started = cube.made.length > 0 || !!cube.previous
+    if (!turnsWarmed) {
+      clearTimeout(this.pendingTurns)
+      // Building the pair distance tables takes ~170 ms on the first call, so wait until after paint.
+      this.pendingTurns = window.setTimeout(() => {
+        this.pendingTurns = undefined
+        if (!this.cube || this.setup || turnsKey(this.cube) !== key) return
+        const count = turnsAhead(history(this.engine, cube).at(-1)!)
+        turnsWarmed = true
+        rememberTurns(key, count)
+        const section = document.querySelector<HTMLElement>('main .work.learn')
+        if (section && count !== undefined) applyTurnsLeft(section, count, started)
+      }, 0)
+      return undefined
+    }
+    const count = turnsAhead(history(this.engine, cube).at(-1)!)
+    rememberTurns(key, count)
+    return count
+  }
+
   mount(show: (state: string, options?: CubeOptions) => void) {
     clearTimeout(this.passing)
     if (this.setup) return this.setup.render()
@@ -493,10 +528,12 @@ export class Learn {
         <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
         ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
         ${fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')}</button>`}</div>`
+      const turnsLeft = done ? undefined : this.turnsLeft(this.cube)
+      const turned = this.cube.made.length > 0 || !!this.cube.previous
       main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
         ${back(lesson.back)}${toggle}
         ${stepBar(this.engine, this.cube)}
-        ${lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live)}
+        ${withTurnsLeft(lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live), turnsLeft, turned)}
         ${fresh ? `<div class="row">${btn('learn-mix', 'Show an example cube', 'Puzzle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
           : ''}
         ${done ? dock(next('learn-shuffle', fresh ? 'Shuffle my cube' : 'Shuffle again')) : ''}

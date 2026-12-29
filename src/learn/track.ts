@@ -48,43 +48,61 @@ const inverse = (m: string) => m.endsWith('2') ? m : m.endsWith("'") ? m[0] : m 
 
 // Replay by center. A plan stays fixed until its last turn, and then the same
 // edge or pair goes on until it is home, even when another looks like a better choice.
+function stepHere(prev: Here, move: string): Here {
+  const { active, undo } = prev
+  const hold = active ? turnHold(active) : prev.hold
+  const at = Object.fromEntries(Object.keys(prev.at).map((c) => [c, turn(prev.at[c], move)]))
+  if (undo) {
+    // An undo resumes even a half-completed turn. A second deviation
+    // means the learner has taken a different route.
+    if (move === undo.move) return { ...undo.resume, hold }
+    if (undo.move === move[0] + '2') return { at, hold, active, undo: { ...undo, move } }
+    return begin(at, hold[0] === 'D' ? hold : 'D' + hold[1], active?.plan.center)
+  }
+  if (active && move === expected(active)) {
+    const { plan, step } = active
+    const { center } = plan
+    if (step + 1 < plan.steps.length) {
+      const following = { plan, step: step + 1 }
+      return { at, hold: turnHold(following), active: following }
+    }
+    if (center === 'twist-corners') {
+      const next = twistPlan(at, hold)
+      return { at, hold, find: !!next && next.shape !== 'bottom', active: next && { plan: next, step: 0 } }
+    }
+    if (plan.part === 'last') return begin(at, plan.hold, center)
+    const solved = plan.part === 'pair' ? home(at, center) : at[center] === 'U' + center
+    return { ...begin(at, hold, center), finished: solved ? plan : undefined }
+  }
+  if (active && expected(active) === move[0] + '2') return { at, hold, active: { ...active, half: move } }
+  if (active && active.plan.part === 'last' && active.plan.shape === 'bottom' && expected(active) === 'D' && move === "D'") {
+    // The long way around gets there, too. Older addresses always went this way.
+    return { at, hold, active: { plan: twistPlan(at, hold)!, step: 0 } }
+  }
+  return { at, hold, active, undo: { move: inverse(move), resume: prev } }
+}
+
 function follow(start: Places, made: string[], startHold = holds[0]) {
   const path = [begin(start, startHold)]
-  for (const move of made) {
-    const prev = path.at(-1)!
-    const { active, undo } = prev
-    const hold = active ? turnHold(active) : prev.hold
-    const at = Object.fromEntries(Object.keys(start).map((c) => [c, turn(prev.at[c], move)]))
-    if (undo) {
-      // An undo resumes even a half-completed turn. A second deviation
-      // means the learner has taken a different route.
-      if (move === undo.move) path.push({ ...undo.resume, hold })
-      else if (undo.move === move[0] + '2') path.push({ at, hold, active, undo: { ...undo, move } })
-      else path.push(begin(at, hold[0] === 'D' ? hold : 'D' + hold[1], active?.plan.center))
-    } else if (active && move === expected(active)) {
-      const { plan, step } = active
-      const { center } = plan
-      if (step + 1 < plan.steps.length) {
-        const following = { plan, step: step + 1 }
-        path.push({ at, hold: turnHold(following), active: following })
-      } else if (center === 'twist-corners') {
-        const next = twistPlan(at, hold)
-        path.push({ at, hold, find: !!next && next.shape !== 'bottom', active: next && { plan: next, step: 0 } })
-      } else if (plan.part === 'last') path.push(begin(at, plan.hold, center))
-      else {
-        const solved = plan.part === 'pair' ? home(at, center) : at[center] === 'U' + center
-        path.push({ ...begin(at, hold, center), finished: solved ? plan : undefined })
-      }
-    } else if (active && expected(active) === move[0] + '2') {
-      path.push({ at, hold, active: { ...active, half: move } })
-    } else if (active && active.plan.part === 'last' && active.plan.shape === 'bottom' && expected(active) === 'D' && move === "D'") {
-      // The long way around gets there, too. Older addresses always went this way.
-      path.push({ at, hold, active: { plan: twistPlan(at, hold)!, step: 0 } })
-    } else {
-      path.push({ at, hold, active, undo: { move: inverse(move), resume: prev } })
-    }
-  }
+  for (const move of made) path.push(stepHere(path.at(-1)!, move))
   return path
+}
+
+// Run the lesson's own planning forward to solved and count layer turns left.
+export function turnsAhead(start: Here, limit = 500): number | undefined {
+  let here = start
+  let count = 0
+  try {
+    while (here.undo || here.active) {
+      if (count >= limit) return undefined
+      const move = here.undo ? here.undo.move : expected(here.active!)
+      here = stepHere(here, move)
+      count++
+    }
+    return count
+  } catch {
+    return undefined
+  }
 }
 
 // The turn that the plan still wants once the wrong one is undone.
