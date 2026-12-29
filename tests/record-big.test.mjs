@@ -231,7 +231,7 @@ test('without a microphone, and never lost: Escape, Stop, Back and a lost camera
 test('from a finished shuffle, and back to it', async () => {
   const { page, errors, click, titled, saved } = await open(7)
   await click('shuffle')
-  await page.waitForSelector('[data-action=play]')
+  await page.waitForSelector('[data-action=advance]')
   const route = await page.evaluate(() => {
     const saved = JSON.parse(localStorage.progress)
     saved.index = saved.route.moves.split(' ').length - 1
@@ -242,7 +242,6 @@ test('from a finished shuffle, and back to it', async () => {
   await page.goto(`${url}#7x7`)
   await page.reload()
   await click('resume')
-  await page.keyboard.press('Space')
   await page.keyboard.press('Space')
   await page.locator('h2', { hasText: 'Shuffled!' }).waitFor()
   assert.equal(await page.locator('.step-buttons .primary').getAttribute('data-action'), 'fast')
