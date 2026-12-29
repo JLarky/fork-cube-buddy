@@ -34,3 +34,14 @@ test('any other turn, and one too many, can be turned back', () => {
     }
   }
 })
+
+test('middle-slice undo names the right layer in both languages', async () => {
+  localStorage.language = 'de'
+  const { slipWords: german } = await load('learn/slip-words')
+  localStorage.language = 'en'
+  for (const [n, depth, en, de] of [[5, 3, 'third', 'dritte'], [7, 4, 'fourth', 'vierte']]) {
+    const slip = { kind: 'after', move: depth + 'R' }
+    assert.ok(slipWords(slip, n, 'U2').includes(`the ${en} layer from the right back (${depth}R')`))
+    assert.ok(german(slip, n, 'U2').includes(`die ${de} Ebene von rechts zurück (${depth}R')`))
+  }
+})

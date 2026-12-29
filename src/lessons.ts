@@ -1,4 +1,4 @@
-import { afterHold, fixed, rotation, widthOf } from './shuffle-hold'
+import { afterHold, rotation, turnFixed, widthOf } from './shuffle-hold'
 import { type Engine, type Lesson, type Trick, type RGB, faces, solved } from './engine'
 import { colorName, t } from './ui'
 import { sizeOf, turnBig } from './big-moves'
@@ -71,8 +71,12 @@ export function plan(engine: Engine, progress: Progress) {
     if (group.some(move => !(route?.shuffle && rotation(move)) && (!layer.test(move) || widthOf(move) >= n)))
       throw Error('Invalid move')
     const start = timeline.length - 1
-    for (const move of group)
-      timeline.push(rotation(move) ? timeline.at(-1)! : big ? turnBig(timeline.at(-1)!, route?.shuffle ? fixed(n, move) : move) : engine.apply(timeline.at(-1)!, move))
+    for (const move of group) {
+      const state = timeline.at(-1)!
+      if (rotation(move)) timeline.push(state)
+      else if (big) timeline.push(route?.shuffle ? turnFixed(state, move) : turnBig(state, move))
+      else timeline.push(engine.apply(state, move))
+    }
     const beats = route || trick ? [] : coaching(goal, group, piece, timeline.slice(start))
     const guided = beats.length
       ? (engine.guided(timeline[start], goal, piece, moves) ?? undefined)

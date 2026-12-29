@@ -10,11 +10,12 @@ globalThis.document = { createElementNS: () => ({ setAttribute() {}, append() {}
 const load = async (file) => (await runnerImport(file, { configFile: false })).module
 const { easyTurns, shuffleBig, layersOnly, randomTurns, grade3, limits3 } = await load('./src/shuffle.ts')
 const { gradeBig, shortfall } = await load('./src/big-grade.ts')
-const { traceBig, turnBig } = await load('./src/big-moves.ts')
+const { traceBig, turnBig, inverseOf } = await load('./src/big-moves.ts')
 const { phrase } = await load('./src/lines.ts')
-const { afterHold, fixed, rotated, rotation, rotations } = await load('./src/shuffle-hold.ts')
+const { afterHold, fixed, rotated, rotation, rotations, turnFixed } = await load('./src/shuffle-hold.ts')
 const { byCenter, local } = await load('./src/learn/method.ts')
 const { inHold } = await load('./src/learn/in-hold.ts')
+const { holdOf } = await load('./src/learn/big-visibility.ts')
 
 const faces = 'URFDLB'
 
@@ -167,6 +168,22 @@ const { BigFollow } = await load('./src/learn/big-follow.ts')
 const { defaultPalette } = await load('./src/palette.ts')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
 for (const n of [5, 7]) {
+  test(`${n}x${n} middle-slice corrections follow the physical hold`, () => {
+    const state = turnBig([...faces].map(f => f.repeat(n * n)).join(''), 'U', 'Rw', "F'")
+    for (const hold of ['UF', 'RB']) for (const face of faces) for (const tail of ['', "'", '2']) {
+      const shown = (n + 1) / 2 + face + tail
+      const physical = turnBig(inHold(state, hold), shown)
+      const nextHold = afterHold(n, hold, shown)
+      assert.equal(nextHold, holdOf(physical), `${hold} ${shown}`)
+      const canonical = turnFixed(state, byCenter(hold, shown))
+      assert.equal(holdOf(canonical), 'UF')
+      assert.equal(inHold(canonical, nextHold), physical)
+      const undo = inverseOf(shown)
+      assert.equal(afterHold(n, nextHold, undo), hold)
+      assert.equal(turnFixed(canonical, byCenter(nextHold, undo)), state)
+    }
+  })
+
   test(`Live distinguishes neighboring widths and names both slips on ${n}x${n}`, async () => {
     const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
     const cam = camera({ U: 1, B: 2 }, Math.PI)

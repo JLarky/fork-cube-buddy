@@ -1,4 +1,4 @@
-import { afterHold, fixed } from './shuffle-hold'
+import { afterHold, turnFixed } from './shuffle-hold'
 import { local } from './learn/method'
 import { slips } from './learn/big-slips'
 import { slipWords } from './learn/slip-words'
@@ -55,8 +55,8 @@ export function correction({ progress: { index, corrections }, timeline, turns }
   const { moves: slip, returning } = corrections
   const last = slip.at(-1)
   if (!last) return
-  const n = sizeOf(timeline[index])
-  const state = turnBig(timeline[index], ...slip.map(m => fixed(n, m)))
+  const start = timeline[index], n = sizeOf(start)
+  const state = n > 3 ? slip.reduce(turnFixed, start) : turnBig(start, ...slip)
   const wanted = turns[index]?.move
   if (wanted && slip.length === 1 && base(wanted) === base(last) && !returning) {
     const rest = (quarters(wanted) - quarters(last) + 4) % 4

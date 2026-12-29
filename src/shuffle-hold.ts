@@ -1,3 +1,5 @@
+import { sizeOf, turnBig } from './big-moves'
+import { steady } from './learn/big-visibility'
 import { byCenter } from './learn/method'
 
 export const rotation = (move: string) => /^[xyz]['2]?$/.test(move)
@@ -17,6 +19,9 @@ export const rotations = Object.keys(axes)
 // fixed to the centers, 4Uw on a 5x5 is D, with the same suffix.
 export const widthOf = (move: string) => move.includes('w') ? Number(move[0]) || 2 : 1
 export const wide = (face: string, width: number) => width === 1 ? face : (width > 2 ? width : '') + face + 'w'
+const middleSlice = (n: number, move: string) =>
+  /^[34][URFDLB]['2]?$/.test(move) && 2 * Number(move[0]) === n + 1
+
 export function fixed(n: number, move: string) {
   const width = widthOf(move)
   if (width <= n / 2) return move
@@ -24,11 +29,18 @@ export function fixed(n: number, move: string) {
   return wide('DLBURF'['URFDLB'.indexOf(face)], n - width) + (move.match(/['2]$/)?.[0] ?? '')
 }
 
+// A lone middle slice can also move the centers. Store the resulting stickers
+// in the old center frame, just as for a wide turn.
+export function turnFixed(state: string, move: string) {
+  const n = sizeOf(state), after = turnBig(state, fixed(n, move))
+  return middleSlice(n, move) ? steady(after, state) : after
+}
+
 export function afterHold(n: number, hold: string, shown: string) {
   if (rotation(shown)) return rotated(hold, shown)
-  if (widthOf(shown) <= n / 2) return hold
+  if (widthOf(shown) <= n / 2 && !middleSlice(n, shown)) return hold
   const side = 'RUFLDB'.indexOf(shown[1])
-  const tail = shown.slice(3)
+  const tail = shown.match(/['2]$/)?.[0] ?? ''
   const spin = side < 3 || tail === '2' ? tail : tail ? '' : "'"
   return rotated(hold, 'xyz'[side % 3] + spin)
 }
