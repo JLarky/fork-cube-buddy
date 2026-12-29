@@ -105,7 +105,7 @@ export class Live {
   private help?: string
   private health?: ReturnType<typeof setInterval>
   private notice?: { until: number; text: string }
-  private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture }
+  private setup?: { finish: () => void; steady: HoldSetup; picture: HoldPicture; sides?: BigFollow }
   private scan?: { collector: BigScan; accept: Rescan['accept']; at: number; waiting?: string }
   private scanText = document.createElement('div')
   private scanCard: ScanCard
@@ -577,12 +577,15 @@ export class Live {
     const setup = this.setup
     if (setup) {
       const goal = holdOf(coach.screen.state)
+      // A shuffle is already at its first turn. Whole sides can confirm its hold too.
+      if (coach.screen.move) setup.sides ??= new BigFollow({ state: coach.screen.state, hold: coach.screen.hold, phase: 'grasp' }, this.palette)
+      const seen = !!(setup.sides?.read(frame) ?? decision).held
       const tiles = frame.box ? BoxTiles.from(frame.box) : undefined
       const visible = tiles?.playerHold(coach.screen.state, frame.opposite)
       const other = frame.corner && BoxTiles.from(turnBig(frame.box!, frame.corner)).playerHold(coach.screen.state, frame.opposite)
       const held = !stranger && (visible ? visible === goal || other === goal ||
-        !!decision.held && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
-        : !!decision.held || !!this.hands?.right)
+        seen && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
+        : seen || !!this.hands?.right)
       this.drawHold(frame.at, goal, box, held, frame.slow)
     }
     if (!stranger && coach.readable) this.readable = performance.now()

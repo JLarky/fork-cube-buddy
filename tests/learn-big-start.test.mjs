@@ -115,6 +115,18 @@ for (const n of [5, 7])
     await page.waitForSelector('.live-rescan-card', { state: 'hidden' })
     assert.equal(page.url(), lesson)
 
+    // If the next camera cannot open, Re-scan leads to the color editor.
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError') }
+    })
+    await click('learn-flip')
+    await page.waitForSelector('.live-panel[data-phase=failed]')
+    await click('learn-rescan')
+    await page.waitForSelector('.big-review')
+    await press('ArrowLeft')
+    await page.waitForSelector('.white-line')
+    assert.equal(page.url(), lesson)
+
     // At the end nothing happens by itself. Space solves the rest.
     const plan = centers(start, n)
     await page.goto(url + `#${home}/${plan.hold}/${start}/v5/centers`)

@@ -142,9 +142,12 @@ for (const [n, layout] of [[5, 'desktop'], [7, 'phone']]) {
     await card.click()
     await setup.waitFor()
     assert.equal(await title.innerText(), 'White on top, green in front')
-    await show(n, turnBig(solved, "y'"), good)
-    await page.waitForTimeout(5500)
-    assert.equal(await cue.innerText(), 'White on top, green in front')
+    // Neither from a corner nor from high up, where whole sides tell more than the outline.
+    for (const view of [good, [.75, 0]]) for (const turn of ["y'", 'y2', 'x2']) {
+      await show(n, turnBig(solved, turn), view)
+      await page.waitForTimeout(5500)
+      assert.equal(await cue.innerText(), 'White on top, green in front', `${turn} ${view}`)
+    }
     assert.ok((await said()).every(s => s.text !== 'Looks good!'))
     await show(n, solved, good)
     await setup.waitFor({ state: 'detached' })

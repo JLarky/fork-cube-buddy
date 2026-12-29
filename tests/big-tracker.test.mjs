@@ -36,7 +36,7 @@ function scan(state, seed = 7, lights = [day, lamp]) {
     const cam = run.cam = camera(Object.fromEntries([...sides].map((f) => [f, 0.8 + 0.4 * random()])), random() * 6.28)
     const views = [...sides].map((f) =>
       see(cam, state, f, lights[Math.floor(random() * lights.length)], { turns: Math.floor(random() * 4), noise: 24, random }))
-    setup.nextAttempt = 0
+    setup.collection.nextAttempt = 0
     if (setup.mode === 'scan') setup.observe(views, false)
   }
   run.round = () => [...'FRBLUD'].forEach((f) => [1, 2, 3].forEach(() => run.show(f)))
@@ -74,7 +74,7 @@ test('the edges asked for lead to the right cube', () => {
     run.round()
     const asked = []
     for (let i = 0; i < 30 && run.setup.mode === 'scan'; i++) {
-      const { seam } = run.setup.draft
+      const { seam } = run.setup.collection.draft
       assert.equal(seam.length, 2)
       if (asked.at(-1) !== seam) asked.push(seam)
       run.show(seam)
@@ -92,7 +92,7 @@ function onlyYellowLeft(seed) {
   const run = scan(striped, seed, [day])
   run.round()
   for (const pair of ['FR', 'RB', 'BL', 'LF', 'UF', 'UR', 'UB', 'UL'].flatMap((p) => [p, p, p])) run.show(pair)
-  assert.equal(run.setup.draft.loose, 'D')
+  assert.equal(run.setup.collection.draft.loose, 'D')
   assert.match(run.prompt.both, /D/)
   assert.equal(run.prompt.asked, 'D')
   assert.equal(run.prompt.hint, 'Show the side with the yellow center together with any side next to it.')
@@ -186,12 +186,12 @@ for (const n of [5, 7])
     const setup = new BigSetup(engine, {}, n)
     setup.observe([face], false)
     setup.observe([face], true) // Capture repeats the last frame
-    assert.deepEqual(setup.samples, {})
+    assert.deepEqual(setup.collection.samples, {})
     setup.observe([{ ...face, colors: Array(n * n).fill(day.F) }], true)
     setup.observe(read(picture), true)
-    assert.deepEqual(setup.samples, {})
+    assert.deepEqual(setup.collection.samples, {})
     setup.observe(read(picture), false)
-    assert.deepEqual(setup.samples.F, face.colors)
+    assert.deepEqual(setup.collection.samples.F, face.colors)
   })
 
 const { Setup } = await load('./src/setup.ts')
@@ -395,7 +395,7 @@ for (const n of [5, 7]) {
     s.scanner = { update: (p) => (s.asked = p), dispose: nothing }
     for (const f of 'FRBLUD')
       for (const roll of [0.2, 0.25]) {
-        s.nextAttempt = 0
+        s.collection.nextAttempt = 0
         s.observe(scanBig(engine, solidPicture(state, { [f]: 1 }, day, { roll }), n, {}).full, false)
       }
     assert.equal(s.mode, 'scan')
@@ -476,7 +476,7 @@ for (const n of [5, 7]) {
   })
 
   test(`an almost solved ${n}x${n} goes to the review of the cube the person picks`, () => {
-    const s = almost(), { loose } = s.draft, cubes = s.asked.cubes
+    const s = almost(), { loose } = s.collection.draft, cubes = s.asked.cubes
     assert.deepEqual([...cubes].sort(), [start, other].sort())
     s.action('which-' + start.replace('U', 'D')) // none of them
     assert.equal(s.mode, 'scan')

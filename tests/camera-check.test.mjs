@@ -107,6 +107,7 @@ async function open({ camera = true, locale = 'en-US', skipSetup = false } = {})
   await page.locator('[data-action=learn-live]').click()
   if (skipSetup) {
     await page.locator('.getting-set-up').waitFor()
+    assert.ok(!(await page.locator('.camera-check').isVisible()))
     await page.keyboard.press('Space')
     await step(page, '0')
     await page.keyboard.press('ArrowLeft')

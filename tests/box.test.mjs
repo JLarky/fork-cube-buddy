@@ -431,7 +431,7 @@ for (const [viewport, locale, says] of [
   await button.waitFor({ timeout: 20000 })
   const address = page.url()
   await button.click()
-  await page.locator('.live-rescan-card').waitFor()
+  await page.locator('.live-panel[data-phase=rescan]').waitFor()
   assert.equal(page.url(), address)
   assert.equal(await place(), first)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}-scan.png` })

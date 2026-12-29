@@ -60,9 +60,9 @@ for (const [n, viewport] of [[5, { width: 1280, height: 860 }], [7, { width: 390
     assert.equal(await page.locator('.shuffle h2').innerText(), 'White on top, green in front')
     assert.equal(await page.locator('.live-panel').count(), 1)
     const solved = [...'URFDLB'].map((f) => f.repeat(n * n)).join('')
-    await show(solved, true)
-    await page.locator('.getting-set-up').waitFor({ state: 'detached' })
+    // Whole sides confirm the hold even from above.
     await show(solved)
+    await page.locator('.getting-set-up').waitFor({ state: 'detached' })
     await turn(1)
     if (shots) await page.screenshot({ path: `${shots}/card-${n}.png` })
     // A short way to the end: the page keeps its turns to itself until the first is made.

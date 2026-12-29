@@ -56,9 +56,10 @@ for (const n of sizes)
       navigator.mediaDevices.getUserMedia = async () => (window.cameras++, canvas.captureStream(20))
       navigator.mediaDevices.enumerateDevices = async () => []
     }, { n, progress: { start, practice: false, index: 0, route: { moves: moves.join(' '), target: n === 3 ? states.at(-1) : turnBig(states[6], 'L', 'D'), shuffle: true, learn: '', hold, ask: 0 } } })
+    // The camera sits across the table: the two flat views show the top and back.
     const show = (state, held = hold, far = false) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
-    }, (n === 3 ? pose(state, held) : (far ? across : flat)(inHold(state, held), n)).toString('base64'))
+    }, (n === 3 ? pose(state, held) : far ? across(inHold(state, held), n) : flat(turnBig(inHold(state, held), 'y2'), n)).toString('base64'))
     const expectPage = async (description, check) => {
       try { await check() }
       catch (error) { throw new Error(`Expected ${description}. Page says: ${await page.locator('main').innerText()}`, { cause: error }) }
@@ -120,6 +121,11 @@ for (const n of sizes)
     await show(states[4], hold, true)
     await settle()
     await show(turnBig(states[4], "U'"), hold, true)
+    if (n > 3) {
+      await says('Turn the whole cube so white is on top and blue is in front')
+      assert.match(await page.locator('.lesson-steps').innerText(), /turn 5 of/)
+      await page.keyboard.press('Space')
+    }
     await says('Turn it back')
     await settle()
     await show(states[5], hold, true)
