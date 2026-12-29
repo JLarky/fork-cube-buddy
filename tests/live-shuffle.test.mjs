@@ -249,9 +249,10 @@ for (const n of sizes)
       await page.keyboard.press('Space')
     }
     await position(1)
-    // It must see the cube before the turn first.
+    // It must see the cube before the turn first. The big cubes undo two turns
+    // there, one after the other, and a new picture must not come before the last.
     if (n === 3) await page.waitForSelector('.live-panel[data-phase=ready]')
-    else await page.waitForTimeout(800)
+    else await page.waitForFunction(() => !document.querySelector('.shuffle .words').innerText)
 
     for (let i = 1; i < moves.length; i++) {
       await show(states[i])
