@@ -80,7 +80,7 @@ export class Live {
   private status = document.createElement('div')
   private recording?: Recording
   private here?: { address: string; screen: Screen }
-  private hands: Hands
+  private hands?: Hands
   shown?: BigScreen
   private frames: (Entry | SmallEntry)[] = []
   private timings: (ScanTiming & { trackerHz: number })[] = []
@@ -157,20 +157,11 @@ export class Live {
     this.camera.attach(this.panel.querySelector('.live-feed')!, this.button('mirror'))
     this.outline = new Outline(this.panel, n)
     this.check = new CameraCheck(this.panel, n)
-    this.hands = new Hands(this.panel.querySelector('video')!, palette, () => {
-      if (n === 3) this.heldSmall()
-      else this.held()
-    }, (at, stickers) => {
-      const coach = this.reader
-      if (!coach || (!coach.screen.rescan && coach.screen.phase !== 'turn') || at < this.screenAt || performance.now() - at > 300) return
-      this.observeSmall({ at, pose: coach.classify(stickers) })
-    }, n, [t('In your hands', 'In deinen Händen'), t('Your side', 'Deine Seite'), t('Far side', 'Andere Seite')],
-      n === 3 ? (row, at) => this.smallPose(row, at) : undefined)
     this.camera.palette = palette
     if (n !== 3) {
       this.camera.tiles = () => this.outline.time(!!this.setup)
       this.camera.timing = sample => {
-        this.timings.push({ ...sample, trackerHz: this.hands.trackerHz })
+        this.timings.push({ ...sample, trackerHz: this.hands?.trackerHz ?? 0 })
         if (!sample.dropped) liveBudget.sample(sample.at, sample.age)
       }
       this.health = setInterval(() => this.checkRate(), 1000)
@@ -180,14 +171,26 @@ export class Live {
   }
 
   private get n() { return this.mode.n }
+  private handsForStep() {
+    const n = this.n
+    return this.hands ??= new Hands(this.panel.querySelector('video')!, this.palette, () => {
+      if (n === 3) this.heldSmall()
+      else this.held()
+    }, (at, stickers) => {
+      const coach = this.reader
+      if (!coach || (!coach.screen.rescan && coach.screen.phase !== 'turn') || at < this.screenAt || performance.now() - at > 300) return
+      this.observeSmall({ at, pose: coach.classify(stickers) })
+    }, n, [t('In your hands', 'In deinen Händen'), t('Your side', 'Deine Seite'), t('Far side', 'Andere Seite')],
+      n === 3 ? (row, at) => this.smallPose(row, at) : undefined)
+  }
   private redraw() {
     if (this.mode.n === 3) this.mode.redraw()
     else this.mode.changed?.()
   }
 
   get rescan() { return this.requested || !!this.scan }
-  get scanning() { return this.rescan || this.hands.scanning }
-  get wrongHold() { return this.hands.right === false }
+  get scanning() { return this.rescan || !!this.hands?.scanning }
+  get wrongHold() { return this.hands?.right === false }
   leaving(how: string) {
     if (this.mode.n !== 3) return
     this.exit = how
@@ -229,7 +232,7 @@ export class Live {
       clearTimeout(this.thinking)
       this.thinking = undefined
       this.hint.clear()
-      this.hands.scanning = true
+      if (this.hands) this.hands.scanning = true
       this.drawScan()
     } else if (this.scan) {
       this.endScan()
@@ -247,7 +250,7 @@ export class Live {
     this.camera.rivals = undefined
     this.scanCard.update(false)
     this.scanCard.button(false)
-    this.hands.scanning = false
+    if (this.hands) this.hands.scanning = false
   }
 
   private drawScan() {
@@ -350,7 +353,7 @@ export class Live {
 
   private pause() {
     this.recording?.stop()
-    this.hands.reset()
+    this.hands?.reset()
     this.outline.clear()
     if (this.mode.n !== 3) {
       liveBudget.reset()
@@ -448,8 +451,10 @@ export class Live {
   // turns over on a screen about the hold.
   private showHands(container: Element, { state, phase, move = '' }: BigScreen, half?: Quaternion) {
     // Its tracker goes by the middles, wherever wide turns have taken them.
-    this.hands.wide = move.includes('w')
-    this.hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state),
+    const hands = this.handsForStep()
+    hands.scanning = !!this.scan
+    hands.wide = move.includes('w')
+    hands.show(container, turnBig(state, ...regrip(state, 'U', 'F')), phase === 'done' ? undefined : holdOf(state),
       phase === 'grasp', half, this.setup?.picture.element)
   }
 
@@ -463,7 +468,7 @@ export class Live {
 
   private finishGrasp(screen: BigScreen) {
     const hold = holdOf(screen.state)
-    this.hands.accept(hold)
+    this.hands?.accept(hold)
     this.recording?.add({ held: hold })
     this.check.pass()
     if (this.mode.n !== 3) this.mode.advance(1)
@@ -570,7 +575,7 @@ export class Live {
       const other = frame.corner && BoxTiles.from(turnBig(frame.box!, frame.corner)).playerHold(coach.screen.state, frame.opposite)
       const held = !stranger && (visible ? visible === goal || other === goal ||
         !!decision.held && tiles!.playerHolds(coach.screen.state, frame.opposite).includes(goal)
-        : !!decision.held || !!this.hands.right)
+        : !!decision.held || !!this.hands?.right)
       this.drawHold(frame.at, goal, box, held, frame.slow)
     }
     if (!stranger && coach.readable) this.readable = performance.now()
@@ -590,7 +595,7 @@ export class Live {
       const hold = move && recover ? holdOf(turnBig(state, ...[move, ...nextMoves].slice(0, decision.advance))) : undefined
       this.hint.seen(hold && holdTitle(hold))
       this.check.pass()
-      if (coach.screen.phase === 'grasp') this.hands.accept(holdOf(coach.screen.state))
+      if (coach.screen.phase === 'grasp') this.hands?.accept(holdOf(coach.screen.state))
       if (coach.screen.move) this.holdTrouble.turned(frame.at, this.watching)
       this.recording?.add({ advance: decision.advance })
       this.mode.advance(decision.advance)
@@ -618,7 +623,7 @@ export class Live {
     setup.steady.read(at, help, held, slow)
     setup.picture.show(hold && box, help, hold?.right, this.button('mirror').getAttribute('aria-pressed') === 'true',
       held ? undefined : holdTitle(goal))
-    this.hands.setupRight(held && help === 'good')
+    this.hands?.setupRight(held && help === 'good')
   }
 
   private smallPose(row: Reading | undefined, at: number) {
@@ -651,7 +656,7 @@ export class Live {
     }
     this.holdTrouble.read(at, readHold(box, 3)?.steep)
     if (!this.setup || this.scanning) return
-    this.drawHold(at, goal, box, !!box && this.hands.right === true)
+    this.drawHold(at, goal, box, !!box && this.hands?.right === true)
     if (this.setup.steady.ready) {
       if (screen.phase === 'grasp' || screen.phase === 'yellow') {
         this.setup = undefined
@@ -662,7 +667,7 @@ export class Live {
 
   private smallMessage(status: keyof typeof words3) {
     const scanning = status === 'scan' || status === 'rescan'
-    this.hands.scanning = scanning
+    if (this.hands) this.hands.scanning = scanning
     this.scanCard.button(scanning)
     this.scanCard.update(scanning, this.reader?.scanned, this.failed && this.rescan
       ? { action: 'learn-enter-current', text: t('Enter the colors', 'Gib die Farben ein') } : undefined)
@@ -682,11 +687,11 @@ export class Live {
   }
 
   private observeSmall(frame: Frame) {
-    const coach = this.reader
-    if (this.mode.n !== 3 || !coach || document.hidden || this.failed) return
+    const coach = this.reader, hands = this.hands
+    if (this.mode.n !== 3 || !coach || !hands || document.hidden || this.failed) return
     if (frame.full) this.check.see(frame.at, frame.full, frame.detail)
     const place = coach.place
-    const { right } = this.hands
+    const { right } = hands
     const decision = coach.read(frame, right === undefined ? undefined : !right)
     const requested = this.requested
     if (decision.state) {
@@ -707,7 +712,7 @@ export class Live {
     this.smallMessage(!coach.screen.find && frame.at < this.feedbackUntil && status === 'watching' ? 'got' : status)
     if (!decision.moves && !decision.confirm && !decision.state) return
     this.check.pass()
-    if (decision.confirm || coach.place !== place) this.hands.lineUp(coach.screen.target ?? coach.screen.hold)
+    if (decision.confirm || coach.place !== place) hands.lineUp(coach.screen.target ?? coach.screen.hold)
     this.place = coach.place
     this.feedbackUntil = frame.at + 650
     this.exit = 'live'
@@ -715,7 +720,7 @@ export class Live {
     // drawn in the real grip when the independent pose guide saw it steadily.
     const expected = [coach.screen.move, ...coach.screen.nextMoves ?? []]
     const other = !coach.screen.wideGrip && !coach.screen.wideTurn &&
-      decision.moves?.some((move, i) => move !== expected[i]) && this.hands.otherHold
+      decision.moves?.some((move, i) => move !== expected[i]) && hands.otherHold
     this.mode.advance(other ? { ...decision, wrong: true, regrasp: other } : decision, requested)
   }
 
@@ -741,7 +746,7 @@ export class Live {
 
   confirm(hold: string) {
     if (this.mode.n !== 3) return
-    this.hands.lineUp(hold)
+    this.hands?.lineUp(hold)
     this.place = this.reader?.teach(hold, performance.now()) ?? this.place
     this.manual = true
     this.reader = undefined
@@ -750,9 +755,10 @@ export class Live {
   // `half` is the way the big cube turns over on a screen about the hold.
   private showSmall(container: Element, screen: Screen, address: string, half?: Quaternion) {
     if (this.mode.n !== 3) return
+    const hands = this.handsForStep()
     // Keep normal turn tracking during automatic recovery. A requested
     // scan must orient by centers alone, even for the very first sample.
-    this.hands.centersOnly = this.rescan
+    hands.centersOnly = this.rescan
     if (this.rescan) screen.rescan = true
     if (this.here?.address !== address) {
       const prev = this.screens.at(-1)
@@ -765,8 +771,8 @@ export class Live {
     }
     this.trackScreen(screen, address)
     const hold = screen.wideGrip || screen.phase === 'done' ? undefined : screen.target ?? screen.hold
-    this.hands.wide = !!(screen.wideTurn || screen.wideGrip)
-    this.hands.show(container, screen.state, hold, asksHold(screen), half, this.setup?.picture.element)
+    hands.wide = !!(screen.wideTurn || screen.wideGrip)
+    hands.show(container, screen.state, hold, asksHold(screen), half, this.setup?.picture.element)
     if (this.manual && screen.phase === 'turn') screen.anchor = true
     this.manual = false
     this.screenAt = performance.now()
@@ -861,7 +867,7 @@ export class Live {
     this.sleep()
     this.check.dispose()
     this.outline.clear()
-    this.hands.dispose()
+    this.hands?.dispose()
     this.hint.clear()
     this.reader = this.coach = undefined
     this.camera.dispose()

@@ -158,7 +158,10 @@ export class Hands {
     container.classList.toggle('holding', asked || !!setup)
     container.classList.toggle('getting-set-up', !!setup)
     container.append(this.figure)
-    if (!this.stop) display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+    if (!this.stop) {
+      display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+      if (!this.video.paused && this.video.readyState >= this.video.HAVE_CURRENT_DATA) this.start()
+    }
   }
 
   setupRight(good: boolean) {
