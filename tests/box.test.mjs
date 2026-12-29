@@ -205,6 +205,22 @@ for (const n of [5, 7]) test(`${n}x${n} a side that looks right is not enough on
   assert.ok(!play('U2', ['U2', 'Rw2']).kind, 'more of the next turn')
 })
 
+for (const n of [5, 7]) test(`${n}x${n} waits when one exposed tile repeatedly shows an extra turn`, () => {
+  const state = solved(n), after = turnBig(state, 'R'), extra = turnBig(after, 'U'), count = n * n
+  const visible = cube => [...cube].map((c, i) => {
+    const face = faces[i / count | 0], pos = i % count
+    return face === 'D' || face === 'F' && (pos >= n || pos === 0) ? c : '.'
+  }).join('')
+  const normal = visible(after), wrong = visible(extra)
+  assert.equal([...wrong].filter((c, i) => c !== normal[i]).length, 1)
+  const follow = () => new BigFollow({ state, hold: 'UF', phase: 'turn', move: 'R' }, palette)
+  const replay = (coach, boxes) => boxes.map((box, i) => coach.read({ at: 100 * i, full: [], box }).advance)
+  assert.deepEqual(replay(follow(), [normal, normal, wrong]), [undefined, undefined, 1], 'a single misread does not delay the right turn')
+  assert.deepEqual(replay(follow(), [wrong, wrong, wrong, wrong]), Array(4).fill(undefined))
+  const coach = follow()
+  assert.equal(replay(coach, [wrong, wrong, wrong, normal, normal, normal]).at(-1), 1, 'the right cube can still pass')
+})
+
 // The same six sides, but one of them sits another way round.
 const joinedOtherwise = state => {
   const count = state.length / 6
