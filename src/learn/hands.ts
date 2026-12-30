@@ -23,6 +23,7 @@ export class Hands {
   wide = false
   private figure = document.createElement('figure')
   private pair: HTMLElement
+  private setup?: HTMLElement
   private view = new View(false)
   private stop?: () => void
   private state?: string
@@ -94,7 +95,7 @@ export class Hands {
     this.seen = -Infinity
     this.since = this.steady = undefined
     this.shown = false
-    if (!this.accepted) this.figure.classList.remove('right')
+    if (!this.accepted && !this.setup) this.figure.classList.remove('right')
   }
 
   private around = (near: Quaternion) => {
@@ -106,7 +107,7 @@ export class Hands {
     this.seen = now
     this.near = near.clone()
     if (!this.aligned) return
-    this.figure.classList.toggle('right', guide.right || !!this.accepted)
+    if (!this.setup) this.figure.classList.toggle('right', guide.right || !!this.accepted)
     if (!arrow) {
       this.steady = undefined
       this.shown = false
@@ -127,7 +128,7 @@ export class Hands {
   }
 
   // `hold` is how the big cube is held, `half` how it gets there.
-  show(container: Element, state: string, hold?: string, asked = false, half?: Quaternion) {
+  show(container: Element, state: string, hold?: string, asked = false, half?: Quaternion, setup?: HTMLElement) {
     this.state = state
     this.colors = [...state].map((c) => defaultPalette[faces.indexOf(c)])
     if (hold !== this.hold || asked !== this.asked || !this.guide) {
@@ -138,9 +139,21 @@ export class Hands {
       this.unsure()
     }
     if (asked) this.since = undefined // each such screen takes its own look
-    container.classList.toggle('holding', asked)
+    if (setup !== this.setup) {
+      this.setup?.remove()
+      this.setup = setup
+      if (setup) this.figure.append(setup)
+      else this.figure.classList.toggle('right', !!this.right || !!this.accepted)
+      this.pair.hidden = !!setup
+    }
+    container.classList.toggle('holding', asked || !!setup)
+    container.classList.toggle('getting-set-up', !!setup)
     container.append(this.figure)
     if (!this.stop) display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+  }
+
+  setupRight(good: boolean) {
+    this.figure.classList.toggle('right', good)
   }
 
   // Another reader has seen that the hold is right: show it for a moment. It

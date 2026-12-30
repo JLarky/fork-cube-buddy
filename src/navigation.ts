@@ -8,6 +8,7 @@ export class Navigation {
   private index = -1
   private restoring = false
   private fresh = false
+  private replacing = false
 
   constructor(open: (name: string) => void) {
     const visit = () => {
@@ -34,9 +35,11 @@ export class Navigation {
     this.fresh = true
   }
 
+  replaceNext() { this.replacing = true }
+
   show(name: string, restore: () => void) {
-    const { fresh } = this
-    this.fresh = false
+    const { fresh, replacing } = this
+    this.fresh = this.replacing = false
     const current = this.pages[this.index]
     if (current?.name === name && !fresh) {
       // A new physical turn, changed sticker, etc. updates the same stop.
@@ -44,7 +47,7 @@ export class Navigation {
       return
     }
     const previous = this.pages[this.index - 1]
-    if (!fresh && !current?.fresh && previous?.name === name && (current.name !== 'solve' || !name || name === 'practice')) {
+    if (!fresh && !replacing && !current?.fresh && previous?.name === name && (current.name !== 'solve' || !name || name === 'practice')) {
       // Closing a preview or going back in the UI must not push another
       // copy of the parent. The UI has already rendered the destination.
       previous.restore = restore
@@ -55,7 +58,7 @@ export class Navigation {
     // Don't revisit a running search or reopen the camera after a scan or a
     // recording. Learn can reopen on a different page based on saved progress.
     const replace =
-      !current ||
+      replacing || !current ||
       /^(learn\/)?(\dx\d\/)?(search|scan|record)$/.test(current.name) ||
       (this.restoring && current.name.startsWith('learn'))
     const id = crypto.getRandomValues(new Uint32Array(2)).join('-')

@@ -38,7 +38,7 @@ self.onmessage = async ({ data: { frame, source, live, detail, corners, big, loo
   if (corners) return self.postMessage({ full: engine.detectCorner(frame) })
   if (big) {
     const start = performance.now()
-    const seen = live
+    const seen = live && !look?.pair
       ? liveScan.read(engine, frame, big, look ?? {}, start - elapsed)
       : scanBig(engine, frame, big, look ?? {})
     // Live also follows the whole cube, from the same picture.

@@ -10,9 +10,13 @@ function layers(move: string, n: Big) {
     U: ['top', 'obere', 'oben'], D: ['bottom', 'untere', 'unten'], R: ['right', 'rechte', 'rechts'],
     L: ['left', 'linke', 'links'], F: ['front', 'vordere', 'vorne'], B: ['back', 'hintere', 'hinten'],
   }[face]!
-  if (depths[0]) return depths[0] === 1
-    ? t(`the second layer from the ${en}`, `die zweite Ebene von ${from}`)
-    : t(`the third layer from the ${en}`, `die dritte Ebene von ${from}`)
+  if (depths[0]) {
+    const [layer, ebene] = [
+      ['second', 'zweite'], ['third', 'dritte'], ['fourth', 'vierte'],
+      ['fifth', 'fünfte'], ['sixth', 'sechste'], ['seventh', 'siebte'],
+    ][depths[0] - 1]
+    return t(`the ${layer} layer from the ${en}`, `die ${ebene} Ebene von ${from}`)
+  }
   return depths.length === 1 ? t(`the ${en} layer`, `die ${de} Ebene`)
     : t(`the ${en} ${['two', 'three', 'four', 'five', 'six'][depths.length - 2]} layers`,
       `die ${['zwei', 'drei', 'vier', 'fünf', 'sechs'][depths.length - 2]} ${de}n Ebenen`)

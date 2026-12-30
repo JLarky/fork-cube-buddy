@@ -1,4 +1,4 @@
-import { afterHold, fixed } from './shuffle-hold'
+import { afterHold, turnFixed } from './shuffle-hold'
 import { local } from './learn/method'
 import { slips } from './learn/big-slips'
 import { slipWords } from './learn/slip-words'
@@ -10,6 +10,8 @@ import type { plan } from './lessons'
 import { BigEyes } from './live-big'
 import { bigSize } from './size'
 import { t } from './ui'
+import type { HoldTrouble } from './learn/hold-setup'
+import type { Rescan } from './learn/big-live'
 
 type Session = ReturnType<typeof plan>
 type Act = {
@@ -17,6 +19,7 @@ type Act = {
   changed: () => void
   redraw: () => void
   found: (state: string) => void // they hold another cube
+  rescan?: Rescan['accept']
 }
 // Camera, panel and matcher. This is all that depends on the size of the cube.
 export type Eyes = {
@@ -55,8 +58,8 @@ export function correction({ progress: { index, corrections }, timeline, turns }
   const { moves: slip, returning } = corrections
   const last = slip.at(-1)
   if (!last) return
-  const n = sizeOf(timeline[index])
-  const state = turnBig(timeline[index], ...slip.map(m => fixed(n, m)))
+  const start = timeline[index], n = sizeOf(start)
+  const state = n > 3 ? slip.reduce(turnFixed, start) : turnBig(start, ...slip)
   const wanted = turns[index]?.move
   if (wanted && slip.length === 1 && base(wanted) === base(last) && !returning) {
     const rest = (quarters(wanted) - quarters(last) + 4) % 4
@@ -100,20 +103,47 @@ export function applyTurns({ progress, turns }: Session, moves: string[]) {
   return count
 }
 
-export function stepBack({ progress, turns }: Session) {
+export function stepBack(session: Session) {
+  const { progress, turns } = session
+  const hold = recovery(session) && currentHold(session)
+  delete progress.regrasp
   if (!progress.index) return
   if (turns[progress.index - 1].targetHold) return
   const moves = together([turns[progress.index - 1].move, ...(progress.corrections?.moves ?? [])])
   if (moves.length) progress.corrections = { moves, returning: true }
   else delete progress.corrections
+  if (hold) progress.regrasp = { index: progress.index - 1, hold: holdBeforeMoves(session, hold, moves) }
 }
 
+const plannedHold = ({ turns, progress, endHold }: Session) => turns[progress.index]?.hold ?? endHold
+const recovery = ({ progress }: Session) => progress.regrasp?.index === progress.index ? progress.regrasp : undefined
+
 // A slip or a turn we are undoing can itself have carried the middles.
-export function currentHold({ turns, progress, endHold }: Session) {
-  let hold = turns[progress.index]?.hold ?? endHold
-  for (const move of progress.corrections?.moves ?? [])
-    hold = afterHold(sizeOf(progress.start), hold, local(hold, move))
+function holdAfterMoves(n: number, hold: string, moves: string[]) {
+  for (const move of moves) hold = afterHold(n, hold, local(hold, move))
   return hold
+}
+
+function holdBeforeMoves({ progress }: Session, hold: string, moves: string[]) {
+  return holdAfterMoves(sizeOf(progress.start), hold, moves.slice().reverse().map(inverseOf))
+}
+
+export function currentHold(session: Session) {
+  const { progress } = session
+  return holdAfterMoves(sizeOf(progress.start), recovery(session)?.hold ?? plannedHold(session), progress.corrections?.moves ?? [])
+}
+
+export function regraspTarget(session: Session) {
+  const fix = recovery(session)
+  if (!fix) return
+  if (fix.beforeUndo) return holdAfterMoves(sizeOf(session.progress.start), plannedHold(session), session.progress.corrections?.moves ?? [])
+  if (!session.progress.corrections) return plannedHold(session)
+}
+
+export function finishRegrasp(session: Session) {
+  if (!regraspTarget(session)) return false
+  delete session.progress.regrasp
+  return true
 }
 
 // Live for the turns of a shuffle or a big cube's solution: what counts as
@@ -133,15 +163,22 @@ export class TurnsLive {
     return !!this.session.progress.corrections?.returning
   }
   private stay = false
+  private checkHoldAt?: number
+  private slips = { index: -1, count: 0 }
 
-  constructor(engine: Engine, private session: Session, private act: Act) {
+  constructor(engine: Engine, private session: Session, private act: Act, holdTrouble?: HoldTrouble) {
     const { palette } = session.progress, see = (decision: Decision) => this.see(decision), n = bigSize()
-    this.eyes = n ? new BigEyes(n, palette, see, act.redraw) : new LearnLive(engine, palette, see, act.redraw)
+    this.eyes = n ? new BigEyes(n, palette, see, act.redraw, session.progress.route?.shuffle ? true : undefined, holdTrouble,
+      act.rescan && session.progress.route?.shuffle ? { engine, accept: act.rescan } : undefined)
+      : new LearnLive(engine, palette, see, act.redraw)
   }
 
   get rescan() {
     return this.eyes.rescan
   }
+
+  get canSetUp() { return this.eyes instanceof BigEyes && this.eyes.canSetUp }
+  get recordingActive() { return this.eyes instanceof BigEyes && this.eyes.recordingActive }
   private get grip() {
     return currentHold(this.session)
   }
@@ -176,13 +213,33 @@ export class TurnsLive {
   }
 
   // These turns were made, on top of what we knew.
-  private made(moves: string[]) {
+  private made(moves: string[], wrong = false, regrasp?: string) {
+    const { progress } = this.session
+    const undoing = !!progress.corrections
+    if (regrasp) {
+      progress.regrasp = { index: this.index, hold: holdBeforeMoves(this.session, regrasp, this.slip) }
+      progress.corrections = { moves: this.slip, returning: true }
+      this.slips.count = 0
+    }
     const count = applyTurns(this.session, moves)
+    if (this.slips.index !== this.index) this.slips = { index: this.index, count: 0 }
+    if (wrong && !regrasp && progress.route?.shuffle && progress.corrections && ++this.slips.count >= 2) {
+      progress.regrasp = { index: this.index, hold: recovery(this.session)?.hold ?? plannedHold(this.session), beforeUndo: true }
+    }
+    if (undoing && !progress.corrections && progress.route?.shuffle && bigSize()) this.checkHoldAt = this.index + count
     if (count) this.act.advance(count)
     else this.act.changed()
   }
 
-  private see({ state, moves, confirm }: Decision) {
+  private heldAgain() {
+    if (!finishRegrasp(this.session)) return false
+    this.checkHoldAt = undefined
+    this.slips.count = 0
+    this.act.changed()
+    return true
+  }
+
+  private see({ state, moves, confirm, regrasp, wrong }: Decision) {
     if (state) {
       const { progress, timeline } = this.session
       const at = timeline[this.index] === state ? this.index : timeline.indexOf(state)
@@ -191,9 +248,14 @@ export class TurnsLive {
       if (at > this.index) return this.act.advance(at - this.index)
       progress.index = at
       this.act.changed()
+    } else if (confirm && this.turning && this.heldAgain()) return
+    else if (regrasp && this.turning && !moves) {
+      this.session.progress.regrasp = { index: this.index, hold: regrasp }
+      this.checkHoldAt = undefined
+      this.act.changed()
     } else if (confirm && this.turning && this.session.turns[this.index]?.targetHold && !this.task) {
       this.act.advance(1)
-    } else if (moves && this.turning) this.made(moves)
+    } else if (moves && this.turning) this.made(moves, wrong, regrasp)
     else if (confirm && !this.turning && !this.stay) {
       this.act.advance(0)
       if (moves && this.turning) this.made(moves)
@@ -204,6 +266,7 @@ export class TurnsLive {
   did() {
     const { task } = this
     this.eyes.leaving('button or key')
+    if (this.heldAgain()) return true
     this.eyes.confirm(!task && this.turning ? this.session.turns[this.index]?.targetHold ?? this.grip : this.grip)
     if (task) this.made([task.move])
     return !!task
@@ -212,6 +275,8 @@ export class TurnsLive {
   // Their cube stays as it is: show how to turn it back.
   back() {
     this.eyes.leaving('back')
+    this.checkHoldAt = undefined
+    this.slips.count = 0
     stepBack(this.session)
   }
 
@@ -219,26 +284,35 @@ export class TurnsLive {
     this.eyes.showHands?.(container)
   }
 
-  show(container: Element) {
+  showDone(container: Element, session: Session) {
+    this.eyes.show(container, { state: session.timeline.at(-1)!, hold: currentHold(session), phase: 'done' }, 'done')
+  }
+
+  show(container: Element, finishSetup?: () => void) {
     const { turning, grip: hold, task } = this
     const state = task?.state ?? this.session.timeline[this.index]
     const screen: Screen = { state, hold, phase: turning ? 'turn' : 'grasp', idle: this.stay }
-    const target = this.session.turns[this.index]?.targetHold
-    if (turning && target && !task) {
+    const realign = regraspTarget(this.session)
+    const target = realign ?? this.session.turns[this.index]?.targetHold
+    if (turning && target && (realign || !task)) {
       screen.phase = 'grasp'
       screen.target = target
+      if (realign) screen.realign = true
     } else if (!turning) {
       screen.target = hold
       if (bigSize() && !task) screen.nextMoves = this.ahead.slice(0, 1)
     } else {
       const [wanted, ...later] = this.ahead
       screen.move = task?.move ?? wanted
+      if (!task && this.checkHoldAt === this.index) screen.checkHold = true
       // Never back to the cube as it is now: that looks like turns already made.
       const right = this.returning || !wanted ? [] : [wanted]
       screen.nextMoves = task?.undo ? [...this.slip.slice(0, -1).reverse().map(inverseOf), ...right].slice(0, 3) : later.slice(0, 3)
       if (task?.undo && this.slip.length < 3 && right[0]?.endsWith('2')) screen.halves = [base(wanted), base(wanted) + "'"]
     }
-    this.eyes.show(container, screen, `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim())
+    const address = `turn ${this.index + 1}${turning ? '' : this.stay ? ' watch' : ' hold'} ${this.slip.join(' ')}`.trim()
+    if (this.eyes instanceof BigEyes) this.eyes.show(container, screen, address, finishSetup)
+    else this.eyes.show(container, screen, address)
   }
 
   action(name: string) {

@@ -47,7 +47,8 @@ export class Outline {
 
   // How long the worker may look in the next picture, in milliseconds. A phone
   // that can't keep up goes on without, and tries again later and later.
-  get time() {
+  time(setup: boolean) {
+    if (setup) return 30
     if (!this.on) return 0
     const now = performance.now()
     if (now < this.restUntil) return 0
@@ -62,13 +63,14 @@ export class Outline {
     return 30
   }
 
+
   // Draws it, and spells out the tiles for the reader.
   see(box?: BoxView, palette?: RGB[]) {
     if (!box || !this.on) return
     const letters = Array<string>(6 * this.n ** 2).fill('.')
     let dots = ''
     for (const tile of box.tiles) {
-      const c = palette ? paint(tile, palette) : ''
+      const c = paint(tile, palette)
       if (c) letters[tile.i] = c
       if (c || !palette) dots += `<circle cx="${tile.x.toFixed(1)}" cy="${tile.y.toFixed(1)}" r="${this.n > 5 ? 2.6 : 3.4}" fill="${c ? COLORS[c] : hex(tile.rgb)}"/>`
     }

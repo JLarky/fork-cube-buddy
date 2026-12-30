@@ -20,8 +20,10 @@ export class SideHint {
 
   // `state` is the cube after the turn.
   show(tip: Tip | undefined, state: string) {
-    if (this.tick) return this.place()
-    if (tip && (tip.turn !== this.shown?.turn || tip.side !== this.shown.side || tip.fits !== this.shown.fits)) {
+    if (this.tick && !tip) return this.place()
+    if (this.tick) this.clear()
+    if (tip && (tip.turn !== this.shown?.turn || tip.side !== this.shown.side || tip.fits !== this.shown.fits ||
+      tip.moreFront !== this.shown.moreFront)) {
       this.line.classList.remove('seen')
       this.line.textContent = tipWords(tip)
       this.restore()
@@ -39,13 +41,14 @@ export class SideHint {
   }
 
   // The camera has seen that side, or enough of another one.
-  seen() {
+  seen(hold?: string) {
     if (!this.shown) return
     this.restore()
     this.shown = undefined
     this.line.classList.add('seen')
     this.line.innerHTML = icon('Check', 20) + t('Seen!', 'Gesehen!')
-    this.tick = setTimeout(() => this.clear(), 900)
+    if (hold) this.line.append(' ' + t('Back to the previous hold. ', 'Halte den Würfel wieder wie vorher. ') + hold)
+    this.tick = setTimeout(() => this.clear(), hold ? 1900 : 900)
   }
 
   // The page was drawn again, and the big cube with it.

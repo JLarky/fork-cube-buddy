@@ -1,19 +1,19 @@
-import { SolidSides, filledHint } from './solid'
-import { faces, side, startOf, type Assembly, type Detection, type Engine, type RGB } from './engine'
+import { filledHint } from './solid'
+import { BigScan } from './big-scan'
+import { faces, side, startOf, type Detection, type Engine, type RGB } from './engine'
 import { isSolved, traceBig } from './big-moves'
 import { countBig, searchBig, type BigRoute } from './big-search'
 import type { CubeOptions } from './cube'
 import type { Progress } from './lessons'
 import type { Cue } from './lines'
-import { COLORS, colorCue, daylight, difference, measuredPalette, rememberPalette, missingColor, usePalette } from './palette'
+import { COLORS, colorCue, measuredPalette, rememberPalette, missingColor, usePalette } from './palette'
 import { useChoice, type Choice } from './live-choice'
 import { FilmScreen, recordButton, type Origin } from './record-big'
 import { planAhead } from './learn/centers'
 import type { PairFit } from './pose/pair-fit'
-import { clearestPair, looseSides, rivals, type Rival } from './rivals'
 import { Scanner, pairPrompt } from './scanner'
 import { mixBig, mixCard, randomTurns, updateMix } from './shuffle'
-import { Tracker, centerOf, ring, rotate } from './tracker'
+import { centerOf, ring, rotate } from './tracker'
 import { $, back, btn, colorName, dot, grid, icon, next, rows, t } from './ui'
 
 // Scan a 5x5 or 7x7 and check the result. The scan ends in a review of the
@@ -28,9 +28,6 @@ const order = 'FRBLUD'
 // turn reaches the middle layer, so the centers stay where they are.
 const randomCube = (solved: string, n: 5 | 7) => traceBig(solved, randomTurns(n, n === 5 ? 60 : 100)).at(-1)!
 
-// One lucky picture of two sides isn't enough: a wrong edge makes a wrong cube.
-const newTracker = () => new Tracker(undefined, 4)
-
 export type BigCallbacks = {
   changed: () => void
   speak: (cues: Cue[]) => void
@@ -40,6 +37,7 @@ export type BigCallbacks = {
   learn: (state: string, palette?: RGB[]) => void
   shuffle: (start: string, palette?: RGB[]) => void
   jump: (index: number) => void
+  rescan?: (state: string, palette?: RGB[]) => void
 }
 export type BigCheck = { timeline: string[]; current: number; shuffling: boolean }
 
@@ -51,18 +49,11 @@ type Count = { state: string; turns?: number | null; route?: BigRoute }
 
 export class BigSetup {
   private mode: 'scan' | 'review' | 'edit' | 'solve' | 'record' = 'scan'
-  private tracker = newTracker()
+  private collection: BigScan
   private scanner?: Scanner
-  private solid = new SolidSides()
   private filled = false
-  private previousViews: Detection[] = []
   private film?: FilmScreen
   private shuffled?: Origin // recording a cube we have just shuffled
-  private samples: Record<string, RGB[]> = {}
-  private draft?: Assembly
-  private rivals: Rival[] = [] // the cubes that fit, if more than one
-  private fitting?: { key: string; all: Rival[]; left?: number; seam?: string }
-  private against = new Map<string, { count: number; at: number }>() // pictures that rule a cube out
   private flagged = ''
   private state = ''
   private centers?: RGB[]
@@ -72,8 +63,6 @@ export class BigSetup {
   private manual = false // colors entered by hand, not scanned
   private live?: Choice // of a new cube
   private photos = false
-  private lastAttempt = ''
-  private nextAttempt = 0
   private solution?: Solution
   private cancelSearch?: () => void
   private counted?: Count
@@ -88,6 +77,7 @@ export class BigSetup {
     manual = false,
     private learning = false, // the cube is for the lesson, not the solver
   ) {
+    this.collection = new BigScan(engine, n, !check && !cb.rescan)
     // Start from a solved cube and paint it, side by side.
     if (manual) this.toReview(this.solved)
   }
@@ -120,6 +110,9 @@ export class BigSetup {
   get page() {
     const name = `${this.n}x${this.n}`
     return `${this.learning ? 'learn/' : ''}${name}/${this.mode === 'solve' ? 'search' : this.mode}`
+  }
+  get rescanning() {
+    return !!this.cb.rescan
   }
   private get count() {
     return this.n * this.n
@@ -192,14 +185,14 @@ export class BigSetup {
   }
 
   private prompt() {
-    const missing = [...order].filter((f) => !this.samples[f])
-    const lastColor = missing.length === 1 ? missingColor(this.samples) : undefined
+    const missing = [...order].filter((f) => !this.collection.samples[f])
+    const lastColor = missing.length === 1 ? missingColor(this.collection.samples) : undefined
     const middle = centerOf(this.count)
-    const centers = [...faces].map((f) => this.samples[f]?.[middle] ?? lastColor)
+    const centers = [...faces].map((f) => this.collection.samples[f]?.[middle] ?? lastColor)
     usePalette(centers)
     const known = centers.filter((c): c is RGB => !!c)
-    if (this.draft?.seam && !this.draft.uncertain)
-      return this.scanner?.update(pairPrompt(this.draft, this.tracker, known, false, this.rivals.map(r => r.state)))
+    if (this.collection.draft?.seam && !this.collection.draft.uncertain)
+      return this.scanner?.update(pairPrompt(this.collection.draft, this.collection.tracker, known, false, this.collection.rivals.map(r => r.state)))
     let title = t('Turn the whole cube', 'Dreh den ganzen Würfel')
     let hint = t(
       'Show one side at a time, flat to the camera. Turn slowly.',
@@ -207,8 +200,8 @@ export class BigSetup {
     )
     let target = ''
     let cues: Cue[] = ['scan']
-    if (this.draft) {
-      target = this.draft.uncertain[0] ?? ''
+    if (this.collection.draft) {
+      target = this.collection.draft.uncertain[0] ?? ''
       cues = ['retry']
       title = t('One more look', 'Noch ein Blick')
       hint = t(
@@ -227,13 +220,13 @@ export class BigSetup {
       cues = ['keepTurning']
       hint = t('Keep turning slowly, one side at a time.', 'Dreh langsam weiter, eine Seite nach der anderen.')
     }
-    const display = { ...this.samples }
+    const display = { ...this.collection.samples }
     for (const [i, f] of [...faces].entries()) {
-      const r = this.draft?.alternatives ? this.draft.rotations[i] : ring[f].indexOf(this.tracker.up[i])
+      const r = this.collection.draft?.alternatives ? this.collection.draft.rotations[i] : ring[f].indexOf(this.collection.tracker.up[i])
       if (display[f] && r > 0) display[f] = rotate(display[f], r)
       // Once the colors add up, draw what each tile is, not how it looked.
-      if (this.draft?.alternatives && !this.draft.uncertain.includes(f))
-        display[f] = [...this.draft.state.slice(i * this.count, (i + 1) * this.count)].map((c) => this.samples[c][middle])
+      if (this.collection.draft?.alternatives && !this.collection.draft.uncertain.includes(f))
+        display[f] = [...this.collection.draft.state.slice(i * this.count, (i + 1) * this.count)].map((c) => this.collection.samples[c][middle])
     }
     this.scanner?.update({
       samples: display,
@@ -242,128 +235,52 @@ export class BigSetup {
       hint,
       cues,
       target,
-      uncertain: this.draft?.uncertain,
-      several: !!this.draft && this.draft.alternatives > 1,
-      loose: this.draft?.alternatives
-        ? this.draft.loose
-        : [...faces].filter((_, i) => this.tracker.up[i] === '?').join(''),
+      uncertain: this.collection.draft?.uncertain,
+      several: !!this.collection.draft && this.collection.draft.alternatives > 1,
+      loose: this.collection.draft?.alternatives
+        ? this.collection.draft.loose
+        : [...faces].filter((_, i) => this.collection.tracker.up[i] === '?').join(''),
     })
   }
 
   private observe(views: Detection[], snapshot: boolean, fit?: PairFit) {
-    if (fit && this.compare(fit)) return this.assemble(true)
-    if (!this.check) this.solid.observe(views)
-    // Capture can hand us the same camera frame again. A fallback grid
-    // needs a second picture agreeing on every tile, even for photos.
-    const last = this.previousViews
-    this.previousViews = views
-    if (views.length === 1 && (views[0].junction || last[0]?.junction)) {
-      const face = views[0]
-      const repeated = last.some(old => old !== face && [0, 1, 2, 3].some(turns =>
-        rotate(old.colors, turns).every((c, k) => difference(c, face.colors[k]) < 12)))
-      if (!repeated && face.junction) return
-      if (repeated) snapshot = true
-    }
-    views = views.map((d) => ({ ...d, colors: daylight(d.colors) }))
     this.photos ||= !!this.scanner?.photos
-    this.tracker.update(views, snapshot, this.draft?.alternatives === 0)
-    const previous = this.samples
-    this.samples = this.tracker.samples
-    if (Object.keys(this.samples).length < 6) {
-      this.draft = undefined
-      const complete = !this.check && this.solid.complete(this.samples, this.n)
-      if (complete) {
-        this.samples = complete
-        this.filled = true
-        this.state = this.solved
-        this.flagged = ''
-        return this.reviewScan()
-      }
-      if (snapshot || Object.keys(this.samples).some((f) => !previous[f]) || Object.keys(previous).some((f) => !this.samples[f]))
-        this.prompt()
-      return
-    }
-    this.assemble(snapshot)
-  }
-
-  // Two pictures in a row have to rule a cube out.
-  private compare({ fits, out }: PairFit) {
-    const now = performance.now()
-    let news = false
-    for (const state of fits) this.against.delete(state)
-    for (const state of out) {
-      const before = this.against.get(state)
-      if (before && before.count > 1) continue // already out
-      const count = before && now - before.at < 2000 ? before.count + 1 : 1
-      this.against.set(state, { count, at: now })
-      if (count > 1) news = true
-    }
-    return news && !!this.rivals.length
-  }
-
-  // Leave out the cubes that the pictures ruled out, and ask for the two sides
-  // that tell the others apart best.
-  private narrow(draft: Assembly): Assembly {
-    this.rivals = []
-    if (draft.alternatives < 2 || !draft.loose || draft.uncertain) return draft
-    const key = draft.state + draft.loose + draft.rotations
-    if (this.fitting?.key !== key) this.fitting = { key, all: rivals(this.engine, draft) }
-    let left = this.fitting.all.filter(r => !((this.against.get(r.state)?.count ?? 0) > 1))
-    if (!left.length) {
-      this.against.clear()
-      left = this.fitting.all
-    }
-    if (left.length === 1) return { ...draft, ...left[0], alternatives: 1, loose: '', seam: '' }
-    if (!left.length) return draft
-    this.rivals = left
-    if (this.fitting.left !== left.length) Object.assign(this.fitting, { left: left.length, seam: left.length > 12 ? '' : clearestPair(left.map(r => r.state)) })
-    return { ...draft, ...left[0], alternatives: left.length, loose: looseSides(left), seam: this.fitting.seam || draft.seam }
-  }
-
-  private assemble(snapshot: boolean) {
-    const up = this.tracker.up
-    const ordered = [...faces].map((f) => this.samples[f])
-    const key = up + ordered.flat(2).map((x) => x >> 3).join(',')
-    if (!snapshot && (key === this.lastAttempt || performance.now() < this.nextAttempt)) return
-    this.nextAttempt = performance.now() + 400
-    this.lastAttempt = key
-    const assemble = (samples: RGB[], up: string) => this.engine.assembleBig(samples, this.n, up)
-    let result: Assembly = assemble(ordered.flat(), up)
-    if (!result.alternatives && up !== '??????') {
-      // A poor edge fit must not override unambiguous sticker evidence.
-      const unconstrained = assemble(ordered.flat(), '??????')
-      if (unconstrained.alternatives) result = unconstrained
-    }
-    if (!result.alternatives) {
-      const alternate = this.tracker.alternateLayout(assemble)
-      if (alternate) {
-        this.samples = alternate.samples
-        result = alternate.result
-      }
-    }
-    this.draft = result = this.narrow(result)
-    if (result.alternatives === 1 && !result.uncertain) this.finish()
-    else this.prompt()
+    const update = this.collection.observe(views, snapshot, fit)
+    if (update === 'filled') {
+      this.filled = true
+      this.state = this.solved
+      this.flagged = ''
+      this.reviewScan()
+    } else if (update === 'complete') this.finish()
+    else if (update === 'progress') this.prompt()
   }
 
   private finish() {
-    const result = this.draft!
-    for (const [i, f] of [...faces].entries()) this.samples[f] = rotate(this.samples[f], result.rotations[i])
+    const result = this.collection.draft!
+    this.collection.align()
     this.state = result.state
     this.flagged = !result.alternatives ? faces : result.uncertain + (result.alternatives > 1 ? result.loose : '')
     this.reviewScan()
   }
 
   private reviewScan() {
-    this.centers = measuredPalette(this.state, this.samples)
-    if (this.draft?.alternatives === 1 && !this.draft.uncertain) rememberPalette(this.n, this.centers)
-    this.draft = undefined
+    this.centers = measuredPalette(this.state, this.collection.samples)
+    if (this.collection.draft?.alternatives === 1 && !this.collection.draft.uncertain) rememberPalette(this.n, this.centers)
+    this.collection.draft = undefined
     this.solution = undefined
     this.copied = false
     this.manual = false
     this.live = { on: !this.photos }
+    if (this.cb.rescan && !this.flagged && !this.engine.bigProblems(this.state).length)
+      return this.acceptRescan()
     this.mode = 'review'
     this.render()
+  }
+
+  private acceptRescan() {
+    this.rest()
+    this.mode = 'review'
+    this.cb.rescan!(this.state, this.centers)
   }
 
   // The colors are judged at once. How many turns the cube takes comes later.
@@ -413,11 +330,12 @@ export class BigSetup {
     $('main').innerHTML = `<section class="work review big-review">${back('cancel')}${this.randomize()}
       <h2>${t(`Your ${size}`, `Dein ${size}`)}</h2>
       <p class="${problems.length ? 'warning' : 'fine'}" role="status">${problems.length ? icon('Lightbulb', 18) : icon('Check', 18)} ${status}</p>
-      ${problems.length || this.check ? (this.learning ? next('big-learn', use, !!problems.length) : '') : mixCard(this.mix(), [this.learning ? ['big-learn', use] : ['big-solve', solve]], '', this.learning)}
-      ${problems.length || this.check || this.learning ? '' : btn('big-learn', t('Learn v2 · Centers', 'Learn v2 · Mitten'), 'BookOpen', 'link')}
+      ${this.rescanning ? next('big-accept-scan', use, !!problems.length)
+        : problems.length || this.check ? (this.learning ? next('big-learn', use, !!problems.length) : '') : mixCard(this.mix(), [this.learning ? ['big-learn', use] : ['big-solve', solve]], '', this.learning)}
+      ${problems.length || this.check || this.learning || this.rescanning ? '' : btn('big-learn', t('Learn v2 · Centers', 'Learn v2 · Mitten'), 'BookOpen', 'link')}
       <div class="split"><div class="big-model">
         <div class="stage"><div id="model"></div><div class="spin">${t('Drag to spin!', 'Dreh mich!')}</div></div>
-        ${!this.learning && (problems.length || this.check) ? onward() : ''}
+        ${!this.rescanning && !this.learning && (problems.length || this.check) ? onward() : ''}
         ${problems.length || isSolved(this.state) ? '' : recordButton('big-record')}</div>
       <div class="big-sides">
         <p>${t('Compare each side with your cube. Tap a side to fix a tile.', 'Vergleich jede Seite mit deinem Würfel. Tipp auf eine Seite, um ein Feld zu ändern.')}</p>
@@ -580,6 +498,8 @@ export class BigSetup {
   action(a: string) {
     if (this.film) return this.film.action(a)
     if (a === 'cancel') return this.cb.cancel()
+    if (a === 'big-accept-scan' && this.rescanning && !this.engine.bigProblems(this.state).length)
+      return this.acceptRescan()
     if (a === 'big-learn') {
       if (this.live) useChoice(this.live)
       return this.cb.learn(this.state, this.centers)
@@ -592,21 +512,16 @@ export class BigSetup {
     if (a === 'take') this.scanner?.camera.take()
     if (a.startsWith('which-')) {
       // Their pick, but a wrong one is quickly made: the turned sides stay marked.
-      const cube = this.rivals.find((r) => r.state === a.slice(6))
-      if (cube && this.draft) {
-        Object.assign(this.draft, cube)
+      const cube = this.collection.rivals.find((r) => r.state === a.slice(6))
+      if (cube && this.collection.draft) {
+        Object.assign(this.collection.draft, cube)
         this.finish()
       }
       return
     }
-    if (a === 'review-scan' && this.draft && this.draft.alternatives < 2) return this.finish()
+    if (a === 'review-scan' && this.collection.draft && this.collection.draft.alternatives < 2) return this.finish()
     if (a.startsWith('forget-')) {
-      this.against.clear()
-      this.previousViews = []
-      this.tracker.forget(a.at(-1)!)
-      this.samples = this.tracker.samples
-      this.draft = undefined
-      this.lastAttempt = ''
+      this.collection.forget(a.at(-1)!)
       return this.prompt()
     }
     if (a === 'switch-manual') {
@@ -618,15 +533,8 @@ export class BigSetup {
       return this.render()
     }
     if (a === 'big-rescan') {
-      this.against.clear()
-      this.tracker = newTracker()
-      this.solid = new SolidSides()
+      this.collection = new BigScan(this.engine, this.n, !this.check && !this.rescanning)
       this.filled = false
-      this.previousViews = []
-      this.samples = {}
-      this.draft = undefined
-      this.lastAttempt = ''
-      this.nextAttempt = 0
       this.photos = false
       this.mode = 'scan'
       return this.render()

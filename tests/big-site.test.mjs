@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
-import { createServer } from 'vite'
+import { createServer, runnerImport } from 'vite'
 import { faces } from './cube-view.mjs'
 import { solidPicture } from './solid-picture.mjs'
 
@@ -60,6 +60,7 @@ before(async () => {
   })
   await page.goto(server.resolvedUrls.local[0])
 })
+
 after(async () => {
   await browser?.close()
   await server?.close()

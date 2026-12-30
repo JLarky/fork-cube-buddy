@@ -89,9 +89,9 @@ for (const n of [5, 7]) {
       const { state, after } = find(), c = coach(state, 'Rw')
       if (!c.useful.includes('B') || !c.useful.includes('F')) continue
       asked++
-      play(c, [picture(after)], 0, 1900)
-      assert.equal(c.current.tip, undefined, 'not at once')
-      play(c, [picture(after)], 2000, 2200)
+      play(c, [picture(state)], 0, 2000)
+      assert.equal(c.current.tip, undefined, 'the turn has not been made')
+      play(c, [picture(after)], 2100, 2100)
       assert.deepEqual(c.current, { status: 'show', show: centerOf(state, 'B'), tip: { side: 'B', turn: "x'", fits: true } })
       assert.equal(tipWords(c.current.tip), 'Looks right! Tip the top towards you so I can see the back.')
       // Hands in front, nothing at all, or a side that can't tell: still there.
@@ -126,8 +126,7 @@ for (const n of [5, 7]) {
     play(c, top, 0, 2900)
     assert.equal(c.current.tip, undefined)
     play(c, top, 3000, 3300)
-    assert.deepEqual(c.current.tip, { side: 'B', turn: "x'", fits: false })
-    assert.match(tipWords(c.current.tip), /^Turned it\? Tip the top towards you/)
+    assert.equal(c.current.tip, undefined, 'waiting does not make an inconclusive top more useful')
     // The back shows that they haven't.
     play(c, [picture(state, 'B')], 3400, 4500)
     assert.equal(c.current.status, 'watching')
@@ -136,6 +135,7 @@ for (const n of [5, 7]) {
 }
 
 test('each movement brings the side to the camera', () => {
+  assert.equal(tipWords({ side: 'B', turn: "x'", fits: true, moreFront: true }), 'Show more of the front to the camera.')
   const state = [...faces].map(f => f.repeat(25)).join('')
   for (const from of 'BFURL') for (const wanted of order(true)) if (wanted !== from) {
     const turn = tipTurn(state, wanted, from), after = turnBig(state, turn)

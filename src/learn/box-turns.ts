@@ -32,7 +32,7 @@ export class BoxTiles {
   readonly count: number
   private at: Int32Array
   private code: Uint8Array
-  private known = new Map<string, number>()
+  private known = new Map<string, { errors: number; hold: number }>()
 
   constructor(tiles: Seen[]) {
     const read = tiles.filter(t => t.c)
@@ -41,21 +41,82 @@ export class BoxTiles {
     this.code = Uint8Array.from(read.map(t => 6 * faces.indexOf(t.c)))
   }
 
+  static from(text: string) {
+    return new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  }
+
   // How many tiles are wrong if this is the cube, held whichever way suits it
   // best. A turned cube is the same cube: so U2 needs a row that stays.
   misses(state: string) {
+    return this.closest(state).errors
+  }
+
+  private closest(state: string) {
     const known = this.known.get(state)
-    if (known !== undefined) return known
+    if (known) return known
     const all = holds(state), { at, code } = this
-    let best = Infinity
+    let best = Infinity, hold = 0
     for (let k = 0; k < 24; k++) {
       const from = k * state.length
       let sum = 0
       for (let j = 0; j < at.length && sum < best; j++) sum += cost[code[j] + all[from + at[j]]]
-      if (sum < best) best = sum
+      if (sum < best) {
+        best = sum
+        hold = k
+      }
     }
-    this.known.set(state, best /= 2)
-    return best
+    const match = { errors: best / 2, hold }
+    this.known.set(state, match)
+    return match
+  }
+
+  playerHolds(state: string, opposite?: boolean) {
+    const n = sizeOf(state)
+    if (this.count < Math.ceil(.55 * n ** 2)) return []
+    const { errors, hold } = this.closest(state)
+    if (errors > 1) return []
+    const all = holds(state), limit = 2 * (errors + 2)
+    for (let k = 0; k < 24; k++) {
+      if (k === hold) continue
+      let sum = 0
+      for (let j = 0; j < this.at.length && sum < limit; j++) sum += cost[this.code[j] + all[k * state.length + this.at[j]]]
+      if (sum < limit) return []
+    }
+    const place = places(n)[hold], middle = n * n >> 1
+    const center = (f: string) => state[place[faces.indexOf(f) * n * n + middle]]
+    // The camera looks at F in its outline. Across the table it sees our
+    // back, and a forward tilt can bring our top onto F and our back onto D.
+    return (opposite ? ['UB', 'FU'] : ['UF', 'FD']).map(pair => [...pair].map(center).join(''))
+  }
+
+  playerHold(state: string, opposite?: boolean) {
+    const area = state.length / 6
+    let top = 0, bottom = 0
+    for (const i of this.at) {
+      if (i < area) top++
+      else if (i >= 3 * area && i < 4 * area) bottom++
+    }
+    // Use the two views only when the outline shows which one we have.
+    const least = Math.ceil(Math.sqrt(area))
+    if (top >= least && !bottom) return this.playerHolds(state, opposite)[0]
+    if (bottom >= least && !top) return this.playerHolds(state, opposite)[1]
+  }
+
+  // On a near match, find the well-read tile that speaks for an extra turn.
+  // The fixed centers give both states the same hold in this picture.
+  extraEvidence(state: string, extras: () => string[]) {
+    const { errors, hold } = this.closest(state)
+    if (errors !== 1) return []
+    const place = places(sizeOf(state))[hold], { at, code } = this
+    const witness = at.findIndex((i, j) => cost[code[j] + faces.indexOf(state[place[i]])] === 2)
+    if (witness < 0) return []
+    const tile = place[at[witness]], color = faces[code[witness] / 6]
+    return extras().filter(other => {
+      if (other[tile] !== color) return false
+      let sum = 0
+      for (let j = 0; j < at.length && sum <= 2; j++) sum += cost[code[j] + faces.indexOf(other[place[at[j]]])]
+      return sum <= 2
+    }).map(other => state + other + tile)
   }
 
   // Quicker, for a cube we ask about only once.
@@ -98,7 +159,9 @@ export type BoxRead = {
   advance?: number // as many turns are made
   slip?: number // this wrong turn is
   other?: Other // or this one, which we didn't think of
+  candidate?: Other // one picture fits an otherwise unnamed turn
   tells?: 'before' | 'after' // this picture alone
+  ambiguous?: true // changed tiles fit the turn, but its rivals still fit
 }
 
 // Follows a turn by single tiles, all sides in a picture together. Only tiles
@@ -113,7 +176,10 @@ export class BoxFollow {
   private wrong = new Agreed(5, 500)
   private astray = new Agreed(5, 1500)
   private others?: (Other & { inner: boolean; known: boolean })[]
-  private odd: number[] = [] // when it was a cube further on than asked
+  private odd: { at: number; states: string[] }[] = []
+  private extras = new Map<number, string[]>()
+  private evidence?: { at: number; keys: Set<string> }
+  private doubtfulAt = -Infinity
   private least: number
   private n: Big
 
@@ -136,6 +202,8 @@ export class BoxFollow {
   reset() {
     for (const votes of [this.made, this.slowly, this.wrong, this.astray]) votes.reset()
     this.odd = []
+    this.evidence = undefined
+    this.doubtfulAt = -Infinity
   }
 
   // Every cube one turn from the one before, or from the one asked for.
@@ -155,13 +223,36 @@ export class BoxFollow {
   }
 
   // Lately another cube, one turn away, fitted clearly better than this one.
-  denies(at: number) { return this.odd.filter(t => at - t < 1200).length > 1 }
+  denies(at: number, possible: (state: string) => boolean) {
+    return at - this.doubtfulAt < 1200 || this.odd.filter(o => at - o.at < 1200 && o.states.some(possible)).length > 1
+  }
 
-  // `text`: a letter for each tile of the outline, '.' for one we can't read.
-  read(at: number, text: string): BoxRead {
-    const tiles = new BoxTiles([...text].flatMap((c, i) => c === '.' ? [] : { i, c }))
+  private after(turn: number) {
+    let states = this.extras.get(turn)
+    if (!states) {
+      const state = this.states[turn]
+      states = [...new Set(singles(this.n).map(({ move }) => steady(turnBig(state, move), state)))]
+        .filter(s => !this.states.includes(s))
+      this.extras.set(turn, states)
+    }
+    return states
+  }
+
+  private extra(at: number, tiles: BoxTiles, errors: number[]) {
+    const keys = errors[0] > 1 && Math.min(...errors) === 1
+      ? errors.flatMap((error, i) => error === 1 ? tiles.extraEvidence(this.states[i], () => this.after(i)) : [])
+      : []
+    const previous = this.evidence
+    const repeated = !!previous && at > previous.at && at - previous.at < 1200 && keys.some(key => previous.keys.has(key))
+    this.evidence = keys.length ? { at, keys: new Set(keys) } : undefined
+    this.doubtfulAt = repeated ? at : -Infinity
+    return repeated
+  }
+
+  read(at: number, tiles: BoxTiles): BoxRead {
     if (tiles.count < this.least) return {}
     const errors = this.states.map(s => tiles.misses(s))
+    const doubtful = this.extra(at, tiles, errors)
     const clear = (state: string, others: string[]) => {
       const most = tiles.misses(state)
       return most <= 1 && others.every(s => tiles.misses(s) >= most + 2)
@@ -182,16 +273,19 @@ export class BoxFollow {
         const most = tiles.misses(state)
         return errors.every((e, i) => e >= Math.max(2 * most, most + (i === 1 ? 1.5 : 2)))
       }
-      if (fits.some(o => better(o.state))) this.odd = [...this.odd.slice(-9), at]
+      const alternatives = fits.filter(o => better(o.state)).map(o => o.state)
+      if (alternatives.length) this.odd = [...this.odd.slice(-9), { at, states: alternatives }]
       const likely = fits.filter(o => tiles.misses(o.state) <= 2).filter((o, _, all) => !o.inner || all.every(p => p.inner))
       if (slip < 0 && errors.every(e => e >= 2) && likely.length === 1 && !likely[0].known && tiles.misses(likely[0].state) <= 1) other = 1 + this.further.indexOf(likely[0])
     } else if (errors[1] <= 1) this.odd = []
-    const advance = this.made.enough(at, turns, errors[1] <= 1) || this.slowly.enough(at, nearly ? 1 : 0, false) ? turns || 1 : undefined
+    const advance = this.made.enough(at, doubtful ? 0 : turns, !doubtful && errors[1] <= 1) ||
+      this.slowly.enough(at, !doubtful && nearly ? 1 : 0, false) ? turns || 1 : undefined
     const wrong = this.wrong.enough(at, slip + 1, false) ? slip : undefined
     const found = this.astray.enough(at, other, false) ? this.further[other - 1] : undefined
     return {
-      advance, slip: wrong, other: found,
-      tells: turns ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
+      advance, slip: wrong, other: found, candidate: other ? this.further[other - 1] : undefined,
+      ...(!turns && !doubtful && errors[0] >= 4 && errors[1] <= 1 ? { ambiguous: true } : {}),
+      tells: turns && !doubtful ? 'after' : errors[0] <= 1 && errors.slice(1).every(e => e >= errors[0] + 2) ? 'before' : undefined,
     }
   }
 }

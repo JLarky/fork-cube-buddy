@@ -105,6 +105,13 @@ async function open({ camera = true, locale = 'en-US' } = {}) {
   }, { camera, colors })
   await page.goto(server.resolvedUrls.local[0] + `#learn/5x5/${hold}/${start}/v5/hold`)
   await page.locator('[data-action=learn-live]').click()
+  if (camera) {
+    // The start screen speaks for itself. The check begins with the first step.
+    await page.locator('.getting-set-up .setup-hold').waitFor()
+    assert.ok(!(await page.locator('.camera-check').isVisible()))
+    await page.keyboard.press('Space')
+    await step(page, '0')
+  }
   return page
 }
 const step = (page, name) => page.waitForFunction((s) => location.hash.endsWith('/' + s), name)
@@ -121,10 +128,10 @@ test('the camera check follows the camera in use, never blocks, and leaves once 
   assert.ok(bottom <= 844, 'the main button stays in view')
 
   await page.keyboard.press('Space')
-  await step(page, '0')
+  await step(page, '1')
   await card.waitFor()
   await page.keyboard.press('ArrowLeft')
-  await step(page, 'hold')
+  await step(page, '0')
 
   await page.locator('[data-action=learn-flip]').click()
   await page.locator('.check-drawing[data-facing=rear]').waitFor()
@@ -156,7 +163,7 @@ test('the camera check follows the camera in use, never blocks, and leaves once 
   await opener.click()
   assert.ok(!(await card.isVisible()))
   await page.keyboard.press('Space')
-  await step(page, '0')
+  await step(page, '1')
   await page.close()
 })
 
@@ -230,7 +237,7 @@ test('the camera check leaves room for the main action on a short phone', async 
   const page = await open({ locale: 'de-DE' })
   await page.setViewportSize({ width: 360, height: 640 })
   await page.locator('.camera-check').waitFor()
-  for (const stepName of ['hold', '0', '1']) {
+  for (const stepName of ['0', '1', '2']) {
     await step(page, stepName)
     assert.ok(await page.locator('.white-line .primary').evaluate(async button => {
       await document.fonts.ready

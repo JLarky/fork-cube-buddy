@@ -9,6 +9,7 @@ globalThis.ImageData ??= class { constructor(data, width, height) { Object.assig
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BoxReader } = await load('pose/box-reader')
 const { paint } = await load('pose/box-colors')
+const { Outline } = await load('learn/outline')
 const { BoxTiles } = await load('learn/box-turns')
 const { BigFollow } = await load('learn/big-follow')
 const { Stranger } = await load('learn/stranger')
@@ -126,6 +127,33 @@ test('white needs the tint of the scanned white: not skin, nor glare on blue', (
   palette.slice(1).forEach((c, i) => assert.equal(read(c), faces[i + 1]))
 })
 
+for (const n of [5, 7]) test(`${n}x${n} outline follows an uncalibrated cube without guessing unclear colors`, () => {
+  let seed = 7
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const state = turnBig(solved(n), ...randomTurns(n, 40, rand)), count = n * n
+  const paints = Object.fromEntries([...faces].map((f, i) => [f, palette[i]]))
+  const outline = { n, on: true, draw() {} }
+  const tile = (i, rgb, stable = 1) => ({ i, x: 30, y: 30, rgb, stable })
+  const read = tiles => Outline.prototype.see.call(outline, { score: .8, sides: [], tiles })
+  assert.equal(read([
+    ...palette.map((rgb, i) => tile(i, rgb)),
+    tile(6, [222, 184, 160]), tile(7, [250, 250, 250]), tile(8, paints.F, .94),
+  ]).slice(0, 9), faces + '...')
+
+  for (const moves of [['U2'], ['U2', 'B']]) {
+    const after = turnBig(state, ...moves), coach = new BigFollow({ state, hold: 'UF', phase: 'turn', move: 'U2', nextMoves: ['Rw'] })
+    const full = [see(camera({ F: 3, U: 1 }, Math.PI), after, 'F', paints, { outer: n === 7 ? 1.5 : 1 })]
+    const box = read([...after].flatMap((c, i) => 'UR'.includes(faces[i / count | 0]) ? [tile(i, paints[c])] : []))
+    let answer
+    for (let at = 0; at <= 3000; at += 100) {
+      answer = coach.read({ at, full, box, opposite: true })
+      if (answer.advance || answer.slip) break
+    }
+    assert.equal(answer.advance, moves.length === 1 ? 1 : undefined)
+    if (moves.length === 2) assert.deepEqual(answer.slip, { kind: 'after', move: 'B' })
+  }
+})
+
 for (const n of [5, 7]) test(`${n}x${n} takes a turn from single tiles of two sides, and no other turn for it`, () => {
   const all = [...solved(n)].map((_, i) => i), count = n * n
   // The top and the first rows of the back, as `rows` of it stay uncovered.
@@ -203,6 +231,22 @@ for (const n of [5, 7]) test(`${n}x${n} a side that looks right is not enough on
   // On the way, not wrong.
   for (const made of [['U2', 'Rw'], ['U'], ["U'"]]) assert.ok(!['after', 'other'].includes(play('U2', made).kind), made.join(' '))
   assert.ok(!play('U2', ['U2', 'Rw2']).kind, 'more of the next turn')
+})
+
+for (const n of [5, 7]) test(`${n}x${n} waits when one exposed tile repeatedly shows an extra turn`, () => {
+  const state = solved(n), after = turnBig(state, 'R'), extra = turnBig(after, 'U'), count = n * n
+  const visible = cube => [...cube].map((c, i) => {
+    const face = faces[i / count | 0], pos = i % count
+    return face === 'D' || face === 'F' && (pos >= n || pos === 0) ? c : '.'
+  }).join('')
+  const normal = visible(after), wrong = visible(extra)
+  assert.equal([...wrong].filter((c, i) => c !== normal[i]).length, 1)
+  const follow = () => new BigFollow({ state, hold: 'UF', phase: 'turn', move: 'R' }, palette)
+  const replay = (coach, boxes) => boxes.map((box, i) => coach.read({ at: 100 * i, full: [], box }).advance)
+  assert.deepEqual(replay(follow(), [normal, normal, wrong]), [undefined, undefined, 1], 'a single misread does not delay the right turn')
+  assert.deepEqual(replay(follow(), [wrong, wrong, wrong, wrong]), Array(4).fill(undefined))
+  const coach = follow()
+  assert.equal(replay(coach, [wrong, wrong, wrong, normal, normal, normal]).at(-1), 1, 'the right cube can still pass')
 })
 
 // The same six sides, but one of them sits another way round.
@@ -344,6 +388,14 @@ for (const [viewport, locale, says] of [
   const start = turnBig(solved(5), ...randomTurns(5, 40, random)), page = await open(t, viewport, start, ['U2', 'Rw', 'U', 'F'], locale)
   const status = page.locator('.live-status'), button = status.locator('button'), place = () => page.locator('.lesson-steps').innerText()
   const first = await place()
+  if (locale === 'en-US') await page.evaluate(async () => {
+    const { BigLive } = await import('/src/learn/big-live.ts')
+    const observe = BigLive.prototype.observe
+    BigLive.prototype.observe = function (frame) {
+      window.live = this
+      return observe.call(this, frame)
+    }
+  })
   await page.show(start)
   await page.waitForTimeout(5000)
   const steady = await page.layout()
@@ -354,6 +406,16 @@ for (const [viewport, locale, says] of [
   assert.deepEqual(await page.layout(), steady, 'nothing jumps')
   // All of it can be read.
   assert.ok(await status.evaluate(s => s.scrollHeight <= s.clientHeight && s.scrollWidth <= s.clientWidth))
+  if (locale === 'en-US') {
+    const colors = Object.fromEntries([...faces].map((f, i) => [f, palette[i]]))
+    const full = [see(camera({ F: 3, U: 1 }, Math.PI), turnBig(start, 'U2'), 'F', colors)]
+    await page.evaluate(full => {
+      const now = performance.now()
+      for (const offset of [0, 100, 200]) window.live.observe({ at: now + offset, full })
+    }, full)
+    assert.equal(await place(), first, 'a matching side cannot advance while the cube warning is up')
+    assert.match(await status.innerText(), says)
+  }
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}.png` })
   // Space and the arrow go on as always, and it says it again there.
   await page.keyboard.press('Space')
@@ -368,7 +430,8 @@ for (const [viewport, locale, says] of [
   await page.show(joinedOtherwise(start))
   await button.waitFor({ timeout: 20000 })
   await button.click()
-  await page.locator('.live-panel').waitFor({ state: 'detached' })
+  await page.locator('.live-panel[data-phase=rescan]').waitFor()
+  assert.equal(await place(), first, 'scans on the same page')
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/strange-${viewport.width}-scan.png` })
   assert.deepEqual(page.errors, [])
 })

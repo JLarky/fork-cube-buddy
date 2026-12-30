@@ -104,8 +104,9 @@ for (const n of [5, 7])
 
     // Another scan, given up, returns to the same step.
     await click('learn-live')
+    await page.waitForSelector('.live-panel[data-phase=failed]')
     await click('learn-rescan')
-    await page.waitForSelector('.big-scan')
+    await page.waitForSelector('.big-review') // without a camera, colors by hand
     await press('ArrowLeft')
     await page.waitForSelector('.white-line')
     assert.equal(page.url(), lesson)

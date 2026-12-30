@@ -1,5 +1,4 @@
 import type { Quaternion } from 'three'
-import { defaultPalette, hex } from '../palette'
 import { Hands } from './hands'
 import '../live.css'
 import { keepAwake } from '../awake'
@@ -9,11 +8,12 @@ import type { Engine, RGB } from '../engine'
 import { setLive } from '../live-choice'
 import { mirrorTool, tool } from '../ui'
 import { canRecord, download, Recording } from './record'
+import { recordScan, rescanAction, ScanCard, scanInstruction, ScanNotice } from './rescan'
 import { FollowCamera, type Decision, type Frame, type Screen } from './follow-camera'
 
 const messages = {
   scan: "This isn't the cube I expect. Turn it around so I can see all sides.",
-  rescan: 'Turn your cube around slowly so I can see every side.',
+  rescan: scanInstruction,
   matched: 'Your cube matches the lesson.',
   found: 'Your cube was different. Going on from here.',
   watching: 'Watching your cube.',
@@ -54,11 +54,8 @@ export class LearnLive {
   private screens: { at: number; address: string; screen: Screen; left?: string }[] = []
   private exit = 'live'
   rescan = false
-  private fallback?: number
-  private notice?: 'matched' | 'found'
-  private dismiss?: number
-  private progress = document.createElement('div')
-  private link = document.createElement('button')
+  private notice = new ScanNotice<'matched' | 'found'>()
+  private scanCard: ScanCard
   private check: CameraCheck
   private sleep = keepAwake()
 
@@ -90,12 +87,8 @@ export class LearnLive {
         ${canRecord() ? '<button class="tool record" data-action="learn-record" title="Record" aria-label="Record"><i></i><span></span></button>' : ''}
         ${tool('learn-flip', 'Switch camera', 'SwitchCamera')}${mirrorTool()}
       </div>`
-    this.progress.className = 'scan-progress'
-    this.progress.innerHTML = defaultPalette.map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
-    this.link.textContent = 'Scan side by side instead'
-    this.link.dataset.action = 'learn-side-scan'
-    this.link.hidden = this.progress.hidden = true
-    this.panel.append(this.status, this.progress, this.link)
+    this.panel.append(this.status)
+    this.scanCard = new ScanCard(this.panel)
     this.camera = new Camera(
       (full, _, at, detail) => this.observe({ at, full, detail }),
       () => {},
@@ -137,29 +130,15 @@ export class LearnLive {
 
   private message(status: keyof typeof messages) {
     const scanning = status === 'scan' || status === 'rescan'
-    if (scanning !== this.hands.scanning) {
-      this.hands.scanning = scanning
-      this.progress.hidden = !scanning
-      this.link.hidden = true
-      clearTimeout(this.fallback)
-      if (scanning) this.fallback = window.setTimeout(() => this.link.hidden = false, 20000)
-      document.querySelector('[data-action=learn-rescan]')?.setAttribute('aria-pressed', String(scanning))
-    }
-    if (scanning) {
-      const sides = this.coach?.scanned
-      Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!sides?.[i]))
-    }
-    if (this.failed && this.rescan) {
-      this.link.hidden = false
-      this.link.textContent = 'Enter the colors'
-      this.link.dataset.action = 'learn-enter-current'
-    }
+    this.hands.scanning = scanning
+    this.scanCard.update(scanning, this.coach?.scanned, this.failed && this.rescan
+      ? { action: 'learn-enter-current', text: 'Enter the colors' } : undefined)
     if (this.coach?.screen.phase === 'done' && !scanning) status = 'solved'
     if (status === 'lost' || status === 'baseline') this.lostSince ??= performance.now()
     else this.lostSince = undefined
     this.panel.classList.toggle('manual', this.failed || status === 'confirm' ||
       (this.lostSince !== undefined && performance.now() - this.lostSince >= 2500))
-    const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice ?? status
+    const phase = this.failed ? 'failed' : scanning && this.rescan ? 'rescan' : this.notice.value ?? status
     this.panel.dataset.phase = phase
     if (this.status.textContent !== messages[phase]) this.status.textContent = messages[phase]
   }
@@ -172,14 +151,11 @@ export class LearnLive {
     const { right } = this.hands
     const decision = coach.read(frame, right === undefined ? undefined : !right)
     if (decision.state) {
-      this.recording?.add({ scanned: decision.state })
+      recordScan(this.recording, { scanned: decision.state })
       this.rescan = false
-      this.notice = decision.state === coach.screen.state ? 'matched' : 'found'
-      clearTimeout(this.dismiss)
-      this.dismiss = window.setTimeout(() => {
-        this.notice = undefined
+      this.notice.show(decision.state === coach.screen.state ? 'matched' : 'found', () => {
         if (!this.scanning) this.message('watching')
-      }, 3500)
+      })
     }
     if (decision.moves) this.recording?.add({ turned: decision.moves })
     if (decision.confirm) this.recording?.add({ held: coach.screen.target ?? coach.screen.hold })
@@ -227,7 +203,7 @@ export class LearnLive {
       const { scanning } = this
       if (name === 'learn-cancel-scan' && !scanning) return true
       this.leaving('button or key')
-      this.rescan = name === 'learn-rescan' && !scanning
+      this.rescan = rescanAction(name, scanning)!
       this.redraw()
     } else return false
     return true
@@ -316,8 +292,8 @@ export class LearnLive {
     this.disposed = true
     this.sleep()
     this.check.dispose()
-    clearTimeout(this.dismiss)
-    clearTimeout(this.fallback)
+    this.notice.clear()
+    this.scanCard.dispose()
     this.recording?.stop()
     document.removeEventListener('visibilitychange', this.visibility)
     this.hands.dispose()

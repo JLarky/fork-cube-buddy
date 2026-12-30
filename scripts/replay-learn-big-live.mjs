@@ -7,18 +7,26 @@ const { BigFollow, Viewpoint } = (await runnerImport('./src/learn/big-follow.ts'
 const recording = JSON.parse(await readFile(process.argv[2], 'utf8'))
 const { palette, frames } = recording.log ?? recording
 // As in Live, remember on every screen when each side was last seen.
-const sides = new Map(), viewpoint = new Viewpoint()
-let coach, id, last, differences = 0
+const sides = new Map()
+let viewpoint = new Viewpoint()
+let coach, id, last, stranger, differences = 0
 // A recording can start in the middle of a vote.
 for (const frame of [...(recording.earlier?.frames ?? []), ...frames]) {
+  if (frame.afterScan) {
+    sides.clear()
+    viewpoint = new Viewpoint()
+  }
   if (id !== frame.id) {
     id = frame.id
-    coach = new BigFollow(frame.screen, palette, sides, viewpoint)
+    coach = new BigFollow(frame.screen, frame.palette === null ? undefined : frame.palette ?? palette, sides, viewpoint)
     console.log('Screen', id, frame.screen.phase, frame.screen.hold, frame.screen.move ?? '')
     last = ''
+    stranger = false
   }
-  if (!frame.busy) while (coach.think(1000));
-  const result = coach.read(frame)
+  if (frame.stranger && !stranger) coach.interrupt()
+  stranger = frame.stranger
+  if (!stranger && !frame.busy) while (coach.think(1000));
+  const result = stranger ? { status: 'lost', different: true } : coach.read(frame)
   const changed = JSON.stringify(result) !== JSON.stringify(frame.decision)
   if (changed) differences++
   if (changed || last !== result.status || result.advance)

@@ -73,10 +73,17 @@ export const looseSides = (all: Rival[]) => [...faces].filter((_, i) => all.some
 
 // Which two sides, seen together, tell these cubes apart most clearly? Count
 // the tiles that differ however the other cube is held. Red is close to
-// orange and white to yellow: those count half.
+// orange and white to yellow: those count half. When several pairs with the
+// most separations clear 2 * n, prefer one solid side next to a patterned one
+// (easier to hold), then U before D.
 export function clearestPair(cubes: string[]) {
-  const count = cubes[0].length / 6, drawn = cubes.map(holds)
-  let best = '', most = -1
+  const count = cubes[0].length / 6, n = Math.sqrt(count), drawn = cubes.map(holds)
+  const solid = [...faces].map((_, s) => cubes.every((c) => c.slice(s * count, (s + 1) * count) === cubes[0][s * count].repeat(count)))
+  const better = (a: number[], b: number[]) => {
+    const i = a.findIndex((v, k) => v !== b[k])
+    return i >= 0 && a[i] > b[i]
+  }
+  let best = '', most = [-1]
   for (const [a, f] of [...faces].entries()) for (let b = a + 1; b < 6; b++) {
     if (!ring[f].includes(faces[b])) continue
     let told = 0, least = Infinity
@@ -95,10 +102,11 @@ export function clearestPair(cubes: string[]) {
       told++
       least = Math.min(least, differ)
     }
-    const value = told ? told * 1000 + least : 0
-    if (value > most) {
-      most = value
-      best = f + faces[b]
+    const pair = f + faces[b], clear = told > 0 && least >= 2 * n
+    const rank = [told, +clear, +(clear && solid[a] !== solid[b]), +(clear && pair.includes('U')), +(clear && pair.includes('D')), told ? least : 0]
+    if (better(rank, most)) {
+      most = rank
+      best = pair
     }
   }
   return best

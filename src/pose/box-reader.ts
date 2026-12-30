@@ -9,6 +9,7 @@ import { project, rows, sides, type Pixel } from './geometry'
 // that lies free, in pixels of the whole 480 picture.
 export type BoxView = {
   score: number
+  facing: number[]
   sides: Pixel[][]
   tiles: { i: number; x: number; y: number; rgb: RGB; stable: number }[]
   ms: number
@@ -34,9 +35,11 @@ export class BoxReader {
     const box = this.boxes.update(image, now, near, at, light, start + time, neighbors(image, light, now, palette))
     if (!box) return
     const whole = ([u, v]: Pixel): Pixel => [left + u * side, top + v * side]
+    const angles = sides.map(s => facing(box, s.face))
     const view = {
       score: box.score,
-      sides: rows(now).filter(s => facing(box, s.face) > .05).map(s =>
+      facing: angles,
+      sides: rows(now).filter(s => angles[s.face] > .05).map(s =>
         [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => whole(project(box, sides[s.face].at(u, v), now.camera)))),
       tiles: tiles(image, now, box).map(({ i, rgb, stable, x, y }) => {
         const [u, v] = whole([x, y])

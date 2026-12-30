@@ -17,6 +17,7 @@ const sideName = (side: string) => ({
   B: t('the back', 'die Rückseite'), R: t('the right side', 'die rechte Seite'), L: t('the left side', 'die linke Seite'),
 })[side]
 
-export const tipWords = ({ side, turn, fits }: Tip) =>
-  `${fits ? t('Looks right!', 'Sieht richtig aus!') : t('Turned it?', 'Schon gedreht?')} ` +
-  t(`${movement(turn)} so I can see ${sideName(side)}.`, `${movement(turn)}, damit ich ${sideName(side)} sehe.`)
+export const tipWords = ({ side, turn, fits, moreFront }: Tip) => moreFront
+  ? t('Show more of the front to the camera.', 'Zeig der Kamera mehr von der Vorderseite.')
+  : `${fits ? t('Looks right!', 'Sieht richtig aus!') : t('Turned it?', 'Schon gedreht?')} ` +
+    t(`${movement(turn)} so I can see ${sideName(side)}.`, `${movement(turn)}, damit ich ${sideName(side)} sehe.`)
