@@ -49,6 +49,7 @@ there too, so you can delete the folder at any time.
 Run `npm ci` to install JavaScript dependencies, `npm run dev` to start the
 app, `npm test` to run the tests, or `npm run build` to build the app. The
 `npm run wasm` command downloads pinned Blood when needed and builds the engine.
+Install the browser for the tests with `npx playwright install chromium`.
 
 ## Credits
 

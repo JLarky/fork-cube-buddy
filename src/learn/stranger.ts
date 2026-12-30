@@ -14,7 +14,7 @@ const needed = 5, span = 3000, memory = 15000
 export class Stranger {
   private odd: { at: number; tiles: BoxTiles }[] = []
   private states: string[] = []
-  private sides: string[][] = []
+  private sides: string[][][] = [] // of each of them
   private search?: Iterator<boolean>
   seen = false
 
@@ -26,7 +26,7 @@ export class Stranger {
       this.search = undefined
       this.seen = false
       this.states = states
-      this.sides = [...new Set(states.flatMap(s => [...'URFDLB'].flatMap(f => grids([...side(s, f)]).map(g => g.join('')))))].map(s => [...s])
+      this.sides = [...new Set(states)].map(s => [...new Set([...'URFDLB'].flatMap(f => grids([...side(s, f)]).map(g => g.join(''))))].map(g => [...g]))
     }
     const tiles = this.known(text)
     if (!tiles) return this.seen
@@ -54,17 +54,16 @@ export class Stranger {
     return false
   }
 
-  // The tiles of the sides that are a side of our cube, if there are two.
+  // The tiles of the sides that are a side of our cube, if there are two. Both
+  // belong to the same turn: one from before it and one from after say nothing.
   private known(text: string) {
-    const count = text.length / 6, found: Seen[] = []
-    let sides = 0
-    for (let from = 0; from < text.length; from += count) {
-      const tiles = [...text.slice(from, from + count)].flatMap((c, i) => c === '.' ? [] : { i, c })
-      if (tiles.length < .36 * count || !this.sides.some(s => tiles.every(({ i, c }) => s[i] === c))) continue
-      sides++
-      found.push(...tiles.map(({ i, c }) => ({ i: from + i, c })))
-    }
-    return sides > 1 ? new BoxTiles(found) : undefined
+    const count = text.length / 6
+    const seen = [...'URFDLB'].map((_, k) => [...text.slice(k * count, (k + 1) * count)].flatMap((c, i) => c === '.' ? [] : { i, c }))
+    const found = this.sides.map(sides => seen.map((tiles, k) =>
+      tiles.length >= .36 * count && sides.some(s => tiles.every(({ i, c }) => s[i] === c))
+        ? tiles.map(({ i, c }): Seen => ({ i: k * count + i, c })) : []).filter(tiles => tiles.length))
+      .reduce((most, next) => next.length > most.length ? next : most)
+    return found.length > 1 ? new BoxTiles(found.flat()) : undefined
   }
 
   // One or two turns of their own could look like this too. There are thousands:

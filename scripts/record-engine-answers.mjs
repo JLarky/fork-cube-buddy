@@ -1,6 +1,6 @@
-// Deterministic inputs shared by the recorder and recorded-answer test.
+// Deterministic inputs shared by the recorder and engine build comparison.
 import { createHash } from 'node:crypto'
-import { readFile, writeFile, readdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import { runnerImport } from 'vite'
@@ -144,6 +144,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!process.argv[2]) throw Error('usage: node scripts/record-engine-answers.mjs FILE.wasm')
   const rows = []
   await run(load(await readFile(process.argv[2])), row => { const {label, seed, answer, full} = row; rows.push({label, seed, hash: hash(answer), canonical: hash(canonical(answer)), ...(full || label.startsWith('big_start') || rows.length < 12 ? {answer} : {})}) })
+  await mkdir('tests/fixtures/engine', { recursive: true })
   await writeFile('tests/fixtures/engine/answers.json', JSON.stringify(rows, null, 2) + '\n')
   console.log(`recorded ${rows.length} answers`)
 }

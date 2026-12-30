@@ -1,14 +1,9 @@
 import { defaultPalette, hex } from '../palette'
 import { icon, t } from '../ui'
 import type { Live } from './live'
+import type { Scan } from './live-readers'
 
 export const scanInstruction = 'Turn your cube around slowly so I can see every side.'
-const rescanLabel = (active: boolean) => active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
-
-export function rescanAction(name: string, active: boolean) {
-  if (name === 'learn-rescan') return !active
-  if (name === 'learn-cancel-scan') return false
-}
 
 export function rescanNavigation(live: Pick<Live, 'rescan' | 'rescanAction'> | undefined, action: string) {
   if (!live?.rescan) return false
@@ -29,7 +24,7 @@ export function rescanKey(event: KeyboardEvent, cancel: () => void) {
   return true
 }
 
-// The two readers collect different data, but show the same six progress squares.
+// Six squares for the sides seen, and the button that starts and cancels it.
 export class ScanCard {
   private progress = document.createElement('div')
   private link = document.createElement('button')
@@ -45,40 +40,36 @@ export class ScanCard {
     panel.append(this.progress, this.link)
   }
 
-  update(active: boolean, sides?: ArrayLike<unknown>, fallback?: { action: string; text: string }) {
+  show(scan?: Scan) {
+    const active = !!scan, fallback = scan?.fallback
     if (active !== this.active) {
       this.active = active
       this.progress.hidden = !active
       this.link.hidden = true
       clearTimeout(this.fallback)
       if (active && !fallback) this.fallback = window.setTimeout(() => { this.link.hidden = false }, 20000)
-      document.querySelector('[data-action=learn-rescan]')?.setAttribute('aria-pressed', String(active))
     }
-    if (active) Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!sides?.[i]))
+    if (active) Array.from(this.progress.children).forEach((square, i) => square.classList.toggle('filled', !!scan.sides?.[i]))
     if (fallback) {
       this.link.hidden = false
       this.link.dataset.action = fallback.action
       this.link.textContent = fallback.text
     }
-  }
-
-  button(active: boolean) {
     const button = document.querySelector<HTMLButtonElement>('.learn-live [data-action=learn-rescan]')
     if (!button) return
-    const label = rescanLabel(active)
-    if (button.textContent?.trim() !== label)
-      button.innerHTML = icon('ScanLine') + ' ' + label
+    const label = active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
+    if (button.textContent?.trim() !== label) button.innerHTML = icon('ScanLine') + ' ' + label
     button.setAttribute('aria-pressed', String(active))
   }
 
   dispose() { clearTimeout(this.fallback) }
 }
 
-export class ScanNotice<T> {
-  value?: T
+export class ScanNotice {
+  value?: string
   private dismiss?: number
 
-  show(value: T, after: () => void, duration = 3500) {
+  show(value: string, after: () => void, duration = 3500) {
     this.clear()
     this.value = value
     this.dismiss = window.setTimeout(() => {

@@ -76,8 +76,7 @@ the bound.
 ## Build and compare
 
 Run `npm run wasm` to build the app's engine. Run `npm test` to run Blood,
-Node, and browser tests. `tests/engine-answers.test.mjs` checks recorded answers.
-The recorded answers came from the earlier Rust engine.
+Node, and browser tests.
 
 For profiling, build with `blood build --symbols` and run Node with
 `node --cpu-prof`. Compare builds with

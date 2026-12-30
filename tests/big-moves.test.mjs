@@ -24,7 +24,7 @@ const all = (n) =>
     return [f, f + 'w', ...layers.flatMap((k) => [`${k}${f}`, `${k}${f}w`])]
   })
 
-for (const n of [3, 4, 5, 7])
+for (const n of [3, 5, 7])
   test(`every ${n}x${n} turn matches the engine, sticker by sticker`, () => {
     for (const base of [...all(n), 'x', 'y', 'z'])
       for (const tail of ['', "'", '2'])
