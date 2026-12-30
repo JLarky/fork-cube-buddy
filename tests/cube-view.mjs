@@ -31,7 +31,7 @@ export function camera(weights, roll, size = 75, far = 7) {
   return { to: to.map((v) => v * far), x, y: y, scale, center: 240 }
 }
 export const axes = (face) => ({ out: normals[face], right: normals[ring[face][1]], down: normals[ring[face][2]] })
-export function project({ to, x, y, scale, center }, p) {
+function project({ to, x, y, scale, center }, p) {
   const far = Math.hypot(...to)
   const z = far - dot(p, to) / far
   return [center + (dot(p, x) * scale) / z, center + (dot(p, y) * scale) / z]
@@ -49,13 +49,3 @@ export function see(cam, state, face, paints, { outer = 1.4, turns = 0, noise = 
     paints[c].map((v) => Math.max(0, Math.min(255, Math.round(v + noise * (random() - 0.5))))))
   return { colors: rotate(colors, turns), points: rotate(points, turns), confidence: 0.9, outer }
 }
-
-// A real 7x7 with stripes. Many cubes fit its colors.
-const seen = {
-  U: 'RW GW RW GW RW GW RW', R: 'YR BR YR BR YR GO YR', F: 'GO WB GO YG GO YG GO',
-  D: 'OY BY OY BY OY BY OY', L: 'WO BR WO GO WO GO WO', B: 'BR WB BR WB BR YG BR',
-}
-export const striped = [...faces].map((f, k) => {
-  const tiles = seen[f].split(' ').flatMap((row) => Array.from({ length: 7 }, (_, i) => faces['WRGYOB'.indexOf(row[i % 2])]))
-  return rotate(tiles, [1, 2, 0, 2, 0, 2][k]).join('')
-}).join('')

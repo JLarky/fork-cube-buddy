@@ -8,7 +8,7 @@
     "wasm": "node scripts/engine.mjs build",
     "dev": "node scripts/engine.mjs build --keep && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
-    "test": "node scripts/engine.mjs test && npm run wasm && node --test tests/*.test.mjs"
+    "test": "node scripts/engine.mjs test && npm run wasm && node --test --test-concurrency=3 tests/*.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/chivo": "5.3.1",
