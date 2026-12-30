@@ -15,6 +15,7 @@ const { defaultPalette } = await load('palette')
 const paints = Object.fromEntries([...faces].map((face, i) => [face, defaultPalette[i]]))
 const solved = n => [...faces].map(face => face.repeat(n ** 2)).join('')
 const scanned5 = (await readFile(new URL('./fixtures/big/5/state.txt', import.meta.url), 'utf8')).trim()
+const scanned7 = (await readFile(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8')).trim()
 let server, browser, url
 
 before(async () => {
@@ -31,7 +32,7 @@ after(async () => {
   finally { await server?.close() }
 })
 
-async function open(t, hash, progress) {
+async function open(t, hash, progress, cameras = 1) {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 900, height: 820 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(10000)
   const errors = []
@@ -40,7 +41,7 @@ async function open(t, hash, progress) {
     await page.close()
     assert.deepEqual(errors, [])
   })
-  await page.addInitScript(progress => {
+  await page.addInitScript(({ progress, cameras }) => {
     if (progress) {
       localStorage.size = '5'
       localStorage.progress ??= JSON.stringify(progress)
@@ -65,14 +66,23 @@ async function open(t, hash, progress) {
       pen.fillRect(0, 0, 480, 480)
       if (image) pen.drawImage(image, 0, 0, 480, 480)
     }, 50)
-    const device = { deviceId: 'user', facingMode: 'user' }
-    navigator.mediaDevices.getUserMedia = async () => {
+    const devices = [
+      { deviceId: 'user', facingMode: 'user', kind: 'videoinput', label: 'front' },
+      ...cameras > 1 ? [{ deviceId: 'environment', facingMode: 'environment', kind: 'videoinput', label: 'back' }] : [],
+    ]
+    window.streams = []
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      const video = constraints?.video
+      const facing = typeof video === 'object' ? video.facingMode?.ideal ?? video.facingMode : undefined
+      const id = typeof video === 'object' ? video.deviceId?.exact ?? video.deviceId : undefined
+      const device = devices.find(item => item.deviceId === id) ?? devices.find(item => item.facingMode === facing) ?? devices[0]
       const stream = canvas.captureStream(20)
       stream.getVideoTracks()[0].getSettings = () => device
+      window.streams.push(stream)
       return stream
     }
-    navigator.mediaDevices.enumerateDevices = async () => [{ ...device, kind: 'videoinput', label: 'user' }]
-  }, progress)
+    navigator.mediaDevices.enumerateDevices = async () => devices
+  }, { progress, cameras })
   await page.goto(url + hash, { waitUntil: 'domcontentloaded' })
   const button = action => page.locator(`[data-action="${action}"]`).first()
   await page.locator('main > *').first().waitFor()
@@ -200,6 +210,34 @@ test('scan a 5x5, follow a Live turn, and finish the centers lesson with keys', 
   assert.equal(await hash(), prefix + 'centers')
 })
 
+test('scan a 7x7, turn Live on, and follow one centers turn', { timeout: 45000 }, async t => {
+  const { page, click, live, press, hash } = await open(t, '#learn/7x7')
+  await click('scan')
+  const thumbnails = page.locator('.thumbnail.saved')
+  for (const [i, face] of [...'FRBLUD'].entries()) {
+    await page.evaluate(face => window.showFace(`/tests/fixtures/big/7/${face}.jpg`), face)
+    if (face !== 'D') await thumbnails.nth(i).waitFor()
+  }
+  await page.locator('.big-review').waitFor()
+  assert.equal(await page.locator('.big-state').innerText(), scanned7)
+  await click('big-learn')
+  await live()
+  await page.evaluate(() => window.showFace())
+  const plan = centers(scanned7, 7)
+  const prefix = `#learn/7x7/${plan.hold}/${plan.start}/v5/`
+  assert.equal(await hash(), prefix + 'hold')
+  await press('Space')
+  assert.equal(await hash(), prefix + '0')
+  let step = 0
+  while (plan.steps[step]?.goal === 'find' || plan.steps[step]?.goal === 'grip') {
+    await press('ArrowRight')
+    step++
+    assert.equal(await hash(), prefix + step)
+  }
+  await showBox(page, plan.states[step + 1])
+  assert.equal(await hash(), prefix + (step + 1))
+})
+
 function route(start, moves, index) {
   return { start, index, practice: false, route: { moves: moves.join(' '),
     target: moves.reduce(turnFixed, start), shuffle: true, learn: '', hold: 'UF' } }
@@ -285,4 +323,27 @@ test('re-scan blocks step keys and resumes a matching shuffle on the same page a
   const after = await saved(page)
   assert.equal(after.index, 1)
   assert.equal(after.route.target, progress.route.target)
+})
+
+test('switch cameras during a recorded lesson re-scan without leaving', { timeout: 25000 }, async t => {
+  const plan = centers(scanned5, 5)
+  const address = `#learn/5x5/${plan.hold}/${plan.start}/v5/1`
+  const { page, click, live, hash } = await open(t, address, undefined, 2)
+  await live()
+  await click('learn-record')
+  await page.locator('.record.on').waitFor()
+  await click('learn-rescan')
+  const scan = page.locator('.live-panel[data-phase=rescan]')
+  await scan.waitFor()
+  await page.evaluate(() => window.showFace('/tests/fixtures/big/5/F.jpg'))
+  const sides = page.locator('.live-rescan-card .filled')
+  await sides.first().waitFor()
+  const before = await page.evaluate(() => window.streams.length)
+  await click('learn-flip')
+  await page.waitForFunction(before => window.streams.length === before + 1, before)
+  await scan.waitFor()
+  assert.equal(await hash(), address)
+  assert.equal(await sides.count(), 1)
+  assert.ok(await page.evaluate(() => window.coach.video.srcObject?.active))
+  assert.equal(await page.locator('[data-action=learn-live]').getAttribute('aria-pressed'), 'true')
 })
