@@ -574,11 +574,11 @@ async function lessonController(redraw) {
 
 test('a late press or held key cannot mark another turn after Live advances', async () => {
   const lesson = await lessonController()
+  lesson.cube = { start: solved, hold: 'DF' }
   lesson.live = { leaving() {}, confirm() {}, dispose() {} }
   lesson.observed({ confirm: true })
   const at = lesson.automaticAt
   let actions = 0
-  lesson.cube = { hold: 'DF' }
   lesson.lesson = { action: () => actions++ }
   lesson.action('edge-did')
   assert.equal(actions, 0)

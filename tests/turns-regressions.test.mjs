@@ -37,7 +37,13 @@ for (const n of [3, 5]) {
         localStorage.sound = 'true'
         localStorage.progress ??= JSON.stringify(progress)
         localStorage['live:solve'] ??= progress.start
-        navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream()
+        // Keep drawing: a camera without a first frame holds back the page's load event.
+        navigator.mediaDevices.getUserMedia = async () => {
+          const canvas = document.createElement('canvas')
+          const context = canvas.getContext('2d')
+          setInterval(() => context.fillRect(0, 0, 1, 1), 100)
+          return canvas.captureStream()
+        }
         navigator.mediaDevices.enumerateDevices = async () => []
       }, { n, progress: { start, index: 0, practice: false, route } })
       await page.goto(server.resolvedUrls.local[0] + (n === 3 ? '#solve' : `#${n}x${n}/solve`))

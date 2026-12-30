@@ -102,11 +102,27 @@ for (const n of [5, 7])
     await page.goForward()
     await page.waitForSelector('.white-line')
 
-    // Another scan, given up, returns to the same step.
+    // A re-scan keeps the step and address while the camera collects sides.
+    await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      navigator.mediaDevices.getUserMedia = async () => canvas.captureStream()
+    })
     await click('learn-live')
+    await click('learn-rescan')
+    await page.waitForSelector('.live-rescan-card')
+    assert.equal(page.url(), lesson)
+    await press('ArrowLeft')
+    await page.waitForSelector('.live-rescan-card', { state: 'hidden' })
+    assert.equal(page.url(), lesson)
+
+    // If the next camera cannot open, Re-scan leads to the color editor.
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError') }
+    })
+    await click('learn-flip')
     await page.waitForSelector('.live-panel[data-phase=failed]')
     await click('learn-rescan')
-    await page.waitForSelector('.big-review') // without a camera, colors by hand
+    await page.waitForSelector('.big-review')
     await press('ArrowLeft')
     await page.waitForSelector('.white-line')
     assert.equal(page.url(), lesson)

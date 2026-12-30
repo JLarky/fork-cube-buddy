@@ -1,6 +1,7 @@
 import { Euler, Quaternion, Vector3 } from 'three'
 import type { BoxView } from '../pose/box-reader'
-import { camera, project, sides, visible } from '../pose/geometry'
+import { camera, normal, project, sides, visible } from '../pose/geometry'
+import { faces } from '../engine'
 import { turnBig } from '../big-moves'
 import type { Big } from '../size'
 import { colorName, t } from '../ui'
@@ -9,8 +10,8 @@ const limits = {
   score: .35,
   steep: 43, // degrees above the horizontal sides
   topOnFront: .27, // the outline's D is visible below the learner's top (F)
-  corner: { 5: 27, 7: 34 }, // minimum yaw from the nearest side, at most 45°
-  size: { 5: .28, 7: .34 }, // fraction of the 480px camera square
+  corner: { 3: 20, 5: 27, 7: 34 }, // minimum yaw from the nearest side, at most 45°
+  size: { 3: .23, 5: .28, 7: .34 }, // fraction of the 480px camera square
   center: .19,
   steady: 1000,
   gap: 750,
@@ -22,7 +23,7 @@ const limits = {
 
 type Help = 'missing' | 'lower' | 'corner' | 'closer' | 'middle' | 'good'
 
-export function readHold(box: BoxView | undefined, n: Big) {
+export function readHold(box: BoxView | undefined, n: 3 | Big) {
   if (!box || box.score < limits.score || !box.sides.length) return
   const f = box.facing
   // Opposite faces cancel the perspective offset in facing(). In this fit U
@@ -59,6 +60,17 @@ export function nameFront(letters: string, { facing: f }: BoxView): { box: strin
 export function holdTitle(hold: string) {
   const [top, front] = [...hold].map(colorName)
   return t(`${top} on top, ${front.toLowerCase()} in front`, `${top} oben, ${front} vorne`)
+}
+
+// A pose may show the cube well while two grips still fit. Only use the
+// measured grip for an undo when both axes are clear from the learner's side.
+export function visibleHold(near: Quaternion) {
+  const axes = normal.map((v, i) => ({ face: faces[i], axis: v.clone().applyQuaternion(near) }))
+  const [top, nextTop] = axes.sort((a, b) => b.axis.y - a.axis.y)
+  const [front, nextFront] = axes.filter(axis => Math.abs(axis.axis.dot(top.axis)) < .1)
+    .sort((a, b) => b.axis.z - a.axis.z)
+  if (top.axis.y >= .78 && top.axis.y - nextTop.axis.y >= .18 && front.axis.z >= .60 && front.axis.z - nextFront.axis.z >= .16)
+    return top.face + front.face
 }
 const lower = () => t('Lower the camera or tilt the screen, so it sees more of the front.', 'Stell die Kamera tiefer oder neige den Bildschirm, damit die Kamera mehr von der Vorderseite sieht.')
 const words = (help: Help) => ({

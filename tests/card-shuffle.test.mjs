@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
+import { Euler, Quaternion } from 'three'
 import { createServer, runnerImport } from 'vite'
-import { across } from './live-pictures.mjs'
+import { across, pose } from './live-pictures.mjs'
 
 // From the card on the start page to the end of a shuffle and into the lesson,
 // with the camera alone.
@@ -47,9 +48,10 @@ for (const [n, viewport] of [[5, { width: 1280, height: 860 }], [7, { width: 390
       window.pressed = []
       for (const type of ['click', 'keydown']) document.addEventListener(type, (e) => window.pressed.push(type), true)
     })
-    const show = (state) => page.evaluate((d) => {
+    const corner = (state, n) => pose(state, 'UF', n, new Quaternion().setFromEuler(new Euler(.5, Math.PI - .66, 0)), 5.5)
+    const show = (state, setup = false) => page.evaluate((d) => {
       window.picture = new ImageData(Uint8ClampedArray.from(atob(d), (c) => c.charCodeAt(0)), 480)
-    }, across(state, n).toString('base64'))
+    }, (setup ? corner : across)(state, n).toString('base64'))
     const steps = () => page.locator('.lesson-steps').innerText()
     const turn = (i) => page.waitForFunction((words) => document.querySelector('.lesson-steps')?.textContent.includes(words), `turn ${i} of`)
     await page.goto(url + `#${n}x${n}`)
@@ -58,9 +60,9 @@ for (const [n, viewport] of [[5, { width: 1280, height: 860 }], [7, { width: 390
     assert.equal(await page.locator('.shuffle h2').innerText(), 'White on top, green in front')
     assert.equal(await page.locator('.live-panel').count(), 1)
     const solved = [...'URFDLB'].map((f) => f.repeat(n * n)).join('')
+    // Whole sides confirm the hold even from above.
     await show(solved)
-    // Seen from high up, it only gives a tip, and goes on by itself.
-    await page.locator('.setup-hold').waitFor({ state: 'detached' })
+    await page.locator('.getting-set-up').waitFor({ state: 'detached' })
     await turn(1)
     if (shots) await page.screenshot({ path: `${shots}/card-${n}.png` })
     // A short way to the end: the page keeps its turns to itself until the first is made.
@@ -111,7 +113,7 @@ for (const [n, viewport] of [[5, { width: 1280, height: 860 }], [7, { width: 390
     const first = await page.evaluate(() => location.hash)
     if (first.endsWith('/hold')) {
       const hold = first.split('/')[2]
-      await show(turnBig(held, ...regrip(held, hold[0], hold[1])))
+      await show(turnBig(held, ...regrip(held, hold[0], hold[1])), true)
       await page.waitForFunction(() => !location.hash.endsWith('/hold'))
     }
     t.diagnostic(`the lesson began at ${first.split('/').at(-1)}`)

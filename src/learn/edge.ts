@@ -1,8 +1,8 @@
 import type { CubeOptions } from '../cube'
-import { didIt, dock, turnedBack } from '../turn-view'
-import { btn, colorName, next } from '../ui'
+import { btn, colorName } from '../ui'
 import { byCenter, local, placeOf, sides, turn } from './method'
-import { cubes, edgeName, pairViews, pieces, planLine, smallViews } from './hold'
+import { edgeName, pairViews, pieces, planLine } from './hold'
+import { advanceStep, progressMap, type StepBody } from './step-page'
 import { frontCorners } from './last'
 import { expected, wanted, type Here } from './track'
 
@@ -23,6 +23,15 @@ export function say(local: string) {
 }
 const notation = (move: string) => move === 'L2' ? "L2'" : move
 export const letter = (local: string) => ` <button class="letter" data-action="learn-letters" aria-label="Explain ${notation(local)}">${notation(local)}</button>`
+
+export function turnDrawing(hold: string, move?: string, middle?: { hold: string; move: string }): CubeOptions {
+  return {
+    ...(middle && { orientation: middle.hold }),
+    move: middle ? middle.move : move?.startsWith('f') ? hold[1].toLowerCase() + move.slice(1) : move && byCenter(hold, move),
+    reverseHalf: move === 'L2',
+    twice: move === 'U2', // the top goes step by step, until it fits
+  }
+}
 
 // One lesson screen: a turn to make, or a place to stop and look.
 type Scene = {
@@ -241,17 +250,17 @@ export class PlaceEdge {
     else if (action === 'edge-did' && move) this.act.did(centerMove ?? byCenter(this.hold, move))
   }
 
-  render(above: string, live = false) {
-    const { plan = '', title, text, move, finding, next: more } = this.scene
-    const instruction = live && this.scene.preview
-    return `${plan}<h2>${title}</h2>
-      ${instruction ? `<strong class="find-action">${instruction.action}</strong>` : ''}
-      ${finding ? '<p>Look at the top and the two sides facing you, then tilt the cube to see the white side.</p>' : ''}
-      ${text ? `<p>${text}</p>` : ''}
-      ${!live && this.scene.preview ? `<small>${this.scene.preview.text}</small>` : ''}
-      ${above}${cubes(!!this.scene.pair, finding, this.scene.pair?.yellowCross, this.scene.pair?.yellowEdges, this.scene.pair?.yellowCorners, this.scene.pair?.twisting)}
-      ${this.scene.correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : ''}
-      ${move ? dock(next('edge-did', this.scene.undo ? turnedBack() : didIt())) : more ? dock(next('edge-next')) : ''}`
+  step(live = false): StepBody {
+    const { plan, title, text, move, finding, pair, preview: hint, correction, undo, next: more } = this.scene
+    return {
+      plan, title,
+      prompt: live ? hint?.action : undefined,
+      words: [finding ? 'Look at the top and the two sides facing you, then tilt the cube to see the white side.' : '', text ?? ''].filter(Boolean),
+      detail: !live && hint ? `<small>${hint.text}</small>` : '',
+      views: progressMap(!!pair, finding, pair?.yellowCross, pair?.yellowEdges, pair?.yellowCorners, pair?.twisting),
+      extra: correction ? btn('learn-return', 'Return to my cube', 'Undo2', 'link') : '',
+      advance: move ? advanceStep('edge-did', undo ? 'undo' : 'turn') : more ? advanceStep('edge-next', 'continue') : undefined,
+    }
   }
   options(live = false): CubeOptions {
     const { edge, placed = [], middle } = this.scene
@@ -262,11 +271,7 @@ export class PlaceEdge {
     return {
       steady: true,
       ...(preview?.target && { orientation: preview.target, carry: this.hold }),
-      ...(middle && { orientation: middle.hold }),
-      move: middle ? middle.move : move?.startsWith('f') ? this.hold[1].toLowerCase() + move.slice(1) : move && byCenter(this.hold, move),
-      reverseHalf: move === 'L2',
-      twice: move === 'U2', // the top goes step by step, until it fits
-      ...smallViews(),
+      ...turnDrawing(this.hold, move, middle),
       marks: edge ? [{ piece: edge }, { piece: edge[1], tone: 'place' }] : placed.map((piece) => ({ piece })),
       only: [...pieces, 'D', ...[edge ?? '', ...placed].map((e) => e[1] ?? '')],
       ...(this.scene.pair && { only: undefined, ...this.scene.pair }),

@@ -1,4 +1,3 @@
-import { rescanAction } from './rescan'
 import './learn.css'
 import { solved, startOf, type Engine, type RGB } from '../engine'
 import { halfway, type CubeOptions } from '../cube'
@@ -6,19 +5,20 @@ import { hero } from '../home'
 import type { Cue } from '../lines'
 import { keepLive, liveOn, loadLive, setLive } from '../live-choice'
 import { usePalette } from '../palette'
-import { centerCurrent, dock } from '../turn-view'
 import { longDemo } from '../practice'
 import { blank, order, Setup, type Draft } from '../setup'
-import { back, btn, icon, next, t } from '../ui'
+import { btn, icon, next, t } from '../ui'
 import { byCenter, local } from './method'
-import { LearnLive } from './live'
+import { Live } from './live'
+import { mountStep, type CameraStep } from './step-page'
 import type { Decision, Screen } from './follow-camera'
 import { correctionScene, lessonScene, PlaceEdge, preview } from './edge'
 import { crossHold, Regrasp, regrip, TurnOver } from './hold'
 import { afterTurns, jump, nextStep, opening, reach, restart, settle, stepBar, stepOf } from './steps'
 import { address, correction, fromAddress, load, now, save, type Cube } from './store'
 import { addTurns, firstHold, history, turnHold, turnsAhead } from './track'
-import { applyTurnsLeft, withTurnsLeft } from './turns-left'
+import { applyTurnsLeft } from './turns-left'
+import { rescanNavigation } from './rescan'
 
 type Callbacks = {
   changed: () => void // the page or what is on it
@@ -79,7 +79,9 @@ export function learnCube(engine: Engine, start: string, palette?: RGB[], setup?
 // address and what is saved, so a reload and browser Back work the same way.
 export class Learn {
   private invalid = false
-  private live?: LearnLive
+  private live?: Live
+  private holdReadyFor?: string
+  get rescanning() { return !!this.live?.rescan }
   private automaticAt = -Infinity
   private yellowVerified = false
   private solvedAt?: number // when the end screen came up
@@ -273,7 +275,7 @@ export class Learn {
     redraw()
   }
   private startLive() {
-    return (this.live ??= new LearnLive(this.engine, this.cube!.palette, (d) => this.observed(d), this.cb.redraw))
+    return (this.live ??= new Live({ n: 3, engine: this.engine, advance: d => this.observed(d), redraw: this.cb.redraw }, this.cube!.palette))
   }
   private stopLive() {
     this.live?.dispose()
@@ -366,8 +368,9 @@ export class Learn {
     save(this.engine, { draft: same ? undefined : { setup, before: this.before } })
   }
 
-  private observed({ moves, confirm, state }: Decision) {
+  private observed({ moves, confirm, state, regrasp }: Decision) {
     const cube = this.cube!
+    this.holdReadyFor = state ?? cube.start
     this.forward = true
     const lesson = this.correction ?? this.lesson
     this.automaticAt = performance.now()
@@ -390,6 +393,7 @@ export class Learn {
       this.change({}, this.cb.restarted)
     } else if (moves && lesson instanceof PlaceEdge) {
       if (this.correction) return this.correct(moves[0])
+      if (regrasp) return this.change({ real: [...cube.real ?? cube.made, ...moves], grip: regrasp })
       const made = addTurns(this.engine, cube, moves)
       const hold = lesson.scene.preview?.target ?? cube.hold
       this.change(afterTurns(this.engine, { ...cube, hold }, made, cube.step, true))
@@ -406,7 +410,14 @@ export class Learn {
   }
 
   action(action: string) {
-    if (this.blockAdvance() && ['edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)) return
+    const forward = ['edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)
+    if (rescanNavigation(this.live, action)) return
+    if (forward && this.blockAdvance()) return
+    if (forward && this.live?.settingUp) {
+      this.holdReadyFor = this.cube!.start
+      // The start screen covers this turn or Find screen: show it before going on.
+      if (action.startsWith('edge-')) return this.cb.redraw()
+    }
     if (action === 'learn-letters') return document.querySelector<HTMLDialogElement>('.letter-key')?.showModal()
     if (action === 'learn-mix') {
       this.action('manual')
@@ -439,16 +450,9 @@ export class Learn {
         if (this.live) this.stopLive()
         return this.cb.redraw()
       }
-      const live = this.startLive()
-      live.rescan = rescanAction(action, live.scanning)!
-      return this.cb.redraw()
+      return this.startLive().action(action)
     }
-    if (action === 'learn-log') return this.live?.save()
-    if (action === 'learn-record') return this.live?.record()
-    if (action === 'learn-flip') {
-      this.live?.flip()
-      return this.cb.redraw()
-    }
+    if (this.live?.action(action)) return
     this.yellowVerified = false
     this.forward = ['edge-did', 'edge-next', 'grasp-done', 'hold-next'].includes(action)
     this.live?.leaving(action.endsWith('-back') ? 'back' : 'button or key')
@@ -521,27 +525,14 @@ export class Learn {
       if (placed) this.pass()
       keepLive('learn', this.cube.start)
       // The camera isn't needed at the end, except to look for another cube.
-      if (done && !this.live?.scanning) this.stopLive()
+      if (done && !this.live?.scanning && !this.live?.recordingActive) this.stopLive()
       else if (liveOn() && !document.hidden) this.startLive()
       const fresh = done && !this.cube.made.length
       const change = t('Edit starting cube', 'Würfel ändern')
-      const toggle = `<div class="learn-live">
-        <button class="btn link" data-action="learn-rescan" aria-pressed="${!!this.live?.rescan}">${icon('ScanLine')} Re-scan</button>
-        ${done ? '' : `<button class="btn link" data-action="learn-live" aria-pressed="${!!this.live}">${icon('Camera')} Live</button>`}
-        ${fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')}</button>`}</div>`
       const turnsLeft = done ? undefined : this.turnsLeft(this.cube)
       const turned = this.cube.made.length > 0 || !!this.cube.previous
-      main.innerHTML = `<section class="work learn${done ? ' complete' : ''}">
-        ${back(lesson.back)}${toggle}
-        ${stepBar(this.engine, this.cube)}
-        ${withTurnsLeft(lesson.render(match && `<small class="match">To match on your cube, ${match}</small>`, !!this.live), turnsLeft, turned)}
-        ${fresh ? `<div class="row">${btn('learn-mix', 'Show an example cube', 'Puzzle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>`
-          : ''}
-        ${done ? dock(next('learn-shuffle', fresh ? 'Shuffle my cube' : 'Shuffle again')) : ''}
-        ${letterKey}
-      </section>`
-      const steps = main.querySelector<HTMLElement>('.lesson-steps')
-      if (steps) centerCurrent(steps)
+      const body = lesson.step(!!this.live)
+      let camera: CameraStep | undefined, setupHold: string | undefined
       if (this.live) {
         const screen: Screen = { state, hold, phase: 'done', anchor: !!this.correction }
         if (lesson instanceof PlaceEdge) {
@@ -572,17 +563,22 @@ export class Learn {
             screen.target = lesson.target
           }
         }
-        const stage = main.querySelector('.stage')!
-        if (!stage.parentElement!.classList.contains('cubes')) {
-          const row = document.createElement('div')
-          row.className = 'cubes'
-          stage.replaceWith(row)
-          row.append(stage)
-        }
-        const half = screen.target ? halfway(hold, screen.target) : undefined
-        this.live.show(stage.parentElement!, screen, address(this.cube), half)
+        const setup = !done && !this.rescanning && this.live.canSetUp && !turned && this.holdReadyFor !== this.cube.start &&
+          (screen.phase !== 'placed')
+        if (setup) setupHold = screen.target ?? screen.hold
+        camera = { live: this.live, screen, address: address(this.cube), half: screen.target ? halfway(hold, screen.target) : undefined,
+          finish: setup ? () => { this.holdReadyFor = this.cube!.start; this.cb.redraw() } : undefined }
       }
-      return show(state, { orientation: hold, heads: true, ...lesson.options(!!this.live) })
+      return mountStep(main, {
+        ...body, variant: done ? 'complete' : '', back: lesson.back, header: stepBar(this.engine, this.cube),
+        controls: { on: !!this.live, scan: true, scanning: this.live?.scanning, toggle: done ? undefined : 'learn-live',
+          extra: fresh ? '' : `<button class="btn link" data-action="learn-change" aria-label="${change}" title="${change}">${icon('Pencil')}</button>` },
+        turns: turnsLeft === undefined ? undefined : { left: turnsLeft, started: turned },
+        detail: (body.detail ?? '') + (match ? `<small class="match">To match on your cube, ${match}</small>` : ''),
+        extra: fresh ? `<div class="row">${btn('learn-mix', 'Show an example cube', 'Puzzle')}${btn('manual', 'Enter another cube', 'Pencil')}</div>` : body.extra,
+        advance: done ? { action: 'learn-shuffle', label: fresh ? 'Shuffle my cube' : 'Shuffle again' } : body.advance,
+        setupHold, state, cube: { orientation: hold, heads: true, ...lesson.options(!!this.live) }, camera, end: letterKey,
+      }, show)
     }
     const { cube, draft } = load(this.engine)
     usePalette()

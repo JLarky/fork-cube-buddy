@@ -21,7 +21,7 @@ const load = async file => (await runnerImport('./src/' + file + '.ts', {
     load(id) { if (id === 'virtual:empty') return 'export {}' },
   }],
 })).module
-const { countLayerTurns, isLayerTurn, withTurnsLeft } = await load('learn/turns-left')
+const { countLayerTurns, isLayerTurn, planMarkup } = await load('learn/turns-left')
 const { centers } = await load('learn/centers')
 const { isGrip } = await load('learn/center-words')
 const { randomTurns } = await load('shuffle')
@@ -72,17 +72,15 @@ test('wording in English and German', async () => {
   globalThis.localStorage = { language: 'en' }
 })
 
-test('withTurnsLeft appends to existing plan line or adds one', () => {
+test('plan markup shares the turns-left label with or without plan text', () => {
   assert.equal(
-    withTurnsLeft('<p class="plan">green-red pair · <span aria-current="step">Put the pair in.</span></p><h2>Turn</h2>', 42, true),
-    '<p class="plan">green-red pair · <span aria-current="step">Put the pair in.</span> · <span class="turns-left">42 turns left</span></p><h2>Turn</h2>',
+    planMarkup('green-red pair · <span aria-current="step">Put the pair in.</span>', 42, true),
+    '<p class="plan">green-red pair · <span aria-current="step">Put the pair in.</span> · <span class="turns-left">42 turns left</span></p>',
   )
-  assert.equal(
-    withTurnsLeft('<h2>Turn your whole cube</h2>', 74, false),
-    '<p class="plan"><span class="turns-left">74 turns</span></p><h2>Turn your whole cube</h2>',
-  )
-  assert.equal(withTurnsLeft('<h2>Done</h2>', 0, true), '<h2>Done</h2>')
-  assert.equal(withTurnsLeft('<h2>Done</h2>', undefined, true), '<h2>Done</h2>')
+  assert.equal(planMarkup(undefined, 74), '<p class="plan"><span class="turns-left">74 turns</span></p>')
+  assert.equal(planMarkup(undefined, 0, true), '')
+  assert.equal(planMarkup(), '')
+  assert.equal(planMarkup('Line 1 of 3', 1, true, true), '<p class="plan told">Line 1 of 3 · <span class="turns-left">1 turn left</span></p>')
 })
 
 test('3x3 turns left drops by exactly 1 per layer turn and reaches 0 at solved', () => {

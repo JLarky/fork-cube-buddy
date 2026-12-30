@@ -262,8 +262,9 @@ test('a refused camera says so, and the lesson goes on by hand', async () => {
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 390, height: 844 }])
   for (const live of [false, true])
-    test(`the main button keeps one place at ${viewport.width}x${viewport.height}${live ? ' with Live' : ''}`, async () => {
+    test(`the main button keeps one place at ${viewport.width}x${viewport.height}${live ? ' with Live' : ''}`, async (t) => {
       const page = await open('', { viewport })
+      t.after(() => page.close())
       if (live) await page.evaluate((saved) => Object.assign(localStorage, saved), { 'live:learn': three, 'live:learn5': five, 'live:learn7': seven })
       const places = new Set(), names = new Set()
       const check = async (name) => {
@@ -302,9 +303,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900
           await page.goto(url + learnBig(n, state, step))
           await page.waitForSelector('.white-line')
           await check(`${n}x${n} ${step}`)
-          // With Live, the hold screen shows only how the camera sees the cube.
-          if (live && step === 'hold') assert.ok(await page.locator('.getting-set-up .setup-hold').isVisible())
-          else assert.ok(await page.locator('.line-top').isVisible(), 'the top is always there')
+          if (await page.locator('.getting-set-up').count())
+            assert.ok(await page.locator('.setup-hold canvas').isVisible(), 'the setup shows the camera hold')
+          else assert.ok(await page.locator('.line-top').isVisible(), 'the top stays visible on lesson steps')
           const covered = await page.evaluate(() => {
             const [a, b] = ['.hands', '.line-top'].map((s) => document.querySelector(s)?.getBoundingClientRect())
             return !!a && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
@@ -342,7 +343,6 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900
       assert.equal(places.size, 1, [...places].join(' | '))
       for (const name of ['ready', 'i did it!']) assert.ok(names.has(name), name)
       for (const name of names) assert.doesNotMatch(name, /in front|on top|i’m ready/)
-      await page.close()
     })
 
 test('Space and the arrows go through the pages of the lesson, and painting keeps them', async () => {
@@ -477,7 +477,7 @@ test('arrows show a half turn with two heads that face us, a quarter turn with o
   await page.close()
 })
 
-test('the first turn of the whole cube goes straight to the front that the first turns need', async () => {
+test('the first turn of the whole cube goes straight to the front that the first turns need', async (t) => {
   const states = { // cubes that start with each front
     green: 'FLRFUBLDFLLUBRLBURBBURFRBRRLFDUDFFLBRDUBLDLRDFDDFBUUUD',
     red: 'DDFRUBLDFULDRRULRUUFRLFBBDDUBFFDFDLRBUFULDBLLRRLBBFBUR',
@@ -487,6 +487,7 @@ test('the first turn of the whole cube goes straight to the front that the first
   const hold = { green: 'DF', red: 'DR', blue: 'DB', orange: 'DL' }
   for (const [front, state] of Object.entries(states)) {
     const page = await open('#two')
+    t.after(() => page.close())
     // As after a scan: the lesson makes its own address for a new cube.
     const path = await page.evaluate(async (state) => {
       const [{ createEngine }, { learnCube }] = await Promise.all([import('/src/engine.ts'), import('/src/learn/learn.ts')])

@@ -45,15 +45,21 @@ test('Live restores the planned hold after a 7x7 turn made in another grip', { s
     localStorage.size = '7'
     localStorage.progress = JSON.stringify(progress)
     localStorage['cameraCheck:user'] = '1'
-    navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream()
+    // Keep drawing: a camera without a first frame holds back the page's load event.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      setInterval(() => context.fillRect(0, 0, 1, 1), 100)
+      return canvas.captureStream()
+    }
     navigator.mediaDevices.enumerateDevices = async () => []
   }, progress)
   try {
     await page.goto(url + '#7x7')
     await page.evaluate(async () => {
-      const { BigLive } = await import('/src/learn/big-live.ts')
-      const show = BigLive.prototype.show
-      BigLive.prototype.show = function (...args) {
+      const { Live } = await import('/src/learn/live.ts')
+      const show = Live.prototype.show
+      Live.prototype.show = function (...args) {
         window.shuffleLive = this
         return show.apply(this, args)
       }
@@ -89,6 +95,16 @@ test('Live restores the planned hold after a 7x7 turn made in another grip', { s
     assert.equal(await letters.innerText(), move)
 
     const firstWrong = turnBig(state, 'R')
+    await feed(outline(firstWrong))
+    assert.equal(await letters.innerText(), 'R′')
+    await feed(outline(state))
+    assert.equal(await letters.innerText(), move)
+    // A second slip on the same turn still asks for the hold after the first was undone.
+    await feed(outline(firstWrong))
+    await hold.waitFor()
+    await feed(outline(firstWrong, 'UFR'))
+    assert.equal(await letters.innerText(), 'R′')
+    await feed(outline(state))
     await feed(outline(firstWrong))
     assert.equal(await letters.innerText(), 'R′')
     await feed(outline(turnBig(firstWrong, 'F')))

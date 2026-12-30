@@ -109,7 +109,7 @@ async function open(t, viewport) {
     await button('learn-record').click()
     assert.ok((await readFile(await (await movie).path())).length > 0)
     const log = JSON.parse(await readFile(await (await notes).path(), 'utf8'))
-    await page.waitForSelector('.record:not(.on)')
+    await page.locator('.record.on').waitFor({ state: 'hidden' })
     return log
   }
   const hash = () => page.evaluate(() => location.hash)
@@ -159,6 +159,27 @@ const checkLog = (log, n, scanned) => {
 }
 
 const views = { 5: { width: 1000, height: 700 }, 7: { width: 390, height: 844 } }
+for (const n of [5, 7]) test(`Switch cameras without losing a ${n}x${n} re-scan`, async t => {
+  const { page, button, rescan, scanning, show, hash, errors } = await open(t, views[n])
+  const start = await fixture(n), { hold } = centers(start, n)
+  const address = `#learn/${n}x${n}/${hold}/${start}/${PLAN}/1`
+  await page.goto(url + address)
+  await button('learn-live').click()
+  await rescan.click()
+  await scanning()
+  await show(n, 'F')
+  const sides = page.locator('.live-rescan-card .filled')
+  await sides.first().waitFor()
+  const before = await page.evaluate(() => window.streams.length)
+  await button('learn-flip').click()
+  await page.waitForFunction(before => window.streams.length === before + 1, before)
+  await scanning()
+  assert.equal(await sides.count(), 1)
+  assert.equal(await hash(), address)
+  assert.equal(await page.locator('.getting-set-up').count(), 0)
+  assert.deepEqual(errors, [])
+})
+
 for (const n of [5, 7]) for (const onPlan of [true, false]) {
   const what = onPlan ? 'a cube of this lesson' : 'another cube'
   test(`Re-scan in a ${n}x${n} lesson stays on the page and records on: ${what}`, async (t) => {
@@ -268,6 +289,7 @@ test('Re-scan that ends a 5x5 shuffle keeps the recording until it is stopped', 
   await page.waitForTimeout(600)
   const log = await save()
   assert.equal(log.events.findLast((e) => e.rescan).scanned, target)
+  await page.locator('.live-feed video').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
 })
 

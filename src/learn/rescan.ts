@@ -1,24 +1,32 @@
 import { defaultPalette, hex } from '../palette'
-import type { RGB } from '../engine'
-import type { Recording } from './record'
 import { icon, t } from '../ui'
+import type { Live } from './live'
 
 export const scanInstruction = 'Turn your cube around slowly so I can see every side.'
-export const rescanLabel = (active: boolean) => active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
+const rescanLabel = (active: boolean) => active ? t('Cancel', 'Abbrechen') : t('Re-scan', 'Neu scannen')
 
 export function rescanAction(name: string, active: boolean) {
   if (name === 'learn-rescan') return !active
   if (name === 'learn-cancel-scan') return false
 }
 
-export function rescanKey(key: string) {
-  if (key === 'Escape' || key === 'ArrowLeft') return 'learn-cancel-scan'
-  if (key === ' ' || key === 'ArrowRight' || key === 'Enter') return 'stay'
+export function rescanNavigation(live: Pick<Live, 'rescan' | 'rescanAction'> | undefined, action: string) {
+  if (!live?.rescan) return false
+  if (action.endsWith('-back') || ['prev', 'learn', 'leave-shuffle'].includes(action))
+    return live.rescanAction('learn-cancel-scan')
+  return action.startsWith('line-') || ['advance', 'play', 'edge-next', 'edge-did', 'grasp-done', 'hold-next', 'hold-done'].includes(action)
 }
 
-type ScanEvent = { rescan: 'started' | 'cancelled' } | { rescan: 'accepted'; scanned: string; palette: RGB[] }
-export function recordScan(recording: Recording | undefined, event: ScanEvent | { scanned: string }) {
-  recording?.add(event)
+export function rescanKey(event: KeyboardEvent, cancel: () => void) {
+  const { key, target } = event
+  const back = key === 'Escape' || key === 'ArrowLeft'
+  if (!back && key !== ' ' && key !== 'ArrowRight' && key !== 'Enter') return false
+  const focus = target as HTMLElement
+  if (focus.closest('dialog, input, select, textarea')) return true
+  if (!back && key !== 'ArrowRight' && focus.closest('.live-tools button, .scan-progress + button')) return true
+  event.preventDefault()
+  if (!event.repeat && (back || key !== 'ArrowRight' && focus.closest('.learn-live [data-action=learn-rescan]'))) cancel()
+  return true
 }
 
 // The two readers collect different data, but show the same six progress squares.
@@ -31,7 +39,7 @@ export class ScanCard {
   constructor(panel: Element) {
     this.progress.className = 'scan-progress'
     this.progress.innerHTML = defaultPalette.map(rgb => `<i style="--c:${hex(rgb)}"></i>`).join('')
-    this.link.textContent = 'Scan side by side instead'
+    this.link.textContent = t('Scan side by side instead', 'Stattdessen Seite für Seite scannen')
     this.link.dataset.action = 'learn-side-scan'
     this.link.hidden = this.progress.hidden = true
     panel.append(this.progress, this.link)

@@ -4,8 +4,10 @@ import { faces, type RGB } from '../engine'
 import { defaultPalette } from '../palette'
 import type { Name } from '../pose/pipeline'
 import { display, pairMarkup, View, watch } from '../pose/view'
+import type { Reading } from '../pose/pipeline'
 import { liveBudget } from './live-budget'
 import { drawArrow, Guide } from './guide'
+import { visibleHold } from './hold-setup'
 
 const tracker: Name = 'Combined'
 
@@ -47,6 +49,7 @@ export class Hands {
     private sample: (at: number, stickers: [number, RGB][]) => void = () => {},
     private n = 3,
     [caption, ...sides] = ['In your hands', 'Your side', 'Far side'],
+    private pose?: (row: Reading | undefined, at: number) => void,
   ) {
     this.figure.className = 'hands'
     this.figure.innerHTML = `<figcaption>${caption}</figcaption>` + pairMarkup
@@ -75,6 +78,7 @@ export class Hands {
           if (this.n === 3 || !this.learned || performance.now() - this.seen > (liveBudget.slow ? 600 : 300)) this.unsure()
         }
         display(this.pair, this.n, row, this.view, this.colors, this.around)
+        if (at !== undefined) this.pose?.(row, at)
         if (row?.stickers && at !== undefined) this.sample(at, row.stickers)
       },
       [tracker],
@@ -89,6 +93,11 @@ export class Hands {
   // Does the hold fit the big cube? Undefined if we can't tell.
   get right() {
     return this.guide && this.aligned && performance.now() - this.seen < 400 ? this.guide.right : undefined
+  }
+
+  get otherHold() {
+    return this.right === false && this.near && this.steady && this.seen - this.steady.at >= 500
+      ? visibleHold(this.near) : undefined
   }
 
   private unsure() {
@@ -149,7 +158,10 @@ export class Hands {
     container.classList.toggle('holding', asked || !!setup)
     container.classList.toggle('getting-set-up', !!setup)
     container.append(this.figure)
-    if (!this.stop) display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+    if (!this.stop) {
+      display(this.pair, this.n, undefined, this.view, this.colors, this.around)
+      if (!this.video.paused && this.video.readyState >= this.video.HAVE_CURRENT_DATA) this.start()
+    }
   }
 
   setupRight(good: boolean) {

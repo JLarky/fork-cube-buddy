@@ -18,20 +18,14 @@ export function turnsLeftText(count: number, started: boolean) {
   return count === 1 ? t('1 turn left', 'noch 1 Zug') : t(`${count} turns left`, `noch ${count} Züge`)
 }
 
-export function turnsLeftMarkup(count: number, started: boolean) {
+function turnsLeftMarkup(count: number, started: boolean) {
   const text = turnsLeftText(count, started)
   return text ? `<span class="turns-left">${text}</span>` : ''
 }
 
-// Append the quiet turns-left label to an existing plan line, or add one before the heading.
-export function withTurnsLeft(html: string, count: number | undefined, started: boolean) {
-  if (count === undefined) return html
-  const markup = turnsLeftMarkup(count, started)
-  if (!markup) return html
-  if (html.includes('<p class="plan">')) {
-    return html.replace(/(<p class="plan">[\s\S]*?)(<\/p>)/, `$1 · ${markup}$2`)
-  }
-  return `<p class="plan">${markup}</p>${html}`
+export function planMarkup(content?: string, count = 0, started = false, told = false) {
+  const text = [content, turnsLeftMarkup(count, started)].filter(Boolean).join(' · ')
+  return text || content !== undefined ? `<p class="plan${told ? ' told' : ''}">${text}</p>` : ''
 }
 
 export function applyTurnsLeft(section: HTMLElement, count: number, started: boolean) {
@@ -43,5 +37,5 @@ export function applyTurnsLeft(section: HTMLElement, count: number, started: boo
     return
   }
   const heading = section.querySelector('h2')
-  if (heading) heading.insertAdjacentHTML('beforebegin', `<p class="plan">${markup}</p>`)
+  if (heading) heading.insertAdjacentHTML('beforebegin', planMarkup(undefined, count, started))
 }

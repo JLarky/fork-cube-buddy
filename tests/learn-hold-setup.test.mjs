@@ -8,9 +8,14 @@ import { pose, size } from './live-pictures.mjs'
 globalThis.localStorage = { language: 'en' }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { facing } = await load('pose/box')
-const { camera, project, sides } = await load('pose/geometry')
+const { camera, project, sides, standard } = await load('pose/geometry')
 const { turnBig } = await load('big-moves')
-const { nameFront, readHold, HoldSetup, HoldTrouble } = await load('learn/hold-setup')
+const { nameFront, readHold, HoldSetup, HoldTrouble, visibleHold } = await load('learn/hold-setup')
+
+test('a clear learner view identifies an undo grip and a symmetric corner leaves it open', () => {
+  for (const hold of ['UF', 'DR', 'BR']) assert.equal(visibleHold(standard(hold)), hold)
+  assert.equal(visibleHold(new Quaternion().setFromEuler(new Euler(0, Math.PI / 4, 0))), undefined)
+})
 
 const rad = Math.PI / 180
 function outline(pitch, yaw, depth = 6, x = 0) {
