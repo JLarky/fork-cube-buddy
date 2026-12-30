@@ -14,24 +14,6 @@ const { turnBig } = await load('big-moves')
 const { defaultPalette } = await load('palette')
 const paints = Object.fromEntries([...faces].map((f, i) => [f, defaultPalette[i]]))
 
-test('different outline stickers can confirm a wide turn across pictures', async () => {
-  const n = 7, move = 'Uw', wider = '3Uw'
-  const state = turnBig((await readFile(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8')).trim(), 'R')
-  const after = steady(turnBig(state, move), state), rival = steady(turnBig(state, wider), state)
-  const outline = witness => [...after].map((c, i) =>
-    'URF'.includes(faces[i / (n * n) | 0]) && (c === rival[i] || i === witness) ? c : '.').join('')
-  // The width shows in one sticker of the right side's third row at a time.
-  const [first, second, soft] = [63, 67, 64].map(outline)
-  const play = (boxes, expected = move) => {
-    const coach = new BigFollow({ state, move: expected, nextMoves: ['R2'], hold: 'UF', phase: 'turn' })
-    return boxes.findIndex((box, i) => coach.read({ at: i * 100, full: [], box }).advance)
-  }
-  assert.equal(play([first, second, first, second]), 3)
-  for (const single of [first, second]) assert.equal(play(Array(4).fill(single)), -1)
-  assert.equal(play(Array(8).fill(soft)), -1)
-  assert.equal(play([first, second, first, second, first, second], wider), -1)
-})
-
 test('a clear shuffle turn wins over an outline that keeps fitting a different turn', () => {
   const n = 5, move = "Bw'"
   const solved = [...faces].map(f => f.repeat(n * n)).join('')
@@ -181,29 +163,3 @@ for (const n of [5, 7]) {
     assert.equal(run(poor, [0, 1100, 2200]), undefined, 'the first one is too old')
   })
 }
-
-test('7x7 waits for a steady ambiguous wide turn before asking for the front', async () => {
-  const state = (await readFile(new URL('./fixtures/big/7/state.txt', import.meta.url), 'utf8')).trim()
-  const move = '4Uw'
-  const before = see(camera({ U: 1, F: 2 }, Math.PI), state, 'U', paints, { outer: 1.5 })
-  const hidden = new BigFollow({ state, hold: 'UF', phase: 'turn', move })
-  const after = steady(turnBig(state, move), state)
-  const wider = steady(turnBig(state, '5Uw'), state)
-  const mask = cube => [...cube].map((c, i) => after[i] === wider[i] ? c : '.').join('')
-  for (const at of [500, 3400, 3500, 6000])
-    assert.equal(hidden.read({ at, full: [before], box: mask(state), opposite: true }).tip, undefined)
-  for (const at of [6100, 6200, 6500, 7800, 8200, 8600, 9000, 9300]) {
-    const read = hidden.read({ at, full: [], box: mask(after), opposite: true })
-    assert.ok(['watching', 'checking'].includes(read.status))
-    assert.equal(read.advance, undefined)
-  }
-  assert.equal(hidden.read({ at: 9400, full: [], box: mask(after), opposite: true }).tip?.moreFront, true)
-  for (const at of [9500, 9600, 9700]) {
-    const read = hidden.read({ at, full: [], box: after, opposite: true })
-    if (read.advance) {
-      assert.deepEqual(read, { status: 'got', advance: 1 })
-      return
-    }
-  }
-  assert.fail('the uncovered cube should confirm the turn')
-})

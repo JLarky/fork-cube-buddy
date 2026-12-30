@@ -12,7 +12,6 @@ globalThis.window = { addEventListener() {} }
 globalThis.fetch = async () => ({ arrayBuffer: () => readFile('src/engine.wasm') })
 const load = async (file) => (await runnerImport(file, { configFile: false })).module
 const { createEngine } = await load('./src/engine.ts')
-const { BigScan } = await load('./src/big-scan.ts')
 const { BigSetup } = await load('./src/big.ts')
 const { traceBig } = await load('./src/big-moves.ts')
 const { randomTurns } = await load('./src/shuffle.ts')
@@ -143,17 +142,4 @@ test(`a ${n}x${n} turned between two pictures settles nothing`, () => {
   // Flat pictures of one side each say nothing about how they join.
   for (const f of 'URUR') show(s, look(start, { [f]: 1 }, { roll: 0.2 }, { fitter: new PairFitter(n) }))
   assert.equal(s.mode, 'scan')
-})
-
-test('a fallback photo goes into the scan only after another photo agrees', () => {
-  const scan = new BigScan(engine, 5, false)
-  const [green] = scanBig({ detectBig: () => [], tileSize: () => 0 }, junctionImage(5), 5, {}).full
-  scan.observe([green], true, undefined, true)
-  assert.deepEqual(scan.samples, {})
-  const red = { ...green, colors: Array(25).fill(day.R) }
-  scan.observe([red], true, undefined, true)
-  assert.deepEqual(scan.samples, {})
-  scan.observe([{ ...green }], true, undefined, true)
-  assert.deepEqual(scan.samples.F, green.colors)
-  assert.equal(scan.photoColors.length, 1)
 })

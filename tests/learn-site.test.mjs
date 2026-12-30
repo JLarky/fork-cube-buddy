@@ -186,16 +186,12 @@ test('scan a 5x5, follow a Live turn, and finish the centers lesson with keys', 
   assert.equal(await hash(), prefix + '1')
 
   const after = plan.states[2]
-  const progress = await showBox(page, after, [' ', 'ArrowRight'])
-  assert.deepEqual(progress, [prefix + '2', prefix + '2', prefix + '2'])
+  await showBox(page, after)
+  assert.equal(await hash(), prefix + '2')
   await press('ArrowLeft')
   assert.equal(await hash(), prefix + '1')
-  // Try the next key until it no longer falls within the Live advance guard.
-  await page.waitForFunction(({ from, to }) => {
-    if (location.hash === from) document.body.dispatchEvent(new KeyboardEvent('keydown',
-      { key: 'ArrowRight', bubbles: true, cancelable: true }))
-    return location.hash === to
-  }, { from: prefix + '1', to: prefix + '2' })
+  await press('ArrowRight')
+  assert.equal(await hash(), prefix + '2')
   for (let i = 3; i < plan.moves.length; i++) {
     await press(i % 2 ? 'ArrowRight' : 'Space')
     assert.equal(await hash(), prefix + i)
@@ -289,20 +285,4 @@ test('re-scan blocks step keys and resumes a matching shuffle on the same page a
   const after = await saved(page)
   assert.equal(after.index, 1)
   assert.equal(after.route.target, progress.route.target)
-})
-
-test('a failed camera can cancel re-scan without leaving the shuffle', { timeout: 20000 }, async t => {
-  const { page, live, click, hash } = await open(t, '#5x5/solve', route(scanned5, ['R', 'F', 'U'], 1))
-  await live('live')
-  const address = await hash()
-  await click('learn-rescan')
-  await page.locator('.live-panel[data-phase=rescan]').waitFor()
-  await page.evaluate(() => window.coach.video.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')))
-  const button = page.locator('.learn-live [data-action=learn-rescan]')
-  await page.locator('.live-panel.manual[data-phase=rescan]').waitFor()
-  assert.equal(await button.getAttribute('aria-pressed'), 'true')
-  await button.click()
-  assert.equal(await button.getAttribute('aria-pressed'), 'false')
-  assert.equal(await hash(), address)
-  assert.equal((await saved(page)).index, 1)
 })

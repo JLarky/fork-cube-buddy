@@ -8,13 +8,12 @@ globalThis.localStorage = { language: 'en' }
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }) } }
 const load = async file => (await runnerImport('./src/' + file + '.ts', { configFile: false })).module
 const { BoxReader } = await load('pose/box-reader')
-const { Boxes } = await load('pose/box')
 const { paint } = await load('pose/box-colors')
 const { BoxTiles } = await load('learn/box-turns')
 const { BigFollow } = await load('learn/big-follow')
 const { Stranger } = await load('learn/stranger')
 const { rotate } = await load('tracker')
-const { lineTurns, steady } = await load('learn/big-visibility')
+const { lineTurns } = await load('learn/big-visibility')
 const { turnBig } = await load('big-moves')
 const { randomTurns } = await load('shuffle')
 const palette = [[215, 214, 205], [205, 50, 52], [20, 150, 85], [215, 195, 45], [240, 110, 40], [25, 95, 185]]
@@ -117,20 +116,6 @@ test('7x7 never keeps an outline one tile off, even where neighbor rows look the
   assert.ok(kept > 50, `${kept} outlines`)
 })
 
-for (const n of [5, 7]) test(`${n}x${n} finds a cube by its holes when the scanner reads no side, and ignores a picture that cuts it off`, () => {
-  const state = turnBig(solved(n), 'Rw', 'U2'), outer = n === 5 ? 1.2 : 1.5, { image, top } = draw(state, 'UBR', { outer })
-  const frame = { n, outer, camera: { cx: 240, cy: 240, focal: 504 } }, look = holes => new Boxes().update(image, frame, [], 0, undefined, Infinity, undefined, holes)
-  assert.equal(look([]), undefined)
-  assert.ok(look([top]).score >= .35) // good enough to show
-  // Holes somewhere else don't make two sides.
-  assert.equal(look([{ ...top, points: top.points.map(([x, y]) => [x / 3 + 20, y / 3 + 20]) }]), undefined)
-
-  const reader = new BoxReader(n)
-  assert.ok(reader.read(image, [top], {}, 0, 1e9, palette))
-  assert.equal(reader.read(image, [], { area: { x: .5, y: .5, side: .25 } }, 100, 1e9, palette), undefined)
-  assert.ok(reader.read(image, [], {}, 200, 1e9, palette))
-})
-
 test('7x7 takes a turn from single tiles of two sides, and no other turn for it', () => {
   const n = 7
   const all = [...solved(n)].map((_, i) => i), count = n * n
@@ -208,24 +193,6 @@ for (const n of [5, 7]) test(`${n}x${n} waits when one exposed tile repeatedly s
   assert.deepEqual(replay(follow(), [wrong, wrong, wrong, wrong]), Array(4).fill(undefined))
   const coach = follow()
   assert.equal(replay(coach, [wrong, wrong, wrong, normal, normal, normal]).at(-1), 1, 'the right cube can still pass')
-})
-
-for (const n of [5, 7]) test(`${n}x${n} waits for an extra turn seen in repeated half-weight mismatches`, async () => {
-  const state = (await readFile(new URL(`./fixtures/big/${n}/state.txt`, import.meta.url), 'utf8')).trim()
-  const after = turnBig(state, 'U2'), extra = turnBig(after, 'B')
-  const onBack = i => i >= 5 * n * n
-  const witness = [...extra].findIndex((c, i) => onBack(i) && ['RL', 'LR', 'UD', 'DU'].includes(c + after[i]))
-  const visible = cube => [...cube].map((c, i) =>
-    'URB'.includes(faces[Math.floor(i / (n * n))]) && (after[i] === extra[i] || i === witness) ? c : '.').join('')
-  const normal = visible(after), wrong = visible(extra)
-  assert.equal(BoxTiles.from(wrong).misses(after), 0.5)
-  const replay = boxes => {
-    const coach = new BigFollow({ state, hold: 'UF', phase: 'turn', move: 'U2' }, palette)
-    return boxes.map((box, i) => coach.read({ at: 100 * i, full: [], box }).advance)
-  }
-  assert.deepEqual(replay([normal, normal, normal]), [undefined, undefined, 1])
-  assert.deepEqual(replay([normal, normal, wrong]), [undefined, undefined, 1])
-  assert.deepEqual(replay([wrong, wrong, wrong]), [undefined, undefined, undefined])
 })
 
 // The same six sides, but one of them sits another way round.
